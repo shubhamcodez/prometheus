@@ -8,6 +8,8 @@ from tools.doctor import doctor_markdown
 from tools.git_history import git_diff, git_status, is_git_repo
 from tools.slash_commands import catalog, resolve_named
 
+_CHAT_SHELL: dict[str, str] = {}
+
 
 def _usage_markdown() -> str:
     from observability.trace import list_traces
@@ -15,6 +17,9 @@ def _usage_markdown() -> str:
     traces = list_traces(limit=80)
     tin = sum(int(t.get("token_input") or 0) for t in traces)
     tout = sum(int(t.get("token_output") or 0) for t in traces)
+    from tools.product_wave2 import task_cost
+
+    window = task_cost(tin, tout)
     last = traces[-1] if traces else {}
     lines = [
         "# Usage",
@@ -22,11 +27,13 @@ def _usage_markdown() -> str:
         f"- Window: last {len(traces)} traces",
         f"- Tokens in: {tin}",
         f"- Tokens out: {tout}",
+        f"- Estimated cost: ${window['usd']:.4f}",
     ]
     if last:
+        last_cost = task_cost(int(last.get("token_input") or 0), int(last.get("token_output") or 0))
         lines.append(
             f"- Last: route=`{last.get('route') or '?'}` in={last.get('token_input') or 0} "
-            f"out={last.get('token_output') or 0} ({last.get('duration_sec') or 0}s)"
+            f"out={last.get('token_output') or 0} cost=${last_cost['usd']:.4f} ({last.get('duration_sec') or 0}s)"
         )
     return "\n".join(lines)
 
@@ -144,10 +151,46 @@ def run_slash(
     if cmd == "diff":
         return {"ok": True, "kind": "local", "markdown": _diff_markdown(root)}
     if cmd == "review":
+        parts = extra.split(maxsplit=3)
+        if parts and parts[0].lower() in {"gitlab", "bitbucket", "azure", "azuredevops"}:
+            if len(parts) < 4:
+                return {
+                    "ok": False,
+                    "kind": "local",
+                    "markdown": "Usage: `/review gitlab group/repo 7 comment`.",
+                }
+            from tools.product_wave2 import post_review
+
+            result = post_review(parts[0], parts[1], parts[2], parts[3])
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Review was not posted."}
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Posted the review to {result.get('host')} ({result.get('status')}).",
+            }
         return {"ok": True, "kind": "local", "markdown": _review_markdown(root)}
     if cmd in {"commands", "skills"}:
         return {"ok": True, "kind": "local", "markdown": _catalog_markdown(root)}
-    if cmd == "init":
+    if cmd == "handoff":
+        parts = extra.split()
+        if parts and parts[0].lower() in {"push", "pull"}:
+            if len(parts) < 2:
+                return {"ok": False, "kind": "local", "markdown": "Usage: `/handoff push <remote> [branch]`."}
+            if not root:
+                return {"ok": False, "kind": "local", "markdown": "Link a workspace before handing off a branch."}
+            from tools.remaining import pull_handoff_branch, push_handoff_branch
+
+            branch = parts[2] if len(parts) > 2 else "prometheus/handoff"
+            action = push_handoff_branch if parts[0].lower() == "push" else pull_handoff_branch
+            result = action(root, parts[1], branch)
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Handoff failed."}
+            verb = "Pushed" if parts[0].lower() == "push" else "Pulled"
+            return {"ok": True, "kind": "local", "markdown": f"{verb} `{branch}` via {parts[1]}."}
+        from memory.chat_search import handoff_markdown
+
+        return {"ok": True, "kind": "local", "markdown": handoff_markdown(chat_id, extra)}
         force = extra.lower() in {"force", "--force", "overwrite"}
         if force:
             out = write_agents_md(force=True, workspace_root=root or None)
@@ -294,6 +337,49 @@ def run_slash(
             "markdown": "Run mode is now **Plan** (no writes). `/plan show` prints the last saved SWE plan. `/plan fix the auth bug` starts a planning turn.",
             "set_mode": "plan",
         }
+    if cmd == "architect":
+        from config import set_run_mode
+
+        set_run_mode("architect")
+        if extra:
+            return {
+                "ok": True,
+                "kind": "prompt",
+                "prompt": extra,
+                "set_mode": "architect",
+            }
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": "Run mode is now **Architect**. The proposal is saved and writes wait until you switch to Agent.",
+            "set_mode": "architect",
+        }
+    if cmd == "fan":
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace before fanning worktrees."}
+        count = 2
+        if extra.isdigit():
+            count = int(extra)
+        from tools.remaining import fan_git_worktrees
+
+        paths = fan_git_worktrees(root, count)
+        if not paths:
+            return {"ok": False, "kind": "local", "markdown": "No worktrees were created."}
+        lines = [f"Created {len(paths)} isolated worktree(s).", ""]
+        lines.extend(f"- `{path}`" for path in paths)
+        return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+    if cmd == "decision":
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace before recording a decision."}
+        from tools.product_asks import append_decision, load_decisions
+
+        if not extra:
+            body = load_decisions(root) or "No decisions yet. `/decision use FastAPI` appends one line."
+            return {"ok": True, "kind": "local", "markdown": body}
+        result = append_decision(root, extra)
+        if not result.get("ok"):
+            return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not append the decision."}
+        return {"ok": True, "kind": "local", "markdown": f"Appended: {result.get('entry')}"}
     if cmd in {"loop", "proactive"}:
         from tools.session_loops import list_loops, loops_markdown, parse_interval, start_loop, stop_loops
 
@@ -305,9 +391,16 @@ def run_slash(
         first, _, rest = extra.partition(" ")
         sec = parse_interval(first)
         prompt = rest.strip() if sec else extra
+        batch = False
+        if prompt.lower().startswith("batch "):
+            batch = True
+            prompt = prompt[6:].strip()
+        elif prompt.lower() == "batch":
+            batch = True
+            prompt = ""
         if sec is None:
             sec = 300
-        out = start_loop(chat_id, sec, prompt)
+        out = start_loop(chat_id, sec, prompt, batch=batch)
         if not out.get("ok"):
             return {"ok": False, "kind": "local", "markdown": out.get("error") or "loop failed"}
         return {
@@ -316,11 +409,169 @@ def run_slash(
             "markdown": (
                 f"Loop started: every **{out.get('interval_sec')}s** — {out.get('prompt')}\n\n"
                 f"First fire in that interval while the backend is up. `/loop stop` cancels. "
-                f"Check-ins are chat-only. Prompts that mention tests also run workspace tests read-only."
+                + ("This loop is sent through the batch API.\n\n" if batch else "")
+                + "Check-ins are chat-only. Prompts that mention tests also run workspace tests read-only."
             ),
             "interval_sec": out.get("interval_sec"),
             "loop_id": out.get("id"),
         }
+    if cmd == "facts":
+        from memory.facts import list_facts, revert_last_facts
+
+        if extra.lower() in {"revert", "undo"}:
+            result = revert_last_facts()
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Nothing to revert."}
+            lines = ["Reverted the last fact change.", ""]
+            for row in result.get("diff") or []:
+                lines.append(f"- {row.get('op')} {row.get('text')}")
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        facts = list_facts(limit=40)
+        if not facts:
+            return {"ok": True, "kind": "local", "markdown": "No facts yet. `/facts revert` undoes the last add or delete."}
+        lines = ["# Facts", ""]
+        for item in facts:
+            lines.append(f"- {item.get('text') or item.get('id')}")
+        lines.append("")
+        lines.append("`/facts revert` restores the list from before the last change.")
+        return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+    if cmd == "queue":
+        from tools.product_asks import enqueue_issues, list_issue_queue
+
+        if extra.lower() in {"", "list", "ls"}:
+            items = list_issue_queue()
+            if not items:
+                return {"ok": True, "kind": "local", "markdown": "The issue queue is empty. `/queue fix login | fix logout` adds items."}
+            lines = ["# Issue queue", ""]
+            for item in items:
+                lines.append(f"- `{item.get('status')}` {item.get('text')}")
+            lines.append("")
+            lines.append("`/queue next` starts the first queued item.")
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        if extra.lower() == "next":
+            from tools.product_asks import start_next_issue
+
+            started = start_next_issue(chat_id)
+            if not started.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": started.get("error") or "Nothing queued."}
+            text = (started.get("item") or {}).get("text")
+            return {"ok": True, "kind": "local", "markdown": f"Started: {text}"}
+        parts = [part.strip() for part in extra.split("|") if part.strip()]
+        added = enqueue_issues(parts)
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": f"Queued {added.get('added')} item(s). {added.get('queued')} waiting.",
+        }
+    if cmd == "profile":
+        from config import data_root
+        from tools.remaining import save_profile, switch_profile
+
+        folder = data_root() / "profiles"
+        if extra.lower().startswith("save "):
+            result = save_profile(extra[5:].strip())
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not save the profile."}
+            return {"ok": True, "kind": "local", "markdown": f"Saved profile **{result.get('profile')}**."}
+        if extra.lower() in {"", "list", "ls"}:
+            names = sorted(p.stem for p in folder.glob("*.yaml")) if folder.is_dir() else []
+            if not names:
+                return {"ok": True, "kind": "local", "markdown": "No profiles yet. `/profile save work` stores the current settings."}
+            return {"ok": True, "kind": "local", "markdown": "Profiles: " + ", ".join(names)}
+        result = switch_profile(extra.strip())
+        if not result.get("ok"):
+            return {"ok": False, "kind": "local", "markdown": result.get("error") or "Unknown profile."}
+        return {"ok": True, "kind": "local", "markdown": f"Switched to **{result.get('profile')}** without restarting."}
+    if cmd == "encrypt":
+        from memory.chat_log import _chats_encrypted, set_chat_encryption
+
+        word = extra.lower()
+        if word in {"on", "enable", "true"}:
+            result = set_chat_encryption(True)
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Chat files are encrypted ({result.get('rewritten')} rewritten).",
+            }
+        if word in {"off", "disable", "false"}:
+            result = set_chat_encryption(False)
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Chat files are stored in plain text ({result.get('rewritten')} rewritten).",
+            }
+        state = "on" if _chats_encrypted() else "off"
+        return {"ok": True, "kind": "local", "markdown": f"Chat encryption is **{state}**. `/encrypt on` or `/encrypt off`."}
+    if cmd == "wake":
+        from tools.product_asks import create_webhook
+
+        if not chat_id:
+            return {"ok": False, "kind": "local", "markdown": "No active chat to wake."}
+        created = create_webhook(chat_id, extra or "Webhook fired")
+        token = created.get("token")
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": (
+                f"Webhook ready. POST `/automation/webhooks/{token}` to wake this chat.\n\n"
+                "A clock wake is `/loop 8h batch …`."
+            ),
+        }
+    if cmd == "hunk":
+        from tools.remaining import approve_hunk, list_open_hunks
+
+        parts = extra.split()
+        if parts and parts[0].lower() == "approve" and len(parts) >= 3:
+            result = approve_hunk(parts[1], parts[2])
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": f"No hunk {parts[2]} on {parts[1]}."}
+            waiting = ", ".join(result.get("open") or []) or "none"
+            return {"ok": True, "kind": "local", "markdown": f"Approved hunk {parts[2]} of {parts[1]}. Still open: {waiting}."}
+        open_rows = list_open_hunks()
+        if not open_rows:
+            return {"ok": True, "kind": "local", "markdown": "No hunks are waiting. A write is blocked only after a diff is staged."}
+        lines = ["# Open hunks", ""]
+        for row in open_rows:
+            lines.append(f"- `{row['path']}` hunk {row['id']} — `/hunk approve {row['path']} {row['id']}`")
+        return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+    if cmd == "mcp":
+        from tools.remaining import approve_mcp_tool, mcp_block_reason
+
+        parts = extra.split()
+        if len(parts) >= 3 and parts[0].lower() == "approve":
+            result = approve_mcp_tool(parts[1], parts[2])
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not approve that tool."}
+            return {"ok": True, "kind": "local", "markdown": f"Approved `{parts[1]}/{parts[2]}`. Other tools on that server stay blocked."}
+        if len(parts) >= 2:
+            reason = mcp_block_reason(parts[0], parts[1])
+            if reason:
+                return {"ok": True, "kind": "local", "markdown": reason}
+            return {"ok": True, "kind": "local", "markdown": f"`{parts[0]}/{parts[1]}` is approved."}
+        return {"ok": True, "kind": "local", "markdown": "Usage: `/mcp approve github create_issue`."}
+    if cmd == "shell":
+        from tools.shell_runner import start_shell_session, write_shell_session
+
+        if not chat_id:
+            return {"ok": False, "kind": "local", "markdown": "No active chat for a shell session."}
+        if extra.lower() in {"", "start"}:
+            started = start_shell_session()
+            if not started.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": started.get("error") or "Could not start a shell."}
+            _CHAT_SHELL[chat_id] = started["id"]
+            return {"ok": True, "kind": "local", "markdown": f"Shell session `{started['id']}` is open ({started.get('shell')})."}
+        session_id = _CHAT_SHELL.get(chat_id)
+        if not session_id:
+            started = start_shell_session()
+            if not started.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": started.get("error") or "Could not start a shell."}
+            session_id = started["id"]
+            _CHAT_SHELL[chat_id] = session_id
+        written = write_shell_session(session_id, extra)
+        if not written.get("ok"):
+            return {"ok": False, "kind": "local", "markdown": written.get("error") or "The shell rejected that line."}
+        output = (written.get("output") or "").strip() or "(no output yet)"
+        return {"ok": True, "kind": "local", "markdown": f"```\n{output[-2000:]}\n```"}
     if cmd in {"tasks", "bashes"}:
         from agents.run_control import list_active
         from agents.tasks import list_tasks

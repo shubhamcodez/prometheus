@@ -1,6 +1,12 @@
 """
-Ingest chat history into the vector store: chunk conversations and embed.
-Incremental by default — only new windows (unknown chunk_id) are embedded.
+Ingest chat history into the memory index: overlapping turn windows, then embed.
+
+Window ids are `{chat_id}:{start}` and do not include the live length. A short
+tail used to get a new id on every appended turn (`chat:0:1`, then `chat:0:2`),
+and `only_new` left the truncated copy in the index. LongMemEval's indexing
+result is that the stored value has to stay the unit you meant to retrieve;
+a partial window is a different, lossy value. Message timestamps already live
+on the chat log and are copied onto the window so retrieval can see them.
 """
 from __future__ import annotations
 
@@ -13,6 +19,22 @@ from .store import MemoryStore
 
 CHAT_WINDOW_SIZE = 4
 CHAT_WINDOW_STRIDE = 2
+_KEEP_ON_REFRESH = ("strength", "uses", "last_used", "created_at")
+
+
+def _window_stamps(window: list[dict]) -> tuple[float | None, float | None]:
+    stamps: list[float] = []
+    for message in window:
+        raw = message.get("ts")
+        if raw is None:
+            continue
+        try:
+            stamps.append(float(raw))
+        except (TypeError, ValueError):
+            continue
+    if not stamps:
+        return None, None
+    return min(stamps), max(stamps)
 
 
 def _chunk_messages(chat_id: str, messages: list[dict]) -> list[Chunk]:
@@ -33,8 +55,20 @@ def _chunk_messages(chat_id: str, messages: list[dict]) -> list[Chunk]:
         content = "\n".join(parts)
         if not content.strip():
             continue
-        chunk_id = f"{chat_id}:{i}:{i + len(window)}"
+        # Stable id: the tail grows into this same row instead of leaving a shorter copy behind.
+        chunk_id = f"{chat_id}:{i}"
         summary = content[:200] + ("..." if len(content) > 200 else "")
+        ts_start, ts_end = _window_stamps(window)
+        metadata: dict = {
+            "turn_start": i,
+            "turn_end": i + len(window),
+            "ingested_at": time.time(),
+            "chat_id": chat_id,
+            "kind": "episodic",
+        }
+        if ts_start is not None:
+            metadata["ts_start"] = ts_start
+            metadata["ts_end"] = ts_end
         chunks.append(
             Chunk(
                 chunk_id=chunk_id,
@@ -42,13 +76,7 @@ def _chunk_messages(chat_id: str, messages: list[dict]) -> list[Chunk]:
                 source_type="chat",
                 source_id=chat_id,
                 summary=summary,
-                metadata={
-                    "turn_start": i,
-                    "turn_end": i + len(window),
-                    "ingested_at": time.time(),
-                    "chat_id": chat_id,
-                    "kind": "episodic",
-                },
+                metadata=metadata,
             )
         )
     return chunks
@@ -66,22 +94,64 @@ def ingest_chat(
     Chunk the chat, embed new windows, upsert. Returns chunks embedded this call.
     """
     messages = read_chat_log(chat_id)
-    if not messages:
-        return 0
-    chunks = _chunk_messages(chat_id, messages)
-    if only_new and hasattr(store, "has"):
-        chunks = [c for c in chunks if not store.has(c.chunk_id)]
-    if not chunks:
-        return 0
-    texts = [c.content for c in chunks]
-    embeddings = embed_texts(openai_api_key, texts)
-    added = 0
-    for c, emb in zip(chunks, embeddings):
-        if not emb:
+    chunks = _chunk_messages(chat_id, messages) if messages else []
+    existing = {row["id"]: row for row in store.rows_for_source("chat", chat_id)} if hasattr(store, "rows_for_source") else {}
+    current_by_start = {int(c.metadata.get("turn_start") or 0): c.chunk_id for c in chunks}
+    pending: list[Chunk] = []
+    patched = False
+    for chunk in chunks:
+        prev = existing.get(chunk.chunk_id)
+        donor = prev
+        if donor is None:
+            for row in existing.values():
+                if (row.get("metadata") or {}).get("turn_start") == chunk.metadata.get("turn_start"):
+                    donor = row
+                    break
+        same_text = prev is not None and (prev.get("content") or "") == chunk.content
+        if only_new and same_text:
+            ts_start = chunk.metadata.get("ts_start")
+            prev_meta = prev.get("metadata") or {}
+            if ts_start is not None and prev_meta.get("ts_start") != ts_start and hasattr(store, "merge_metadata"):
+                patched = store.merge_metadata(
+                    chunk.chunk_id,
+                    {"ts_start": ts_start, "ts_end": chunk.metadata.get("ts_end")},
+                ) or patched
             continue
-        store.add(c, emb)
-        added += 1
-    if persist and added and hasattr(store, "persist"):
+        if donor is not None:
+            prev_meta = donor.get("metadata") or {}
+            for key in _KEEP_ON_REFRESH:
+                if key in prev_meta:
+                    chunk.metadata[key] = prev_meta[key]
+        pending.append(chunk)
+    added = 0
+    if pending:
+        embeddings = embed_texts(openai_api_key, [c.content for c in pending])
+        if len(embeddings) < len(pending):
+            embeddings = list(embeddings) + [[] for _ in range(len(pending) - len(embeddings))]
+        for chunk, emb in zip(pending, embeddings):
+            if not emb:
+                continue
+            store.add(chunk, emb)
+            added += 1
+    removed = 0
+    for cid, row in existing.items():
+        start = (row.get("metadata") or {}).get("turn_start")
+        if cid in current_by_start.values() and store.has(cid):
+            continue
+        try:
+            start_i = int(start) if start is not None else None
+        except (TypeError, ValueError):
+            start_i = None
+        replacement = current_by_start.get(start_i) if start_i is not None else None
+        if replacement and store.has(replacement):
+            if cid != replacement:
+                store.delete(cid)
+                removed += 1
+            continue
+        if start_i not in current_by_start:
+            store.delete(cid)
+            removed += 1
+    if persist and (added or removed or patched) and hasattr(store, "persist"):
         store.persist()
     try:
         from observability.metrics import incr, observe

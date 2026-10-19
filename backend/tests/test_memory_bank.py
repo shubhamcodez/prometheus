@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -257,6 +258,135 @@ class ChatCheckpointTests(unittest.TestCase):
         )
         self.assertIn("falcon", packed_tail[0]["content"])
         self.assertEqual(len([m for m in packed_tail if m["role"] == "user"]), 2)
+
+    def test_placeholder_title_takes_the_first_user_line(self):
+        import memory.chat_log as cl
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cl._CHATS_ROOT = root
+            cl._LIST_CACHE = None
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_PATHS.clear()
+            with patch("memory.chat_log.chats_dir", return_value=root):
+                cid = cl.create_new_chat()
+                self.assertEqual(cl.get_chat_meta(cid)["title"], "New chat")
+                cl.append_chat_log("user", "plan the falcon migration", cid)
+                self.assertEqual(cl.get_chat_meta(cid)["title"], "plan the falcon migration")
+                mid = (root / f"{cid}.json").read_bytes()
+                cl.append_chat_log("assistant", "follow-up line", cid)
+                after = (root / f"{cid}.json").read_bytes()
+                self.assertTrue(after.startswith(mid))
+                self.assertTrue(after.strip().endswith(b"follow-up line\"}"))
+            cl._CHATS_ROOT = None
+            cl._LIST_CACHE = None
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_PATHS.clear()
+
+
+class IngestWindowTests(unittest.TestCase):
+    def test_tail_grows_in_place_and_keeps_strength(self):
+        from memory.ingest import ingest_chat
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
+                store = MemoryStore()
+                store.add(
+                    Chunk(
+                        chunk_id="cwin:0:1",
+                        content="user: falcon one",
+                        source_type="chat",
+                        source_id="cwin",
+                        summary="user: falcon one",
+                        metadata={"turn_start": 0, "turn_end": 1, "kind": "episodic"},
+                    ),
+                    [1.0, 0.0, 0.0],
+                )
+                store.search([1.0, 0.0, 0.0], top_k=1, query_text="falcon", reinforce=True)
+                messages = [
+                    {"role": "user", "content": "falcon one", "ts": 1_700_000_000.0},
+                    {"role": "assistant", "content": "falcon two", "ts": 1_700_000_050.0},
+                ]
+                with patch("memory.ingest.read_chat_log", return_value=messages), patch(
+                    "memory.ingest.embed_texts", return_value=[[0.2, 0.9, 0.0]]
+                ):
+                    added = ingest_chat(store, "key", "cwin", persist=False)
+                self.assertEqual(added, 1)
+                self.assertTrue(store.has("cwin:0"))
+                self.assertFalse(store.has("cwin:0:1"))
+                rows = store.rows_for_source("chat", "cwin")
+                self.assertEqual(len(rows), 1)
+                self.assertIn("falcon two", rows[0]["content"])
+                self.assertEqual(rows[0]["metadata"]["ts_start"], 1_700_000_000.0)
+                self.assertEqual(rows[0]["metadata"]["ts_end"], 1_700_000_050.0)
+                self.assertGreater(float(rows[0]["metadata"]["strength"]), 1.0)
+                with patch("memory.ingest.read_chat_log", return_value=messages), patch(
+                    "memory.ingest.embed_texts", side_effect=AssertionError("unchanged window must not be embedded again")
+                ):
+                    self.assertEqual(ingest_chat(store, "key", "cwin", persist=False), 0)
+
+
+class RetrievalTimeTests(unittest.TestCase):
+    def _chat(self, store: MemoryStore, chunk_id: str, when: float) -> None:
+        store.add(
+            Chunk(
+                chunk_id=chunk_id,
+                content="user: falcon museum visit",
+                source_type="chat",
+                source_id="c",
+                summary="falcon museum",
+                metadata={"ts_start": when, "ts_end": when, "kind": "episodic"},
+            ),
+            [1.0, 0.0],
+        )
+
+    def test_explicit_day_and_yesterday_keep_that_span(self):
+        from memory.retrieval import format_retrieved_for_prompt, retrieve
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
+                store = MemoryStore()
+                june = datetime(2024, 6, 2, 15, 0).timestamp()
+                january = datetime(2024, 1, 2, 15, 0).timestamp()
+                self._chat(store, "june", june)
+                self._chat(store, "january", january)
+                named = retrieve(store, "", "falcon museum on 2024-06-02", top_k=4, min_score=0.0)
+                self.assertEqual([hit.chunk_id for hit in named], ["june"])
+                shown = format_retrieved_for_prompt(named)
+                self.assertIn("2024-06-02", shown)
+                missing = retrieve(store, "", "falcon museum on 1999-01-01", top_k=4, min_score=0.0)
+                self.assertEqual({hit.chunk_id for hit in missing}, {"june", "january"})
+                noon_yesterday = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=1)
+                self._chat(store, "yday", noon_yesterday.timestamp())
+                self._chat(store, "old", (noon_yesterday - timedelta(days=40)).timestamp())
+                recalled = retrieve(store, "", "what did I say yesterday about falcon", top_k=6, min_score=0.0)
+                self.assertIn("yday", [hit.chunk_id for hit in recalled])
+                self.assertNotIn("old", [hit.chunk_id for hit in recalled])
+                casual = retrieve(store, "", "I finished the falcon patch yesterday", top_k=6, min_score=0.0)
+                self.assertIn("old", [hit.chunk_id for hit in casual])
+
+
+class WritebackSlotTests(unittest.TestCase):
+    def test_name_replaces_and_preferences_stay(self):
+        from memory.writeback import write_back_turn
+
+        with tempfile.TemporaryDirectory() as td:
+            items = Path(td) / "items.jsonl"
+            rev = Path(td) / "rev.jsonl"
+            store = MemoryStore()
+            with patch("memory.store._items_path", return_value=items), patch(
+                "memory.facts._revision_path", return_value=rev
+            ), patch("memory.get_memory_store", return_value=store):
+                write_back_turn(chat_id="", user_message="my name is Alice")
+                write_back_turn(chat_id="", user_message="my name is Bob")
+                write_back_turn(chat_id="", user_message="I prefer tea at breakfast")
+                write_back_turn(chat_id="", user_message="I prefer dark mode at night")
+            texts = [fact["text"] for fact in store.list_facts(limit=10)]
+            self.assertTrue(any("Bob" in text for text in texts))
+            self.assertFalse(any("Alice" in text for text in texts))
+            self.assertTrue(any("tea" in text for text in texts))
+            self.assertTrue(any("dark mode" in text for text in texts))
+            self.assertEqual(len(texts), 3)
 
 
 if __name__ == "__main__":

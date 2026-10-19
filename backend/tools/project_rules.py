@@ -14,6 +14,7 @@ _RULE_NAMES = (
     "DECISIONS.md",
     ".prometheus/rules.md",
     ".prometheus/PROMETHEUS.md",
+    ".prometheus/architect-proposal.md",
 )
 
 

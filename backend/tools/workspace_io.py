@@ -312,6 +312,28 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
             "path": rel_path,
             "bytes": size,
         }
+    if target.suffix.lower() == ".ipynb":
+        from tools.product_wave2 import notebook_text
+
+        parsed = notebook_text(target)
+        if not parsed.get("ok"):
+            return {"ok": False, "error": parsed.get("error") or "Could not read notebook.", "path": rel_path}
+        chunks = []
+        for cell in parsed.get("cells") or []:
+            chunks.append(f"--- cell {cell.get('index')} ({cell.get('kind')}) ---")
+            chunks.append(str(cell.get("source") or ""))
+            if cell.get("output"):
+                chunks.append("output:")
+                chunks.append(str(cell.get("output")))
+        content = "\n".join(chunks)
+        if len(content.encode("utf-8")) > max_bytes:
+            return {
+                "ok": False,
+                "error": "Notebook is over the read cap. Ask for one cell.",
+                "path": rel_path,
+                "cells": len(parsed.get("cells") or []),
+            }
+        return {"ok": True, "path": rel_path, "content": content, "file": rel_path}
     data = target.read_bytes()
     if b"\0" in data[:8192]:
         return {"ok": False, "error": "Binary file.", "path": rel_path}

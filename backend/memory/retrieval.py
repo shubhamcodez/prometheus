@@ -6,6 +6,9 @@ scoped to the current job, not just the last utterance.
 """
 from __future__ import annotations
 
+import re
+import time
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from .embeddings import embed_single
@@ -13,6 +16,83 @@ from .query import build_retrieval_query
 from .schemas import SearchResult, WorkingState
 from .tokens import clip_to_tokens, estimate_tokens
 from .store import MemoryStore
+
+# Explicit calendar dates are intentional. "yesterday" is only a filter on a
+# recall question: LongMemEval's time range helps when it is right and lowers
+# recall when a weak guess drops the evidence (their Llama-8B expander).
+_ISO_DAY = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_YESTERDAY = re.compile(r"\byesterday\b", re.IGNORECASE)
+_RECALL = re.compile(
+    r"\b(what|when|where|which|who|remember|recall|did i|have i|told you|did we)\b",
+    re.IGNORECASE,
+)
+
+
+def query_time_window(text: str, now: float | None = None) -> tuple[float, float] | None:
+    """Local-time span [start, end) covering the dates the query actually names."""
+    raw = text or ""
+    if not raw.strip():
+        return None
+    moment = datetime.fromtimestamp(now if now is not None else time.time())
+    days: list[datetime] = []
+    for year, month, day in _ISO_DAY.findall(raw):
+        try:
+            days.append(datetime(int(year), int(month), int(day)))
+        except ValueError:
+            continue
+    if _YESTERDAY.search(raw) and _RECALL.search(raw):
+        start_today = datetime(moment.year, moment.month, moment.day)
+        days.append(start_today - timedelta(days=1))
+    if not days:
+        return None
+    start = min(days)
+    end = max(days) + timedelta(days=1)
+    return start.timestamp(), end.timestamp()
+
+
+def _event_span(metadata: Optional[dict]) -> tuple[float, float] | None:
+    meta = metadata or {}
+    raw_start = meta.get("ts_start")
+    raw_end = meta.get("ts_end")
+    if raw_start is None and raw_end is None:
+        return None
+    try:
+        lo = float(raw_start if raw_start is not None else raw_end)
+        hi = float(raw_end if raw_end is not None else raw_start)
+    except (TypeError, ValueError):
+        return None
+    return lo, hi
+
+
+def _prefer_time_window(hits: List[SearchResult], query_text: str) -> List[SearchResult]:
+    window = query_time_window(query_text)
+    if window is None or not hits:
+        return hits
+    start, end = window
+    kept: List[SearchResult] = []
+    saw_dated = False
+    for hit in hits:
+        span = _event_span(hit.metadata)
+        if span is None:
+            kept.append(hit)
+            continue
+        saw_dated = True
+        lo, hi = span
+        if hi >= start and lo < end:
+            kept.append(hit)
+    if not saw_dated or not kept:
+        return hits
+    return kept
+
+
+def _memory_day(metadata: Optional[dict]) -> str:
+    span = _event_span(metadata)
+    if span is None:
+        return ""
+    try:
+        return datetime.fromtimestamp(span[0]).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
 
 
 def retrieve(
@@ -42,10 +122,13 @@ def retrieve(
         source_types=source_types,
         exclude_source_types=["fact"],
         query_text=query_text,
-        reinforce=True,
+        reinforce=False,
     )
     if query_embedding and hasattr(store, "expand_links"):
         hits = list(hits) + store.expand_links(hits, query_embedding, limit=2)
+    hits = _prefer_time_window(hits, query_text)
+    if hits and hasattr(store, "reinforce"):
+        store.reinforce([hit.chunk_id for hit in hits])
     return hits
 
 
@@ -70,6 +153,9 @@ def format_retrieved_for_prompt(
         src = r.source_type or (r.metadata or {}).get("source_type") or "chat"
         sid = r.source_id or (r.metadata or {}).get("source_id") or ""
         prov = f"{src}:{sid}" if sid else src
+        when = _memory_day(r.metadata)
+        if when:
+            prov = f"{prov}, {when}"
         summary = (r.summary or r.raw_content or "").strip()
         header = f"- [{r.chunk_id}] ({prov}, score {r.score}) {summary[:240]}"
         block = header

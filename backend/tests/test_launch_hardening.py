@@ -116,6 +116,34 @@ class StopReasonTests(unittest.TestCase):
         cancel_run(rid, "user_stop")
         self.assertEqual(stop_reason(rid), "Stopped by user.")
 
+    def test_budget_stop_parks_one_resume(self):
+        from agents.run_control import add_tokens, start_run, stop_reason
+        from tools.product_asks import take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            parked = Path(td)
+            with patch("tools.product_asks._park_dir", return_value=parked):
+                rec = start_run(chat_id="budget-chat")
+                rid = rec["run_id"]
+                add_tokens(rid, 2_000_000, 0)
+                self.assertIn("token budget", stop_reason(rid) or "")
+                self.assertIn("token budget", stop_reason(rid) or "")
+                due = take_due_parked(10**12)
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0]["chat_id"], "budget-chat")
+        self.assertIn("Resume the task", due[0]["prompt"])
+
+    def test_phone_message_parks_onto_a_chat(self):
+        from tools.product_asks import queue_remote_message, take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("tools.product_asks._park_dir", return_value=Path(td)):
+                queued = queue_remote_message("check the build", "phone-chat")
+                self.assertTrue(queued.get("ok"))
+                due = take_due_parked(10**12)
+        self.assertEqual(due[0]["chat_id"], "phone-chat")
+        self.assertEqual(due[0]["prompt"], "check the build")
+
     def test_cancel_does_not_overwrite_complete(self):
         from agents.run_control import cancel_run, finish_run, get_run, start_run
 

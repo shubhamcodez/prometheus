@@ -337,3 +337,88 @@ def run_shell_command(
         "stderr": err,
         "shell": mode,
     }
+
+
+class _ShellSession:
+    def __init__(self, proc: subprocess.Popen) -> None:
+        import threading
+
+        self.proc = proc
+        self.lines: list[str] = []
+        self._lock = threading.Lock()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        stdout = self.proc.stdout
+        if not stdout:
+            return
+        while True:
+            line = stdout.readline()
+            if not line:
+                return
+            text = line.decode("utf-8", errors="replace")
+            with self._lock:
+                self.lines.append(text)
+                del self.lines[:-200]
+
+    def write(self, command: str) -> None:
+        if not self.proc.stdin:
+            return
+        self.proc.stdin.write((command.rstrip("\n") + "\n").encode("utf-8"))
+        self.proc.stdin.flush()
+
+    def output(self) -> str:
+        with self._lock:
+            return "".join(self.lines)
+
+
+_SESSIONS: dict[str, _ShellSession] = {}
+
+
+def start_shell_session() -> dict:
+    """Keep a shell process open so later writes are the next lines, not new processes."""
+    if not is_shell_enabled():
+        return {"ok": False, "error": "Shell tool disabled."}
+    import secrets
+
+    from tools.win_subprocess import popen_hidden
+
+    mode = _resolve_shell_mode()
+    if mode == "powershell":
+        cmd = ["powershell", "-NoLogo", "-NoExit", "-Command", "-"]
+    elif mode == "bash":
+        cmd = ["bash", "--noprofile", "--norc"]
+    else:
+        cmd = ["sh"]
+    proc = popen_hidden(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        cwd=str(ensure_shell_workdir()),
+    )
+    sid = secrets.token_hex(4)
+    _SESSIONS[sid] = _ShellSession(proc)
+    return {"ok": True, "id": sid, "shell": mode}
+
+
+def write_shell_session(session_id: str, command: str) -> dict:
+    session = _SESSIONS.get(session_id)
+    if session is None:
+        return {"ok": False, "error": "unknown shell session"}
+    reason = why_command_blocked(command)
+    if reason:
+        return {"ok": False, "error": f"Command blocked: {reason}"}
+    try:
+        session.write(command)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "id": session_id, "output": session.output()}
+
+
+def stop_shell_session(session_id: str) -> dict:
+    session = _SESSIONS.pop(session_id, None)
+    if session is None:
+        return {"ok": False, "error": "unknown shell session"}
+    _kill_proc(session.proc)
+    return {"ok": True, "id": session_id}

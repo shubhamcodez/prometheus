@@ -1,6 +1,9 @@
 """
 Sandboxed Python execution for model/tool use: child process, timeout, restricted builtins.
 
+Other languages go through tools.code_exec.run_sandboxed_code. This module stays
+the restricted Python worker client (plots, numpy, pandas, yfinance).
+
 Security: best-effort only; do not expose to untrusted humans without extra isolation (VM, container).
 """
 from __future__ import annotations
@@ -9,10 +12,8 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,6 +23,7 @@ DEFAULT_TIMEOUT_SEC = 15.0
 MAX_TIMEOUT_SEC = 60.0
 
 _PYTHON_FENCE = re.compile(r"```(?:python|py)\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+_JS_FENCE = re.compile(r"```(?:javascript|js|node)\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 # User must show intent to execute; avoids running random pasted code.
 _RUN_TRIGGERS = frozenset(
@@ -38,17 +40,6 @@ _RUN_TRIGGERS = frozenset(
         "calculate with python",
     }
 )
-
-
-def _kill_proc(proc: subprocess.Popen) -> None:
-    try:
-        proc.kill()
-    except Exception:
-        pass
-    try:
-        proc.wait(timeout=2)
-    except Exception:
-        pass
 
 
 def run_sandboxed_python(
@@ -98,66 +89,37 @@ def run_sandboxed_python(
     env = {k: v for k, v in env.items() if v}
     argv = [sys.executable] if frozen else [sys.executable, str(WORKER)]
 
-    proc = None
-    stdout = ""
-    stderr = ""
+    from tools.code_exec import spawn_limited
+
     try:
-        from tools.win_subprocess import popen_hidden
-
-        proc = popen_hidden(
+        spawned = spawn_limited(
             argv,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            cwd=Path(scratch),
             env=env,
-            cwd=scratch,
+            timeout_sec=t,
+            stdin_text=json.dumps({"code": code}),
+            run_id=run_id,
         )
-        payload = json.dumps({"code": code})
-        try:
-            proc.stdin.write(payload)
-            proc.stdin.close()
-        except Exception:
-            pass
-        deadline = time.monotonic() + t
-        while proc.poll() is None:
-            if run_id:
-                try:
-                    from agents.run_control import is_cancelled
-
-                    if is_cancelled(run_id):
-                        _kill_proc(proc)
-                        return {"ok": False, "error": "Stopped by user.", "stdout": "", "stderr": ""}
-                except Exception:
-                    pass
-            if time.monotonic() >= deadline:
-                _kill_proc(proc)
-                return {"ok": False, "error": f"timeout after {t}s", "stdout": "", "stderr": ""}
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                continue
-            try:
-                proc.wait(timeout=min(0.25, remaining))
-            except subprocess.TimeoutExpired:
-                continue
-        stdout, stderr = proc.communicate(timeout=2)
-    except Exception as e:
-        if proc is not None:
-            _kill_proc(proc)
-        return {"ok": False, "error": f"subprocess failed: {type(e).__name__}: {e}"}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
-    raw_out = (stdout or "").strip()
+    if spawned.get("cancelled") or spawned.get("timed_out"):
+        return {"ok": False, "error": spawned.get("error") or "sandbox failed", "stdout": "", "stderr": ""}
+    raw_out = (spawned.get("stdout") or "").strip()
     if not raw_out:
-        err = (stderr or "").strip()
+        if spawned.get("error") and spawned.get("returncode") == -1:
+            return {
+                "ok": False,
+                "error": spawned.get("error"),
+                "stderr": (spawned.get("stderr") or "")[:2000],
+                "returncode": -1,
+            }
+        err = (spawned.get("stderr") or "").strip()
         return {
             "ok": False,
             "error": "sandbox produced no output",
             "stderr": err,
-            "returncode": proc.returncode if proc is not None else -1,
+            "returncode": spawned.get("returncode", -1),
         }
     try:
         result = json.loads(raw_out.splitlines()[-1])
@@ -166,15 +128,19 @@ def run_sandboxed_python(
             "ok": False,
             "error": "invalid sandbox JSON output",
             "raw_stdout": raw_out[:2000],
-            "stderr": (stderr or "")[:2000],
+            "stderr": (spawned.get("stderr") or "")[:2000],
         }
-    if proc is not None and proc.returncode != 0 and not result.get("ok"):
-        result.setdefault("returncode", proc.returncode)
+    if spawned.get("returncode") not in (0, None) and not result.get("ok"):
+        result.setdefault("returncode", spawned.get("returncode"))
     return result
 
 
 def extract_python_fences(text: str) -> list[str]:
     return [m.strip() for m in _PYTHON_FENCE.findall(text or "") if m.strip()]
+
+
+def extract_javascript_fences(text: str) -> list[str]:
+    return [m.strip() for m in _JS_FENCE.findall(text or "") if m.strip()]
 
 
 def _wants_run(message_lower: str) -> bool:
@@ -189,7 +155,7 @@ def _wants_run(message_lower: str) -> bool:
 
 def try_python_sandbox_tool(message: str) -> Optional[tuple[str, dict[str, Any]]]:
     """
-    If the user clearly asked to run Python and included a ```python fence, execute in sandbox.
+    If the user clearly asked to run a ```python or ```javascript fence, execute it in the coding sandbox.
 
     Returns (system_block, tool_used) or None.
     """
@@ -197,23 +163,31 @@ def try_python_sandbox_tool(message: str) -> Optional[tuple[str, dict[str, Any]]
     if not text.strip():
         return None
     lower = text.lower()
-    blocks = extract_python_fences(text)
-    if not blocks:
-        return None
     if not _wants_run(lower):
         return None
+    py_blocks = extract_python_fences(text)
+    js_blocks = [] if py_blocks else extract_javascript_fences(text)
+    if py_blocks:
+        code = "\n\n".join(py_blocks)
+        result = run_sandboxed_python(code)
+        label = "PYTHON"
+    elif js_blocks:
+        from tools.code_exec import run_sandboxed_code
 
-    code = "\n\n".join(blocks)
-    result = run_sandboxed_python(code)
+        code = "\n\n".join(js_blocks)
+        result = run_sandboxed_code("javascript", code)
+        label = "JAVASCRIPT"
+    else:
+        return None
     summary = json.dumps(result, ensure_ascii=False, indent=2)[:8000]
     if result.get("ok"):
         block = (
-            "SANDBOXED PYTHON RESULT (use this in your answer; stdout is the program output):\n"
+            f"SANDBOXED {label} RESULT (use this in your answer; stdout is the program output):\n"
             f"{summary}"
         )
     else:
         block = (
-            "SANDBOXED PYTHON RUN FAILED (explain briefly to the user):\n"
+            f"SANDBOXED {label} RUN FAILED (explain briefly to the user):\n"
             f"{summary}"
         )
     tool_used = {

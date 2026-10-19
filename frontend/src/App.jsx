@@ -253,6 +253,12 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
     const name = t?.name || 'tool'
     const input = t?.input ?? ''
     const result = t?.result ?? ''
+    const parsed = typeof result === 'string' ? (() => { try { return JSON.parse(result) } catch { return null } })() : result
+    const file =
+      (parsed && typeof parsed === 'object' && (parsed.file || parsed.path)) ||
+      (input && typeof input === 'object' && (input.path || input.file)) ||
+      ''
+    const label = file ? `${name} · ${file}` : name
     const formatted = formatToolCardResult(result)
     const collapsible =
       name === 'web_search' ||
@@ -263,8 +269,8 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
         <div className="msg-tool-card">
           <div className="msg-tool-title-row">
             <span className="msg-tool-label">
-              🔧 {name}
-              {input !== '' && input != null ? ` (${input})` : ''}
+              🔧 {label}
+              {!file && input !== '' && input != null ? ` (${input})` : ''}
             </span>
           </div>
           <div className="msg-tool-result msg-tool-result--body">{formatted}</div>
@@ -279,7 +285,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
       <div className={`msg-tool-card${showFull ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}`}>
         <div className="msg-tool-title-row">
           <span className="msg-tool-label msg-tool-label--grow" title={input ? String(input) : undefined}>
-            🔧 {name}
+            🔧 {label}
             {input !== '' && input != null ? ` (${input})` : ''}
           </span>
           <button
@@ -989,6 +995,8 @@ function App() {
   const projectRootHandleRef = useRef(null)
   const addMenuRef = useRef(null)
   const chatInputRef = useRef(null)
+  const voiceRecRef = useRef(null)
+  const [listening, setListening] = useState(false)
   const mentionUiRef = useRef(null)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [fileMention, setFileMention] = useState(null)
@@ -1041,7 +1049,7 @@ function App() {
   const introduceWizardRef = useRef(null)
   const [pendingApprovals, setPendingApprovals] = useState([])
   const [autonomyLevel, setAutonomyLevelState] = useState('gated')
-  const [runMode, setRunModeState] = useState('agent')
+  const [runMode, setRunModeState] = useState('plan')
   const [spendLimits, setSpendLimitsState] = useState({ max_tokens_per_run: 80000, warn_tokens: 40000 })
   const [quietHours, setQuietHoursState] = useState({
     enabled: false,
@@ -3598,6 +3606,27 @@ function App() {
                     {msg.content}
                   </ReactMarkdown>
                 </div>
+                {(() => {
+                  const match = String(msg.content || '').match(/```choices\n([\s\S]*?)```/)
+                  const choices = match
+                    ? match[1].split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 8)
+                    : []
+                  if (!choices.length) return null
+                  return (
+                    <div className="msg-choices">
+                      {choices.map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          className="msg-pin-btn"
+                          onClick={() => handleSend({ text: choice })}
+                        >
+                          {choice}
+                        </button>
+                      ))}
+                    </div>
+                  )
+                })()}
                 <div className="msg-bot-actions">
                   <CopyResponseButton text={msg.content} />
                   {(() => {
@@ -3704,7 +3733,10 @@ function App() {
                     <div className="stream-timeline-body">
                       <div className="stream-timeline-title">{item.message}</div>
                       {item.detail ? (
-                        <div className="stream-timeline-detail">{item.detail}</div>
+                        <details className="stream-timeline-detail">
+                          <summary>Details</summary>
+                          <div>{item.detail}</div>
+                        </details>
                       ) : null}
                       {item.screenshot ? (
                         <div className="stream-timeline-screenshot-wrap">
@@ -4022,6 +4054,15 @@ function App() {
                 syncFileMentionFromCaret(e.target.value, e.target.selectionStart, 'select')
               }}
               onKeyDown={handleKeyDown}
+              onPaste={(e) => {
+                const text = e.clipboardData?.getData('text/plain')
+                if (text == null) return
+                e.preventDefault()
+                const el = e.target
+                const start = el.selectionStart ?? input.length
+                const end = el.selectionEnd ?? start
+                setInput(input.slice(0, start) + text + input.slice(end))
+              }}
               autoComplete="off"
               aria-autocomplete={fileMention || slashMention ? 'list' : undefined}
               aria-controls={
@@ -4036,6 +4077,45 @@ function App() {
                   (fileMention && codingModeEnabled && workspaceRelPaths.length > 0),
               )}
             />
+            <button
+              type="button"
+              className="chat-voice-btn"
+              title="Hold to talk"
+              aria-pressed={listening}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
+                if (!Rec) {
+                  alert('This browser has no speech recognition.')
+                  return
+                }
+                const rec = new Rec()
+                rec.lang = 'en-US'
+                rec.onresult = (ev) => {
+                  const said = ev.results?.[0]?.[0]?.transcript || ''
+                  if (!said) return
+                  setInput((prev) => (prev && !prev.endsWith(' ') ? `${prev} ${said}` : `${prev}${said}`))
+                }
+                rec.onend = () => setListening(false)
+                voiceRecRef.current = rec
+                setListening(true)
+                try {
+                  rec.start()
+                } catch {
+                  setListening(false)
+                }
+              }}
+              onMouseUp={() => {
+                try {
+                  voiceRecRef.current?.stop()
+                } catch {
+                  /* ignore */
+                }
+                setListening(false)
+              }}
+            >
+              {listening ? 'Listening' : 'Talk'}
+            </button>
           </div>
           {sending ? (
             <button
@@ -4078,6 +4158,8 @@ function App() {
                 const chatId = await createNewChat()
                 setCurrentChatIdState(chatId)
                 setMessages([])
+                await setRunMode('plan')
+                setRunModeState('plan')
                 setPanel('chats')
                 await refreshChatList()
               } catch (e) {

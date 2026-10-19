@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -78,6 +79,11 @@ def _chat_path(chat_id: str) -> Path:
     except ValueError as exc:
         raise InvalidChatId("chat_id resolves outside the chats directory") from exc
     return path
+
+
+def _is_placeholder_title(title: str) -> bool:
+    """`create_new_chat` stores "New chat" before any user line. That is not a chosen title."""
+    return (title or "").strip() in ("", "New chat")
 
 
 def _title_from_messages(messages: list[dict]) -> str:
@@ -211,6 +217,24 @@ def _peek_header(path: Path) -> dict:
     return _normalize_chat(path, data)
 
 
+def set_chat_encryption(enabled: bool) -> dict:
+    """Turn chat encryption on or off and rewrite the files already on disk."""
+    if enabled:
+        os.environ["PROMETHEUS_ENCRYPT_CHATS"] = "1"
+    else:
+        os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+    root = _chats_root()
+    rewritten = 0
+    if root.is_dir():
+        for path in root.glob(f"*.{CHAT_EXT}"):
+            if path.stem.lower() in RESERVED_CHAT_STEMS:
+                continue
+            data = _load(path)
+            _save(path, data)
+            rewritten += 1
+    return {"ok": True, "enabled": enabled, "rewritten": rewritten}
+
+
 def _chats_encrypted() -> bool:
     return os.environ.get("PROMETHEUS_ENCRYPT_CHATS", "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -280,6 +304,13 @@ def _remember_saved(path: Path, data: dict) -> None:
     _invalidate_list_cache()
 
 
+def _fsync_handle(handle) -> None:
+    try:
+        os.fsync(handle.fileno())
+    except OSError:
+        pass
+
+
 def _save(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -288,7 +319,10 @@ def _save(path: Path, data: dict) -> None:
         from auth.secret_box import seal_json
 
         body = json.dumps(seal_json({"text": body}), ensure_ascii=False)
-    tmp.write_text(body, encoding="utf-8")
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(body)
+        fh.flush()
+        _fsync_handle(fh)
     tmp.replace(path)
     if data.get("messages"):
         _JSONL_PATHS.add(str(path))
@@ -300,6 +334,8 @@ def _save(path: Path, data: dict) -> None:
 def _append_message_line(path: Path, message: dict, data: dict) -> None:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(_dump_line(message) + "\n")
+        fh.flush()
+        _fsync_handle(fh)
     _remember_saved(path, data)
 
 
@@ -323,14 +359,20 @@ def append_chat_log(role: str, content: str, chat_id: Optional[str] = None) -> N
         # `content` stays the last key so an append is a single JSONL line whose
         # bytes end at the message text (callers check that prefix property).
         message = {"role": role, "ts": time.time(), "content": (content or "").strip()}
-        had_title = bool(data.get("title"))
+        title_before = data.get("title") or ""
         data.setdefault("messages", []).append(message)
-        if not had_title and role == "user":
-            data["title"] = _title_from_messages(data["messages"])
+        first_user = role == "user" and sum(1 for m in data["messages"] if m.get("role") == "user") == 1
+        if first_user and _is_placeholder_title(title_before):
+            generated = _title_from_messages(data["messages"])
+            if generated and generated != title_before:
+                data["title"] = generated
         path_key = str(path)
+        # A placeholder title is a header change once the first user line names the chat,
+        # so that write rewrites the file. Later turns append one JSONL line.
         if (
             not _chats_encrypted()
-            and had_title
+            and (data.get("title") or "") == title_before
+            and not _is_placeholder_title(title_before)
             and (path_key in _JSONL_PATHS or (path.is_file() and _file_is_jsonl(path)))
         ):
             _JSONL_PATHS.add(path_key)

@@ -48,7 +48,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "weather": {"risk": "read", "description": "Current weather for a place"},
     "web_search": {"risk": "read", "description": "Web search (untrusted content)"},
     "finance_quote": {"risk": "read", "description": "Market data via yfinance"},
-    "python_sandbox": {"risk": "read", "description": "Run Python in the sandbox"},
+    "python_sandbox": {"risk": "read", "description": "Run Python or JavaScript in the coding sandbox"},
     "gmail_send": {"risk": "high_impact", "description": "Send Gmail"},
     "event_delete": {"risk": "high_impact", "description": "Delete a calendar event"},
     "event_create": {"risk": "write", "description": "Create a calendar event"},

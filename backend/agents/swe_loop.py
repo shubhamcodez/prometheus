@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
@@ -203,6 +204,14 @@ def run_swe_loop(
         api_key = get_llm_api_key()
 
     goal = (goal or "").strip()
+    proposal = Path(workspace_root) / ".prometheus" / "architect-proposal.md"
+    try:
+        from config import get_run_mode
+
+        if get_run_mode() == "agent" and proposal.is_file():
+            goal = proposal.read_text(encoding="utf-8")[:4000] + "\n\nEditor pass:\n" + goal
+    except Exception:
+        pass
     if not goal:
         return "No task provided.", {}
 
@@ -515,6 +524,19 @@ def run_swe_loop(
         critic_line = f"\n\n**Critic:** score={critic.get('score')} passed={critic.get('passed')}"
         if critic.get("issues"):
             critic_line += " — " + "; ".join(str(x) for x in critic["issues"][:4])
+
+    try:
+        from config import get_run_mode
+
+        if get_run_mode() == "architect":
+            dest = Path(ws.root) / ".prometheus"
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "architect-proposal.md").write_text(
+                f"# Architect proposal\n\n{goal}\n\n{last_summary or ''}\n",
+                encoding="utf-8",
+            )
+    except Exception:
+        pass
 
     intro = (
         f"**SWE task:** {goal}\n\n"

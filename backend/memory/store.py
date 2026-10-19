@@ -347,24 +347,19 @@ class MemoryStore:
         self._plain_index = {c.chunk_id: i for i, c in enumerate(self._plain)}
         return True
 
-    def _sync_strength_if_tracked(self, chunk_id: str) -> None:
-        """If this id was reinforced before, keep the side file equal to the row we just wrote."""
-        current = _read_strength_file()
-        if chunk_id not in current:
-            return
-        chunk = None
+    def _journal_strength(self, chunk_id: str) -> None:
+        """Keep strength.json in step with a row that was reinforced or just inherited S."""
         index = self._index.get(chunk_id)
-        if index is not None:
-            chunk = self._chunks[index]
-        else:
-            plain_i = self._plain_index.get(chunk_id)
-            if plain_i is not None:
-                chunk = self._plain[plain_i]
+        chunk = self._chunks[index] if index is not None else None
         if chunk is None:
-            current.pop(chunk_id, None)
-        else:
-            current[chunk_id] = _strength_record(chunk.metadata or {})
-        _write_strength_file(current)
+            plain_i = self._plain_index.get(chunk_id)
+            if plain_i is None:
+                return
+            chunk = self._plain[plain_i]
+        meta = chunk.metadata or {}
+        carried = float(meta.get("strength") or 1.0) > 1.0 or int(meta.get("uses") or 0) > 0
+        if carried or chunk_id in _read_strength_file():
+            self._flush_strength([chunk_id])
 
     def _flush_strength(self, ids: list[str]) -> None:
         current = _read_strength_file()
@@ -430,7 +425,7 @@ class MemoryStore:
                     self._evict()
                 self._touch()
                 if journal:
-                    self._sync_strength_if_tracked(chunk.chunk_id)
+                    self._journal_strength(chunk.chunk_id)
                 return
             if self._dim is None:
                 self._dim = int(vec.size)
@@ -468,7 +463,7 @@ class MemoryStore:
                 self._evict()
             self._touch()
             if journal:
-                self._sync_strength_if_tracked(chunk.chunk_id)
+                self._journal_strength(chunk.chunk_id)
 
     def _put_plain(self, chunk: Chunk) -> None:
         lex = self._lex_for(chunk)
@@ -484,6 +479,44 @@ class MemoryStore:
     def has(self, chunk_id: str) -> bool:
         with self._lock:
             return chunk_id in self._index or chunk_id in self._plain_index
+
+    def rows_for_source(self, source_type: str, source_id: str) -> list[dict[str, Any]]:
+        """Id, text, and metadata for one source. Used to refresh episodic windows in place."""
+        with self._lock:
+            rows = []
+            for chunk in list(self._chunks) + list(self._plain):
+                if chunk.source_type != source_type or chunk.source_id != source_id:
+                    continue
+                rows.append(
+                    {
+                        "id": chunk.chunk_id,
+                        "content": chunk.content or "",
+                        "metadata": dict(chunk.metadata or {}),
+                    }
+                )
+            return rows
+
+    def merge_metadata(self, chunk_id: str, updates: dict[str, Any]) -> bool:
+        """Write metadata fields onto an existing row without touching its embedding."""
+        if not updates:
+            return False
+        with self._lock:
+            index = self._index.get(chunk_id)
+            chunk = self._chunks[index] if index is not None else None
+            if chunk is None:
+                plain_i = self._plain_index.get(chunk_id)
+                if plain_i is None:
+                    return False
+                chunk = self._plain[plain_i]
+            meta = chunk.metadata
+            changed = False
+            for key, value in updates.items():
+                if meta.get(key) != value:
+                    meta[key] = value
+                    changed = True
+            if changed:
+                self._touch()
+            return changed
 
     def delete(self, chunk_id: str) -> bool:
         with self._lock:
@@ -649,6 +682,14 @@ class MemoryStore:
             meta["uses"] = int(meta.get("uses") or 0) + 1
         # Persist S now. strength.json is a few fields per id, not the embedding log.
         self._flush_strength(ids)
+
+    def reinforce(self, chunk_ids: list[str]) -> None:
+        """Grow strength for hits that were actually placed in the prompt."""
+        ids = [cid for cid in chunk_ids if cid]
+        if not ids:
+            return
+        with self._lock:
+            self._reinforce_ids(ids, time.time())
 
     def expand_links(
         self,

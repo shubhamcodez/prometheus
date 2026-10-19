@@ -3305,6 +3305,11 @@
   gap: 0.3rem;
 }
 
+.control-plane__runs--panes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
 .control-plane__run,
 .control-plane__task {
   display: flex;

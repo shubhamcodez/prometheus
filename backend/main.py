@@ -32,6 +32,7 @@ import json
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -91,7 +92,7 @@ from observability.evals import load_eval_cases, load_eval_runs
 from observability.optimize import run_optimization_step, get_latest_optimization_stats
 from observability.human_eval import run_human_eval_benchmark
 from tools import get_weather, try_weather_tool
-from tools.python_sandbox import run_sandboxed_python
+from tools.code_exec import run_sandboxed_code
 from tools.sandbox_markdown import redact_sandbox_result_dict
 from tools.file_grep import grep_files
 from tools.shell_runner import is_shell_enabled, run_shell_command
@@ -496,6 +497,15 @@ def _prepare_coding_project_context(coding_mode: bool, snapshot: Optional[str] =
 def _custom_agent_for_turn(custom_agent_id: Optional[str], chat_id: Optional[str], message: str):
     """Load a custom agent (if any) and optionally capture an explicit remember note."""
     profile = resolve_agent(custom_agent_id, chat_id)
+    if not profile and not (custom_agent_id or "").strip():
+        try:
+            from custom_agents.launch import launched_agent_id
+
+            launched = launched_agent_id()
+            if launched:
+                profile = resolve_agent(launched, None)
+        except Exception:
+            profile = None
     if not profile:
         return None
     note = remember_note_from_message(message or "")
@@ -624,10 +634,11 @@ def _trace_extra(result: dict | None) -> dict:
 
 
 class PythonSandboxRequest(BaseModel):
-    """Run Python in an isolated subprocess with restricted builtins (see tools/sandbox_worker.py, SANDBOX.md)."""
+    """Run code in the coding sandbox (see tools/code_exec.py, SANDBOX.md). language defaults to python."""
 
     code: str
     timeout_sec: float = 15.0
+    language: str = "python"
 
 
 class ShellRunRequest(BaseModel):
@@ -1817,6 +1828,186 @@ async def api_list_issue_queue():
     return {"items": list_issue_queue()}
 
 
+class A2ATaskRequest(BaseModel):
+    message: str
+    chat_id: str = ""
+
+
+@app.post("/a2a/tasks")
+async def api_a2a_task(body: A2ATaskRequest):
+    """Another agent can hand Prometheus a task. It is parked and wakes on the next scheduler tick."""
+    from tools.product_asks import park_prompt
+
+    if body.chat_id:
+        _require_chat_id(body.chat_id)
+    parked = park_prompt(body.chat_id, body.message, delay_sec=1)
+    return {"ok": True, "id": parked.get("id"), "state": "submitted"}
+
+
+@app.get("/remote", response_class=HTMLResponse)
+async def api_remote_page():
+    return """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Prometheus</title>
+<form method=post action=/remote/send>
+<input name=chat placeholder="chat id" style=width:100%>
+<textarea name=message rows=6 style=width:100% placeholder="Message that chat"></textarea>
+<button type=submit>Send</button>
+</form>"""
+
+
+class RemoteSendRequest(BaseModel):
+    message: str = ""
+
+
+@app.post("/remote/send")
+async def api_remote_send(message: str = Form(""), chat: str = Form("")):
+    from tools.product_asks import queue_remote_message
+
+    result = queue_remote_message(message, chat)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "empty message")
+    return result
+
+
+class ProfileRequest(BaseModel):
+    name: str
+
+
+@app.post("/profiles")
+async def api_save_profile(body: ProfileRequest):
+    from tools.remaining import save_profile
+
+    return save_profile(body.name)
+
+
+@app.post("/profiles/switch")
+async def api_switch_profile(body: ProfileRequest):
+    from tools.remaining import switch_profile
+
+    result = switch_profile(body.name)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown profile")
+    return result
+
+
+class HunkRequest(BaseModel):
+    path: str
+    hunk_id: str = ""
+    diff: str = ""
+
+
+@app.post("/workspace/hunks")
+async def api_stage_hunks(body: HunkRequest):
+    from tools.remaining import stage_hunks
+
+    return {"hunks": stage_hunks(body.path, body.diff)}
+
+
+@app.post("/workspace/hunks/approve")
+async def api_approve_hunk(body: HunkRequest):
+    from tools.remaining import approve_hunk
+
+    return approve_hunk(body.path, body.hunk_id)
+
+
+class McpApproveRequest(BaseModel):
+    server: str
+    tool: str
+
+
+@app.post("/mcp/approve")
+async def api_approve_mcp(body: McpApproveRequest):
+    from tools.remaining import approve_mcp_tool
+
+    return approve_mcp_tool(body.server, body.tool)
+
+
+class HandoffApplyRequest(BaseModel):
+    files: dict[str, str]
+
+
+@app.post("/handoff/apply")
+async def api_apply_handoff(body: HandoffApplyRequest):
+    from config import get_workspace_root
+    from tools.remaining import apply_handoff
+
+    root = get_workspace_root()
+    if not root:
+        raise HTTPException(status_code=400, detail="No workspace is linked.")
+    return apply_handoff(root, body.files)
+
+
+class GitHandoffRequest(BaseModel):
+    remote: str
+    branch: str = "prometheus/handoff"
+
+
+@app.post("/handoff/push")
+async def api_push_handoff(body: GitHandoffRequest):
+    from config import get_workspace_root
+    from tools.remaining import push_handoff_branch
+
+    root = get_workspace_root()
+    if not root:
+        raise HTTPException(status_code=400, detail="No workspace is linked.")
+    result = push_handoff_branch(root, body.remote, body.branch)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "push failed")
+    return result
+
+
+@app.post("/handoff/pull")
+async def api_pull_handoff(body: GitHandoffRequest):
+    from config import get_workspace_root
+    from tools.remaining import pull_handoff_branch
+
+    root = get_workspace_root()
+    if not root:
+        raise HTTPException(status_code=400, detail="No workspace is linked.")
+    result = pull_handoff_branch(root, body.remote, body.branch)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "pull failed")
+    return result
+
+
+class ReviewRequest(BaseModel):
+    host: str
+    repo: str
+    change: str
+    body: str
+
+
+@app.post("/review")
+async def api_post_review(body: ReviewRequest):
+    from tools.product_wave2 import post_review
+
+    return post_review(body.host, body.repo, body.change, body.body)
+
+
+class ShellSessionRequest(BaseModel):
+    command: str = ""
+
+
+@app.post("/shell/session")
+async def api_start_shell_session():
+    from tools.shell_runner import start_shell_session
+
+    result = start_shell_session()
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "shell session failed")
+    return result
+
+
+@app.post("/shell/session/{session_id}")
+async def api_write_shell_session(session_id: str, body: ShellSessionRequest):
+    from tools.shell_runner import write_shell_session
+
+    result = write_shell_session(session_id, body.command)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "shell write failed")
+    return result
+
+
 class ReactionRequest(BaseModel):
     chat_id: str = ""
     vote: str
@@ -2430,6 +2621,13 @@ async def api_add_fact(body: FactRequest):
     return {"ok": bool(item), "fact": item}
 
 
+@app.post("/memory/facts/revert")
+async def api_revert_facts():
+    from memory.facts import revert_last_facts
+
+    return revert_last_facts()
+
+
 @app.delete("/memory/facts/{fact_id}")
 async def api_delete_fact(fact_id: str):
     from memory.facts import delete_fact
@@ -2829,14 +3027,17 @@ async def api_tools_web_search(body: WebSearchRequest):
 @app.post("/tools/python-sandbox")
 async def api_tools_python_sandbox(body: PythonSandboxRequest):
     """
-    Execute Python in a sandboxed child process (timeout, restricted imports/builtins).
+    Execute code in the coding sandbox.
+    Python uses the restricted worker. JavaScript uses Node's permission model.
     For agents/models: prefer this over exec on the server process.
     """
     from observability.rate_limit import allow as rate_allow
 
     if not rate_allow("tools.sandbox", limit=8, window_sec=15.0):
         raise HTTPException(status_code=429, detail="Sandbox is rate-limited. Try again shortly.")
-    result = await asyncio.to_thread(run_sandboxed_python, body.code, body.timeout_sec)
+    result = await asyncio.to_thread(
+        run_sandboxed_code, body.language, body.code, body.timeout_sec
+    )
     if isinstance(result, dict):
         return redact_sandbox_result_dict(result)
     return result

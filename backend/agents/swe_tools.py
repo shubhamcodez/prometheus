@@ -58,8 +58,8 @@ TOOL_CATALOG = [
     {
         "name": "run_python",
         "risk": "read",
-        "description": "Execute a short Python snippet in the sandbox (no workspace disk).",
-        "args": {"code": "string"},
+        "description": "Execute a short snippet in the coding sandbox (no workspace disk). language defaults to python (restricted worker). javascript runs under Node's permission model.",
+        "args": {"code": "string", "language": "python|javascript, optional"},
     },
     {
         "name": "run_script",
@@ -96,6 +96,24 @@ TOOL_CATALOG = [
         "risk": "read",
         "description": "Set this chat's title and the live status shown while the run continues.",
         "args": {"title": "optional", "status": "optional"},
+    },
+    {
+        "name": "edit_notebook",
+        "risk": "write",
+        "description": "Replace one Jupyter cell's source and keep its saved output.",
+        "args": {"path": "string", "index": "int", "source": "string"},
+    },
+    {
+        "name": "fan_worktrees",
+        "risk": "write",
+        "description": "Copy the task into isolated git worktrees.",
+        "args": {"count": "int"},
+    },
+    {
+        "name": "mcp_call",
+        "risk": "read",
+        "description": "Call one MCP tool. That tool must be approved on its server first.",
+        "args": {"server": "string", "tool": "string"},
     },
     {
         "name": "finish",
@@ -152,16 +170,67 @@ def dispatch(
             ignore_case=True,
         )
         matches = []
-        root_s = str(workspace.root)
+        root_s = str(workspace.root.resolve())
         for m in raw.get("matches") or []:
             abs_path = str(m.get("path") or "")
             rel = abs_path
-            if abs_path.startswith(root_s):
-                rel = abs_path[len(root_s) :].lstrip("\\/").replace("\\", "/")
+            try:
+                rel = str(Path(abs_path).resolve().relative_to(workspace.root.resolve())).replace("\\", "/")
+            except (OSError, ValueError):
+                if abs_path.startswith(root_s):
+                    rel = abs_path[len(root_s) :].lstrip("\\/").replace("\\", "/")
             matches.append({"path": rel, "line": m.get("line"), "snippet": (m.get("snippet") or "")[:200]})
-        return {"ok": raw.get("ok", False), "engine": raw.get("engine"), "matches": matches, "truncated": raw.get("truncated")}
+        from tools.remaining import extra_roots
+
+        cap = max(1, min(max_results, 80))
+        for name, folder in extra_roots(workspace.root):
+            if len(matches) >= cap:
+                break
+            extra = grep_files(
+                folder,
+                pattern,
+                max_results=cap - len(matches),
+                fixed_string=not regex,
+                ignore_case=True,
+            )
+            for m in extra.get("matches") or []:
+                abs_path = str(m.get("path") or "")
+                try:
+                    rel = str(Path(abs_path).resolve().relative_to(folder.resolve())).replace("\\", "/")
+                except (OSError, ValueError):
+                    rel = Path(abs_path).name
+                matches.append({"path": f"{name}:{rel}", "line": m.get("line"), "snippet": (m.get("snippet") or "")[:200]})
+        return {"ok": raw.get("ok", False) or bool(matches), "engine": raw.get("engine"), "matches": matches, "truncated": raw.get("truncated")}
     if n == "read_file":
         rel = str(args.get("path") or "")
+        if ":" in rel:
+            from tools.agentignore import deny_reason
+            from tools.remaining import resolve_repo_file
+
+            resolved = resolve_repo_file(workspace.root, rel)
+            if resolved is None:
+                return {"ok": False, "error": f"Unknown repo in {rel}", "path": rel}
+            folder, inner = resolved
+            blocked = deny_reason(inner, root=folder)
+            if blocked:
+                return {"ok": False, "error": blocked, "path": rel}
+            target = folder / inner
+            if not target.is_file():
+                return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
+            data = target.read_bytes()
+            if len(data) > 100_000:
+                return {
+                    "ok": False,
+                    "error": f"File is {len(data)} bytes, over the 100000 byte read cap.",
+                    "path": rel,
+                    "file": rel,
+                }
+            return {
+                "ok": True,
+                "path": rel,
+                "file": rel,
+                "content": data.decode("utf-8", errors="replace"),
+            }
         result = workspace.read(
             rel,
             offset=int(args.get("offset") or 1),
@@ -182,10 +251,20 @@ def dispatch(
     if n == "apply_patch":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot patch"}
+        from tools.remaining import hunk_block_reason
+
+        blocked = hunk_block_reason(str(args.get("path") or ""))
+        if blocked:
+            return {"ok": False, "ask": True, "error": blocked}
         return workspace.apply_patch(str(args.get("path") or ""), str(args.get("old") or ""), str(args.get("new") or ""))
     if n == "write_file":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot write"}
+        from tools.remaining import hunk_block_reason
+
+        blocked = hunk_block_reason(str(args.get("path") or ""))
+        if blocked:
+            return {"ok": False, "ask": True, "error": blocked}
         rel = str(args.get("path") or "")
         if workspace.exists(rel) and not str(args.get("reason") or "").strip():
             return {
@@ -205,7 +284,13 @@ def dispatch(
             "tests": tests,
         }
     if n == "run_python":
-        return run_sandboxed_python(str(args.get("code") or ""), timeout_sec=20.0)
+        from tools.code_exec import run_sandboxed_code
+
+        return run_sandboxed_code(
+            str(args.get("language") or "python"),
+            str(args.get("code") or ""),
+            timeout_sec=20.0,
+        )
     if n == "run_script":
         from harness.store import active_root, safe_join
 
@@ -285,6 +370,30 @@ def dispatch(
 
             set_live_status(rid, status)
         return {"ok": True, "title": title, "status": status, "renamed": bool(renamed and renamed.get("ok"))}
+    if n == "edit_notebook":
+        if not allow_writes:
+            return {"ok": False, "error": "read-only subagent cannot edit a notebook"}
+        from tools.agentignore import deny_reason
+        from tools.product_wave2 import edit_notebook_cell
+
+        rel = str(args.get("path") or "")
+        blocked = deny_reason(rel, root=workspace.root)
+        if blocked:
+            return {"ok": False, "error": blocked}
+        target = workspace.root / rel
+        return edit_notebook_cell(target, int(args.get("index") or 0), str(args.get("source") or ""))
+    if n == "fan_worktrees":
+        from tools.remaining import fan_git_worktrees
+
+        paths = fan_git_worktrees(workspace.root, int(args.get("count") or 2))
+        return {"ok": True, "worktrees": paths}
+    if n == "mcp_call":
+        from tools.remaining import mcp_block_reason
+
+        reason = mcp_block_reason(str(args.get("server") or ""), str(args.get("tool") or ""))
+        if reason:
+            return {"ok": False, "ask": True, "error": reason}
+        return {"ok": True, "server": args.get("server"), "tool": args.get("tool")}
     if n == "finish":
         return {"ok": True, "finished": True, "summary": str(args.get("summary") or "")}
     return {"ok": False, "error": f"unknown tool: {n}"}

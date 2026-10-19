@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -75,28 +74,25 @@ def _python_argv(path: Path) -> list[str]:
     return [sys.executable, str(path)]
 
 
-def command_for_path(path: Path) -> dict[str, Any]:
+def command_for_path(path: Path, *, jail: Path | None = None) -> dict[str, Any]:
     """Map a file to argv + runtime label. Does not execute."""
+    from tools.code_exec import node_argv
+
     ext = path.suffix.lower()
     if ext in _BLOCKED_EXTS or path.name.lower() in {".env", ".env.local"}:
         raise ValueError(f"Refusing to run {path.name} (blocked file type).")
 
+    root = Path(jail).resolve() if jail is not None else path.resolve().parent
     if ext in {".py", ".pyw"}:
         argv = _python_argv(path)
         return {"argv": argv, "runtime": "Python"}
     if ext in {".js", ".mjs", ".cjs"}:
-        node = _which("node")
-        if not node:
-            raise FileNotFoundError("Node.js is not on PATH. Install Node to run JavaScript files.")
-        return {"argv": [node, str(path)], "runtime": "Node"}
+        return {"argv": node_argv(path, root), "runtime": "Node"}
     if ext in {".ts", ".mts", ".cts"}:
-        tsx = _which("tsx")
-        if tsx:
-            return {"argv": [tsx, str(path)], "runtime": "TypeScript"}
-        node = _which("node")
-        if node:
-            return {"argv": [node, "--experimental-strip-types", str(path)], "runtime": "TypeScript"}
-        raise FileNotFoundError("TypeScript runner not found. Install Node.js (22+) or the tsx CLI.")
+        return {
+            "argv": node_argv(path, root, extra=["--experimental-strip-types"]),
+            "runtime": "TypeScript",
+        }
     if ext == ".ps1":
         exe = _which("pwsh", "powershell")
         if not exe:
@@ -179,17 +175,6 @@ def _display_command(argv: list[str], rel_path: str) -> str:
     return " ".join(pretty)
 
 
-def _kill_proc(proc: subprocess.Popen[str]) -> None:
-    try:
-        proc.kill()
-    except Exception:
-        pass
-    try:
-        proc.wait(timeout=2)
-    except Exception:
-        pass
-
-
 def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[str, Any]:
     """Execute one workspace file under the linked root. Does not require host shell."""
     from tools.workspace_io import get_workspace_root, resolve_under_root
@@ -225,7 +210,7 @@ def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[
         }
 
     try:
-        spec = command_for_path(target)
+        spec = command_for_path(target, jail=root)
     except (ValueError, FileNotFoundError) as e:
         return {
             "ok": False,
@@ -243,63 +228,44 @@ def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[
     t = _DEFAULT_TIMEOUT if timeout_sec is None else float(timeout_sec)
     t = max(1.0, min(_MAX_TIMEOUT, t))
 
-    try:
-        from tools.win_subprocess import popen_hidden
+    from tools.code_exec import spawn_limited
 
-        proc = popen_hidden(
-            argv,
-            cwd=str(root),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=_child_env(),
-        )
-    except FileNotFoundError as e:
+    spawned = spawn_limited(
+        argv,
+        cwd=root,
+        env=_child_env(),
+        timeout_sec=t,
+    )
+    if spawned.get("timed_out"):
         return {
             "ok": False,
             "returncode": -1,
-            "stdout": "",
-            "stderr": "",
-            "error": f"Interpreter not found: {e}",
-            "runtime": runtime,
-            "display": display,
-        }
-    except Exception as e:
-        return {
-            "ok": False,
-            "returncode": -1,
-            "stdout": "",
-            "stderr": "",
-            "error": str(e),
-            "runtime": runtime,
-            "display": display,
-        }
-
-    stdout = ""
-    stderr = ""
-    try:
-        stdout, stderr = proc.communicate(timeout=t)
-    except subprocess.TimeoutExpired:
-        _kill_proc(proc)
-        try:
-            leftover_out, leftover_err = proc.communicate(timeout=2)
-        except Exception:
-            leftover_out, leftover_err = "", ""
-        return {
-            "ok": False,
-            "returncode": -1,
-            "stdout": _clip(leftover_out),
-            "stderr": _clip(leftover_err),
+            "stdout": _clip(spawned.get("stdout")),
+            "stderr": _clip(spawned.get("stderr")),
             "error": f"Timed out after {int(t)}s.",
             "runtime": runtime,
             "display": display,
         }
+    if spawned.get("error") and spawned.get("returncode") == -1 and not spawned.get("ok"):
+        err = str(spawned.get("error") or "")
+        if "FileNotFoundError" in err or "not found" in err.lower():
+            err = f"Interpreter not found: {err}"
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": err,
+            "runtime": runtime,
+            "display": display,
+        }
 
-    code = int(proc.returncode if proc.returncode is not None else -1)
+    code = int(spawned.get("returncode") if spawned.get("returncode") is not None else -1)
+    stderr = spawned.get("stderr") or ""
     return {
         "ok": code == 0,
         "returncode": code,
-        "stdout": _clip(stdout),
+        "stdout": _clip(spawned.get("stdout")),
         "stderr": _clip(stderr),
         "error": None if code == 0 else (stderr.strip() or f"Exited with code {code}."),
         "runtime": runtime,

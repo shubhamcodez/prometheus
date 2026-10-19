@@ -108,6 +108,14 @@ def park_prompt(chat_id: str, prompt: str, *, delay_sec: int = 3600) -> dict[str
     return {"ok": True, **rec}
 
 
+def queue_remote_message(message: str, chat_id: str = "") -> dict[str, Any]:
+    """Park a phone message so the desktop scheduler resumes that chat."""
+    text = (message or "").strip()
+    if not text:
+        return {"ok": False, "error": "empty message"}
+    return park_prompt((chat_id or "").strip(), text, delay_sec=1)
+
+
 def take_due_parked(now: float | None = None) -> list[dict[str, Any]]:
     moment = time.time() if now is None else now
     due: list[dict[str, Any]] = []
@@ -188,3 +196,15 @@ def list_issue_queue() -> list[dict[str, Any]]:
     except (OSError, json.JSONDecodeError):
         return []
     return data if isinstance(data, list) else []
+
+
+def start_next_issue(chat_id: str = "") -> dict[str, Any]:
+    """Mark the next queued issue started and park it for the scheduler."""
+    items = list_issue_queue()
+    chosen = next((item for item in items if item.get("status") == "queued"), None)
+    if not chosen:
+        return {"ok": False, "error": "nothing queued"}
+    chosen["status"] = "started"
+    _queue_path().write_text(json.dumps(items, indent=2), encoding="utf-8")
+    parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1)
+    return {"ok": True, "item": chosen, "parked": parked.get("id")}

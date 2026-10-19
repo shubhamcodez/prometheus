@@ -50,9 +50,9 @@ def lsp_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[str]]
     except Exception as e:
         result = {"ok": True, "engine": "off", "error": str(e), "diagnostics": [], "checked": 0}
     try:
-        from tools.lsp_detect import detect_servers
+        from tools.lsp_detect import install_missing
 
-        result["servers"] = detect_servers(workspace.root)
+        result["servers"] = install_missing(workspace.root)
     except Exception:
         result["servers"] = []
     return result

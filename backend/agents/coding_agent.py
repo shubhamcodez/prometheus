@@ -1,4 +1,4 @@
-"""Coding agent: LLM writes Python for the goal, runs it in the sandbox, returns output (no GUI)."""
+"""Coding agent: LLM writes code for the goal, runs it in the sandbox, returns output (no GUI)."""
 from __future__ import annotations
 
 import json
@@ -6,31 +6,36 @@ import re
 from typing import Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
-from tools.python_sandbox import extract_python_fences, run_sandboxed_python
+from tools.python_sandbox import extract_python_fences
 from tools.sandbox_markdown import redact_sandbox_result_dict, redact_image_stdout, stdout_to_markdown_body
 
 _MAX_PROJECT_CONTEXT_CHARS = 20_000
 _MIN_CTX_FOR_WORKSPACE_PROPOSE = 80
 
-_CODING_GEN_SYSTEM = """You are Prometheus's coding agent. The user gave a task that should be solved with Python code running in a secure sandbox—not by clicking the desktop.
+_CODING_GEN_SYSTEM = """You are Prometheus's coding agent. The user gave a task that should be solved by code running in the coding sandbox—not by clicking the desktop.
 
-**Role vs finance agent:** The finance agent fetches market **data** and short factual/market commentary. **You** run **code**: statistics, transforms, simulations, and **plots**. If they want charts, regressions, correlations, backtests, or custom analysis on prices/returns, do it here with numpy/pandas/matplotlib/yfinance as needed.
+**Role vs finance agent:** The finance agent fetches market **data** and short factual/market commentary. **You** run **code**: statistics, transforms, simulations, and **plots**. If they want charts, regressions, correlations, backtests, or custom analysis on prices/returns, do it here with numpy/pandas/matplotlib/yfinance as needed. Those tasks stay on **Python**.
 
 If a **project repository snapshot** is included, use it to answer questions about that codebase or to mirror its patterns in your script. You still cannot open files on disk—only use what appears in the snapshot.
 
-Output ONLY a JSON object, no markdown fences, with exactly one key:
-  "code": "<python source>"
+Output ONLY a JSON object, no markdown fences:
+  {"language": "python" | "javascript", "code": "<source>"}
+
+`language` may be omitted; it defaults to python.
 
 Rules for the code:
-- Allowed imports (stdlib + sandbox): math, json, itertools, functools, collections, statistics, datetime, decimal, fractions, string, random, re, operator, copy, io, base64, csv, hashlib, typing, warnings, plus **numpy**, **pandas**, **matplotlib**, **yfinance** and their usual dependencies (already whitelisted).
+- **python** (default): restricted worker. Use this for plots, numeric analysis, pandas, and yfinance.
+- **javascript**: Node, with filesystem access limited to a scratch directory, no network, and no child processes. Print with console.log. Do not use javascript for charts or market data.
+- Any other language is rejected by the runner.
+- **Python imports** (stdlib + sandbox): math, json, itertools, functools, collections, statistics, datetime, decimal, fractions, string, random, re, operator, copy, io, base64, csv, hashlib, typing, warnings, plus **numpy**, **pandas**, **matplotlib**, **yfinance** and their usual dependencies (already whitelisted).
 - **Matplotlib:** call `import matplotlib; matplotlib.use("Agg")` before `pyplot`. To show a chart in the chat UI, save PNG to bytes and print **exactly one line**: `PROMETHEUS_IMAGE_PNG:` + base64 (no newlines inside), e.g. `print("PROMETHEUS_IMAGE_PNG:" + base64.b64encode(buf.getvalue()).decode())`. You may print other text before/after on separate lines; those appear as monospace. Raw single-line PNG base64 (starts with `iVBOR`) is also detected.
 - **HTML/SVG/Mermaid preview:** print `PROMETHEUS_PREVIEW_HTML:<markup>`, `PROMETHEUS_PREVIEW_SVG:<markup>`, or `PROMETHEUS_PREVIEW_MERMAID:graph TD; A --> B` on one line (or a ```html / ```svg / ```mermaid fence). The UI shows a sandboxed live preview.
 - **yfinance:** OK for pulling `Ticker(...).history(...)` or `fast_info` inside your analysis script when the task needs live series.
-- No `open()`, no `os`/`sys`/`subprocess`, no `input()`. Print answers with `print()`.
+- Python: no `open()`, no `os`/`sys`/`subprocess`, no `input()`. Print with `print()`. JavaScript: print with `console.log`.
 - Keep code focused; prefer small readable steps.
 
 Example for "factorial of 10":
-{"code": "import math\\nprint(math.factorial(10))"}
+{"language": "python", "code": "import math\\nprint(math.factorial(10))"}
 """
 
 
@@ -41,8 +46,8 @@ def _coding_system() -> str:
 
 _CODING_LINKED_PROJECT_NOTE = """
 **Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).
-Your Python **cannot** modify those files on disk. When they ask you to fix, implement, or refactor **project** code,
-still output runnable JSON `{"code": "..."}` here for any analysis or helpers; a dedicated step will emit full updated
+Sandbox code **cannot** modify those files on disk. When they ask you to fix, implement, or refactor **project** code,
+still output runnable JSON `{"language":"python","code":"..."}` here for any analysis or helpers; a dedicated step will emit full updated
 files for their UI diff/apply flow—do not try to put file contents inside JSON.
 """
 
@@ -232,7 +237,7 @@ def _workspace_proposals_append(
     return _propose_workspace_file_fences(goal, ctx_full, reply_so_far, api_key, provider)
 
 
-def _parse_code_from_llm(raw: str) -> Optional[str]:
+def _parse_code_from_llm(raw: str) -> Optional[tuple[str, str]]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s*```\s*$", "", text)
@@ -240,12 +245,15 @@ def _parse_code_from_llm(raw: str) -> Optional[str]:
         obj = json.loads(text)
         c = obj.get("code")
         if isinstance(c, str) and c.strip():
-            return c.strip()
+            lang = obj.get("language") or "python"
+            if not isinstance(lang, str) or not lang.strip():
+                lang = "python"
+            return lang.strip().lower(), c.strip()
     except json.JSONDecodeError:
         pass
     blocks = extract_python_fences(raw or "")
     if blocks:
-        return "\n\n".join(blocks).strip()
+        return "python", "\n\n".join(blocks).strip()
     return None
 
 
@@ -400,8 +408,8 @@ def run_coding_agent(
     plan = (
         "Plan:\n"
         "  1. Interpret the task as computation, data analysis, or visualization (sandbox).\n"
-        "  2. Generate Python (stdlib + numpy/pandas/matplotlib/yfinance as needed).\n"
-        "  3. Execute in the isolated sandbox and return stdout.\n"
+        "  2. Generate Python for plots and numeric work, or JavaScript when the task is JavaScript.\n"
+        "  3. Execute in the coding sandbox and return stdout.\n"
         "  4. If a project snapshot is linked, a follow-up step proposes full-file updates for the diff UI.\n"
     )
     if on_step:
@@ -413,7 +421,7 @@ def run_coding_agent(
             f"Project repository snapshot (read-only; your code cannot open these paths):\n{ctx_full}\n\n"
             f"{_CODING_LINKED_PROJECT_NOTE.strip()}\n\n"
         )
-    user_msg += 'Output ONLY JSON: {"code": "..."}'
+    user_msg += 'Output ONLY JSON: {"language":"python","code":"..."}'
 
     def call_llm(follow_ups: Optional[list[dict]] = None) -> str:
         messages: list[dict] = [
@@ -433,11 +441,11 @@ def run_coding_agent(
         return (resp.choices[0].message.content or "").strip()
 
     raw = call_llm()
-    code = _parse_code_from_llm(raw)
-    if not code:
+    parsed = _parse_code_from_llm(raw)
+    if not parsed:
         reply = (
             f"Coding task (goal: {goal}).\n\n"
-            "I could not extract valid Python from the model output. Raw response (truncated):\n"
+            "I could not extract valid sandbox code from the model output. Raw response (truncated):\n"
             f"{raw[:1500]}"
         )
         tool_used = {"name": "python_sandbox", "input": goal[:500], "result": raw[:2000]}
@@ -454,10 +462,11 @@ def run_coding_agent(
             on_step(err_step, "Parse failed", "error", raw[:200], None, True, screenshot_base64=None)
         return reply, tool_used
 
+    language, code = parsed
     if on_step:
         on_step(
             1,
-            "Generated Python; executing in sandbox.",
+            f"Generated {language}; executing in sandbox.",
             "sandbox",
             code[:500] + ("…" if len(code) > 500 else ""),
             None,
@@ -475,13 +484,16 @@ def run_coding_agent(
         except Exception:
             pass
 
-    result = run_sandboxed_python(code, timeout_sec=45.0, run_id=run_id)
+    from tools.code_exec import run_sandboxed_code
+
+    result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id)
     if not result.get("ok"):
         fix_msg = (
             "Your previous code failed in the sandbox. Fix it.\n\n"
+            f"Language was: {language}\n"
             f"Code was:\n```\n{code[:3000]}\n```\n\n"
             f"Sandbox result:\n{json.dumps(redact_sandbox_result_dict(result), indent=2)[:4000]}\n\n"
-            'Output ONLY JSON with key "code".'
+            'Output ONLY JSON: {"language":"python"|"javascript","code":"..."}.'
         )
         raw2 = call_llm(
             [
@@ -489,10 +501,10 @@ def run_coding_agent(
                 {"role": "user", "content": fix_msg},
             ]
         )
-        code2 = _parse_code_from_llm(raw2)
-        if code2:
-            code = code2
-            result = run_sandboxed_python(code, timeout_sec=45.0, run_id=run_id)
+        parsed2 = _parse_code_from_llm(raw2)
+        if parsed2:
+            language, code = parsed2
+            result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id)
 
     tool_used = {
         "name": "python_sandbox",
@@ -506,11 +518,11 @@ def run_coding_agent(
         body = "**Sandbox output:**\n\n" + stdout_to_markdown_body(stdout)
         if stderr:
             body += f"\n\n**stderr:**\n```\n{stderr}\n```"
-        reply = (
-            f"Coding task (goal: {goal}).\n\n"
-            f"{body}\n\n"
-            "_Executed in the restricted Python sandbox (no desktop automation)._"
-        )
+        if language == "python":
+            note = "_Executed in the restricted Python sandbox (no desktop automation)._"
+        else:
+            note = "_Executed with Node in the coding sandbox (directory jail, no network, no child processes)._"
+        reply = f"Coding task (goal: {goal}).\n\n{body}\n\n{note}"
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(

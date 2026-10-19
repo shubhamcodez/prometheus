@@ -22,10 +22,22 @@ _FACT_HINTS = re.compile(
     r"please (?:always|never)"
     r")\b"
 )
+_SLOT = re.compile(r"(?i)\bmy (name|timezone|editor|stack|goal|project)\b")
 _DEBOUNCE_SEC = 25.0
 _LAST_INGEST: dict[str, float] = {}
 _INGEST_LOCK = threading.Lock()
 _TASKS: set = set()
+
+
+def fact_key_for(text: str) -> str:
+    """Single-valued attributes share one key so a later statement replaces the earlier one.
+
+    Mem0's update phase is an LLM tool call. This is the same replacement for the
+    slots the heuristic already recognizes, with no model call. Open preferences
+    ("I prefer …") stay separate rows: one key would erase unrelated tastes.
+    """
+    match = _SLOT.search(text or "")
+    return match.group(1).lower() if match else ""
 
 
 def _looks_durable(text: str) -> bool:
@@ -78,7 +90,13 @@ def write_back_turn(
                     embedding = embed_single(openai_api_key, msg[:500]) or None
                 except Exception:
                     embedding = None
-            add_fact(msg[:500], source="writeback", confidence=0.75, embedding=embedding)
+            add_fact(
+                msg[:500],
+                key=fact_key_for(msg),
+                source="writeback",
+                confidence=0.75,
+                embedding=embedding,
+            )
             out["facts_added"] = 1
             try:
                 from observability.metrics import incr

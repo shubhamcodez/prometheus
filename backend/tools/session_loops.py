@@ -74,7 +74,7 @@ def list_loops(chat_id: str = "") -> list[dict[str, Any]]:
     return items
 
 
-def start_loop(chat_id: str, interval_sec: int, prompt: str = "") -> dict[str, Any]:
+def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool = False) -> dict[str, Any]:
     if not chat_id:
         return {"ok": False, "error": "no active chat"}
     now = time.time()
@@ -87,6 +87,7 @@ def start_loop(chat_id: str, interval_sec: int, prompt: str = "") -> dict[str, A
         "next_run_at": now + max(30, min(int(interval_sec), 6 * 3600)),
         "fires": 0,
         "last_error": "",
+        "batch": bool(batch),
     }
     with _LOCK:
         items = [x for x in _load() if not (x.get("chat_id") == chat_id and x.get("prompt") == rec["prompt"])]
@@ -114,6 +115,16 @@ def _fire(item: dict[str, Any]) -> None:
 
     prompt = item.get("prompt") or _DEFAULT_PROMPT
     chat_id = item.get("chat_id") or ""
+    if item.get("batch"):
+        from tools.product_wave2 import submit_batch
+
+        routed = submit_batch(prompt)
+        try:
+            where = routed.get("routed") or "outbox"
+            append_chat_log("assistant", f"**Loop** queued for the batch API ({where}).", chat_id)
+        except Exception:
+            pass
+        return
     label = f"/loop {item.get('interval_sec')}s"
     user_line = f"{label} {prompt}"
     try:
@@ -203,6 +214,20 @@ def run_due_loops_sync() -> int:
                 }
             )
             n += 1
+    except Exception:
+        pass
+    try:
+        from config import get_workspace_root
+        from tools.remaining import wake_ai_comments, watch_workspace
+
+        root = get_workspace_root()
+        if root:
+            events = watch_workspace(root)
+            for event in events:
+                from tools.product_asks import park_prompt
+
+                park_prompt("", f"Workspace changed: {event.get('stamp')}", delay_sec=1)
+            wake_ai_comments(root)
     except Exception:
         pass
     with _LOCK:

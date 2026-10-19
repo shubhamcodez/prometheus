@@ -62,16 +62,18 @@ def revert_last_facts() -> dict[str, Any]:
     if not lines:
         return {"ok": False, "error": "no memory revision"}
     snap = json.loads(lines[-1]).get("before") or []
+    current = list_facts(limit=200)
+    diff = fact_diff(snap, current)
     path.write_text("\n".join(lines[:-1]) + ("\n" if len(lines) > 1 else ""), encoding="utf-8")
-    current = {str(item.get("id")): item for item in list_facts(limit=200)}
+    current_by_id = {str(item.get("id")): item for item in current}
     wanted = {str(item.get("id")): item for item in snap if item.get("id")}
-    for fid in list(current):
+    for fid in list(current_by_id):
         if fid not in wanted:
-            delete_fact(fid)
+            _store().delete(fid)
     for fid, item in wanted.items():
-        if fid not in current:
-            add_fact(str(item.get("text") or ""), key=str(item.get("key") or ""), source="revert")
-    return {"ok": True, "restored": len(wanted)}
+        if fid not in current_by_id:
+            _store().add_fact(str(item.get("text") or ""), key=str(item.get("key") or ""), source="revert")
+    return {"ok": True, "restored": len(wanted), "diff": diff}
 
 
 def add_fact(

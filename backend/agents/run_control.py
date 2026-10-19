@@ -104,9 +104,11 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         "chat_id": rec.get("chat_id"),
         "task_id": rec.get("task_id"),
         "status": rec.get("status"),
+        "live_status": rec.get("live_status") or "",
         "tokens_in": rec.get("tokens_in") or 0,
         "tokens_out": rec.get("tokens_out") or 0,
         "tokens_used": used,
+        "usd": round((int(rec.get("tokens_in") or 0) * 0.5 + int(rec.get("tokens_out") or 0) * 1.5) / 1_000_000, 6),
         "max_tokens": limits["max_tokens_per_run"],
         "warn_tokens": limits["warn_tokens"],
         "started_at": rec.get("started_at"),
@@ -178,8 +180,25 @@ def stop_reason(run_id: Optional[str]) -> Optional[str]:
         return "Stopped by user."
     ok, _info = spend_ok(run_id)
     if not ok:
+        _park_budget_once(run_id)
         return "Stopped: token budget exceeded."
     return None
+
+
+def _park_budget_once(run_id: str) -> None:
+    chat_id = ""
+    with _LOCK:
+        rec = _RUNS.get(run_id)
+        if not rec or rec.get("budget_parked"):
+            return
+        rec["budget_parked"] = True
+        chat_id = str(rec.get("chat_id") or "")
+    try:
+        from tools.product_asks import park_prompt
+
+        park_prompt(chat_id, "Resume the task that hit the token budget.", delay_sec=3600)
+    except Exception:
+        pass
 
 
 def cancel_run(run_id: str, reason: str = "user_stop") -> Optional[dict[str, Any]]:

@@ -138,6 +138,7 @@ async def _supervisor_node(state: RouterState) -> RouterState:
                 coding_project_context=(state.get("coding_project_context") or ""),
                 recent_turns=recent_turns,
                 thread=thread,
+                run_id=state.get("run_id") or (state.get("agent_state") or {}).get("run_id"),
             )
     tools = state.get("custom_agent_tools")
     resume_id = (state.get("resume_task_id") or "").strip()

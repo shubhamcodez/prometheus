@@ -1281,6 +1281,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             coding_project_context=coding_ctx,
             recent_turns=recent_turns,
             thread=thread,
+            run_id=stream_run_id,
         )
         from agents.router import apply_supervisor_gates
 

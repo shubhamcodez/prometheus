@@ -28,6 +28,7 @@ Rules for the code:
 - **javascript**: Node, with filesystem access limited to a scratch directory, no network, and no child processes. Print with console.log. Do not use javascript for charts or market data.
 - Any other language is rejected by the runner.
 - **Python imports** (stdlib + sandbox): math, json, itertools, functools, collections, statistics, datetime, decimal, fractions, string, random, re, operator, copy, io, base64, csv, hashlib, typing, warnings, plus **numpy**, **pandas**, **matplotlib**, **yfinance** and their usual dependencies (already whitelisted).
+- **Office files:** `docx`, `pptx`, and `openpyxl` are allowlisted. Save `name.docx`, `name.pptx`, or `name.xlsx` in the working directory. Do not import `os`, `subprocess`, `socket`, or `fitz`. If `office_checks` says `ok` is false, fix the file. `render: skipped` means soffice did not render it.
 - **Matplotlib:** call `import matplotlib; matplotlib.use("Agg")` before `pyplot`. To show a chart in the chat UI, save PNG to bytes and print **exactly one line**: `PROMETHEUS_IMAGE_PNG:` + base64 (no newlines inside), e.g. `print("PROMETHEUS_IMAGE_PNG:" + base64.b64encode(buf.getvalue()).decode())`. You may print other text before/after on separate lines; those appear as monospace. Raw single-line PNG base64 (starts with `iVBOR`) is also detected.
 - **HTML/SVG/Mermaid preview:** print `PROMETHEUS_PREVIEW_HTML:<markup>`, `PROMETHEUS_PREVIEW_SVG:<markup>`, or `PROMETHEUS_PREVIEW_MERMAID:graph TD; A --> B` on one line (or a ```html / ```svg / ```mermaid fence). The UI shows a sandboxed live preview.
 - **yfinance:** OK for pulling `Ticker(...).history(...)` or `fast_info` inside your analysis script when the task needs live series.
@@ -156,6 +157,7 @@ def _propose_workspace_file_fences(
     agent_reply: str,
     api_key: str,
     provider: str,
+    run_id: Optional[str] = None,
 ) -> str:
     """
     LLM pass: emit ```prometheus-file:...``` blocks with full file bodies. Caller strips fences for chat and sends file_edits to UI.
@@ -206,6 +208,14 @@ def _propose_workspace_file_fences(
         raw = (resp.choices[0].message.content or "").strip()
     except Exception:
         return ""
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            if charge_model_call(run_id, user[:4000], raw or ""):
+                return ""
+        except Exception:
+            pass
     if not raw or raw.upper() == "NO_EDITS" or raw.split("\n", 1)[0].strip().upper() == "NO_EDITS":
         return ""
     return "\n\n" + raw
@@ -220,6 +230,7 @@ def _workspace_proposals_append(
     on_step: Optional[Callable] = None,
     *,
     notify_step_index: int = 2,
+    run_id: Optional[str] = None,
 ) -> str:
     """Notify UI, run workspace proposal LLM, return markdown to append (may be empty)."""
     if len(ctx_full) < _MIN_CTX_FOR_WORKSPACE_PROPOSE:
@@ -234,7 +245,7 @@ def _workspace_proposals_append(
             False,
             screenshot_base64=None,
         )
-    return _propose_workspace_file_fences(goal, ctx_full, reply_so_far, api_key, provider)
+    return _propose_workspace_file_fences(goal, ctx_full, reply_so_far, api_key, provider, run_id=run_id)
 
 
 def _parse_code_from_llm(raw: str) -> Optional[tuple[str, str]]:
@@ -378,7 +389,7 @@ def run_coding_agent(
             "**Review file changes** to preview diffs and **apply** them to your folder.\n\n"
         )
         extra = _workspace_proposals_append(
-            goal, ctx_full, intro, api_key, provider, on_step, notify_step_index=1
+            goal, ctx_full, intro, api_key, provider, on_step, notify_step_index=1, run_id=run_id
         )
         reply = intro + (
             extra
@@ -422,10 +433,19 @@ def run_coding_agent(
             f"{_CODING_LINKED_PROJECT_NOTE.strip()}\n\n"
         )
     user_msg += 'Output ONLY JSON: {"language":"python","code":"..."}'
+    system_prompt = _coding_system()
+    try:
+        from tools.skills import skills_for_prompt
+
+        skill_block = skills_for_prompt(goal, root or None)
+        if skill_block:
+            system_prompt += "\n\n" + skill_block[:3500]
+    except Exception:
+        pass
 
     def call_llm(follow_ups: Optional[list[dict]] = None) -> str:
         messages: list[dict] = [
-            {"role": "system", "content": _coding_system()},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_msg},
         ]
         if follow_ups:
@@ -461,7 +481,7 @@ def run_coding_agent(
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(
-                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=1
+                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=1, run_id=run_id
             )
         if extra:
             reply = reply + extra
@@ -493,9 +513,14 @@ def run_coding_agent(
         except Exception:
             pass
 
+    import shutil
+    import tempfile
+    from pathlib import Path
+
     from tools.code_exec import run_sandboxed_code
 
-    result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id)
+    office_dir = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
+    result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id, office_dest=office_dir)
     if not result.get("ok"):
         fix_msg = (
             "Your previous code failed in the sandbox. Fix it.\n\n"
@@ -516,13 +541,17 @@ def run_coding_agent(
 
                 halt = charge_model_call(run_id, fix_msg[:4000], raw2 or "")
                 if halt:
+                    shutil.rmtree(office_dir, ignore_errors=True)
                     return halt, {}
             except Exception:
                 pass
         parsed2 = _parse_code_from_llm(raw2)
         if parsed2:
             language, code = parsed2
-            result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id)
+            for child in office_dir.iterdir():
+                if child.is_file():
+                    child.unlink()
+            result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id, office_dest=office_dir)
 
     tool_used = {
         "name": "python_sandbox",
@@ -544,7 +573,7 @@ def run_coding_agent(
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(
-                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=2
+                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=2, run_id=run_id
             )
         if extra:
             reply = reply + extra
@@ -572,7 +601,7 @@ def run_coding_agent(
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(
-                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=2
+                goal, ctx_full, reply, api_key, provider, on_step, notify_step_index=2, run_id=run_id
             )
         if extra:
             reply = reply + extra
@@ -588,5 +617,24 @@ def run_coding_agent(
                 True,
                 screenshot_base64=None,
             )
+
+    office_note = ""
+    checks = result.get("office_checks") if isinstance(result, dict) else None
+    if checks:
+        kept = {"saved": [], "blocked": False, "reason": ""}
+        if result.get("ok"):
+            from tools.office_check import keep_passing_office_files
+
+            kept = keep_passing_office_files(office_dir, root, checks)
+        office_note = "\n\n**Office check:**\n```\n" + json.dumps(checks, ensure_ascii=False)[:2000] + "\n```"
+        if kept.get("saved"):
+            office_note += "\n\nSaved " + ", ".join(kept["saved"]) + "."
+        elif kept.get("blocked"):
+            office_note += "\n\nThe check finished and the file was not written: " + str(kept.get("reason") or "")
+        elif not result.get("ok"):
+            office_note += "\n\nThe run is not done until this check passes."
+    shutil.rmtree(office_dir, ignore_errors=True)
+    if office_note:
+        reply += office_note
 
     return reply, tool_used

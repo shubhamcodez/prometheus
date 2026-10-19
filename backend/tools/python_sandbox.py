@@ -47,6 +47,7 @@ def run_sandboxed_python(
     timeout_sec: float = DEFAULT_TIMEOUT_SEC,
     *,
     run_id: Optional[str] = None,
+    office_dest: Optional[Path] = None,
 ) -> dict[str, Any]:
     """
     Execute Python in a subprocess with restricted globals (see sandbox_worker.py).
@@ -71,6 +72,7 @@ def run_sandboxed_python(
         return {"ok": False, "error": "sandbox_worker.py missing"}
 
     scratch = tempfile.mkdtemp(prefix="prometheus-sandbox-")
+    office_reports: list[dict[str, Any]] = []
     env = {
         "PATH": os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
@@ -100,39 +102,53 @@ def run_sandboxed_python(
             stdin_text=json.dumps({"code": code}),
             run_id=run_id,
         )
+        from tools.office_check import harvest_office_files
+
+        office_reports = harvest_office_files(scratch, office_dest)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
+    def _with_office(result: dict[str, Any]) -> dict[str, Any]:
+        from tools.office_check import merge_office_checks
+
+        return merge_office_checks(result, office_reports)
+
     if spawned.get("cancelled") or spawned.get("timed_out"):
-        return {"ok": False, "error": spawned.get("error") or "sandbox failed", "stdout": "", "stderr": ""}
+        return _with_office({"ok": False, "error": spawned.get("error") or "sandbox failed", "stdout": "", "stderr": ""})
     raw_out = (spawned.get("stdout") or "").strip()
     if not raw_out:
         if spawned.get("error") and spawned.get("returncode") == -1:
-            return {
-                "ok": False,
-                "error": spawned.get("error"),
-                "stderr": (spawned.get("stderr") or "")[:2000],
-                "returncode": -1,
-            }
+            return _with_office(
+                {
+                    "ok": False,
+                    "error": spawned.get("error"),
+                    "stderr": (spawned.get("stderr") or "")[:2000],
+                    "returncode": -1,
+                }
+            )
         err = (spawned.get("stderr") or "").strip()
-        return {
-            "ok": False,
-            "error": "sandbox produced no output",
-            "stderr": err,
-            "returncode": spawned.get("returncode", -1),
-        }
+        return _with_office(
+            {
+                "ok": False,
+                "error": "sandbox produced no output",
+                "stderr": err,
+                "returncode": spawned.get("returncode", -1),
+            }
+        )
     try:
         result = json.loads(raw_out.splitlines()[-1])
     except json.JSONDecodeError:
-        return {
-            "ok": False,
-            "error": "invalid sandbox JSON output",
-            "raw_stdout": raw_out[:2000],
-            "stderr": (spawned.get("stderr") or "")[:2000],
-        }
+        return _with_office(
+            {
+                "ok": False,
+                "error": "invalid sandbox JSON output",
+                "raw_stdout": raw_out[:2000],
+                "stderr": (spawned.get("stderr") or "")[:2000],
+            }
+        )
     if spawned.get("returncode") not in (0, None) and not result.get("ok"):
         result.setdefault("returncode", spawned.get("returncode"))
-    return result
+    return _with_office(result)
 
 
 def extract_python_fences(text: str) -> list[str]:

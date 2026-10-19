@@ -382,6 +382,7 @@ def run_sandboxed_code(
     *,
     run_id: Optional[str] = None,
     filename: str | None = None,
+    office_dest: str | Path | None = None,
 ) -> dict[str, Any]:
     """
     Execute one snippet.
@@ -413,7 +414,12 @@ def run_sandboxed_code(
     if canonical == "python":
         from tools.python_sandbox import run_sandboxed_python
 
-        return run_sandboxed_python(text, timeout_sec=t, run_id=run_id)
+        return run_sandboxed_python(
+            text,
+            timeout_sec=t,
+            run_id=run_id,
+            office_dest=Path(office_dest) if office_dest else None,
+        )
 
     if not node_executable():
         return {
@@ -425,6 +431,7 @@ def run_sandboxed_code(
 
     name = filename or "main.js"
     scratch = Path(tempfile.mkdtemp(prefix="prometheus-sandbox-"))
+    office_reports: list[dict[str, Any]] = []
     try:
         try:
             script = resolve_inside(scratch, name)
@@ -439,6 +446,9 @@ def run_sandboxed_code(
             timeout_sec=t,
             run_id=run_id,
         )
+        from tools.office_check import harvest_office_files
+
+        office_reports = harvest_office_files(scratch, office_dest)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -456,4 +466,6 @@ def run_sandboxed_code(
     }
     if spawned.get("error") and not spawned.get("ok"):
         result["error"] = spawned.get("error")
-    return result
+    from tools.office_check import merge_office_checks
+
+    return merge_office_checks(result, office_reports)

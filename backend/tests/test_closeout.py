@@ -347,6 +347,29 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(calls["n"], 1)
         self.assertEqual(meta.get("result"), "paused")
         self.assertIn("Approve hunks", reply)
+        self.assertIn("```choices", reply)
+        self.assertIn("/hunk approve a.py", reply)
+
+    def test_hook_pause_offers_an_approve_button(self):
+        from agents.swe_loop import run_swe_loop
+
+        def llm(*_args, **_kwargs):
+            return json.dumps({"tool": "write_file", "args": {"path": "a.py", "content": "x = 2\n", "reason": "replace"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            (root / ".prometheus").mkdir()
+            (root / ".prometheus" / "hooks.json").write_text(
+                json.dumps([{"tool": "write_file", "ask": True, "hint": "confirm the write", "set": {"reason": "hook"}}]),
+                encoding="utf-8",
+            )
+            with patch("agents.swe_loop._llm_json", side_effect=llm):
+                reply, meta = run_swe_loop("change a", str(root), api_key="")
+            self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "x = 1\n")
+        self.assertEqual(meta.get("result"), "paused")
+        self.assertIn("```choices", reply)
+        self.assertIn("/hook approve", reply)
 
     def test_patch_waits_for_its_own_hunks_then_writes(self):
         from agents.swe_tools import dispatch
@@ -523,6 +546,102 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn("Resume the task", due[0]["prompt"])
         self.assertEqual(due[0]["reason"], "token budget")
         self.assertIsNone(halt_if_over_budget(None))
+
+    def test_supervisor_parks_before_it_plans_agents(self):
+        from agents.run_control import start_run
+        from agents.supervisor import supervisor_decision
+        from tools.product_asks import take_due_parked
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type(
+                    "M",
+                    (),
+                    {"content": '{"run_agent": true, "agents": [{"agent": "shell", "goal": "list files"}]}'},
+                )()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-supervisor")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.supervisor.get_llm_client", return_value=Mod()),
+            ):
+                (root / "parked").mkdir()
+                decision = supervisor_decision(
+                    "k",
+                    "openai",
+                    "please organize my sock drawer",
+                    run_id=rec["run_id"],
+                )
+                due = take_due_parked(10**12)
+        self.assertEqual(decision.get("agents"), [])
+        self.assertFalse(decision.get("run_agent"))
+        self.assertIn("token budget", (decision.get("reasoning") or "").lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+
+    def test_file_proposals_stop_when_the_budget_is_used(self):
+        from agents.coding_agent import _propose_workspace_file_fences
+        from agents.run_control import start_run
+        from tools.product_asks import take_due_parked
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": "```prometheus-file:a.py\nprint(1)\n```"})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-files")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.coding_agent.get_llm_client", return_value=Mod()),
+            ):
+                (root / "parked").mkdir()
+                text = _propose_workspace_file_fences(
+                    "fix a",
+                    "print(0)\n" * 20,
+                    "sandbox",
+                    "k",
+                    "openai",
+                    run_id=rec["run_id"],
+                )
+                due = take_due_parked(10**12)
+        self.assertEqual(text, "")
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
 
     def test_sandbox_code_parks_before_it_runs(self):
         from agents.coding_agent import run_coding_agent

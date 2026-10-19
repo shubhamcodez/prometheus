@@ -185,7 +185,13 @@ def dispatch(
         args = hook.get("args") or args
         if hook.get("ask") and not skip_hook_ask:
             save_hook_pending(workspace.root, n, args)
-            return {"ok": False, "ask": True, "error": hook.get("hint") or "A hook asked before this tool runs.", "args": args}
+            return {
+                "ok": False,
+                "ask": True,
+                "hook": True,
+                "error": hook.get("hint") or "A hook asked before this tool runs.",
+                "args": args,
+            }
     except Exception:
         pass
     if n == "list_dir":
@@ -369,7 +375,9 @@ def dispatch(
         gate = begin_patch_approval(path, old, new)
         if gate.get("action") != "write":
             return {"ok": False, "ask": True, "error": gate.get("error") or "Approve the hunks before the next write.", "hunks": gate.get("hunks") or []}
-        return workspace.apply_patch(path, old, new)
+        from tools.office_check import attach_office_write
+
+        return attach_office_write(workspace.apply_patch(path, old, new), workspace, path)
     if n == "write_file":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot write"}
@@ -390,7 +398,9 @@ def dispatch(
                 "error": "file exists; use apply_patch, or pass reason= to replace the whole file",
                 "path": rel,
             }
-        return workspace.write(rel, str(args.get("content") or ""))
+        from tools.office_check import attach_office_write
+
+        return attach_office_write(workspace.write(rel, str(args.get("content") or "")), workspace, rel)
     if n == "run_tests":
         syn = syntax_check_python(workspace)
         lsp = lsp_check_python(workspace)
@@ -402,13 +412,38 @@ def dispatch(
             "tests": tests,
         }
     if n == "run_python":
+        import shutil
+        import tempfile
+
         from tools.code_exec import run_sandboxed_code
 
-        return run_sandboxed_code(
-            str(args.get("language") or "python"),
-            str(args.get("code") or ""),
-            timeout_sec=20.0,
-        )
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
+        try:
+            result = run_sandboxed_code(
+                str(args.get("language") or "python"),
+                str(args.get("code") or ""),
+                timeout_sec=20.0,
+                office_dest=dest,
+            )
+            saved: list[str] = []
+            if dest.is_dir():
+                for path in sorted(dest.iterdir()):
+                    if path.is_file():
+                        written = workspace.write_bytes(path.name, path.read_bytes())
+                        if written.get("ok"):
+                            saved.append(str(written.get("path") or path.name))
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+        if isinstance(result, dict) and result.get("office_checks"):
+            checks = []
+            for item in result.get("office_checks") or []:
+                report = dict(item)
+                report["path"] = str(report.get("name") or report.get("path") or "")
+                checks.append(report)
+            result = dict(result)
+            result["office_checks"] = checks
+            result["office_files"] = saved
+        return result
     if n == "run_script":
         from harness.store import active_root, safe_join
 

@@ -483,6 +483,18 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
                 continue
             before = rec.get("before")
             try:
+                if rec.get("binary"):
+                    import base64
+
+                    raw_b64 = rec.get("before_b64")
+                    if raw_b64:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(base64.b64decode(raw_b64))
+                        restored.append(str(rel))
+                    elif before in ("", None) and target.is_file():
+                        target.unlink()
+                        restored.append(str(rel))
+                    continue
                 if rec.get("deleted"):
                     if before is None:
                         continue

@@ -5,7 +5,7 @@ description: pptx, docx, and xlsx for a PowerPoint presentation, spreadsheet, or
 
 Layout and library choice live here. `tools/office_check.py` refuses a bad file. It runs when a pptx, docx, or xlsx is written and when a coding or SWE run finishes with one, even if this skill was never loaded. This skill does not refuse the file. Read the checker JSON (`office_check` on a write, `office_checks` after a sandbox run) and fix the file. A failed check means the run is not done. `render: skipped` means no render happened.
 
-Save a plain filename in the sandbox working directory (`deck.pptx`, `brief.docx`, `model.xlsx`). Do not use an absolute path, and do not `write_file` the bytes. The runtime copies the file onto the overlay and checks it.
+Save a plain filename in the sandbox working directory (`deck.pptx`, `brief.docx`, `model.xlsx`). Do not use an absolute path, and do not `write_file` the bytes. The runtime checks the file. A SWE run keeps it on the overlay. A passing file is written to the linked workspace only when that mode allows writes.
 
 ### pptx
 - New deck: when `node` is on PATH, run JavaScript (`language` javascript) with pptxgenjs and `writeFile({ fileName: "deck.pptx" })`. The Node sandbox is `node --permission` with no network. Do not npm-install.

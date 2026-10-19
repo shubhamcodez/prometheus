@@ -52,6 +52,35 @@ Rules:
 """
 
 
+def _hunk_approval_choices(error: str, hunks: list) -> str:
+    """Clickable slash commands, one per hunk, so the pause can be approved from the chat."""
+    match = re.search(r"Approve hunks ([0-9, ]+) of (\S+) before", error or "")
+    ids = [str(item) for item in hunks if str(item).strip()]
+    path = ""
+    if match:
+        path = match.group(2)
+        if not ids:
+            ids = [part.strip() for part in match.group(1).split(",") if part.strip()]
+    if not path or not ids:
+        return ""
+    lines = "\n".join(f"/hunk approve {path} {hid}" for hid in ids[:8])
+    return f"\n\n```choices\n{lines}\n```"
+
+
+def _pause_choices(result: dict) -> str:
+    """Buttons for a hunk, a hook, or one MCP tool."""
+    error = str(result.get("error") or "")
+    choices = _hunk_approval_choices(error, result.get("hunks") or [])
+    if choices:
+        return choices
+    if result.get("hook"):
+        return "\n\n```choices\n/hook approve\n```"
+    mcp = re.search(r"Approve MCP tool (\S+)/(\S+) before", error)
+    if mcp:
+        return f"\n\n```choices\n/mcp approve {mcp.group(1)} {mcp.group(2)}\n```"
+    return ""
+
+
 def _parse_tool_call(raw: str) -> Optional[dict[str, Any]]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -401,13 +430,23 @@ def run_swe_loop(
             result = dispatch(ws, tool, args, run_id=run_id, plan=plan, allow_writes=not architect)
         if isinstance(result, dict) and result.get("ask"):
             last_summary = str(result.get("error") or "Waiting for approval.")
+            choices = _pause_choices(result)
             if on_step:
                 on_step(step, raw[:400], tool, "paused for approval", _clip(result, 800), True)
             return (
-                last_summary + "\n\nPaused. The next model step waits until this is approved.",
+                last_summary
+                + "\n\nPaused. The next model step waits until this is approved."
+                + choices,
                 {"name": "swe", "input": goal[:500], "result": "paused", "ask": True, "tool": tool},
             )
-        if tool in ("apply_patch", "write_file") and result.get("ok"):
+        wrote_office = tool in ("apply_patch", "write_file") and isinstance(result, dict) and isinstance(
+            result.get("office_check"), dict
+        )
+        ran_office = tool == "run_python" and isinstance(result, dict) and bool(result.get("office_checks"))
+        if tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office):
+            writes += 1
+            readonly_streak = 0
+        elif ran_office:
             writes += 1
             readonly_streak = 0
         elif tool in ("list_dir", "grep", "read_file"):
@@ -476,6 +515,22 @@ def run_swe_loop(
                     }
                 )
                 continue
+            from tools.office_check import office_finish_block
+
+            office_block = office_finish_block(ws)
+            if office_block:
+                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "finish refused: office file check failed. "
+                            "Read this JSON and fix the file. Do not finish until the check passes.\n"
+                            + _clip(office_block, 2000)
+                        ),
+                    }
+                )
+                continue
             last_summary = str((args or {}).get("summary") or result.get("summary") or "")
             if last_tests is None and ws.changed_paths():
                 last_syntax = syntax_check_python(ws)
@@ -541,6 +596,34 @@ def run_swe_loop(
             api_key, provider, goal, ws.changed_paths(), last_tests, last_syntax, last_summary, last_lsp
         )
 
+    office_line = ""
+    office_hold: set[str] = set()
+    try:
+        from tools.office_check import is_office_path, office_changed_reports
+
+        office_reports = office_changed_reports(ws)
+    except Exception as exc:
+        office_reports = []
+        office_line = f"\n\n**Office check:** failed ({type(exc).__name__}: {exc}). The run is not done."
+        office_hold = set()
+        try:
+            from tools.office_check import is_office_path as _is_office_path
+
+            office_hold = {p for p in ws.changed_paths() if _is_office_path(p)}
+        except Exception:
+            office_hold = set()
+    if office_reports:
+        failed = [item for item in office_reports if not item.get("ok")]
+        if failed:
+            office_hold = {str(item.get("path")) for item in failed if item.get("path")}
+            office_line = (
+                "\n\n**Office check:** failed. The run is not done.\n```\n"
+                + json.dumps({"ok": False, "files": failed}, ensure_ascii=False)[:1800]
+                + "\n```"
+            )
+        else:
+            office_line = "\n\n**Office check:** passed."
+
     checkpoint_id = ""
     if apply_writes and ws.changed_paths():
         from agents.execution_policy import deny_if_blocked, force_hitl
@@ -561,7 +644,7 @@ def run_swe_loop(
                 checkpoint_id = str(snap.get("id") or "")
         except Exception:
             pass
-        ws.apply_to_root()
+        ws.apply_to_root(skip=office_hold)
 
     fences = ws.prometheus_file_fences()
     tests_line = ""
@@ -597,6 +680,7 @@ def run_swe_loop(
         + (" applied to disk." if apply_writes else " — review diffs before apply.")
         + (f"\nCheckpoint `{checkpoint_id}` — `/undo` restores this turn." if checkpoint_id else "")
         + tests_line
+        + office_line
         + critic_line
         + (f"\n\n{last_summary}" if last_summary else "")
         + (

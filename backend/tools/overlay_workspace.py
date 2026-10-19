@@ -52,6 +52,7 @@ class OverlayWorkspace:
         if not self.root.is_dir():
             raise ValueError(f"Workspace is not a directory: {self.root}")
         self.files: dict[str, str] = {}
+        self.blobs: dict[str, bytes] = {}
         self.deleted: set[str] = set()
 
     def list_rel_paths(self, max_files: int = 4000) -> list[str]:
@@ -73,13 +74,16 @@ class OverlayWorkspace:
         for rel in self.files:
             if rel not in out and rel not in self.deleted:
                 out.append(rel)
+        for rel in self.blobs:
+            if rel not in out and rel not in self.deleted:
+                out.append(rel)
         return sorted(set(out))
 
     def exists(self, rel_path: str) -> bool:
         rel = normalize_rel(rel_path)
         if rel in self.deleted:
             return False
-        if rel in self.files:
+        if rel in self.files or rel in self.blobs:
             return True
         return resolve_under(self.root, rel).is_file()
 
@@ -92,6 +96,13 @@ class OverlayWorkspace:
             return {"ok": False, "error": blocked, "path": rel}
         if rel in self.deleted:
             return {"ok": False, "error": "File deleted in this session.", "path": rel}
+        if rel in self.blobs:
+            return {
+                "ok": False,
+                "error": "Binary office file.",
+                "path": rel,
+                "bytes": len(self.blobs[rel]),
+            }
         if rel in self.files:
             text = self.files[rel]
             bounded = False
@@ -143,6 +154,8 @@ class OverlayWorkspace:
         rel = normalize_rel(rel_path)
         if rel in self.deleted:
             raise FileNotFoundError(rel)
+        if rel in self.blobs:
+            raise ValueError("Binary office file.")
         if rel in self.files:
             return self.files[rel]
         target = resolve_under(self.root, rel)
@@ -151,12 +164,27 @@ class OverlayWorkspace:
     def write(self, rel_path: str, content: str) -> dict[str, Any]:
         rel = normalize_rel(rel_path)
         self.deleted.discard(rel)
+        self.blobs.pop(rel, None)
         self.files[rel] = content if isinstance(content, str) else str(content or "")
         return {"ok": True, "path": rel, "bytes": len(self.files[rel].encode("utf-8"))}
+
+    def write_bytes(self, rel_path: str, data: bytes) -> dict[str, Any]:
+        """Store a binary office file. apply_to_root writes the bytes unchanged."""
+        try:
+            rel = normalize_rel(rel_path)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "path": rel_path}
+        if not isinstance(data, (bytes, bytearray)) or not data:
+            return {"ok": False, "error": "office file bytes required", "path": rel}
+        self.deleted.discard(rel)
+        self.files.pop(rel, None)
+        self.blobs[rel] = bytes(data)
+        return {"ok": True, "path": rel, "bytes": len(self.blobs[rel])}
 
     def delete(self, rel_path: str) -> dict[str, Any]:
         rel = normalize_rel(rel_path)
         self.files.pop(rel, None)
+        self.blobs.pop(rel, None)
         self.deleted.add(rel)
         return {"ok": True, "path": rel, "deleted": True}
 
@@ -175,7 +203,7 @@ class OverlayWorkspace:
         return {"ok": True, "path": rel, "replacements": result.get("replacements", 1)}
 
     def changed_paths(self) -> list[str]:
-        return sorted(set(self.files) | self.deleted)
+        return sorted(set(self.files) | set(self.blobs) | self.deleted)
 
     def prometheus_file_fences(self) -> str:
         blocks: list[str] = []
@@ -184,6 +212,8 @@ class OverlayWorkspace:
             if not body.endswith("\n"):
                 body += "\n"
             blocks.append(f"```prometheus-file:{rel}\n{body}```")
+        for rel in sorted(self.blobs):
+            blocks.append(f"`{rel}` is a binary office file ({len(self.blobs[rel])} bytes).")
         return "\n\n".join(blocks)
 
     def tree_summary(self, max_files: int = 200) -> str:
@@ -210,13 +240,32 @@ class OverlayWorkspace:
             target = dest_p / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+        for rel, data in self.blobs.items():
+            target = dest_p / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
         return dest_p
 
     def originals_for_changed(self) -> dict[str, Any]:
         """Disk snapshots for changed paths (call before apply_to_root)."""
+        import base64
+
         out: dict[str, Any] = {}
         for rel in self.changed_paths():
-            rec: dict[str, Any] = {"deleted": rel in self.deleted, "after": self.files.get(rel)}
+            if rel in self.blobs:
+                rec: dict[str, Any] = {"deleted": rel in self.deleted, "after": "", "binary": True}
+                try:
+                    target = resolve_under(self.root, rel)
+                    if target.is_file():
+                        rec["before_b64"] = base64.b64encode(target.read_bytes()).decode("ascii")
+                        rec["before"] = None
+                    else:
+                        rec["before"] = ""
+                except (OSError, ValueError):
+                    rec["before"] = ""
+                out[rel] = rec
+                continue
+            rec = {"deleted": rel in self.deleted, "after": self.files.get(rel)}
             try:
                 target = resolve_under(self.root, rel)
                 rec["before"] = target.read_text(encoding="utf-8") if target.is_file() else ""
@@ -225,16 +274,28 @@ class OverlayWorkspace:
             out[rel] = rec
         return out
 
-    def apply_to_root(self) -> list[str]:
+    def apply_to_root(self, *, skip: Optional[set[str]] = None) -> list[str]:
+        held = skip or set()
         written: list[str] = []
         for rel in self.deleted:
+            if rel in held:
+                continue
             target = resolve_under(self.root, rel)
             if target.is_file():
                 target.unlink()
                 written.append(rel)
         for rel, content in self.files.items():
+            if rel in held:
+                continue
             target = resolve_under(self.root, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+            written.append(rel)
+        for rel, data in self.blobs.items():
+            if rel in held:
+                continue
+            target = resolve_under(self.root, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
             written.append(rel)
         return written

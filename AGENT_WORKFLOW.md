@@ -120,6 +120,8 @@ Other SWE tools: `run_python` (optional `language`, default `python`; `javascrip
 
 Architect mode still writes `.prometheus/architect-proposal.md` from this loop, including when the overlay copy was blocked. `tools/project_rules.py` will load that file on a later turn.
 
+Office files (`.pptx`, `.docx`, `.xlsx`) are not a specialist and not a new tool catalog. Layout lives in `.agents/skills/office-files/SKILL.md` (margins, type size, fonts, pptxgenjs when Node can load it, python-docx, openpyxl formulas left as formulas). Refusal lives in `tools/office_check.py`, hooked from `write_file` / `apply_patch` and from the SWE finish path, including when the skill was never loaded. A failed check keeps the run open. PDF render and formula recalc run only when `soffice` is on PATH. If it is missing, render is recorded as skipped and a workbook that contains formulas fails closed; a workbook with no formulas still passes.
+
 ---
 
 ## 6c. Shell agent
@@ -217,7 +219,7 @@ Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowle
 
 ## 13. Slash commands
 
-The composer calls `POST /chat/slash` (`tools/slash_runtime.py`) before `send-message/stream`. A `kind: prompt` result is sent as the next turn. File-based commands (`tools/slash_commands.py`) under `.agents/commands`, `.prometheus/commands`, `.cursor/commands`, and `.claude/commands` expand into a prompt. Skills: `tools/skills.py` and `.agents/skills/`.
+The composer calls `POST /chat/slash` (`tools/slash_runtime.py`) before `send-message/stream`. A `kind: prompt` result is sent as the next turn. File-based commands (`tools/slash_commands.py`) under `.agents/commands`, `.prometheus/commands`, `.cursor/commands`, and `.claude/commands` expand into a prompt. Skills: `tools/skills.py` and `.agents/skills/`. A request for a pptx, docx, or xlsx selects `office-files`.
 
 The client (`frontend/src/App.jsx`) handles these itself and does not call `slash_runtime`: `/help` (manual in `chatHelpManual.js`), `/stop` (cancel), `/compact` (`POST /chat/compact`), `/handoff` and `/recap` (chat search helpers), `/btw` and `/side` (one chat reply, no plan), `/search-memory` (`GET /chat/search`), `/introduce` (profile wizard). If the UI already has a restorable checkpoint, `/undo` restores that id instead of asking the server for the latest one.
 

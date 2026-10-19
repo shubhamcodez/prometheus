@@ -608,6 +608,7 @@ def supervisor_decision(
     llm_user_content: Optional[str] = None,
     recent_turns: Optional[list] = None,
     thread: Optional[dict] = None,
+    run_id: Optional[str] = None,
 ) -> dict:
     """
     Returns dict with:
@@ -685,6 +686,15 @@ def supervisor_decision(
         **chat_completion_limit_kwargs(provider, model, 500),
     )
     raw = (resp.choices[0].message.content or "").strip()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, (llm_body or user_message)[:4000], raw or "")
+            if halt:
+                return _decision_with_agents([], halt, "")
+        except Exception:
+            pass
     raw = re.sub(r"^```(?:json)?\s*", "", raw)
     raw = re.sub(r"\s*```\s*$", "", raw)
     raw = raw.strip()
@@ -730,6 +740,7 @@ def compute_supervisor_decision(
     coding_project_context: str = "",
     recent_turns: Optional[list] = None,
     thread: Optional[dict] = None,
+    run_id: Optional[str] = None,
 ) -> dict:
     """
     Entry point for the router: optionally forces the coding agent (UI coding mode),
@@ -759,4 +770,6 @@ def compute_supervisor_decision(
             reasoning,
             next_s,
         )
-    return supervisor_decision(api_key, provider, um, recent_turns=recent_turns, thread=thread)
+    return supervisor_decision(
+        api_key, provider, um, recent_turns=recent_turns, thread=thread, run_id=run_id
+    )

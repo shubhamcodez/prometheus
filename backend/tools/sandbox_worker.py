@@ -97,7 +97,17 @@ _DATA_VIZ_FINANCE = frozenset(
     }
 )
 
-ALLOWED_MODULES = _CORE_STDLIB | _DATA_VIZ_FINANCE
+# Office files. Top-level imports only. fitz, os, subprocess, and socket stay blocked.
+# Libraries may import their own pure-Python deps through the real importer.
+_OFFICE = frozenset(
+    {
+        "pptx",
+        "docx",
+        "openpyxl",
+    }
+)
+
+ALLOWED_MODULES = _CORE_STDLIB | _DATA_VIZ_FINANCE | _OFFICE
 
 SAFE_BUILTINS: dict = {
     "abs": abs,

@@ -28,8 +28,14 @@ TOOL_CATALOG = [
     {
         "name": "read_file",
         "risk": "read",
-        "description": "Read a file with 1-based line numbers. Use offset/limit for large files.",
+        "description": "Read a file with 1-based line numbers. The result names the file. Use offset/limit for large files.",
         "args": {"path": "string", "offset": "int optional", "limit": "int optional"},
+    },
+    {
+        "name": "goto_definition",
+        "risk": "read",
+        "description": "Find where a name is defined. line and col are 1-based.",
+        "args": {"path": "string", "line": "int", "col": "int"},
     },
     {
         "name": "apply_patch",
@@ -80,6 +86,18 @@ TOOL_CATALOG = [
         "args": {"name": "string", "content": "string"},
     },
     {
+        "name": "record_decision",
+        "risk": "write",
+        "description": "Append one line to DECISIONS.md. Never rewrites earlier lines.",
+        "args": {"text": "string"},
+    },
+    {
+        "name": "set_status",
+        "risk": "read",
+        "description": "Set this chat's title and the live status shown while the run continues.",
+        "args": {"title": "optional", "status": "optional"},
+    },
+    {
         "name": "finish",
         "risk": "read",
         "description": "End the run. Only after tests/diagnostics, or a clear blocker.",
@@ -107,6 +125,15 @@ def dispatch(
 ) -> dict[str, Any]:
     args = args or {}
     n = (name or "").strip()
+    try:
+        from tools.product_asks import consult_hook
+
+        hook = consult_hook(workspace.root, n, args)
+        args = hook.get("args") or args
+        if hook.get("ask"):
+            return {"ok": False, "ask": True, "error": hook.get("hint") or "A hook asked before this tool runs.", "args": args}
+    except Exception:
+        pass
     if n == "list_dir":
         prefix = str(args.get("path") or "").replace("\\", "/").strip().strip("/")
         paths = workspace.list_rel_paths()
@@ -134,10 +161,23 @@ def dispatch(
             matches.append({"path": rel, "line": m.get("line"), "snippet": (m.get("snippet") or "")[:200]})
         return {"ok": raw.get("ok", False), "engine": raw.get("engine"), "matches": matches, "truncated": raw.get("truncated")}
     if n == "read_file":
-        return workspace.read(
-            str(args.get("path") or ""),
+        rel = str(args.get("path") or "")
+        result = workspace.read(
+            rel,
             offset=int(args.get("offset") or 1),
             limit=int(args.get("limit") or 120),
+        )
+        if result.get("ok"):
+            result["file"] = result.get("path") or rel
+        return result
+    if n == "goto_definition":
+        from tools.lsp_client import goto_definition
+
+        return goto_definition(
+            workspace.root,
+            str(args.get("path") or ""),
+            int(args.get("line") or 1),
+            int(args.get("col") or 1),
         )
     if n == "apply_patch":
         if not allow_writes:
@@ -204,8 +244,11 @@ def dispatch(
             for it in plan:
                 mark = {"done": "[x]", "active": "[>]", "pending": "[ ]"}.get(it.get("status") or "", "[ ]")
                 lines.append(f"- {mark} {it.get('text') or it.get('id')}")
-            write_artifact("PLAN.md", "\n".join(lines) + "\n", run_id=run_id, kind="plan")
-            write_artifact("PLAN.md", "\n".join(lines) + "\n", kind="plan")
+            from tools.product_asks import plan_file_name
+
+            plan_name = plan_file_name(workspace.root)
+            write_artifact(plan_name, "\n".join(lines) + "\n", run_id=run_id, kind="plan")
+            write_artifact(plan_name, "\n".join(lines) + "\n", kind="plan")
             try:
                 from agents.run_control import current_chat_id
                 from memory.chat_log import set_chat_plan
@@ -222,6 +265,26 @@ def dispatch(
         return write_artifact(str(args.get("name") or "note.md"), str(args.get("content") or ""), run_id=run_id)
     if n == "read_note":
         return read_artifact(str(args.get("name") or ""), run_id=run_id)
+    if n == "record_decision":
+        from tools.product_asks import append_decision
+
+        return append_decision(workspace.root, str(args.get("text") or ""))
+    if n == "set_status":
+        from agents.run_control import current_chat_id, current_run_id
+        from memory.chat_log import rename_chat
+
+        title = str(args.get("title") or "").strip()
+        status = str(args.get("status") or "").strip()
+        renamed = None
+        cid = current_chat_id()
+        if title and cid:
+            renamed = rename_chat(cid, title)
+        rid = current_run_id()
+        if status and rid:
+            from agents.run_control import set_live_status
+
+            set_live_status(rid, status)
+        return {"ok": True, "title": title, "status": status, "renamed": bool(renamed and renamed.get("ok"))}
     if n == "finish":
         return {"ok": True, "finished": True, "summary": str(args.get("summary") or "")}
     return {"ok": False, "error": f"unknown tool: {n}"}

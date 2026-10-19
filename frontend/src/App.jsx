@@ -54,6 +54,7 @@ import {
   getChatMeta,
   runSlash,
   rewindChat,
+  undoPrompt,
   reactToReply,
   listChatReactions,
   listBookmarks,
@@ -84,6 +85,7 @@ import {
   createCustomAgent,
 } from './api'
 import { CustomAgentEditor } from './CustomAgentEditor'
+import { MemoryMap } from './MemoryMap'
 import { CreateAgentModal } from './CreateAgentModal'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
@@ -117,7 +119,7 @@ import { WorkspaceFileReview } from './WorkspaceFileReview'
 import { stripPrometheusFileFencesForDisplay } from './workspaceFileEdits'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
-import { ensureNotifyPermission, notifyPrometheus } from './notify'
+import { ensureNotifyPermission, notifyPrometheus, playFinishSound } from './notify'
 import {
   EMPTY_USER_PROFILE,
   INTRODUCE_STEPS,
@@ -1034,6 +1036,7 @@ function App() {
   const [workspaceReviewHiddenPaths, setWorkspaceReviewHiddenPaths] = useState(() => new Set())
   const [workspaceUndoTick, setWorkspaceUndoTick] = useState(0)
   const [workspaceUndoUi, setWorkspaceUndoUi] = useState({ canUndo: false, canRedo: false })
+  const [hideInlineDiffs, setHideInlineDiffs] = useState(false)
   const [introduceWizard, setIntroduceWizard] = useState(null)
   const introduceWizardRef = useRef(null)
   const [pendingApprovals, setPendingApprovals] = useState([])
@@ -3242,6 +3245,7 @@ function App() {
           notifyPrometheus('Prometheus needs approval', streamResult.pending_approvals[0]?.summary || 'A write is waiting.')
         } else {
           refreshPendingApprovals()
+          playFinishSound()
           notifyPrometheus('Prometheus finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
         }
         appendMessage(reply || '', false)
@@ -3488,6 +3492,13 @@ function App() {
           <button type="button" className="workspace-apply-bar__btn workspace-apply-bar__btn--ghost" onClick={discardAllPendingEdits}>
             Discard
           </button>
+          <button
+            type="button"
+            className="workspace-apply-bar__btn workspace-apply-bar__btn--ghost"
+            onClick={() => setHideInlineDiffs((on) => !on)}
+          >
+            {hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}
+          </button>
         </div>
       ) : null}
       {chatMeta?.parent_id ? (
@@ -3521,20 +3532,57 @@ function App() {
         </div>
       ) : null}
       <div className="chat-messages">
+        {displayMessages.some((msg) => msg.role === 'user' && (msg.content || '').trim()) ? (
+          <nav className="chat-outline" aria-label="Questions in this chat">
+            {displayMessages.map((msg, i) =>
+              msg.role === 'user' && (msg.content || '').trim() ? (
+                <a key={`outline-${displayOffset + i}`} href={`#msg-${displayOffset + i}`}>
+                  {(msg.content || '').trim().slice(0, 80)}
+                </a>
+              ) : null,
+            )}
+          </nav>
+        ) : null}
         {displayMessages.map((msg, i) => (
-          <div key={msg.id || `${msg.role}-${i}-${(msg.content || '').slice(0, 24)}`} className={`msg ${msg.role === 'user' ? 'msg-user' : msg.role === 'tool' ? 'msg-tool' : 'msg-bot'}`}>
+          <div id={`msg-${displayOffset + i}`} key={msg.id || `${msg.role}-${i}-${(msg.content || '').slice(0, 24)}`} className={`msg ${msg.role === 'user' ? 'msg-user' : msg.role === 'tool' ? 'msg-tool' : 'msg-bot'}`}>
+            {msg.ts ? (
+              <time className="msg-time" dateTime={new Date(msg.ts * 1000).toISOString()}>
+                {new Date(msg.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </time>
+            ) : null}
             {msg.role === 'user' ? (
               <div className="msg-user-body">
                 <span className="msg-text">{msg.content}</span>
                 {currentChatId ? (
-                  <button
-                    type="button"
-                    className="msg-pin-btn"
-                    title="Fork a new chat from this message"
-                    onClick={() => handleForkFrom(displayOffset + i)}
-                  >
-                    Fork
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="msg-pin-btn"
+                      title="Fork a new chat from this message"
+                      onClick={() => handleForkFrom(displayOffset + i)}
+                    >
+                      Fork
+                    </button>
+                    <button
+                      type="button"
+                      className="msg-pin-btn"
+                      title="Put this prompt back in the composer and restore files changed after it"
+                      onClick={async () => {
+                        const at = displayOffset + i
+                        if (!confirm('Restore files changed after this prompt, and edit the prompt again?')) return
+                        try {
+                          const result = await undoPrompt(currentChatId, at, true)
+                          if (result?.prompt) setInput(result.prompt)
+                          await selectChat(currentChatId)
+                          await refreshChatList()
+                        } catch (e) {
+                          alert(e?.message || 'Undo failed.')
+                        }
+                      }}
+                    >
+                      Edit
+                    </button>
+                  </>
                 ) : null}
               </div>
             ) : msg.role === 'tool' ? (
@@ -4436,7 +4484,7 @@ function App() {
         {codingModeEnabled && panel === 'chats' ? (
           <div className="main-column main-column--coding-ide">
             <div className="coding-workbench">
-              {visibleWorkspaceEditsSession ? (
+              {visibleWorkspaceEditsSession && !hideInlineDiffs ? (
                 <WorkspaceFileReview
                   variant="workbench"
                   session={visibleWorkspaceEditsSession}
@@ -4504,7 +4552,7 @@ function App() {
                   </span>
                 </div>
               </header>
-              {visibleWorkspaceEditsSession ? (
+              {visibleWorkspaceEditsSession && !hideInlineDiffs ? (
                 <CodingEditSummaryCards
                   session={visibleWorkspaceEditsSession}
                   resolveBaseContent={resolveWorkspaceFileBase}
@@ -4652,6 +4700,10 @@ function App() {
                     Light
                   </button>
                 </div>
+              </div>
+              <div className="settings-section">
+                <label className="settings-label">Memory map</label>
+                <MemoryMap />
               </div>
               <div className="settings-section">
                 <label className="settings-label">Coding mode</label>

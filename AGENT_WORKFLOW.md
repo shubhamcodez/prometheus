@@ -1,16 +1,19 @@
 # Prometheus Agent Workflow
 
-End-to-end flow from user message to reply: routing, supervisor, desktop/coding/shell/**finance** agents, **memory** (planned), and **self-improving evals**.
+End-to-end flow from user message to reply: routing, supervisor, desktop / coding / shell / finance / **google** specialists, **memory**, run control, and the self-improving harness.
 
 ---
 
 ## 1. Entry points
 
-- **POST `/chat/send-message`** (non-streaming): single request/response; used when the client does not need streaming.
-- **POST `/chat/send-message/stream`** (streaming): SSE stream; used by the frontend. Can stream chat tokens **or** run the agent and send one final event with the full reply.
-- **POST `/chat/response`**: chat-only, no routing (direct LLM reply).
+- **POST `/chat/send-message`** (non-streaming): single request/response.
+- **POST `/chat/send-message/stream`** (streaming): SSE used by the frontend. Streams chat tokens, or runs the agent and sends one final event with the full reply.
+- **POST `/chat/response`**: chat-only, no routing.
+- **POST `/chat/slash`**: local commands (`/plan`, `/diff`, `/doctor`, `/usage`, `/improve`, `/loop`, `/goal`, `/effort`, `/rewind`, …) that do not start a specialist unless the command returns a prompt.
 
-The **provider** (OpenAI or xAI) and **API key** come from `get_llm_provider()` and `get_llm_api_key()` (Settings updates `backend/prometheus-config.yaml`; keys stay in `.env`).
+The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`backend/prometheus-config.yaml`; keys stay in `.env`). A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists.
+
+**Run mode** is Agent, Plan, or Draft (`agents/execution_policy.py`). Plan forces `run_agent` false and blocks shell, workspace writes, Google writes, and desktop input. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop clicks also require Desktop GUI control = Armed.
 
 ---
 
@@ -18,250 +21,250 @@ The **provider** (OpenAI or xAI) and **API key** come from `get_llm_provider()` 
 
 The frontend calls **`sendMessageStream`** → **POST `/chat/send-message/stream`**.
 
-1. **Attachments-only or empty message**  
-   - If there is no message but there are attachments, the backend streams a **chat** reply (summarize/answer based on docs).  
-   - If the message is empty and no attachments, it streams a reply to "Hello."  
-   - No supervisor or agent; stream ends with `{ done: true, reply }`.
+1. **Slash command**  
+   Handled before the supervisor. Local results return as the reply. A command such as `/plan <task>` can set Plan mode and then continue as a normal turn.
 
-2. **Message present**  
-   - **Supervisor** is called once: `supervisor_decision(api_key, provider, message)` (sync, in a thread).  
-   - Returns: `run_agent` (bool), `agent` ("desktop" | "coding" | "shell" | "finance" | null), `goal`, `reasoning`, `next_steps`.
+2. **Attachments-only or empty message**  
+   - No message but attachments → stream a **chat** reply from the documents.  
+   - Empty message and no attachments → stream a reply to "Hello."  
+   - No supervisor. Stream ends with `{ done: true, reply }`.
 
-3. **If `run_agent` is false or no goal**  
-   - Backend streams the **chat** reply (same LLM, no agent): `_stream_chat_reply(api_key, message, attachment_paths)` → SSE `delta` chunks, then `{ done: true, reply }`.
+3. **Message present**  
+   - **Supervisor** runs once (sync, in a thread), with recent turns and the thread summary.  
+   - Returns `run_agent`, an **`agents`** list (`desktop` | `coding` | `shell` | `finance` | `google`), `goal`, `reasoning`, `next_steps`.  
+   - Plan mode clears that list. A custom agent drops specialists that are not in its tool list.
 
-4. **If `run_agent` is true and goal is set**  
-   - Backend builds **initial_state** (message, attachment_paths, chat_id, api_key, provider, **on_step**), starts a **drain_steps** task, and runs the **LangGraph** router with `graph.ainvoke(initial_state)`.  
-   - Steps emitted by the agent are put into a queue; **drain_steps** reads the queue and calls **`_emit_agent_step`** for each payload (step, thought, action, description, result, done, optional screenshot).  
-   - **`_emit_agent_step`** broadcasts that payload to all WebSocket clients on **`/ws/agent-steps`**.  
-   - When the graph finishes, the stream yields one final SSE event: `{ done: true, reply }`.
+4. **If `run_agent` is false or `agents` is empty**  
+   - Stream the **chat** reply: history is compacted, identity / facts / retrieved memory are packed into the prompt, then SSE `delta` chunks and `{ done: true, reply }`.
 
-So for the user: either they see **streaming chat text** or **agent steps (and screenshots) on the WebSocket**, then the **final reply** in the SSE stream.
+5. **If `run_agent` is true and the plan is non-empty**  
+   - Build **initial_state** (message, attachments, chat_id, api_key, provider, custom-agent fields, **on_step**, run id).  
+   - Start **drain_steps**. Run the LangGraph router with `graph.ainvoke`.  
+   - Each specialist step is queued and broadcast on **`/ws/agent-steps`**.  
+   - The stream yields one final SSE event: `{ done: true, reply }`.
+
+Between specialists the run checks **cancel** and the **spend cap**, and folds in any **steer** text the user sent to the in-flight run.
 
 ---
 
 ## 3. Non-streaming path (POST `/chat/send-message`)
 
-- Same **initial_state** and **LangGraph** `graph.ainvoke(initial_state)`.  
-- **on_step** pushes to a queue; a **drain_steps** task runs in the background and calls **`_emit_agent_step`** so any connected WebSocket clients still see steps.  
-- No SSE; the HTTP response is returned after the graph completes with `{ reply }`.
+Same **initial_state** and graph. **on_step** still drains to the WebSocket. The HTTP body is `{ reply }` after the graph finishes.
 
 ---
 
-## 4. LangGraph router (single graph for both paths)
+## 4. LangGraph router
 
-**State:** `RouterState` (message, attachment_paths, chat_id, api_key, provider, route, supervisor_decision, goal, reply, on_step).
+**State:** `RouterState` — message, attachments, chat_id, api_key, provider, route, supervisor_decision, goal, task_spec, agent_state, run_id, custom-agent fields, reply, on_step.
 
-**Graph shape:**
+**Graph:**
 
-1. **Start**  
-   - **Condition:** if there is no message but there are attachment_paths → go to **chat**; else go to **supervisor**.
+1. **Start** — attachments and no message → **chat**; otherwise → **supervisor**.
+2. **Supervisor node** — `compute_supervisor_decision(...)`. Writes `agents` (up to 5) and the first goal. Starts a run record when a plan will execute. Plan mode stores an empty plan.
+3. **After supervisor** — empty plan → **chat**; otherwise → **run_agent_plan**.
+4. **Chat node** — compact history, assemble context, `client.chat(...)`. Sets **reply** and **route: "chat"**.
+5. **run_agent_plan** — emit the supervisor step, then run each specialist in order. Later steps see truncated earlier replies. Optional web-search augment on the **first** step only. Step numbers are offset by 80 per specialist so they do not collide.
 
-2. **Supervisor node**  
-   - Runs **supervisor_decision(api_key, provider, message)**.  
-   - Writes **supervisor_decision** (including **`agents`**: ordered list of `{ agent, goal }`, up to 5) and **goal** (first step’s goal) into state.  
-   - No `on_step` call here; the UI “Supervisor” step is emitted when the agent plan runs.
+**Reply** is markdown sections (`### Desktop`, `### Coding`, `### Google`, …). **route** is `run_multi_agent` when more than one section ran, otherwise `run_desktop` / `run_coding` / `run_shell` / `run_finance` / `run_google`.
 
-3. **After supervisor**  
-   - If `run_agent` is false or **`agents`** is empty → **chat**.  
-   - Else → **run_agent_plan** (runs **desktop / coding / shell / finance** steps **in order** inside one node).
-
-4. **Chat node**  
-   - Calls `client.chat(api_key, message, paths)` (current provider).  
-   - Sets **reply** and **route: "chat"** in state → **END**.
-
-5. **run_agent_plan node**  
-   - **`_emit_supervisor_step(state)`** once, then for each entry in **`agents`**: optional web-search augment on the **first** step only; each specialist runs with **`on_step` offsets** so steps don’t collide; later steps receive truncated outputs from earlier agents as context.  
-   - **Reply** is markdown sections (`### Desktop`, `### Coding`, …) concatenated.  
-   - **route:** `run_multi_agent` if more than one section ran, else `run_desktop` / `run_coding` / `run_shell` / `run_finance` matching the single specialist.  
-   - **tool_used:** last meaningful tool payload (e.g. sandbox, yfinance, web_search).  
-   - **Shell** remains opt-in (`PROMETHEUS_ENABLE_SHELL=1`). See **FINANCE.md** / **SHELL.md** for agent details.
-
-So the **entire agent workflow** for a given message is: **Start → Supervisor → chat OR run_agent_plan → END**. The supervisor may schedule **one or several** specialists in sequence on a single user turn. There is **no** embedded Playwright browser agent; on-screen browser work uses **desktop** (real Chrome) or **chat** (links and instructions).
+There is no embedded Playwright agent. On-screen browser work uses **desktop** (real Chrome) or **chat** (links and instructions). Calendar and Gmail use **google**.
 
 ---
 
-## 5. Supervisor (one LLM call)
+## 5. Supervisor
 
-- **Input:** api_key, provider, user message.  
-- **Model:** Same as chat for that provider (e.g. GPT-4o or Grok).  
-- **System prompt:** Describes five options and asks for either an **`agents` array** (ordered subtasks) or the compact single **`agent` + `goal`** form. **Finance** = yfinance + **prose**; **coding** = sandbox; **shell** = host terminal when enabled; **desktop** = visible browser/GUI.  
-- **Heuristic:** Same overrides as before (coding / shell / finance signals); heuristics return a one-element **`agents` list**. Per-plan-entry sanitization reroutes desktop→coding/shell and finance→coding when the **sub-goal** text matches those patterns.  
-- **Output:** `run_agent`, **`agents`** (`[{ "agent", "goal" }, …]`), plus **`agent` / `goal`** on the first step for backward compatibility, `reasoning`, `next_steps`.  
-- Used only to **route**; the final reply is produced by **chat** or by **run_agent_plan** (which invokes the specialists).
+- **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`route_system("supervisor", …)`).
+- **Output:** `run_agent`, **`agents`**, plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`.
+- **Heuristics** can force a one-element plan (coding, shell, finance, desktop, google) before the model call. Per-step sanitization reroutes a sub-goal when its text clearly belongs to another specialist (desktop→coding/shell, finance→coding, calendar/mail→google).
+- The supervisor only **routes**. The reply comes from **chat** or from the specialists.
 
 ---
 
-## 6. Desktop agent (screenshot + vision + pyautogui)
+## 6. Desktop agent
 
-- **Input:** goal, max_steps (e.g. 10), on_step, api_key, provider.  
-- **Capabilities:** Drives the **real mouse cursor** and **keyboard** on the user’s machine: **click**, **double_click**, **right_click** (pixel coordinates from the screenshot), **scroll**, **type** (literal text), **press** (single keys: Enter, Tab, Esc, arrows, F-keys, …), **hotkey** (e.g. Ctrl+T, Alt+F4, Win+D).  
-- **Flow:**  
-  1. **Loop (step 1..max_steps):**  
-     - **Capture screen** (mss) → image + width/height.  
-     - **Vision LLM** (current provider): image + goal + step + last result + image dimensions → JSON **action** (one of the actions above, or **done**).  
-     - If **done:** emit step and break.  
-     - **Loop guard:** Repeated action 3 times → stop.  
-     - **Execute:** pyautogui (click / doubleClick / rightClick / write / press / hotkey / scroll).  
-     - **on_step(step, thought, action, description, result, screenshot)**.  
-  2. Return a text summary of the trace.  
-
-Again, **on_step** is the same callback; the backend sends these steps over the WebSocket.
+Drives the real mouse and keyboard: click, double-click, right-click, scroll, type, press, hotkey. The loop is screenshot (mss) → vision JSON action → pyautogui, with a repeat guard. Step count scales with an implied duration. It does not run unless Desktop GUI control is Armed and Plan mode is off. Unfinished desktop goals stay on this specialist.
 
 ---
 
-## 6b. Coding agent (sandboxed Python)
+## 6b. Coding agent
 
-- **Input:** goal (e.g. “calculate factorial of 10”, “plot AAPL daily returns”, “correlation of MSFT vs SPY”), `on_step`, api_key, provider.  
-- **Flow:**  
-  1. Emit **on_step(0, …)** with a short plan (interpret task → generate code → run in sandbox).  
-  2. **LLM** outputs JSON `{"code": "..."}` using sandbox-allowed imports (stdlib + **numpy, pandas, matplotlib, yfinance**, etc.; see `backend/SANDBOX.md`). **`MPLBACKEND=Agg`** is set for headless matplotlib.  
-  3. **run_sandboxed_python** in a child process (~**45s** timeout for slow network); on failure, one **retry** with the error returned to the LLM.  
-  4. Further **on_step** calls for execute/done; final reply includes stdout (text in fenced blocks; **PNG/JPEG lines** or `PROMETHEUS_IMAGE_PNG:…` (`PROMETHEUS_IMAGE_PNG`) become inline Markdown images in the UI). **tool_used** may record `python_sandbox`.  
-- **No GUI** — does not use pyautogui or desktop automation for script tasks. For **market data + prose** without custom code, use the **finance** agent instead.
+Two paths inside `run_coding_agent`:
 
----
+**Sandbox** (`tools/python_sandbox.py`, `backend/SANDBOX.md`) — plots, numeric scripts, yfinance-in-code. The model returns `{"code": "..."}`, the child process runs it (~45s, one retry), and `PROMETHEUS_IMAGE_PNG:` / preview lines become inline images. No GUI and no disk writes.
 
-## 6c. Shell agent (host terminal, opt-in)
+**SWE loop** (`agents/swe_loop.py`) — a linked folder plus an edit/fix/implement goal. Work happens on an **overlay copy**, not the user’s tree, until apply.
 
-- **Input:** goal (e.g. “mkdir foo”, “list drives”, “run `git status`”), `on_step`, api_key, provider.  
-- **Enable:** `PROMETHEUS_ENABLE_SHELL=1` on the server (see `backend/SHELL.md`).
-- **Flow:** Multi-turn loop: LLM outputs JSON `{"done", "command", "thought}` → **run_shell_command** (PowerShell or bash under `PROMETHEUS_SHELL_WORKDIR`) → stdout/stderr returned to the LLM until `done` or step limit.
-- **Not a security boundary** — same risk class as SSH on that machine; blocklist only catches a few catastrophic patterns.
+1. Localize (`list_dir`, `grep`, `read_file`, `git_history`).
+2. `update_plan`, then surgical `apply_patch` (prefer this over `write_file`).
+3. Syntax and LSP, then `run_tests`.
+4. A separate **critic** can send the loop back (up to two retries).
+5. `finish` only when tests pass, diagnostics are clean, or there is a hard blocker.
+
+Read-only **explore** and the critic are subagents (`agents/subagents.py`). `apply_writes` is what lands the overlay on the linked project; the workbench still reviews before apply. Do not edit `backend/benchmarks/fixtures/*/tests`.
 
 ---
 
-## 6d. Finance agent (yfinance)
+## 6c. Shell agent
 
-- **Input:** goal (e.g. “Compare AAPL and MSFT YTD”, “What’s Tesla’s P/E?”), `on_step`, api_key, provider.  
-- **Dependency:** `yfinance` (see `backend/FINANCE.md`, `backend/MODELS.md`).  
-- **Scope:** **Data + prose** (tables, ratios, comparisons). For **plots / regressions / scripted analysis**, the **coding** agent runs Python in the sandbox (see §6b, `SANDBOX.md`).  
-- **Flow:**  
-  1. **Planner LLM** → JSON: tickers, history period/interval, `include_financials`, restated question.  
-  2. **`fetch_finance_bundle`** → trimmed `info`, optional price history summary + tail table, optional quarterly financials sample.  
-  3. **Analyst LLM** → Markdown answer grounded in the JSON; disclaimer not financial advice.  
-  4. **on_step:** plan (0), fetched (1), done (2); **tool_used** may record `yfinance`.
+Opt-in with `PROMETHEUS_ENABLE_SHELL=1` (`backend/SHELL.md`). Multi-turn JSON `{"done", "command", "thought"}` executed under `PROMETHEUS_SHELL_WORKDIR`. This is not a security boundary. Plan mode blocks it; Draft mode asks first.
 
 ---
 
-## 7. Step emission and WebSocket
+## 6d. Finance agent
 
-- **on_step(step, thought, action, description, result, done, screenshot_base64=None)** is passed in state and called by:  
-  - **Supervisor step (0):** emitted by **run_desktop** / **run_coding** / **run_shell** / **run_finance** via **`_emit_supervisor_step(state)`** (reasoning, next_steps).  
-  - **Desktop:** each loop step.  
-  - **Coding:** plan (0), generate/execute (1), done (2).  
-  - **Shell:** plan (0), one **on_step** per command, then done.  
-  - **Finance:** plan (0), fetch (1), done (2).  
-- Each call pushes a payload to the **step_queue**. The **drain_steps** task (running alongside the graph) calls **`_emit_agent_step(...)`**, which **broadcasts** the payload to every WebSocket client connected to **`/ws/agent-steps`**.  
-- Payload includes: step, thought, action, description, result, done, and optionally **screenshot** (base64). The frontend subscribes to this WebSocket and displays steps and screenshots in the chat UI.
+yfinance plus prose (`backend/FINANCE.md`): planner JSON → `fetch_finance_bundle` → analyst markdown. Plots and regressions stay on the coding sandbox. Steps: plan (0), fetched (1), done (2).
 
 ---
 
-## 8. Tracing and observability
+## 6e. Google agent
 
-- After the graph finishes (both stream and non-stream), the backend calls **trace_log(provider, route, message, reply, success, error, duration_sec, …)**.  
-- **route** is the state’s **route** set by the node that ran (chat, run_desktop, run_coding, run_shell, run_finance), or **feedback_assess** when the user sends a short “this reply was bad” message (see §9).  
-- Traces are appended to **prometheus-observability/traces/trace.jsonl** (or legacy **prometheus-observability** if that folder exists alone) and used later for optional eval generation and optimization (per-model success rates, tokens, errors).
+Calendar and Gmail through the user’s OAuth session (`agents/google_workspace_agent.py`), not the desktop. Planner JSON lists up to 12 ops (`calendar_list`, `events_list`, `event_create` / `update` / `delete`, `gmail_list` / `get` / `send` / `modify`, `gmail_labels_list`). A second call summarizes the JSON. Send and delete wait for confirmation in Draft mode and whenever autonomy requires it.
 
 ---
 
-## 9. Self-improving loop (evals → prompts & code)
+## 7. Run control
 
-**User-triggered review (primary “what went wrong?” path)** — When the user sends a short complaint in an existing chat (e.g. “I don’t like this response”, “doesn’t look right”), the frontend has already appended that line to the chat log. The backend **short-circuits** normal routing: it loads history **excluding** the complaint, takes the last user→assistant pair as the turn under review, optionally re-runs the **same user message** on the **other** provider (single turn, no history), and asks an LLM (prefers OpenAI) for diagnosis and **actionable fixes** (not only prompt tweaks—calculations, tools, routing, etc.). The reply streams like a normal assistant message; traces use **route `feedback_assess`**. For manual calls: POST `/observability/feedback-assess` with `{ "chat_id": "..." }`.
+`agents/run_control.py` tracks the in-flight run:
 
-**Batch evals from traces (optional)** — The agent can also improve using **traces** and **batch eval results**:
+- **Spend** — token cap checked before each specialist (`/effort low|medium|high|max` or Settings).
+- **Cancel** — `/agent/runs/{id}/stop` ends the plan with “Stopped by user.”
+- **Steer** — `/agent/runs/{id}/steer` is prepended to the next specialist goal.
+- **Checkpoints** — `/undo` restores the latest one. Durable tasks live beside the chat and can resume a leftover plan.
 
-1. **Trace** — Every chat/agent run is logged (see §8).  
-2. **Generate evals** — POST `/observability/evals/generate`: an LLM turns recent traces into multi-turn eval cases; stored in `prometheus-observability/evals/eval_cases.jsonl` (same legacy-folder rule as traces). Background generation from traces is **off by default**; set `PROMETHEUS_AUTO_EVAL_GEN=1` to re-enable on a cooldown.  
-3. **Run evals** — POST `/observability/evals/run`: each case is run with **both** OpenAI and xAI; optional LLM judge scores replies; results in `eval_runs.jsonl`, pass@1 per model.  
-4. **Harness edit** — `/improve` on a chat that already has a completed turn. It reads that turn, the other provider’s single-turn reply, and any stored eval cases and judged runs. It proposes a procedure edit and a domain edit, reruns the same task under each, and composes one harness. Tests, syntax, and LSP stay hard evidence on coding turns. Only a change marked `helped`, with a reusable cue, is written into the shared harness under the data directory (`harness/`). Task-specific facts stay in `harness-library/`. Ordinary turns do not run this step.
-5. **Stats** — POST `/observability/optimization/run` still aggregates trace success rates and eval pass@1. It does not write prompt or code suggestions.
-
-So: **complaint → feedback_assess (per chat)**; optionally **traces → eval cases → judged runs**; **`/improve` → shared harness** when you ask.
+Pending approvals are in `memory/pending_approvals.json`. The model cannot skip `assert_allowed` / `force_hitl`.
 
 ---
 
-## 10. Memory architecture (planned)
+## 8. Step emission and WebSocket
 
-Structured memory so the model can use past chats, docs, and code without filling the whole context.
-
-**Four stores**
-
-- **Raw chunk store** — chunk_id, content, source_type (chat, code, doc, note), source_id, created_at, version, metadata.  
-- **Vector index** (Chroma) — chunk_id, embedding, metadata filters; fast semantic retrieval.  
-- **Summary store** — summary_id, chunk_id/parent_id, short summary, facts/entities/decisions.  
-- **Working state store** — current task, active files, recent decisions, unresolved questions, last retrieved chunk set.
-
-**Per-turn flow (when memory is wired in)**
-
-- **A. Parse request** — Intent, entities, active artifact, source type.  
-- **B. Load task state** — Fetch working state for this session/conversation.  
-- **C. Retrieve** — Query understanding → hybrid retrieval (vector + keyword + structural) → rerank → select summaries + raw chunks.  
-- **D. Assemble prompt** — System + current request + task state + retrieved summaries + selected chunks (token budget: e.g. 10% task state, 20% retrieved, 35% raw, 20% response headroom).  
-- **E. Generate** — Existing flow: supervisor → chat | desktop | coding | shell | finance → reply.  
-- **F. Update memory** — Update working state; **write-back** only important turns (decisions, facts, artifacts) into raw store → chunk → summarize → embed → vector + summary stores.
-
-Chunking: **chats** by 1–5 message windows (conversation_id, turn_range, decisions); **docs** by sections/paragraphs with overlap; **code** by file/symbol (no plain-text chunking). See README for full memory design.
+`on_step(step, thought, action, description, result, done, screenshot_base64=None)` is called by the supervisor step and by each specialist. Descriptions are prefixed with `[Desktop]`, `[Coding]`, `[Shell]`, `[Finance]`, or `[Google]`. **drain_steps** broadcasts the payload on **`/ws/agent-steps`**. Desktop steps may include a base64 screenshot.
 
 ---
 
-## 11. Summary diagram
+## 9. Context assembly (every model call)
 
-**Request/response (current)**
+`memory/prompt_assembly.py` builds a stable prefix first (identity, policy, core facts) and puts dynamic blocks after it (task spec, working state, episodic hits, tool notes) so provider prefix caches stay warm.
+
+Budgets (overridable from config): system stable ~1800, system dynamic ~2400, history ~6000, memory ~1400, facts ~500, identity ~900 tokens.
+
+`compact_history` is extractive: older turns become a bounded summary, the recent tail stays verbatim, and prior summaries are dropped so they are not treated as policy. No extra model call.
+
+Retrieved blocks are labeled untrusted. They are evidence, not instructions.
+
+---
+
+## 10. Memory (live)
+
+Stores under the data directory (`memory/`):
+
+| Store | File / module | What it keeps |
+| --- | --- | --- |
+| Chat log | chats directory, `*.json` | Header line + one JSON object per message. Legacy single-object files still load. |
+| Memory index | `items.jsonl` | Episodic windows, semantic facts, and summaries. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance. Legacy `vector_store.jsonl` and `facts.json` migrate on first load. |
+| Profile | `user_profile.json` | Long-lived identity fields for the prompt. |
+| Map | `GET /memory/map` | PCA coordinates of embedded rows, drawn in Settings. |
+| Working thread | agent state | Current goal, route, unfinished desktop work. |
+
+**Per turn**
+
+1. Load recent chat turns and the thread summary for the supervisor.
+2. On the chat path: embed the query, hybrid-search, clip to the memory budget. Specialist plans do not run that retrieval step.
+3. After the reply, **write-back** (no extra model call): a first-person / “remember” line becomes a fact in the same index; chat ingest is debounced (~25s per chat). A summary checkpoint may advance on the chat header. Raw turns are not deleted.
+
+**Chat file shape.** Line 1 is the header (`id`, `title`, branch fields) without `messages`. Each following line is one message. `append_chat_log` appends a line when the title is already set and the file is JSONL. A title change or a legacy file rewrites the whole file. `list_chats` reads the header only.
+
+**Caches.** `chats_dir()` remembers the pointer file for about a second and must be invalidated with `invalidate_chats_dir_cache()` when Settings changes the folder. Facts and the user profile cache on mtime. The chat list cache is keyed by the chats root plus file stamps.
+
+---
+
+## 11. Workspace scans
+
+Linked-project snapshots and workspace listings walk with `os.scandir`, skip hidden and junk directories, and do not follow symlink directories. File peeks and excerpts read a prefix (`_read_prefix` / `_read_text_limited`), not the whole file. Path listings are cached briefly.
+
+---
+
+## 12. Custom agents
+
+Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, knowledge, skills, schedule). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list. The profile system prompt and a short skill excerpt are added to the chat system message. The scheduler can fire a profile on its own cadence; quiet hours hold those runs.
+
+---
+
+## 13. Slash commands
+
+Handled in `tools/slash_runtime.py` before routing:
+
+| Command | Effect |
+| --- | --- |
+| `/plan` | Switch to Plan. `/plan show` prints the last SWE `PLAN.md`. `/plan <task>` plans that task. |
+| `/diff` | Git status and diff for the linked folder. |
+| `/doctor` | Keys, workspace, and git, without printing secrets. |
+| `/usage`, `/context` | Token totals from recent traces, and this chat’s size. |
+| `/improve` | Harness promotion (see §15). |
+| `/undo` | Restore the latest run checkpoint. |
+| `/rewind` | Drop messages from the end of this chat. |
+| `/loop` | Chat-only check-in on an interval. `/loop stop` cancels. |
+| `/goal` | Condition the critic checks after a turn. |
+| `/effort` | Set the per-run token cap. |
+| `/model` | `openai`, `xai`, or `local`. |
+| `/cd` | Link a workspace folder. |
+| `/init` | Write a project `AGENTS.md` (does not overwrite unless `/init force`). |
+
+File-based commands under `.agents/commands`, `.prometheus/commands`, `.cursor/commands`, and `.claude/commands` expand into a prompt. Skills live under `.agents/skills/`.
+
+---
+
+## 14. Tracing
+
+After the graph finishes, **trace_log** records provider, route, message, reply, success, duration, and token counts. Routes include `chat`, `run_desktop`, `run_coding`, `run_shell`, `run_finance`, `run_google`, `run_multi_agent`, and **`feedback_assess`**. Spans cover supervisor, retrieval, and each specialist. Traces go to **prometheus-observability/traces/trace.jsonl**.
+
+---
+
+## 15. Self-improving loop
+
+**Complaint in chat.** A short “this reply was bad” message skips normal routing. History excluding the complaint is loaded, the other provider may answer the same user line once, and an LLM returns a diagnosis. Route: `feedback_assess`. Manual: POST `/observability/feedback-assess`.
+
+**Batch evals (optional).** POST `/observability/evals/generate` turns traces into cases. POST `/observability/evals/run` runs them on both cloud providers and may judge them. Background generation is off unless `PROMETHEUS_AUTO_EVAL_GEN=1`. POST `/observability/optimization/run` only aggregates stats. It does not write prompts or code.
+
+**`/improve`.** Reads the completed turn, the other provider’s single-turn reply, and any stored eval evidence. It proposes a procedure edit and a domain edit, reruns the task, and writes one harness file only when the change is marked `helped` and has a reusable cue. Tests, syntax, and LSP stay hard evidence on coding turns. Task-specific facts stay in `harness-library/`. Ordinary turns do not write the harness.
+
+---
+
+## 16. Summary
 
 ```
-User sends message (frontend)
+User message
         ↓
-POST /chat/send-message/stream  (or /chat/send-message)
+Slash command? → local reply, or set mode and continue
         ↓
-[Stream path] chat_id + complaint phrase? → feedback_assess (stream) → done
+POST /chat/send-message/stream
         ↓
-[Stream path] Empty message + attachments? → Stream chat reply → done
-[Stream path] Empty message? → Stream "Hello." reply → done
+Complaint phrase? → feedback_assess → done
+Empty + attachments? → chat stream → done
         ↓
-supervisor_decision(api_key, provider, message)
+supervisor (recent turns + thread)
         ↓
-run_agent false or agents empty? → Stream chat reply (deltas + done) → end
+Plan mode or empty agents? → compact history + retrieval → chat stream → done
         ↓
-run_agent true, agents = [ … ]
+run_agent_plan
+        spend / cancel / steer between steps
+        desktop | coding (sandbox or SWE) | shell | finance | google
         ↓
-Build initial_state (message, paths, chat_id, api_key, provider, on_step)
-Start drain_steps task (consumes step_queue → _emit_agent_step → WebSocket)
+WebSocket steps  +  final reply
         ↓
-LangGraph: __start__ → supervisor node → conditional:
-        ├─ chat node           → reply + route "chat" → END
-        └─ run_agent_plan node → _emit_supervisor_step + sequential desktop/coding/shell/finance → reply + route per run → END
-        ↓
-trace_log(provider, route, message, reply, ...)
-        ↓
-Stream: yield { done: true, reply }  |  Non-stream: return { reply }
+trace_log → write-back (facts + debounced ingest)
 ```
 
-**Self-improving loop (evals + optional batch)**
+**Harness**
 
 ```
-User complaint in chat  →  feedback_assess  →  diagnosis + alternate-model comparison
-        (optional)
-trace.jsonl (every run)
-        ↓
-POST /observability/evals/generate  →  eval_cases.jsonl (multi-turn cases from logs)
-        ↓
-POST /observability/evals/run  →  eval_runs.jsonl, pass@1 per model
-        ↓
-POST /observability/optimization/run  →  trace_stats + eval_pass + LLM
-        ↓
-prompt_modification_instructions + code_addition_suggestions
-        ↓
-Apply (human or automation)  →  better prompts/code  →  next runs improve
+Complaint → feedback_assess (evidence only)
+Traces → optional eval cases → judged runs (evidence only)
+/improve → rerun → write harness/ only when a reusable edit helped
 ```
 
-**Memory (planned) — per turn**
+**Memory, per turn**
 
 ```
-Parse request  →  Load task state  →  Retrieve (vector + keyword → rerank)
-        →  Assemble prompt (task state + summaries + chunks, token budget)
-        →  Generate (existing supervisor → chat | desktop | coding | shell | finance)
-        →  Update working state  →  Write-back important turns (chunk → embed → store)
+Load chat + thread → retrieve (hybrid, token budget) → assemble prompt
+        → chat or specialists → compact next time → write back durable facts
 ```
-
-The **agent workflow** is: one supervisor call, then **chat** or **run_agent_plan** (one or more of **desktop** / **coding** / **shell** / **finance** in order); steps (and screenshots for desktop) stream over the WebSocket; the final answer is in **reply** and in the trace log. **Evals** use traces to produce prompt/code suggestions. **Memory** (when implemented) wraps each turn with retrieval and write-back for persistence and continuity.

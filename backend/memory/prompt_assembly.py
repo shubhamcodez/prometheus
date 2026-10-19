@@ -82,6 +82,8 @@ def assemble_turn_context(
     project_rules: str = "",
     untrusted_tools: bool = False,
     thread_context_text: str = "",
+    history_checkpoint: Optional[dict] = None,
+    history_prefix_offset: int = 0,
 ) -> ContextPack:
     """
     Production context pack:
@@ -219,7 +221,12 @@ def assemble_turn_context(
         last = hist_in[-1]
         if last.get("role") == "user" and (last.get("content") or "").strip() == um:
             hist_in = hist_in[:-1]
-    hist, hist_stats = compact_history(hist_in, token_budget=b["history_tokens"])
+    hist, hist_stats = compact_history(
+        hist_in,
+        token_budget=b["history_tokens"],
+        checkpoint=history_checkpoint,
+        prefix_offset=history_prefix_offset,
+    )
     stats = {
         "system_tokens": estimate_tokens(system),
         "stable_tokens": estimate_tokens(stable_text),

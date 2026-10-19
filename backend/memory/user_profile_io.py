@@ -14,7 +14,13 @@ _PROFILE_CACHE: dict | None = None
 _PROFILE_MTIME: int | None = None
 
 
+_PROFILE_PATH: Path | None = None
+
+
 def _profile_path() -> Path:
+    global _PROFILE_PATH
+    if _PROFILE_PATH is not None:
+        return _PROFILE_PATH
     dest = data_root() / "memory" / "user_profile.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists() and _LEGACY_PROFILE_PATH.is_file():
@@ -22,6 +28,7 @@ def _profile_path() -> Path:
             dest.write_bytes(_LEGACY_PROFILE_PATH.read_bytes())
         except OSError:
             return _LEGACY_PROFILE_PATH
+    _PROFILE_PATH = dest
     return dest
 
 _DEFAULT: dict = {
@@ -68,7 +75,8 @@ def deep_merge_defaults(data: dict | None) -> dict:
     return out
 
 
-def read_user_profile() -> dict:
+def _read_profile_shared() -> dict:
+    """Cached profile object. Callers must not mutate it."""
     global _PROFILE_CACHE, _PROFILE_MTIME
     path = _profile_path()
     if not path.is_file():
@@ -78,7 +86,7 @@ def read_user_profile() -> dict:
     except OSError:
         mt = None
     if _PROFILE_CACHE is not None and mt is not None and mt == _PROFILE_MTIME:
-        return copy.deepcopy(_PROFILE_CACHE)
+        return _PROFILE_CACHE
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
@@ -88,7 +96,11 @@ def read_user_profile() -> dict:
     merged = deep_merge_defaults(raw)
     _PROFILE_CACHE = merged
     _PROFILE_MTIME = mt
-    return copy.deepcopy(merged)
+    return merged
+
+
+def read_user_profile() -> dict:
+    return copy.deepcopy(_read_profile_shared())
 
 
 def write_user_profile(data: dict) -> None:
@@ -112,7 +124,7 @@ def write_user_profile(data: dict) -> None:
 
 def format_user_profile_for_prompt(max_chars: int = 1200) -> str:
     """Stable, compact profile block for the system prefix."""
-    data = read_user_profile()
+    data = _read_profile_shared()
     lines: list[str] = []
     for section in ("identity", "demographics", "personality", "preferences", "goals", "boundaries"):
         block = data.get(section) or {}

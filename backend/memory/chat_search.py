@@ -79,6 +79,17 @@ def extractive_compact(chat_id: str, keep_recent: int = 8) -> str:
                 lines.append(f"- … {len(older) - condensed} older messages omitted")
                 break
         lines.append("")
+    # The visible markdown is a view. The durable checkpoint covers only the
+    # prefix so the raw JSONL log is never truncated (MemGPT recall storage).
+    try:
+        from memory.chat_log import set_summary_checkpoint
+        from memory.compaction import dialogue_prefix_summary
+
+        covered, prefix = dialogue_prefix_summary(msgs, keep_recent=keep_recent)
+        if prefix:
+            set_summary_checkpoint(chat_id, covered, prefix)
+    except Exception:
+        pass
     lines.append(f"## Recent ({len(recent)} messages kept verbatim in the log)")
     for m in recent:
         role = m.get("role") or "user"

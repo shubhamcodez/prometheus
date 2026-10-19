@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -93,7 +94,7 @@ _DEFAULTS: dict[str, Any] = {
     "autonomy": "gated",
     "desktop_armed": False,
     "workspace_root": None,
-    "run_mode": "agent",
+    "run_mode": "plan",
     "spend": {
         "max_tokens_per_run": 80000,
         "warn_tokens": 40000,
@@ -300,12 +301,44 @@ def chats_config_path() -> Path:
     return data_root() / "prometheus-chats-dir.txt"
 
 
+_CHATS_DIR_CACHE: tuple[tuple[tuple[str, int], ...], Path] | None = None
+_CHATS_DIR_DEADLINE = 0.0
+
+
+def invalidate_chats_dir_cache() -> None:
+    global _CHATS_DIR_CACHE, _CHATS_DIR_DEADLINE
+    _CHATS_DIR_CACHE = None
+    _CHATS_DIR_DEADLINE = 0.0
+
+
 def chats_dir() -> Path:
     """Directory where chat logs are stored."""
-    for p in (
+    global _CHATS_DIR_CACHE, _CHATS_DIR_DEADLINE
+    now = time.monotonic()
+    if _CHATS_DIR_CACHE is not None and now < _CHATS_DIR_DEADLINE:
+        return _CHATS_DIR_CACHE[1]
+    candidates = (
         chats_config_path(),
         _REPO_ROOT / "prometheus-chats-dir.txt",
-    ):
+    )
+    stamps: list[tuple[str, int]] = []
+    for p in candidates:
+        try:
+            stamps.append((str(p), p.stat().st_mtime_ns))
+        except OSError:
+            stamps.append((str(p), 0))
+    key = tuple(stamps)
+    if _CHATS_DIR_CACHE is not None and _CHATS_DIR_CACHE[0] == key:
+        _CHATS_DIR_DEADLINE = now + 1.0
+        return _CHATS_DIR_CACHE[1]
+    resolved = _resolve_chats_dir(candidates)
+    _CHATS_DIR_CACHE = (key, resolved)
+    _CHATS_DIR_DEADLINE = now + 1.0
+    return resolved
+
+
+def _resolve_chats_dir(candidates: tuple[Path, ...]) -> Path:
+    for p in candidates:
         if p.exists():
             s = p.read_text(encoding="utf-8").strip()
             if s:
@@ -467,11 +500,11 @@ def api_keys_status() -> dict[str, bool]:
     }
 
 
-_RUN_MODES = ("plan", "draft", "agent")
+_RUN_MODES = ("plan", "draft", "agent", "architect")
 
 
 def get_run_mode() -> str:
-    v = str(_merged_config().get("run_mode") or "agent").strip().lower()
+    v = str(_merged_config().get("run_mode") or "plan").strip().lower()
     if v not in _RUN_MODES:
         _LOG.warning("Invalid run_mode %r; falling back to agent", v)
         return "agent"

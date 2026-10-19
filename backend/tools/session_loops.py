@@ -128,6 +128,19 @@ def _fire(item: dict[str, Any]) -> None:
         halt = stop_reason(rid)
         if halt:
             finish_run(rid, "cancelled")
+            if "token budget" in halt.lower():
+                try:
+                    from tools.product_asks import park_prompt
+
+                    parked = park_prompt(str(chat_id), prompt, delay_sec=3600)
+                    append_chat_log(
+                        "assistant",
+                        f"**Loop** parked until the token window resets (`{parked.get('id')}`).",
+                        chat_id,
+                    )
+                    return
+                except Exception:
+                    pass
             append_chat_log("assistant", f"**Loop** {halt}", chat_id)
             return
         client = get_llm_client(get_llm_provider())
@@ -178,6 +191,20 @@ def _fire(item: dict[str, Any]) -> None:
 def run_due_loops_sync() -> int:
     now = time.time()
     n = 0
+    try:
+        from tools.product_asks import take_due_parked
+
+        for parked in take_due_parked(now):
+            _fire(
+                {
+                    "prompt": parked.get("prompt") or "",
+                    "chat_id": parked.get("chat_id") or "",
+                    "interval_sec": 0,
+                }
+            )
+            n += 1
+    except Exception:
+        pass
     with _LOCK:
         items = _load()
         due = [x for x in items if float(x.get("next_run_at") or 0) <= now]

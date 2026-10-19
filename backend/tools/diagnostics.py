@@ -46,9 +46,16 @@ def syntax_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[st
 def lsp_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[str]] = None) -> dict[str, Any]:
     """Language-server diagnostics after edits. Falls back to bundled prometheus-pylsp."""
     try:
-        return run_lsp_diagnostics(workspace, rel_paths)
+        result = run_lsp_diagnostics(workspace, rel_paths)
     except Exception as e:
-        return {"ok": True, "engine": "off", "error": str(e), "diagnostics": [], "checked": 0}
+        result = {"ok": True, "engine": "off", "error": str(e), "diagnostics": [], "checked": 0}
+    try:
+        from tools.lsp_detect import detect_servers
+
+        result["servers"] = detect_servers(workspace.root)
+    except Exception:
+        result["servers"] = []
+    return result
 
 
 def discover_test_target(root: Path) -> Optional[str]:

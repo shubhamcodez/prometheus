@@ -9,7 +9,7 @@ import time
 from .chat_log import read_chat_log
 from .embeddings import embed_texts
 from .schemas import Chunk
-from .vector_store import VectorStore
+from .store import MemoryStore
 
 CHAT_WINDOW_SIZE = 4
 CHAT_WINDOW_STRIDE = 2
@@ -42,14 +42,20 @@ def _chunk_messages(chat_id: str, messages: list[dict]) -> list[Chunk]:
                 source_type="chat",
                 source_id=chat_id,
                 summary=summary,
-                metadata={"turn_start": i, "turn_end": i + len(window), "ingested_at": time.time()},
+                metadata={
+                    "turn_start": i,
+                    "turn_end": i + len(window),
+                    "ingested_at": time.time(),
+                    "chat_id": chat_id,
+                    "kind": "episodic",
+                },
             )
         )
     return chunks
 
 
 def ingest_chat(
-    store: VectorStore,
+    store: MemoryStore,
     openai_api_key: str,
     chat_id: str,
     *,

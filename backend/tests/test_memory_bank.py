@@ -1,0 +1,263 @@
+"""Unified memory index, legacy migration, chat checkpoint, and PCA map."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from memory.compaction import compact_history
+from memory.projection import project_pca
+from memory.schemas import Chunk
+from memory.store import W_COSINE, W_IMPORTANCE, W_LEXICAL, W_RETENTION, MemoryStore
+
+
+class ScoreContractTests(unittest.TestCase):
+    def test_weights_are_the_documented_mix(self):
+        self.assertEqual((W_COSINE, W_LEXICAL, W_RETENTION, W_IMPORTANCE), (0.50, 0.20, 0.15, 0.15))
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_pca_separates_two_clouds_and_is_stable(self):
+        rng = np.random.default_rng(0)
+        left = rng.normal(size=(30, 8)) + np.array([6.0, 0, 0, 0, 0, 0, 0, 0])
+        right = rng.normal(size=(30, 8)) + np.array([-6.0, 0, 0, 0, 0, 0, 0, 0])
+        data = np.vstack([left, right])
+        coords = project_pca(data)
+        again = project_pca(data)
+        np.testing.assert_allclose(coords, again)
+        gap = abs(float(coords[:30, 0].mean() - coords[30:, 0].mean()))
+        self.assertGreater(gap, 0.4)
+        self.assertLessEqual(float(np.max(np.abs(coords))), 1.0 + 1e-9)
+
+
+class MemoryStoreTests(unittest.TestCase):
+    def test_new_file_shape_does_not_need_the_legacy_wrapper(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            path.write_text(
+                json.dumps(
+                    {
+                        "id": "ep1",
+                        "text": "alpha episodic note",
+                        "summary": "alpha",
+                        "source_type": "chat",
+                        "source_id": "chat9",
+                        "metadata": {
+                            "kind": "episodic",
+                            "strength": 1,
+                            "importance": 0.4,
+                            "ingested_at": 1_700_000_000,
+                            "last_used": 1_700_000_000,
+                            "created_at": 1_700_000_000,
+                        },
+                        "embedding": [1, 0, 0],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with patch("memory.store._items_path", return_value=path):
+                store = MemoryStore()
+                self.assertEqual(store.load(), 1)
+            self.assertNotIn('"chunk"', path.read_text(encoding="utf-8"))
+            hits = store.search([1, 0, 0], top_k=2, query_text="alpha episodic")
+            self.assertEqual(hits[0].chunk_id, "ep1")
+            self.assertEqual(hits[0].raw_content, "alpha episodic note")
+
+    def test_migrates_legacy_vector_store_and_facts(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            items = root / "items.jsonl"
+            legacy_vec = root / "vector_store.jsonl"
+            legacy_facts = root / "facts.json"
+            legacy_vec.write_text(
+                json.dumps(
+                    {
+                        "chunk": {
+                            "chunk_id": "c1",
+                            "content": "episodic alpha",
+                            "source_type": "chat",
+                            "source_id": "chat1",
+                            "summary": "episodic alpha",
+                            "metadata": {"ingested_at": 100, "last_used": 100, "created_at": 100},
+                        },
+                        "embedding": [1, 0, 0],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            legacy_facts.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "fct_old",
+                            "key": "name",
+                            "text": "User likes tea",
+                            "source": "user",
+                            "confidence": 0.9,
+                            "uses": 2,
+                            "created_at": 100,
+                            "last_used": 100,
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            with patch("memory.store._items_path", return_value=items), patch(
+                "memory.store._legacy_vector_path", return_value=legacy_vec
+            ), patch("memory.store._legacy_facts_path", return_value=legacy_facts):
+                store = MemoryStore()
+                n = store.load()
+            self.assertGreaterEqual(n, 2)
+            self.assertTrue(items.exists())
+            self.assertTrue(legacy_vec.exists())
+            self.assertTrue(legacy_facts.exists())
+            saved = items.read_text(encoding="utf-8")
+            self.assertNotIn('"chunk"', saved)
+            self.assertIn("episodic alpha", saved)
+            self.assertIn("User likes tea", saved)
+            hits = store.search([1, 0, 0], top_k=3, query_text="alpha")
+            self.assertTrue(any(hit.chunk_id == "c1" for hit in hits))
+            facts = store.list_facts()
+            self.assertTrue(any("tea" in fact["text"] for fact in facts))
+
+    def test_fact_without_embedding_is_still_retrievable(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            with patch("memory.store._items_path", return_value=path):
+                store = MemoryStore()
+                saved = store.add_fact("User prefers dark roast coffee", key="coffee")
+            self.assertTrue(saved)
+            hits = store.search([], top_k=3, query_text="dark roast coffee", source_types=["fact"])
+            self.assertTrue(hits)
+            self.assertIn("dark roast", hits[0].raw_content or "")
+
+    def test_reinforce_grows_strength(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
+                store = MemoryStore()
+                store.add(
+                    Chunk(chunk_id="c", content="alpha token", source_type="chat", source_id="s"),
+                    [1.0, 0.0],
+                )
+                before = float(store._strength[0])
+                store.search([1.0, 0.0], top_k=1, query_text="alpha", reinforce=True)
+                self.assertGreater(float(store._strength[0]), before)
+
+    def test_strength_survives_reload(self):
+        with tempfile.TemporaryDirectory() as td:
+            items = Path(td) / "items.jsonl"
+            with patch("memory.store._items_path", return_value=items):
+                store = MemoryStore()
+                store.add(
+                    Chunk(chunk_id="c", content="alpha token", source_type="chat", source_id="s"),
+                    [1.0, 0.0],
+                )
+                store.persist()
+                items_before = items.read_bytes()
+                store.search([1.0, 0.0], top_k=1, query_text="alpha", reinforce=True)
+                live = float(store._strength[0])
+                live_uses = int(store._chunks[0].metadata["uses"])
+                self.assertGreater(live, 1.0)
+                self.assertEqual(items.read_bytes(), items_before)
+                side = json.loads(items.with_name("strength.json").read_text(encoding="utf-8"))
+                self.assertEqual(side["c"]["strength"], live)
+                self.assertEqual(side["c"]["uses"], live_uses)
+                reloaded = MemoryStore()
+                self.assertEqual(reloaded.load(), 1)
+                self.assertEqual(float(reloaded._strength[0]), live)
+                self.assertEqual(float(reloaded._chunks[0].metadata["strength"]), live)
+                self.assertEqual(int(reloaded._chunks[0].metadata["uses"]), live_uses)
+                self.assertEqual(
+                    float(reloaded._chunks[0].metadata["last_used"]),
+                    float(store._chunks[0].metadata["last_used"]),
+                )
+
+    def test_neighbor_link_follows_cosine(self):
+        store = MemoryStore()
+        store.add(Chunk(chunk_id="c0", content="a", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
+        store.add(Chunk(chunk_id="c1", content="b", source_type="chat", source_id="s"), [0.0, 1.0, 0.0])
+        store.add(Chunk(chunk_id="c2", content="c", source_type="chat", source_id="s"), [0.95, 0.05, 0.0])
+        links = store._chunks[store._index["c2"]].metadata["links"]
+        self.assertIn("c0", links)
+        self.assertNotIn("c1", links)
+
+    def test_map_coordinates_match_pca_of_stored_embeddings(self):
+        store = MemoryStore()
+        store.add(Chunk(chunk_id="a", content="alpha", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
+        store.add(Chunk(chunk_id="b", content="beta", source_type="note", source_id="s"), [0.0, 1.0, 0.0])
+        with tempfile.TemporaryDirectory() as td:
+            with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
+                store.add_fact("plain fact with no vector", key="plain")
+        plotted = store.embedding_map()
+        self.assertEqual(plotted["method"], "pca")
+        self.assertEqual(len(plotted["points"]), 2)
+        self.assertEqual(plotted["unprojected"], 1)
+        coords = project_pca(np.array(store._mat[:2], dtype=np.float64, copy=True))
+        self.assertAlmostEqual(plotted["points"][0]["x"], round(float(coords[0, 0]), 4))
+        self.assertAlmostEqual(plotted["points"][0]["y"], round(float(coords[0, 1]), 4))
+        self.assertAlmostEqual(plotted["points"][1]["x"], round(float(coords[1, 0]), 4))
+        self.assertTrue(all(-1.0 <= point["x"] <= 1.0 and -1.0 <= point["y"] <= 1.0 for point in plotted["points"]))
+
+
+class ChatCheckpointTests(unittest.TestCase):
+    def test_checkpoint_keeps_raw_turns_and_append_stays_a_suffix(self):
+        import memory.chat_log as cl
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cl._CHATS_ROOT = root
+            cl._LIST_CACHE = None
+            cl._CHAT_DATA_CACHE.clear()
+            with patch("memory.chat_log.chats_dir", return_value=root):
+                cid = cl.create_new_chat()
+                cl.append_chat_log("user", "hello falcon", cid)
+                cl.append_chat_log("assistant", "noted", cid)
+                self.assertTrue(cl.set_summary_checkpoint(cid, 1, "User said falcon."))
+                msgs = cl.read_chat_log(cid)
+                self.assertEqual([m["content"] for m in msgs], ["hello falcon", "noted"])
+                self.assertIn("falcon", cl.get_summary_checkpoint(cid)["text"])
+                mid = (root / f"{cid}.json").read_bytes()
+                cl.append_chat_log("assistant", "follow-up line", cid)
+                after = (root / f"{cid}.json").read_bytes()
+                self.assertTrue(after.startswith(mid))
+                self.assertTrue(after.strip().endswith(b"follow-up line\"}"))
+                self.assertEqual(
+                    [m["content"] for m in cl.read_chat_log(cid)],
+                    ["hello falcon", "noted", "follow-up line"],
+                )
+            cl._CHATS_ROOT = None
+            cl._LIST_CACHE = None
+            cl._CHAT_DATA_CACHE.clear()
+
+    def test_compact_history_uses_checkpoint_without_dropping_the_tail(self):
+        messages = [{"role": "user", "content": f"turn {i}"} for i in range(6)]
+        packed, stats = compact_history(
+            messages,
+            token_budget=5000,
+            checkpoint={"through_count": 4, "text": "prefix mentioned falcon"},
+        )
+        self.assertTrue(stats.get("checkpoint"))
+        self.assertIn("falcon", packed[0]["content"])
+        self.assertEqual(packed[-1]["content"], "turn 5")
+        dialogue = [m for m in packed if m["role"] == "user"]
+        self.assertEqual(len(dialogue), 2)
+
+        tail = messages[4:]
+        packed_tail, _stats = compact_history(
+            tail,
+            token_budget=5000,
+            checkpoint={"through_count": 4, "text": "kept falcon"},
+            prefix_offset=4,
+        )
+        self.assertIn("falcon", packed_tail[0]["content"])
+        self.assertEqual(len([m for m in packed_tail if m["role"] == "user"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

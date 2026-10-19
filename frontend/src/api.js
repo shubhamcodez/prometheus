@@ -667,6 +667,17 @@ export async function runSlash(command, args = '', chatId = '') {
   })
 }
 
+export async function undoPrompt(chatId, index = null, apply = true) {
+  return request('/chat/undo-prompt', {
+    method: 'POST',
+    body: JSON.stringify({
+      chat_id: chatId,
+      index: index == null ? null : index,
+      apply,
+    }),
+  })
+}
+
 export async function rewindChat(chatId, keepCount = null) {
   return request('/chat/rewind', {
     method: 'POST',
@@ -703,6 +714,10 @@ export async function getObservabilityActions(limit = 200, traceId) {
 
 export async function getMemoryStatus() {
   return request('/memory/status')
+}
+
+export async function getMemoryMap() {
+  return request('/memory/map')
 }
 
 export async function pickWorkspaceFolderNative() {

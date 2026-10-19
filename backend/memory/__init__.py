@@ -1,4 +1,4 @@
-"""Memory: chat log, vector retrieval pipeline, and persistence."""
+"""Memory: append-only chat log, one item index, retrieval."""
 from .chat_log import (
     append_chat_log,
     clear_current_chat,
@@ -12,23 +12,23 @@ from .prompt_assembly import assemble_turn_context, inject_memory_into_user_mess
 from .retrieval import run_retrieval_pipeline
 from .writeback import schedule_write_back, write_back_turn
 from .schemas import Chunk, SearchResult, WorkingState
-from .vector_store import VectorStore
+from .store import MemoryStore
 from .facts import add_fact, list_facts, retrieve_facts
 from .identity import format_identity_for_prompt, read_identity, write_identity
 import threading
 
 # Single in-memory store for retrieval; populate via ingest or write-back
-_memory_store: VectorStore | None = None
+_memory_store: MemoryStore | None = None
 _STORE_LOCK = threading.Lock()
 
 
-def get_memory_store() -> VectorStore:
-    """Return the global vector store (loads persisted episodic memory once)."""
+def get_memory_store() -> MemoryStore:
+    """Return the global memory index (loads items.jsonl, or migrates the legacy files, once)."""
     global _memory_store
     if _memory_store is None:
         with _STORE_LOCK:
             if _memory_store is None:
-                store = VectorStore()
+                store = MemoryStore()
                 try:
                     store.load()
                 except Exception:
@@ -56,6 +56,7 @@ __all__ = [
     "run_retrieval_pipeline",
     "schedule_write_back",
     "write_back_turn",
+    "MemoryStore",
     "SearchResult",
     "set_current_chat",
     "WorkingState",

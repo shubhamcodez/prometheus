@@ -44,6 +44,9 @@ def set_chats_storage_path(path: str) -> str:
     tmp = marker.with_suffix(".tmp")
     tmp.write_text(str(resolved), encoding="utf-8")
     tmp.replace(marker)
+    from config import invalidate_chats_dir_cache
+
+    invalidate_chats_dir_cache()
     from memory.chat_log import clear_current_chat
     clear_current_chat()
     return str(resolved)

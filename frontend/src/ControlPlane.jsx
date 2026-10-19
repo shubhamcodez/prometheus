@@ -37,6 +37,7 @@ const ICON_CHEVRON = (
 const MODES = [
   { id: 'agent', label: 'Agent', hint: 'Uses Settings → Autonomy', icon: ICON_AGENT },
   { id: 'plan', label: 'Plan', hint: 'Blocks shell, file writes, email, and GUI', icon: ICON_PLAN },
+  { id: 'architect', label: 'Architect', hint: 'Proposes a plan and stops before the editor model writes', icon: ICON_PLAN },
   { id: 'draft', label: 'Draft', hint: 'Asks before those actions', icon: ICON_DRAFT },
 ]
 

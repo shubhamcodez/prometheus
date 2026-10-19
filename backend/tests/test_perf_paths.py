@@ -8,13 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from memory.schemas import Chunk
+from memory.store import W_COSINE, W_IMPORTANCE, W_LEXICAL, W_RETENTION, MemoryStore
 from memory.tokens import clip_tail_to_tokens, clip_to_tokens, estimate_tokens
-from memory.vector_store import VectorStore
 from parallel_work import call_concurrent
 
 
-def _reference_search(store: VectorStore, query, *, top_k=10, min_score=None, source_types=None, query_text=""):
-    """Python-loop hybrid score, same weights as VectorStore.search."""
+def _reference_search(store: MemoryStore, query, *, top_k=10, min_score=None, source_types=None, query_text=""):
+    """Python-loop hybrid score, same weights as MemoryStore.search."""
     import time
 
     word = __import__("re").compile(r"[a-z0-9]{3,}")
@@ -28,15 +28,6 @@ def _reference_search(store: VectorStore, query, *, top_k=10, min_score=None, so
     q_norm = norm(query)
     q_words = tokens(query_text) if query_text else set()
     now = time.time()
-    boosts = {
-        "decision": 0.08,
-        "fact": 0.08,
-        "note": 0.05,
-        "summary": 0.04,
-        "chat": 0.0,
-        "code": 0.02,
-        "doc": 0.03,
-    }
     st = set(source_types) if source_types is not None else None
     scored = []
     for i, chunk in enumerate(store._chunks):
@@ -49,14 +40,16 @@ def _reference_search(store: VectorStore, query, *, top_k=10, min_score=None, so
         else:
             cosine = float(sum(float(a) * float(b) for a, b in zip(query, emb))) / (q_norm * nb)
         lex = (len(q_words & store._lex[i]) / len(q_words)) if q_words else 0.0
-        ingested = float((chunk.metadata or {}).get("ingested_at") or 0.0)
-        age_days = max(0.0, (now - ingested) / 86400.0) if ingested else 30.0
-        recency = 0.5 ** (age_days / 21.0)
-        score = 0.62 * cosine + 0.26 * lex + 0.08 * recency + boosts.get(chunk.source_type, 0.0)
+        strength = max(1.0, float(store._strength[i]))
+        last_used = float(store._last_used[i])
+        age_days = max(0.0, (now - last_used) / 86400.0) if last_used else 30.0
+        retention = math.exp(-age_days / strength)
+        importance = float(store._importance[i])
+        score = W_COSINE * cosine + W_LEXICAL * lex + W_RETENTION * retention + W_IMPORTANCE * importance
         if min_score is not None and score < min_score:
             continue
         scored.append((score, i))
-    scored.sort(reverse=True)
+    scored.sort(key=lambda row: (-row[0], -row[1]))
     return [(store._chunks[i].chunk_id, round(score, 4)) for score, i in scored[:top_k]]
 
 
@@ -65,7 +58,7 @@ class VectorStoreTests(unittest.TestCase):
         import random
 
         rng = random.Random(7)
-        store = VectorStore(max_chunks=500)
+        store = MemoryStore(max_chunks=500)
         dim = 96
         for i in range(180):
             emb = [rng.uniform(-1, 1) for _ in range(dim)]
@@ -95,7 +88,7 @@ class VectorStoreTests(unittest.TestCase):
         self.assertEqual([hit.chunk_id for hit in facts], [cid for cid, _ in ref_facts])
 
     def test_upsert_and_evict(self):
-        store = VectorStore(max_chunks=2)
+        store = MemoryStore(max_chunks=2)
         for i, when in enumerate((10.0, 20.0, 30.0)):
             store.add(
                 Chunk(
@@ -125,16 +118,16 @@ class VectorStoreTests(unittest.TestCase):
         self.assertEqual(hits[0].raw_content, "replaced")
 
     def test_persist_roundtrip(self):
-        store = VectorStore()
+        store = MemoryStore()
         store.add(
             Chunk(chunk_id="a", content="hello memory", source_type="fact", source_id="s", summary="hi"),
             [0.2, 0.4, 0.6],
         )
         with tempfile.TemporaryDirectory() as td:
-            path = Path(td) / "vector_store.jsonl"
-            with patch("memory.vector_store._store_path", return_value=path):
+            path = Path(td) / "items.jsonl"
+            with patch("memory.store._items_path", return_value=path):
                 store.persist()
-                loaded = VectorStore()
+                loaded = MemoryStore()
                 self.assertEqual(loaded.load(), 1)
             self.assertEqual(len(loaded), 1)
             self.assertTrue(loaded.has("a"))
@@ -212,11 +205,23 @@ class ChatLogTests(unittest.TestCase):
                 raw = (root / "chat03.json").read_text(encoding="utf-8")
                 self.assertNotIn("\n  ", raw)
                 self.assertIn("unique-needle-3", raw)
+                before = (root / "chat03.json").read_bytes()
+                cl.append_chat_log("assistant", "follow-up line", chat_id="chat03")
+                after = (root / "chat03.json").read_bytes()
+                self.assertTrue(after.startswith(before))
+                self.assertTrue(after.strip().endswith(b"follow-up line\"}"))
+                titles = {row["id"] for row in cl.list_chats()}
+                self.assertEqual(len(titles), 10)
+                legacy_id = "legacychat"
+                (root / f"{legacy_id}.json").write_text(
+                    '{"id":"legacychat","title":"Legacy","messages":[{"role":"user","content":"legacy-body"}]}',
+                    encoding="utf-8",
+                )
+                cl._LIST_CACHE = None
+                self.assertEqual(cl.read_chat_log(legacy_id)[0]["content"], "legacy-body")
                 found = search_chats("unique-needle-3", limit=5)
                 self.assertTrue(found)
                 self.assertEqual(found[0]["id"], "chat03")
-                titles = {row["id"] for row in cl.list_chats()}
-                self.assertEqual(len(titles), 10)
             cl._CHATS_ROOT = None
             cl._LIST_CACHE = None
             cl._CHAT_DATA_CACHE.clear()

@@ -53,6 +53,61 @@ def _reply(msg_id, result) -> None:
     _write({"jsonrpc": "2.0", "id": msg_id, "result": result})
 
 
+def find_definition(source: str, line: int, col: int) -> dict | None:
+    """1-based line and column. Returns the defining line of the name under the cursor."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    target = ""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Name):
+            continue
+        if int(getattr(node, "lineno", 0) or 0) != int(line):
+            continue
+        start = int(getattr(node, "col_offset", 0) or 0) + 1
+        end = int(getattr(node, "end_col_offset", start) or start)
+        if start <= int(col) <= max(end, start):
+            target = node.id
+            break
+    if not target:
+        return None
+    best: tuple[int, int] | None = None
+    fallback: tuple[int, int] | None = None
+
+    def consider(lineno: int, column: int) -> None:
+        nonlocal best, fallback
+        spot = (int(lineno), int(column) + 1)
+        fallback = spot if fallback is None or spot < fallback else fallback
+        if spot[0] < int(line) or (spot[0] == int(line) and spot[1] <= int(col)):
+            if best is None or spot > best:
+                best = spot
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == target:
+            consider(node.lineno, node.col_offset)
+        elif isinstance(node, ast.Assign):
+            for item in node.targets:
+                if isinstance(item, ast.Name) and item.id == target:
+                    consider(item.lineno, item.col_offset)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == target:
+            consider(node.target.lineno, node.target.col_offset)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                if bound == target:
+                    consider(node.lineno, node.col_offset)
+        elif isinstance(node, ast.arg) and node.arg == target:
+            consider(getattr(node, "lineno", 0) or 0, getattr(node, "col_offset", 0) or 0)
+    chosen = best or fallback
+    if not chosen or chosen[0] <= 0:
+        return None
+    return {"name": target, "line": chosen[0], "col": chosen[1]}
+
+
+_DOCS: dict[str, str] = {}
+
+
 def analyze_python(source: str) -> list[dict]:
     diags: list[dict] = []
     try:
@@ -164,6 +219,7 @@ def serve() -> None:
                 {
                     "capabilities": {
                         "textDocumentSync": 1,
+                        "definitionProvider": True,
                     },
                     "serverInfo": {"name": "prometheus-pylsp", "version": "1"},
                 },
@@ -174,11 +230,31 @@ def serve() -> None:
             doc = (params.get("textDocument") or {})
             uri = doc.get("uri") or "file:///unknown.py"
             text = doc.get("text") or ""
+            _DOCS[uri] = text
             diags = analyze_python(text) if _language_id(uri) == "python" or uri.endswith(".py") else []
             _notify(
                 "textDocument/publishDiagnostics",
                 {"uri": uri, "diagnostics": diags[:40]},
             )
+        elif method == "textDocument/definition":
+            doc = params.get("textDocument") or {}
+            uri = doc.get("uri") or ""
+            pos = params.get("position") or {}
+            text = _DOCS.get(uri) or ""
+            hit = find_definition(text, int(pos.get("line") or 0) + 1, int(pos.get("character") or 0) + 1)
+            if not hit:
+                _reply(msg_id, None)
+            else:
+                _reply(
+                    msg_id,
+                    {
+                        "uri": uri,
+                        "range": {
+                            "start": {"line": hit["line"] - 1, "character": hit["col"] - 1},
+                            "end": {"line": hit["line"] - 1, "character": hit["col"] - 1 + len(hit["name"])},
+                        },
+                    },
+                )
         elif method == "shutdown":
             _reply(msg_id, None)
         elif method == "exit":

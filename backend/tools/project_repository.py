@@ -128,26 +128,27 @@ def _want_file_body(rel: Path) -> bool:
     return suf in _TEXT_SUFFIXES
 
 
-def _read_text_limited(abs_path: Path, limit: int) -> str:
+def _read_prefix(abs_path: Path, limit: int) -> bytes:
     try:
-        data = abs_path.read_bytes()
+        with abs_path.open("rb") as fh:
+            return fh.read(limit)
     except OSError:
-        return ""
-    if b"\0" in data[:8192]:
+        return b""
+
+
+def _read_text_limited(abs_path: Path, limit: int) -> str:
+    data = _read_prefix(abs_path, limit + 1)
+    if not data or b"\0" in data[:8192]:
         return ""
     if len(data) > limit:
         data = data[:limit]
-    try:
-        return data.decode("utf-8", errors="replace")
-    except Exception:
-        return ""
+    return data.decode("utf-8", errors="replace")
 
 
 def _file_peek_line(abs_path: Path, max_bytes: int = 512) -> str:
-    """First text line or empty (for index hints)."""
-    try:
-        data = abs_path.read_bytes()[:max_bytes]
-    except OSError:
+    """First text line, reading only the prefix."""
+    data = _read_prefix(abs_path, max_bytes)
+    if not data:
         return ""
     if b"\0" in data[:2048]:
         return "[binary]"
@@ -197,30 +198,42 @@ def build_repository_snapshot(path_str: str) -> str:
     rel_paths_for_excerpts: list[Path] = []
 
     try:
-        for dirpath, dirnames, filenames in os.walk(root, topdown=True):
-            dirnames[:] = [
-                d for d in dirnames if d not in _SKIP_DIR_NAMES and not d.startswith(".")
-            ]
-            rel_dir = Path(dirpath).relative_to(root)
-            depth = len(rel_dir.parts)
+        stack = [("", root)]
+        while stack:
+            rel, current = stack.pop()
+            depth = 0 if not rel else rel.count("/") + 1
             if depth > MAX_DEPTH:
-                dirnames[:] = []
                 continue
-
-            if rel_dir.parts:
-                posix_dir = rel_dir.as_posix()
-                line = f"{prefix}{posix_dir}/"
-                subdirs.append((posix_dir.lower(), line))
-
-            for fn in filenames:
-                if fn.startswith("."):
-                    continue
-                rp = rel_dir / fn if rel_dir.parts else Path(fn)
-                rel_paths_for_excerpts.append(rp)
-                abs_f = root / rp
+            try:
+                entries = list(os.scandir(current))
+            except OSError:
+                continue
+            if rel:
+                subdirs.append((rel.lower(), f"{prefix}{rel}/"))
+            child_dirs = []
+            for ent in entries:
+                name = ent.name
                 try:
-                    st = abs_f.stat()
-                    size = st.st_size
+                    is_dir = ent.is_dir(follow_symlinks=True)
+                except OSError:
+                    continue
+                if is_dir:
+                    try:
+                        if ent.is_symlink():
+                            continue
+                    except OSError:
+                        continue
+                    if name in _SKIP_DIR_NAMES or name.startswith("."):
+                        continue
+                    child_rel = f"{rel}/{name}" if rel else name
+                    child_dirs.append((child_rel, Path(ent.path)))
+                    continue
+                if name.startswith("."):
+                    continue
+                rp = Path(rel) / name if rel else Path(name)
+                rel_paths_for_excerpts.append(rp)
+                try:
+                    size = ent.stat(follow_symlinks=False).st_size
                 except OSError:
                     size = -1
                 posix_f = rp.as_posix()
@@ -229,10 +242,12 @@ def build_repository_snapshot(path_str: str) -> str:
                 elif _want_file_body(rp):
                     peek = "[excerpt below]"
                 else:
-                    peek = _file_peek_line(abs_f)
+                    peek = _file_peek_line(Path(ent.path))
                 size_note = f"{size} bytes" if size >= 0 else "unknown size"
-                idx_line = f"{prefix}{posix_f} | {size_note} | {peek}"
-                files_meta.append((posix_f.lower(), idx_line, rp))
+                files_meta.append((posix_f.lower(), f"{prefix}{posix_f} | {size_note} | {peek}", rp))
+            if depth < MAX_DEPTH:
+                for child in reversed(child_dirs):
+                    stack.append(child)
     except OSError as e:
         return f"_(Could not walk project directory `{root}`: {e})_"
 

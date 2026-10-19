@@ -12,11 +12,11 @@ from .embeddings import embed_single
 from .query import build_retrieval_query
 from .schemas import SearchResult, WorkingState
 from .tokens import clip_to_tokens, estimate_tokens
-from .vector_store import VectorStore
+from .store import MemoryStore
 
 
 def retrieve(
-    store: VectorStore,
+    store: MemoryStore,
     openai_api_key: str,
     query_text: str,
     top_k: int = 10,
@@ -30,16 +30,23 @@ def retrieve(
             return []
     except Exception:
         pass
-    query_embedding = embed_single(openai_api_key, query_text)
-    if not query_embedding:
-        return []
-    return store.search(
+    # A missing embedding key must not hide lexical facts and episodic rows.
+    try:
+        query_embedding = embed_single(openai_api_key, query_text) if openai_api_key else []
+    except Exception:
+        query_embedding = []
+    hits = store.search(
         query_embedding,
         top_k=top_k,
         min_score=min_score,
         source_types=source_types,
+        exclude_source_types=["fact"],
         query_text=query_text,
+        reinforce=True,
     )
+    if query_embedding and hasattr(store, "expand_links"):
+        hits = list(hits) + store.expand_links(hits, query_embedding, limit=2)
+    return hits
 
 
 def format_retrieved_for_prompt(
@@ -84,7 +91,7 @@ def format_retrieved_for_prompt(
 
 
 def run_retrieval_pipeline(
-    store: VectorStore,
+    store: MemoryStore,
     openai_api_key: str,
     current_message: str,
     recent_turns: Optional[List[Dict[str, str]]] = None,

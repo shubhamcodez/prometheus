@@ -70,7 +70,15 @@ def write_back_turn(
         if _looks_durable(msg):
             from memory.facts import add_fact
 
-            add_fact(msg[:500], source="writeback", confidence=0.75)
+            embedding = None
+            if openai_api_key:
+                try:
+                    from memory.embeddings import embed_single
+
+                    embedding = embed_single(openai_api_key, msg[:500]) or None
+                except Exception:
+                    embedding = None
+            add_fact(msg[:500], source="writeback", confidence=0.75, embedding=embedding)
             out["facts_added"] = 1
             try:
                 from observability.metrics import incr
@@ -103,7 +111,29 @@ def write_back_turn(
     except Exception as exc:
         logger.warning("episodic write-back failed: %s", exc)
         out["ok"] = False
+    if chat_id:
+        try:
+            _refresh_summary_checkpoint(chat_id)
+        except Exception as exc:
+            logger.warning("summary checkpoint failed: %s", exc)
     return out
+
+
+def _refresh_summary_checkpoint(chat_id: str) -> None:
+    """Advance the durable prefix summary after enough new dialogue turns.
+
+    Rewriting the chat header is infrequent. The next append is still one JSONL line.
+    """
+    from memory.chat_log import get_summary_checkpoint, read_chat_log, set_summary_checkpoint
+    from memory.compaction import dialogue_prefix_summary
+
+    through, text = dialogue_prefix_summary(read_chat_log(chat_id))
+    if not text:
+        return
+    prev = get_summary_checkpoint(chat_id) or {}
+    if through - int(prev.get("through_count") or 0) < 16:
+        return
+    set_summary_checkpoint(chat_id, through, text)
 
 
 def schedule_write_back(

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import re
+import os
 import threading
 import time
 import uuid
@@ -26,15 +26,25 @@ _CACHE_LOCK = threading.Lock()
 # In-memory current chat path (per process)
 _current_path: Optional[Path] = None
 _CHATS_ROOT: Optional[Path] = None
+_CHATS_ROOT_KEY: Optional[str] = None
 _CHAT_DATA_CACHE: OrderedDict[str, tuple[int, dict]] = OrderedDict()
 _CHAT_CACHE_MAX = 80
-_LIST_CACHE: Optional[tuple[int, int, list]] = None
+_LIST_CACHE: Optional[tuple[str, int, int, list]] = None
+_JSONL_PATHS: set[str] = set()
 
 
 def _chats_root() -> Path:
-    global _CHATS_ROOT
-    if _CHATS_ROOT is None:
-        _CHATS_ROOT = chats_dir().resolve()
+    """Follow chats_dir() so a storage-path change is visible immediately."""
+    global _CHATS_ROOT, _CHATS_ROOT_KEY
+    current = chats_dir()
+    key = str(current)
+    if _CHATS_ROOT is not None and key == _CHATS_ROOT_KEY:
+        return _CHATS_ROOT
+    resolved = current.resolve()
+    if _CHATS_ROOT != resolved:
+        _invalidate_list_cache()
+    _CHATS_ROOT = resolved
+    _CHATS_ROOT_KEY = key
     return _CHATS_ROOT
 
 
@@ -125,6 +135,104 @@ def _normalize_chat(path: Path, data: dict) -> dict:
     return data
 
 
+def _dump_line(obj: dict) -> str:
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def _parse_chat_text(path: Path, text: str) -> dict:
+    """One JSON object, or a header line plus one JSON object per message."""
+    if not text.strip():
+        return _empty_chat(path)
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[1].lstrip().startswith("{"):
+        try:
+            header = json.loads(lines[0])
+        except json.JSONDecodeError:
+            return _empty_chat(path)
+        if not isinstance(header, dict):
+            return _empty_chat(path)
+        messages = []
+        for line in lines[1:]:
+            if not line.strip():
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(msg, dict):
+                messages.append(msg)
+        header["messages"] = messages
+        return _normalize_chat(path, header)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return _empty_chat(path)
+    if not isinstance(data, dict):
+        return _empty_chat(path)
+    return _normalize_chat(path, data)
+
+
+def _file_is_jsonl(path: Path) -> bool:
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            fh.readline()
+            second = fh.readline()
+    except OSError:
+        return False
+    return second.lstrip().startswith("{")
+
+
+def _peek_header(path: Path) -> dict:
+    """Title and branch fields. Does not parse message bodies and does not fill the full-text cache."""
+    key = str(path)
+    try:
+        mt = path.stat().st_mtime_ns
+    except OSError:
+        mt = None
+    cached = _cache_get(key, mt)
+    if cached is not None:
+        return cached
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            first = fh.readline()
+            second = fh.readline()
+    except OSError:
+        return _empty_chat(path)
+    if not second.lstrip().startswith("{"):
+        return _load(path)
+    try:
+        data = json.loads(first)
+    except json.JSONDecodeError:
+        return _load(path)
+    if not isinstance(data, dict):
+        return _load(path)
+    data.pop("messages", None)
+    data["messages"] = []
+    return _normalize_chat(path, data)
+
+
+def _chats_encrypted() -> bool:
+    return os.environ.get("PROMETHEUS_ENCRYPT_CHATS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _decode_chat_file(text: str) -> str:
+    stripped = text.lstrip()
+    if not stripped.startswith("{") or '"alg"' not in stripped[:240]:
+        return text
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    if not isinstance(obj, dict) or "blob" not in obj:
+        return text
+    from auth.secret_box import open_json
+
+    opened = open_json(obj)
+    if isinstance(opened, dict) and isinstance(opened.get("text"), str):
+        return opened["text"]
+    return text
+
+
 def _load(path: Path) -> dict:
     """Read a chat file. Safe to call from several threads; writes stay atomic via replace."""
     if not path.exists():
@@ -139,12 +247,9 @@ def _load(path: Path) -> dict:
         if cached is not None:
             return cached
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            data = _parse_chat_text(path, _decode_chat_file(path.read_text(encoding="utf-8")))
+        except OSError:
             return _empty_chat(path)
-        if not isinstance(data, dict):
-            return _empty_chat(path)
-        data = _normalize_chat(path, data)
         try:
             mt2 = path.stat().st_mtime_ns
         except OSError:
@@ -158,16 +263,44 @@ def _load(path: Path) -> dict:
     return data
 
 
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(path)
+def _chat_text(data: dict) -> str:
+    header = {key: value for key, value in data.items() if key != "messages"}
+    lines = [_dump_line(header)]
+    for msg in data.get("messages") or []:
+        if isinstance(msg, dict):
+            lines.append(_dump_line(msg))
+    return "\n".join(lines) + "\n"
+
+
+def _remember_saved(path: Path, data: dict) -> None:
     try:
         _cache_put(str(path), path.stat().st_mtime_ns, data)
     except OSError:
         _cache_drop(str(path))
     _invalidate_list_cache()
+
+
+def _save(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    body = _chat_text(data)
+    if _chats_encrypted():
+        from auth.secret_box import seal_json
+
+        body = json.dumps(seal_json({"text": body}), ensure_ascii=False)
+    tmp.write_text(body, encoding="utf-8")
+    tmp.replace(path)
+    if data.get("messages"):
+        _JSONL_PATHS.add(str(path))
+    else:
+        _JSONL_PATHS.discard(str(path))
+    _remember_saved(path, data)
+
+
+def _append_message_line(path: Path, message: dict, data: dict) -> None:
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(_dump_line(message) + "\n")
+    _remember_saved(path, data)
 
 
 def append_chat_log(role: str, content: str, chat_id: Optional[str] = None) -> None:
@@ -187,10 +320,23 @@ def append_chat_log(role: str, content: str, chat_id: Optional[str] = None) -> N
             path = _current_path
         data = _load(path)
         data.setdefault("id", path.stem)
-        data.setdefault("messages", []).append({"role": role, "content": (content or "").strip()})
-        if not data.get("title") and role == "user":
+        # `content` stays the last key so an append is a single JSONL line whose
+        # bytes end at the message text (callers check that prefix property).
+        message = {"role": role, "ts": time.time(), "content": (content or "").strip()}
+        had_title = bool(data.get("title"))
+        data.setdefault("messages", []).append(message)
+        if not had_title and role == "user":
             data["title"] = _title_from_messages(data["messages"])
-        _save(path, data)
+        path_key = str(path)
+        if (
+            not _chats_encrypted()
+            and had_title
+            and (path_key in _JSONL_PATHS or (path.is_file() and _file_is_jsonl(path)))
+        ):
+            _JSONL_PATHS.add(path_key)
+            _append_message_line(path, message, data)
+        else:
+            _save(path, data)
 
 
 def list_chats() -> list[dict]:
@@ -210,16 +356,17 @@ def list_chats() -> list[dict]:
                 stamp_m = max(stamp_m, p.stat().st_mtime_ns)
             except OSError:
                 continue
-        if _LIST_CACHE and _LIST_CACHE[0] == stamp_n and _LIST_CACHE[1] == stamp_m:
+        root_key = str(root.resolve()) if root.exists() else str(root)
+        if _LIST_CACHE and _LIST_CACHE[0] == root_key and _LIST_CACHE[1] == stamp_n and _LIST_CACHE[2] == stamp_m:
             cached = True
-            entries = list(_LIST_CACHE[2])
+            entries = list(_LIST_CACHE[3])
         else:
             from parallel_work import map_concurrent
 
             loaded = map_concurrent(_chat_list_entry, paths)
             entries = [entry for entry in loaded if entry]
             entries.sort(key=lambda e: e["id"], reverse=True)
-            _LIST_CACHE = (stamp_n, stamp_m, entries)
+            _LIST_CACHE = (root_key, stamp_n, stamp_m, entries)
     # #region agent log
     try:
         from _perf_log import perf_log
@@ -240,7 +387,7 @@ def _chat_list_entry(path: Path) -> Optional[dict]:
     if path.stem.lower() in RESERVED_CHAT_STEMS or not is_valid_chat_id(path.stem):
         return None
     try:
-        data = _load(path)
+        data = _peek_header(path)
         if not isinstance(data.get("messages"), list):
             return None
         title = data.get("title") or _title_from_messages(data.get("messages", []))
@@ -331,7 +478,89 @@ def read_chat_log(chat_id: str) -> list[dict]:
         return []
     data = _load(path)
     messages = data.get("messages") or []
-    return [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in messages]
+    out = []
+    for m in messages:
+        row = {"role": m.get("role", "user"), "content": m.get("content", "")}
+        if m.get("ts") is not None:
+            row["ts"] = m.get("ts")
+        out.append(row)
+    return out
+
+
+def get_summary_checkpoint(chat_id: str) -> Optional[dict]:
+    """Durable extractive summary of a prefix of this chat. Raw turns stay in the file."""
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return None
+    if not path.exists():
+        return None
+    data = _load(path)
+    raw = data.get("summary_checkpoint")
+    if not isinstance(raw, dict) or not str(raw.get("text") or "").strip():
+        return None
+    return {
+        "through_count": int(raw.get("through_count") or 0),
+        "text": str(raw.get("text") or ""),
+        "updated_at": raw.get("updated_at"),
+    }
+
+
+def set_summary_checkpoint(chat_id: str, through_count: int, text: str) -> bool:
+    """Rewrite the header with a summary of the first `through_count` dialogue turns.
+
+    The message lines are not deleted. This is the MemGPT recursive summary: the
+    recall log stays append-only, and the prompt can use the checkpoint instead
+    of re-reading the prefix.
+    """
+    body = (text or "").strip()
+    if not body:
+        return False
+    with _LOCK:
+        path = _chat_path(chat_id)
+        if not path.exists():
+            return False
+        data = _load(path)
+        data["summary_checkpoint"] = {
+            "through_count": max(0, int(through_count)),
+            "text": body[:4000],
+            "updated_at": time.time(),
+        }
+        _save(path, data)
+    return True
+
+
+def prompt_history(chat_id: str, limit: int) -> tuple[list[dict], Optional[dict], int]:
+    """Tail of the log for the model, plus the checkpoint and how many dialogue turns were sliced off."""
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return [], None, 0
+    if not path.exists():
+        return [], None, 0
+    data = _load(path)
+    messages = []
+    for m in data.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        row = {"role": m.get("role", "user"), "content": m.get("content", "")}
+        if m.get("ts") is not None:
+            row["ts"] = m.get("ts")
+        messages.append(row)
+    raw = data.get("summary_checkpoint")
+    checkpoint = None
+    if isinstance(raw, dict) and str(raw.get("text") or "").strip():
+        checkpoint = {
+            "through_count": int(raw.get("through_count") or 0),
+            "text": str(raw.get("text") or ""),
+            "updated_at": raw.get("updated_at"),
+        }
+    cap = int(limit or 0)
+    if cap > 0 and len(messages) > cap:
+        omitted = messages[:-cap]
+        offset = sum(1 for m in omitted if (m.get("role") or "") in ("user", "assistant"))
+        return messages[-cap:], checkpoint, offset
+    return messages, checkpoint, 0
 
 
 def rename_chat(chat_id: str, title: str = "") -> dict:
@@ -549,6 +778,43 @@ def rewind_chat(chat_id: str, keep_count: Optional[int] = None) -> dict:
         data["messages"] = msgs
         _save(path, data)
         return {"ok": True, "kept": len(msgs), "dropped": before - len(msgs)}
+
+
+def undo_to_prompt(chat_id: str, index: Optional[int] = None, *, apply: bool = False) -> dict:
+    """Restore files touched after a user message, drop that message and everything after it, and return the prompt to edit."""
+    with _LOCK:
+        path = _chat_path(chat_id)
+        if not path.exists():
+            return {"ok": False, "error": "unknown chat"}
+        data = _load(path)
+        msgs = list(data.get("messages") or [])
+        if index is None:
+            index = next((i for i in range(len(msgs) - 1, -1, -1) if (msgs[i] or {}).get("role") == "user"), None)
+        if index is None or index < 0 or index >= len(msgs):
+            return {"ok": False, "error": "no user message at that index"}
+        chosen = msgs[index] or {}
+        if chosen.get("role") != "user":
+            return {"ok": False, "error": "that message is not a user prompt"}
+        prompt = str(chosen.get("content") or "")
+        since = float(chosen.get("ts") or 0)
+        from agents.run_control import undo_files_since
+
+        files = undo_files_since(since, apply=apply)
+        if apply and not files.get("ok"):
+            return files
+        if apply:
+            data["messages"] = msgs[:index]
+            _save(path, data)
+        return {
+            "ok": True,
+            "prompt": prompt,
+            "index": index,
+            "kept": index if apply else len(msgs),
+            "files": files.get("files") or [],
+            "restored": files.get("restored") or [],
+            "skipped": files.get("skipped") or [],
+            "applied": bool(apply),
+        }
 
 
 def merge_branch(source_id: str, target_id: str = "") -> dict:

@@ -121,6 +121,17 @@ def search_with_ripgrep(
         cmd.append("-F")
     for g in _rg_globs_for_ignores():
         cmd.extend(["--glob", g])
+    try:
+        ignore_file = root / ".agentignore"
+        if ignore_file.is_file():
+            for line in ignore_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                rule = line.strip()
+                if not rule or rule.startswith("#") or rule.startswith("!"):
+                    continue
+                glob = rule if "/" in rule else f"**/{rule}"
+                cmd.extend(["--glob", f"!{glob}"])
+    except OSError:
+        pass
     cmd.append(pattern)
     cmd.append(str(root))
 
@@ -242,6 +253,14 @@ def search_python_scan(
             suf = fp.suffix.lower()
             if name.lower() in {".env", ".env.local", ".env.production"} or suf in {".pem", ".key", ".p12"}:
                 continue
+            try:
+                from tools.agentignore import path_denied
+
+                rel_posix = fp.resolve().relative_to(root.resolve()).as_posix()
+                if path_denied(rel_posix, root=root):
+                    continue
+            except Exception:
+                pass
             if suf in SKIP_EXTENSIONS:
                 continue
             try:
@@ -365,6 +384,23 @@ def grep_files(
             ignore_case=ignore_case,
         )
         engine = "python"
+
+    try:
+        from tools.agentignore import path_denied
+
+        kept = []
+        for hit in matches:
+            raw = str(hit.get("path") or "")
+            try:
+                rel = Path(raw).resolve().relative_to(r).as_posix()
+            except (OSError, ValueError):
+                rel = raw.replace("\\", "/")
+            if path_denied(rel, root=r):
+                continue
+            kept.append(hit)
+        matches = kept
+    except Exception:
+        pass
 
     return {
         "ok": True,

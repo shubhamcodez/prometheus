@@ -1056,7 +1056,12 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         from tools.runner import run_tools_for_turn
 
         _lim = get_chat_history_limit()
-        raw_hist = list(read_chat_log(chat_id)[-_lim:] if chat_id else [])
+        from memory.chat_log import prompt_history
+
+        if chat_id:
+            raw_hist, history_checkpoint, history_offset = prompt_history(chat_id, _lim)
+        else:
+            raw_hist, history_checkpoint, history_offset = [], None, 0
         recent_for_tools = _history_with_current(raw_hist, message) or []
         allowed = set(custom_profile.get("tools") or []) if custom_profile else None
 
@@ -1132,6 +1137,8 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             untrusted_tools=bool(ws_q),
             agent_state_text=structured_view(ast),
             thread_context_text=format_thread_context(thread),
+            history_checkpoint=history_checkpoint,
+            history_prefix_offset=history_offset,
         )
         sys_final = (pack.system or "").strip() or None
         if (coding_ctx or "").strip():
@@ -1740,6 +1747,12 @@ class RewindChatRequest(BaseModel):
     keep_count: Optional[int] = None
 
 
+class UndoPromptRequest(BaseModel):
+    chat_id: str
+    index: Optional[int] = None
+    apply: bool = True
+
+
 @app.post("/chat/rewind")
 async def api_rewind_chat(body: RewindChatRequest):
     from memory.chat_log import rewind_chat
@@ -1749,6 +1762,59 @@ async def api_rewind_chat(body: RewindChatRequest):
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "rewind failed")
     return result
+
+
+@app.post("/chat/undo-prompt")
+async def api_undo_prompt(body: UndoPromptRequest):
+    from memory.chat_log import undo_to_prompt
+
+    _require_chat_id(body.chat_id)
+    result = undo_to_prompt(body.chat_id, body.index, apply=body.apply)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "undo failed")
+    return result
+
+
+class WebhookCreateRequest(BaseModel):
+    chat_id: str = ""
+    prompt: str
+
+
+@app.post("/automation/webhooks")
+async def api_create_webhook(body: WebhookCreateRequest):
+    from tools.product_asks import create_webhook
+
+    if body.chat_id:
+        _require_chat_id(body.chat_id)
+    return create_webhook(body.chat_id, body.prompt)
+
+
+@app.post("/automation/webhooks/{token}")
+async def api_accept_webhook(token: str, note: str = ""):
+    from tools.product_asks import accept_webhook
+
+    result = accept_webhook(token, note)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown webhook")
+    return result
+
+
+class IssueQueueRequest(BaseModel):
+    items: list[str]
+
+
+@app.post("/automation/queue")
+async def api_enqueue_issues(body: IssueQueueRequest):
+    from tools.product_asks import enqueue_issues
+
+    return enqueue_issues(body.items)
+
+
+@app.get("/automation/queue")
+async def api_list_issue_queue():
+    from tools.product_asks import list_issue_queue
+
+    return {"items": list_issue_queue()}
 
 
 class ReactionRequest(BaseModel):
@@ -1935,14 +2001,23 @@ async def api_memory_status():
     from memory.facts import fact_count
 
     store = get_memory_store()
+    facts = fact_count()
     return {
-        "episodic_chunks": len(store),
-        "facts": fact_count(),
+        "episodic_chunks": max(0, len(store) - facts),
+        "facts": facts,
         "budgets": get_context_budgets(),
         "persistent": True,
         "hybrid_search": True,
         "writeback": True,
+        "projection": "pca",
     }
+
+
+@app.get("/memory/map")
+async def api_memory_map():
+    """2D PCA coordinates of embedded memories. Computed from the store, not placeholders."""
+    store = get_memory_store()
+    return await asyncio.to_thread(store.embedding_map)
 
 
 @app.get("/memory/user-profile")

@@ -144,7 +144,7 @@ async def _chat_node(state: RouterState) -> RouterState:
     from agents.models import get_llm_client
     from config import get_chat_history_limit, get_llm_api_key, get_openai_api_key
     from memory import get_memory_store, run_retrieval_pipeline
-    from memory.chat_log import read_chat_log
+    from memory.chat_log import prompt_history, read_chat_log
 
     api_key = state["api_key"]
     provider = state.get("provider") or "openai"
@@ -158,7 +158,10 @@ async def _chat_node(state: RouterState) -> RouterState:
     # Load conversation history (frontend already appended current user message)
     recent_turns = read_chat_log(chat_id) if chat_id else []
     max_history = get_chat_history_limit()
-    history = recent_turns[-max_history:] if recent_turns else None
+    if chat_id:
+        history, history_checkpoint, history_offset = prompt_history(chat_id, max_history)
+    else:
+        history, history_checkpoint, history_offset = None, None, 0
 
     from memory.prompt_assembly import assemble_turn_context
     from tools.project_rules import load_project_rules
@@ -235,6 +238,8 @@ async def _chat_node(state: RouterState) -> RouterState:
         project_rules=load_project_rules() or "",
         untrusted_tools=bool(wq),
         thread_context_text=format_thread_context(thread),
+        history_checkpoint=history_checkpoint,
+        history_prefix_offset=history_offset,
     )
     system_content = pack.system or None
     with span("llm", provider=provider, route="chat") as sp:

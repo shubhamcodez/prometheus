@@ -270,10 +270,13 @@ def run_slash(
     if cmd == "plan":
         low = extra.lower()
         if low in {"show", "open"}:
+            from config import get_workspace_root
             from tools.artifact_store import read_artifact
+            from tools.product_asks import plan_file_name
 
-            art = read_artifact("PLAN.md")
-            body = art.get("content") if art.get("ok") else "_No saved plan yet. The SWE agent writes `PLAN.md` when it calls update_plan._"
+            plan_name = plan_file_name(get_workspace_root())
+            art = read_artifact(plan_name)
+            body = art.get("content") if art.get("ok") else f"_No saved plan yet. The SWE agent writes `{plan_name}` when it calls update_plan._"
             return {"ok": True, "kind": "local", "markdown": f"# Saved plan\n\n{body}"}
         from config import set_run_mode
 

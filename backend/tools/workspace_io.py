@@ -149,6 +149,46 @@ def status() -> dict[str, Any]:
     }
 
 
+def _iter_files(root: Path, *, skip_hidden: bool):
+    """Depth-first scan. Yields (relative posix dir, file names). Skips symlink directories."""
+    root_s = os.path.normcase(str(root))
+    stack = [str(root)]
+    while stack:
+        dirpath = stack.pop()
+        try:
+            entries = list(os.scandir(dirpath))
+        except OSError:
+            continue
+        child_dirs = []
+        files: list[str] = []
+        for ent in entries:
+            name = ent.name
+            try:
+                is_dir = ent.is_dir(follow_symlinks=True)
+            except OSError:
+                continue
+            if is_dir:
+                try:
+                    if ent.is_symlink():
+                        continue
+                except OSError:
+                    continue
+                if name in _SKIP_DIR_NAMES or (skip_hidden and name.startswith(".")):
+                    continue
+                child_dirs.append(ent.path)
+                continue
+            if skip_hidden and name.startswith("."):
+                continue
+            files.append(name)
+        if os.path.normcase(dirpath) == root_s:
+            rel = ""
+        else:
+            rel = os.path.relpath(dirpath, root).replace("\\", "/")
+        yield rel, files
+        for child in reversed(child_dirs):
+            stack.append(child)
+
+
 def list_rel_paths(max_files: int = 4000) -> list[str]:
     global _PATHS_CACHE
     now = time.monotonic()
@@ -156,14 +196,9 @@ def list_rel_paths(max_files: int = 4000) -> list[str]:
         return _PATHS_CACHE[1]
     root = _root()
     out: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIR_NAMES and not d.startswith(".")]
-        rel_dir = Path(dirpath).relative_to(root)
-        for fn in filenames:
-            if fn.startswith("."):
-                continue
-            rp = (rel_dir / fn).as_posix() if rel_dir.parts else fn
-            out.append(rp.replace("\\", "/"))
+    for rel, files in _iter_files(root, skip_hidden=True):
+        for fn in files:
+            out.append(f"{rel}/{fn}" if rel else fn)
             if len(out) >= max_files:
                 _PATHS_CACHE = (now, out)
                 return out
@@ -180,23 +215,11 @@ def list_tree_paths(max_files: int = 8000, *, include_hidden: bool = True) -> li
     root = _root()
     out: list[str] = []
     files = 0
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True):
-        kept = []
-        for d in dirnames:
-            if d in _SKIP_DIR_NAMES:
-                continue
-            if not include_hidden and d.startswith("."):
-                continue
-            kept.append(d)
-        dirnames[:] = kept
-        rel_dir = Path(dirpath).relative_to(root)
-        if rel_dir.parts:
-            out.append(rel_dir.as_posix().replace("\\", "/") + "/")
-        for fn in filenames:
-            if not include_hidden and fn.startswith("."):
-                continue
-            rp = (rel_dir / fn).as_posix() if rel_dir.parts else fn
-            out.append(rp.replace("\\", "/"))
+    for rel, names in _iter_files(root, skip_hidden=not include_hidden):
+        if rel:
+            out.append(rel + "/")
+        for fn in names:
+            out.append(f"{rel}/{fn}" if rel else fn)
             files += 1
             if files >= max_files:
                 if include_hidden:
@@ -262,15 +285,36 @@ def tree_stamp(max_files: int = 8000) -> dict[str, Any]:
     return result
 
 
-def read_file(rel_path: str, max_bytes: int = 400_000) -> dict[str, Any]:
-    target = resolve_under_root(rel_path)
+def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
+    from tools.agentignore import deny_reason
+
+    try:
+        target = resolve_under_root(rel_path)
+        root = _root()
+    except ValueError as e:
+        return {"ok": False, "error": str(e), "path": rel_path}
+    blocked = deny_reason(rel_path, root=root)
+    if blocked:
+        return {"ok": False, "error": blocked, "path": rel_path}
     if not target.is_file():
         return {"ok": False, "error": "File not found.", "path": rel_path}
+    try:
+        size = target.stat().st_size
+    except OSError as e:
+        return {"ok": False, "error": str(e), "path": rel_path}
+    if size > max_bytes:
+        return {
+            "ok": False,
+            "error": (
+                f"File is {size} bytes, over the {max_bytes} byte read cap. "
+                "Do not read it whole. Grep for the section, or read a line range."
+            ),
+            "path": rel_path,
+            "bytes": size,
+        }
     data = target.read_bytes()
     if b"\0" in data[:8192]:
         return {"ok": False, "error": "Binary file.", "path": rel_path}
-    if len(data) > max_bytes:
-        data = data[:max_bytes]
     return {"ok": True, "path": rel_path, "content": data.decode("utf-8", errors="replace")}
 
 

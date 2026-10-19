@@ -21,7 +21,7 @@ def assert_allowed(kind: str) -> Optional[str]:
     """Return an error string if this action is blocked, else None."""
     mode = mode_label()
     k = (kind or "").strip().lower()
-    if mode == "plan" and k in WRITE_KINDS:
+    if mode in ("plan", "architect") and k in WRITE_KINDS:
         return _BLOCK_MSG["plan"].format(kind=k.replace("_", " "))
     return None
 

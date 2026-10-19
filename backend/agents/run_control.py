@@ -198,6 +198,16 @@ def cancel_run(run_id: str, reason: str = "user_stop") -> Optional[dict[str, Any
         return public_run(rec)
 
 
+def set_live_status(run_id: Optional[str], status: str) -> None:
+    if not run_id:
+        return
+    with _LOCK:
+        rec = _RUNS.get(run_id)
+        if rec is not None:
+            rec["live_status"] = (status or "")[:120]
+            rec["updated_at"] = time.time()
+
+
 def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict[str, Any]]:
     if not run_id:
         return None
@@ -406,3 +416,68 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
         "kind": kind,
         "summary": data.get("summary"),
     }
+
+
+def _checkpoint_records_since(since_ts: float) -> list[dict[str, Any]]:
+    root = Path(chats_dir()) / "checkpoints"
+    if not root.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for path in root.glob("*/*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if float(data.get("created_at") or 0) + 0.001 < float(since_ts or 0):
+            continue
+        out.append(data)
+    out.sort(key=lambda rec: float(rec.get("created_at") or 0))
+    return out
+
+
+def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
+    """Earliest before-image of each file touched at or after since_ts.
+
+    Files that are not in those checkpoints are left alone. Shell checkpoints
+    are reported and not reverted.
+    """
+    earliest: dict[str, tuple[float, Any, bool]] = {}
+    skipped: list[str] = []
+    for rec in _checkpoint_records_since(since_ts):
+        kind = str(rec.get("kind") or "")
+        created = float(rec.get("created_at") or 0)
+        payload = rec.get("payload") or {}
+        if kind == "workspace_write" and isinstance(payload, dict):
+            rel = str(payload.get("path") or "")
+            if rel and rel not in earliest:
+                earliest[rel] = (created, payload.get("before"), False)
+        elif kind == "overlay_turn" and isinstance(payload, dict):
+            for rel, item in payload.items():
+                if not isinstance(item, dict) or str(rel) in earliest:
+                    continue
+                earliest[str(rel)] = (created, item.get("before"), bool(item.get("deleted")))
+        else:
+            summary = str(rec.get("summary") or kind or "checkpoint")
+            skipped.append(summary[:160])
+    files = sorted(earliest)
+    if not apply:
+        return {"ok": True, "files": files, "skipped": skipped, "applied": False}
+    from tools.workspace_io import resolve_under_root, write_file_raw
+
+    restored: list[str] = []
+    for rel in files:
+        _created, before, deleted = earliest[rel]
+        try:
+            target = resolve_under_root(rel)
+            if before is None and not deleted:
+                continue
+            if before in (None, "") and not deleted:
+                if target.is_file():
+                    target.unlink()
+                restored.append(rel)
+            else:
+                write_file_raw(rel, "" if before is None else str(before))
+                restored.append(rel)
+        except Exception as e:
+            return {"ok": False, "error": str(e), "files": files, "restored": restored, "skipped": skipped}
+    return {"ok": True, "files": files, "restored": restored, "skipped": skipped, "applied": True}

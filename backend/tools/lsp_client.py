@@ -245,3 +245,64 @@ def run_lsp_diagnostics(
         return {"ok": True, "engine": engine, "error": str(e), "diagnostics": [], "checked": 0}
     finally:
         client.close()
+
+
+def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str, Any]:
+    """Resolve a name. Python uses the bundled parser; other languages ask an installed server."""
+    from tools.agentignore import deny_reason
+
+    rel = (rel_path or "").replace("\\", "/").strip().lstrip("/")
+    blocked = deny_reason(rel, root=Path(root))
+    if blocked:
+        return {"ok": False, "error": blocked, "path": rel}
+    target = (Path(root) / rel).resolve()
+    try:
+        target.relative_to(Path(root).resolve())
+    except ValueError:
+        return {"ok": False, "error": "Path escapes the workspace.", "path": rel}
+    if not target.is_file():
+        return {"ok": False, "error": "File not found.", "path": rel}
+    text = target.read_text(encoding="utf-8", errors="replace")
+    if rel.endswith(".py"):
+        from tools.prometheus_pylsp import find_definition
+
+        hit = find_definition(text, int(line), int(col))
+        if not hit:
+            return {"ok": False, "error": "No definition at that position.", "path": rel}
+        return {"ok": True, "path": rel, **hit}
+    from tools.lsp_detect import detect_servers
+
+    servers = [row for row in detect_servers(root) if row.get("installed")]
+    if not servers:
+        return {"ok": False, "error": "No language server is installed for this file.", "path": rel, "servers": detect_servers(root)}
+    cmd = [servers[0]["binary"]]
+    client = LspClient(cmd, Path(root), timeout_sec=4.0)
+    try:
+        client.initialize()
+        client.did_open(rel, text, "plaintext")
+        result = client._request(
+            "textDocument/definition",
+            {
+                "textDocument": {"uri": path_to_uri(target)},
+                "position": {"line": max(0, int(line) - 1), "character": max(0, int(col) - 1)},
+            },
+            wait=3.0,
+        )
+    finally:
+        client.close()
+    if not result:
+        return {"ok": False, "error": "The language server returned no definition.", "path": rel}
+    loc = result[0] if isinstance(result, list) else result
+    uri = str((loc or {}).get("uri") or "")
+    start = ((loc or {}).get("range") or {}).get("start") or {}
+    found = uri_to_path(uri) if uri else rel
+    try:
+        found_rel = str(Path(found).resolve().relative_to(Path(root).resolve())).replace("\\", "/")
+    except Exception:
+        found_rel = rel
+    return {
+        "ok": True,
+        "path": found_rel,
+        "line": int(start.get("line") or 0) + 1,
+        "col": int(start.get("character") or 0) + 1,
+    }

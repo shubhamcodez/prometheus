@@ -6,10 +6,18 @@ system prefix are recorded on every turn.
 
 ## Memory + context (production path)
 
-- **Episodic store** persists to `data_root()/memory/vector_store.jsonl` and
-  reloads on boot. Hybrid rank: 0.62 cosine + 0.26 lexical + 0.08 recency + source boost.
-- **Write-back** (Mem0-style) runs after a successful turn: durable first-person
-  facts go to the semantic store; the chat is re-ingested into the vector store.
+- **Memory index** persists to `data_root()/memory/items.jsonl` (episodic windows,
+  semantic facts, summaries in one file). First boot copies legacy
+  `vector_store.jsonl` and `facts.json` if `items.jsonl` is absent and leaves
+  those files in place. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention
+  (`exp(-age_days / strength)`) + 0.15 importance. Strength is written to
+  `strength.json` when a hit is used and applied over `items.jsonl` on load.
+  `GET /memory/map` is a PCA
+  projection of the stored embeddings.
+- **Write-back** runs after a successful turn: durable first-person
+  facts go into the same index; the chat is re-ingested. The chat JSONL log
+  stays append-only; a `summary_checkpoint` on the header stands in for the
+  prefix inside the prompt.
 - **Context assembly** (MemGPT/Letta + CAL): stable prefix (identity, policy,
   core facts) then dynamic (working state, episodic hits, tools). History is
   compacted to a token budget. The user turn is not stuffed with memory.

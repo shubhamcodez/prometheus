@@ -9,12 +9,55 @@ from .thread_context import is_agent_trace, summarize_agent_trace
 from .tokens import clip_tail_to_tokens, estimate_tokens, clip_to_tokens
 
 _SUMMARY_PREFIX = "Earlier conversation ("
+_CHECKPOINT_PREFIX = "Long-term chat summary ("
 
 
 def _is_prior_summary(message: dict) -> bool:
     role = (message.get("role") or "").strip()
     text = message.get("content") or ""
-    return role == "system" and text.startswith(_SUMMARY_PREFIX)
+    return role == "system" and (text.startswith(_SUMMARY_PREFIX) or text.startswith(_CHECKPOINT_PREFIX))
+
+
+def dialogue_prefix_summary(messages: list[dict], *, keep_recent: int = 12, max_lines: int = 40) -> tuple[int, str]:
+    """Extractive summary of the dialogue prefix. Returns (covered user/assistant count, text)."""
+    dialogue = [m for m in messages or [] if (m.get("role") or "") in ("user", "assistant")]
+    if len(dialogue) <= keep_recent + 8:
+        return 0, ""
+    older = dialogue[:-keep_recent]
+    lines = []
+    for message in older[:max_lines]:
+        role = message.get("role") or "user"
+        text = (message.get("content") or "").replace("\n", " ").strip()
+        if not text:
+            continue
+        lines.append(f"- {role}: {text[:180]}")
+    extra = len(older) - max_lines
+    if extra > 0:
+        lines.append(f"- … {extra} older lines omitted")
+    if not lines:
+        return 0, ""
+    return len(older), "\n".join(lines)
+
+
+def _drop_covered(messages: list[dict], local_cover: int) -> list[dict]:
+    """Drop the first `local_cover` user/assistant turns, and tool rows that sit in that prefix."""
+    if local_cover <= 0:
+        return list(messages or [])
+    kept = []
+    seen = 0
+    for message in messages or []:
+        role = message.get("role") or ""
+        if role in ("user", "assistant"):
+            if seen < local_cover:
+                seen += 1
+                continue
+            seen += 1
+            kept.append(message)
+        elif seen < local_cover:
+            continue
+        else:
+            kept.append(message)
+    return kept
 
 
 def compact_history(
@@ -22,13 +65,34 @@ def compact_history(
     *,
     token_budget: int = 6000,
     keep_recent: int = 12,
+    checkpoint: dict | None = None,
+    prefix_offset: int = 0,
 ) -> tuple[list[dict], dict]:
     """
     Return (messages_for_model, stats).
     Prior compaction summaries are dropped so they are not treated as policy.
     If the recent tail alone exceeds the budget, oldest recent turns are dropped
     and remaining contents are tail-clipped.
+
+    `checkpoint` is the durable summary of a prefix of the full chat (MemGPT
+    recall storage stays verbatim on disk; this is only the prompt stand-in).
+    `prefix_offset` is how many user/assistant turns were sliced off before
+    `messages` (the caller passed a tail). Those turns are not in `messages`,
+    so the checkpoint text is still prepended.
     """
+    lead = None
+    if isinstance(checkpoint, dict) and str(checkpoint.get("text") or "").strip():
+        through = int(checkpoint.get("through_count") or 0)
+        if through > 0:
+            offset = max(0, int(prefix_offset or 0))
+            local_cover = max(0, through - offset)
+            messages = _drop_covered(messages, local_cover)
+            lead_body = clip_to_tokens(str(checkpoint.get("text") or "").strip(), max(80, token_budget // 4))
+            lead = {
+                "role": "system",
+                "content": f"{_CHECKPOINT_PREFIX}{through} earlier messages):\n{lead_body}",
+            }
+            token_budget = max(200, token_budget - estimate_tokens(lead["content"]) - 8)
     rows = []
     costs: list[int] = []
     for m in messages or []:
@@ -44,7 +108,11 @@ def compact_history(
         "original_tokens": sum(costs),
         "compacted": False,
     }
+    if lead is not None:
+        stats["checkpoint"] = True
     if not rows or stats["original_tokens"] <= token_budget:
+        if lead is not None:
+            return [lead] + rows, stats
         return rows, stats
 
     recent = rows[-keep_recent:] if len(rows) > keep_recent else list(rows)
@@ -59,6 +127,7 @@ def compact_history(
         recent_costs.pop(0)
 
     clipped: list[dict] = []
+    clipped_costs: list[int] = []
     remain = token_budget
     for m in reversed(recent):
         body = str(m.get("content") or "")
@@ -75,9 +144,10 @@ def compact_history(
         if remain <= 0:
             break
         clipped.append({**m, "content": body})
+        clipped_costs.append(cost)
         remain -= cost
     recent = list(reversed(clipped))
-    recent_tokens = sum(estimate_tokens(str(m.get("content") or "")) for m in recent)
+    recent_tokens = sum(clipped_costs)
     summary_budget = max(80, token_budget - recent_tokens - 40)
 
     lines = [f"{_SUMMARY_PREFIX}{len(older)} messages, compacted):"]
@@ -102,4 +172,7 @@ def compact_history(
     stats["compacted"] = True
     stats["kept_recent"] = len(recent)
     stats["compacted_tokens"] = estimate_tokens(summary) + recent_tokens
+    if lead is not None:
+        packed = [lead] + packed
+        stats["checkpoint"] = True
     return packed, stats

@@ -141,6 +141,23 @@ def why_command_blocked(command: str) -> str | None:
     for rx in _BLOCKED_PATTERNS:
         if rx.search(cmd):
             return "blocked pattern (high-risk shell construct)"
+    try:
+        from tools.agentignore import command_deny_reason
+
+        root = None
+        try:
+            from config import get_workspace_root
+
+            raw = (get_workspace_root() or "").strip()
+            if raw:
+                root = Path(raw)
+        except Exception:
+            root = None
+        secret = command_deny_reason(cmd, root=root)
+        if secret:
+            return secret
+    except Exception:
+        pass
     return None
 
 

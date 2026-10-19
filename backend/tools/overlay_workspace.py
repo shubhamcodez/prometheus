@@ -83,8 +83,13 @@ class OverlayWorkspace:
             return True
         return resolve_under(self.root, rel).is_file()
 
-    def read(self, rel_path: str, *, offset: int = 1, limit: int = 0, max_bytes: int = 400_000) -> dict[str, Any]:
+    def read(self, rel_path: str, *, offset: int = 1, limit: int = 0, max_bytes: int = 100_000) -> dict[str, Any]:
+        from tools.agentignore import deny_reason
+
         rel = normalize_rel(rel_path)
+        blocked = deny_reason(rel, root=self.root)
+        if blocked:
+            return {"ok": False, "error": blocked, "path": rel}
         if rel in self.deleted:
             return {"ok": False, "error": "File deleted in this session.", "path": rel}
         if rel in self.files:
@@ -93,11 +98,25 @@ class OverlayWorkspace:
             target = resolve_under(self.root, rel)
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel}
+            try:
+                size = target.stat().st_size
+            except OSError as e:
+                return {"ok": False, "error": str(e), "path": rel}
+            if size > max_bytes and not (limit and int(limit) > 0):
+                return {
+                    "ok": False,
+                    "error": (
+                        f"File is {size} bytes, over the {max_bytes} byte read cap. "
+                        "Pass a small limit and an offset instead of reading it whole."
+                    ),
+                    "path": rel,
+                    "bytes": size,
+                }
             data = target.read_bytes()
             if b"\0" in data[:8192]:
                 return {"ok": False, "error": "Binary file.", "path": rel}
-            if len(data) > max_bytes:
-                data = data[:max_bytes]
+            if limit and int(limit) > 0 and len(data) > max_bytes:
+                data = data[: max(max_bytes, 1)]
             text = data.decode("utf-8", errors="replace")
         lines = text.splitlines()
         start = max(1, int(offset or 1))

@@ -2,7 +2,9 @@
 
 The skill can tell the model how to lay a file out. This module is what
 refuses a bad one. It runs in the backend process, not in the sandbox worker.
-PDF render and formula recalc run only when ``soffice`` is on PATH.
+PDF render and formula recalc run when ``soffice`` is on PATH or at a usual
+LibreOffice install path. A missing binary skips render and fails a formula
+workbook closed. The conversion uses a fresh profile and ignores the exit code.
 """
 from __future__ import annotations
 
@@ -22,6 +24,12 @@ _PLACEHOLDER = re.compile(r"lorem|\btodo\b|\[insert", re.IGNORECASE)
 _MAX_BYTES = 25_000_000
 _SOFFICE_TIMEOUT_SEC = 120
 _SOFFICE_LOCK = threading.Lock()
+# PATH first, then the usual Windows installs. The console wrapper waits for
+# the output file; soffice.exe can return before that file exists.
+_SOFFICE_INSTALL_PATHS = (
+    Path(r"C:\Program Files\LibreOffice\program\soffice.com"),
+    Path(r"C:\Program Files (x86)\LibreOffice\program\soffice.com"),
+)
 
 
 def is_office_path(path: str | Path) -> bool:
@@ -29,18 +37,23 @@ def is_office_path(path: str | Path) -> bool:
 
 
 def soffice_executable() -> Optional[str]:
-    """Return a soffice binary on PATH, preferring the Windows console wrapper.
+    """Return the first soffice binary that exists.
 
-    ``soffice.exe`` can return before the conversion file exists. ``soffice.com``
-    beside that binary waits. Neither is invented from a hard-coded install path.
+    Lookup order: PATH (``soffice``, then ``soffice.com``, then ``soffice.exe``),
+    then ``C:\\Program Files\\LibreOffice\\program\\soffice.com``, then
+    ``C:\\Program Files (x86)\\LibreOffice\\program\\soffice.com``.
+    A PATH hit prefers ``soffice.com`` beside that binary.
     """
     found = shutil.which("soffice") or shutil.which("soffice.com") or shutil.which("soffice.exe")
-    if not found:
-        return None
-    sibling = Path(found).with_name("soffice.com")
-    if sibling.is_file():
-        return str(sibling)
-    return found
+    if found:
+        sibling = Path(found).with_name("soffice.com")
+        if sibling.is_file():
+            return str(sibling)
+        return found
+    for candidate in _SOFFICE_INSTALL_PATHS:
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def check_office_file(
@@ -474,8 +487,8 @@ def _recalc_xlsx(path: Path) -> dict[str, Any]:
     if not soffice:
         return {
             "recalc": "failed",
-            "reason": "soffice is not on PATH; formulas were not recalculated",
-            "errors": ["soffice is not on PATH; formulas were not recalculated"],
+            "reason": "soffice was not found; formulas were not recalculated",
+            "errors": ["soffice was not found; formulas were not recalculated"],
             "cached_values": {},
         }
     with _SOFFICE_LOCK:
@@ -555,7 +568,7 @@ def _render_pdf(path: Path, kind: str, slides: Optional[int]) -> dict[str, Any]:
     if not soffice:
         return {
             "render": "skipped",
-            "reason": "soffice is not on PATH",
+            "reason": "soffice was not found",
             "errors": [],
             "pdf_pages": None,
         }

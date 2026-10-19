@@ -2,11 +2,11 @@
 
 Prometheus is a local desktop assistant for Windows. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
 
-This guide is for **version 0.0.2**. You do not need Python, Node, or Rust to use the installer.
+This guide is for **version 0.1.0**. You do not need Python, Node, or Rust to use the installer.
 
 ## Run the installer
 
-1. Double-click `Prometheus_0.0.2_x64-setup.exe`. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+1. Double-click `Prometheus_0.1.0_x64-setup.exe`. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
 2. The installer is for the current Windows user. It does not need administrator rights.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
@@ -38,21 +38,22 @@ Uninstalling the app does not delete that folder. Copy it if you want a backup.
 - **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off until you set `PROMETHEUS_ENABLE_SHELL=1` in `%APPDATA%\Prometheus\.env` and restart Prometheus. Leave this off unless you want Prometheus to run commands on your PC.
 - **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
 
-## Version 0.0.2
+## Version 0.1.0
 
 | | |
 | --- | --- |
-| Version | 0.0.2 |
+| Version | 0.1.0 |
 | Platform | Windows 64-bit |
-| Installer | `Prometheus_0.0.2_x64-setup.exe` |
+| Installer | `Prometheus_0.1.0_x64-setup.exe` |
 | Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
 
 ## Features
 
 - **Chat.** Start a new conversation, search older ones, and keep going later. Say `remember …` to store a fact Prometheus can use again.
-- **Agent, Plan, and Draft.** Next to the message box: **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, or drive the screen, and **Draft** asks before those actions.
+- **Ask, Agent, Plan, Architect, and Draft.** Next to the message box: **Ask** answers without editing, **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, or drive the screen, **Architect** writes a proposal and does not copy it onto the project, and **Draft** asks before those actions.
 - **Autonomy and spend.** Settings control how much Prometheus may do on its own. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
-- **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects.
+- **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects. Short scripts can run as Python or JavaScript.
+- **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check means the run is not finished.
 - **Custom agents.** Build an agent with its own profile, memory, skills, tools, and schedule.
 - **Finance.** Ask for a quote, a P/E, or a short comparison. Charts and heavier number work run in a local Python sandbox.
 - **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting still wait for your confirmation.
@@ -71,6 +72,16 @@ Useful chat commands:
 | `/usage` | Token totals for recent runs |
 
 ## Changelog
+
+### 0.1.0
+
+New capabilities since the first installer. The surface is still changing, so this stays below 1.0.0.
+
+- Ask and Architect sit beside Agent, Plan, and Draft. Ask answers without edits. Architect writes a proposal and does not copy it onto the project.
+- The coding sandbox can run a short JavaScript snippet as well as Python.
+- A coding run can build PowerPoint, Word, and Excel files. A failed layout or formula check keeps the run open.
+- Settings includes a memory map of stored embeddings.
+- Stop, Steer, and Resume stay on the run strip in chat, Activity, and Settings.
 
 ### 0.0.2
 

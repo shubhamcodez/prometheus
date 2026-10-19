@@ -597,6 +597,72 @@ class CloseoutTests(unittest.TestCase):
         self.assertTrue(due)
         self.assertIn("Resume the task", due[0]["prompt"])
 
+    def test_fan_tool_parks_one_run_per_worktree(self):
+        from agents.run_control import set_current_ids, start_run
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.product_asks import take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+            rec = start_run(chat_id="fan-tool")
+            set_current_ids(run_id=rec["run_id"], chat_id="fan-tool")
+            trees = [str(root / "wt-0"), str(root / "wt-1")]
+            with (
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.hitl.needs_approval", return_value=False),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("tools.remaining.fan_git_worktrees", return_value=trees),
+            ):
+                (root / "parked").mkdir()
+                result = dispatch(
+                    OverlayWorkspace(str(root)),
+                    "fan_worktrees",
+                    {"count": 2, "task": "fix the parser"},
+                    run_id=rec["run_id"],
+                    plan=[],
+                )
+                due = take_due_parked(10**12)
+                brief = (root / "wt-0" / "FAN.md").read_text(encoding="utf-8")
+        self.assertTrue(result.get("ok"))
+        self.assertEqual(result.get("parked"), 2)
+        self.assertEqual(len(due), 2)
+        self.assertTrue(all(item.get("reason") == "fan" for item in due))
+        self.assertTrue(all("fix the parser" in item["prompt"] for item in due))
+        self.assertIn("fix the parser", brief)
+        self.assertIn("fix the parser", result["panes"][0]["line"])
+
+    def test_desktop_plan_parks_before_it_clicks(self):
+        from agents.computer_use.loop import run_computer_use_loop
+        from agents.run_control import start_run
+        from tools.product_asks import take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-desktop")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.planning.get_plan", return_value=["click the button"]) as plan,
+                patch("agents.computer_use.loop.execute_action") as act,
+                patch("agents.computer_use.loop.ask_desktop_action") as vision,
+            ):
+                (root / "parked").mkdir()
+                text = run_computer_use_loop(
+                    "open the calculator",
+                    api_key="k",
+                    provider="openai",
+                    run_id=rec["run_id"],
+                )
+                due = take_due_parked(10**12)
+        plan.assert_called_once()
+        act.assert_not_called()
+        vision.assert_not_called()
+        self.assertIn("token budget", text.lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+
     def test_file_proposals_stop_when_the_budget_is_used(self):
         from agents.coding_agent import _propose_workspace_file_fences
         from agents.run_control import start_run

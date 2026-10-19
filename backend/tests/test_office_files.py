@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,19 +14,6 @@ BACKEND = Path(__file__).resolve().parent.parent
 REPO = BACKEND.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
-
-
-def _soffice_install_dir() -> str:
-    found = shutil.which("soffice") or shutil.which("soffice.com") or shutil.which("soffice.exe")
-    if found:
-        return str(Path(found).parent)
-    for candidate in (
-        Path(r"C:\Program Files\LibreOffice\program\soffice.com"),
-        Path(r"C:\Program Files\LibreOffice\program\soffice.exe"),
-    ):
-        if candidate.is_file():
-            return str(candidate.parent)
-    return ""
 
 
 def _path_without_soffice() -> str:
@@ -37,6 +24,15 @@ def _path_without_soffice() -> str:
             continue
         kept.append(part)
     return os.pathsep.join(kept)
+
+
+@contextmanager
+def _missing_soffice():
+    """Hide PATH hits and the usual install locations."""
+    with patch.dict(os.environ, {"PATH": _path_without_soffice()}), patch(
+        "tools.office_check._SOFFICE_INSTALL_PATHS", ()
+    ):
+        yield
 
 
 def _paragraph_docx(path: Path, text: str) -> None:
@@ -99,7 +95,7 @@ class OfficeCheckTests(unittest.TestCase):
             _title_pptx(pptx, "Quarterly plan")
             _paragraph_docx(docx, "Quarterly plan")
             _sheet(xlsx, formula=False)
-            with patch.dict(os.environ, {"PATH": _path_without_soffice()}):
+            with _missing_soffice():
                 self.assertIsNone(soffice_executable())
                 for path in (pptx, docx, xlsx):
                     report = check_office_file(path, expected=["Quarterly plan"])
@@ -168,7 +164,7 @@ class OfficeCheckTests(unittest.TestCase):
             plain = root / "plain.xlsx"
             _sheet(formula, formula=True)
             _sheet(plain, formula=False)
-            with patch.dict(os.environ, {"PATH": _path_without_soffice()}):
+            with _missing_soffice():
                 bad = check_office_file(formula, expected=["=A1+A2"])
                 self.assertFalse(bad["ok"], bad)
                 self.assertEqual(bad["recalc"], "failed")
@@ -181,33 +177,38 @@ class OfficeCheckTests(unittest.TestCase):
     def test_formula_recalc_and_render_when_soffice_is_installed(self):
         from tools.office_check import check_office_file, soffice_executable
 
-        install = _soffice_install_dir()
-        if not install and soffice_executable() is None:
-            self.skipTest("soffice is not installed")
-        path_value = (install + os.pathsep + os.environ.get("PATH", "")) if install else os.environ.get("PATH", "")
-        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"PATH": path_value}):
-            self.assertIsNotNone(soffice_executable())
-            root = Path(td)
-            formula = root / "formula.xlsx"
-            _sheet(formula, formula=True)
-            report = check_office_file(formula)
-            self.assertTrue(report["ok"], report)
-            self.assertEqual(report["recalc"], "passed", report)
-            found = [value for key, value in report["cached_values"].items() if str(key).endswith("A3")]
-            self.assertTrue(found, report["cached_values"])
-            self.assertEqual(float(found[0]), 5.0)
+        # PATH is cleared of soffice. The checker has to find the install itself.
+        with patch.dict(os.environ, {"PATH": _path_without_soffice()}):
+            resolved = soffice_executable()
+            if not resolved:
+                self.skipTest("soffice is not installed")
+            known = (
+                Path(r"C:\Program Files\LibreOffice\program\soffice.com"),
+                Path(r"C:\Program Files (x86)\LibreOffice\program\soffice.com"),
+            )
+            self.assertIn(Path(resolved), known)
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                formula = root / "formula.xlsx"
+                _sheet(formula, formula=True)
+                report = check_office_file(formula)
+                self.assertTrue(report["ok"], report)
+                self.assertEqual(report["recalc"], "passed", report)
+                found = [value for key, value in report["cached_values"].items() if str(key).endswith("A3")]
+                self.assertTrue(found, report["cached_values"])
+                self.assertEqual(float(found[0]), 5.0)
 
-            deck = root / "deck.pptx"
-            brief = root / "brief.docx"
-            _title_pptx(deck, "Quarterly plan")
-            _paragraph_docx(brief, "Quarterly plan")
-            for path, kind in ((deck, "pptx"), (brief, "docx")):
-                rendered = check_office_file(path, expected=["Quarterly plan"])
-                self.assertTrue(rendered["ok"], rendered)
-                self.assertEqual(rendered["render"], "passed", rendered)
-                self.assertGreaterEqual(rendered["pdf_pages"], 1)
-                if kind == "pptx":
-                    self.assertEqual(rendered["pdf_pages"], rendered["slides"])
+                deck = root / "deck.pptx"
+                brief = root / "brief.docx"
+                _title_pptx(deck, "Quarterly plan")
+                _paragraph_docx(brief, "Quarterly plan")
+                for path, kind in ((deck, "pptx"), (brief, "docx")):
+                    rendered = check_office_file(path, expected=["Quarterly plan"])
+                    self.assertTrue(rendered["ok"], rendered)
+                    self.assertEqual(rendered["render"], "passed", rendered)
+                    self.assertGreaterEqual(rendered["pdf_pages"], 1)
+                    if kind == "pptx":
+                        self.assertEqual(rendered["pdf_pages"], rendered["slides"])
 
 
 class OfficeSkillTests(unittest.TestCase):
@@ -242,7 +243,7 @@ class OfficeSandboxTests(unittest.TestCase):
             "wb.save('model.xlsx')\n"
             "print('saved')\n"
         )
-        with patch.dict(os.environ, {"PATH": _path_without_soffice()}):
+        with _missing_soffice():
             result = run_sandboxed_python(code, timeout_sec=45)
         self.assertTrue(result.get("ok"), result)
         checks = result.get("office_checks") or []
@@ -272,7 +273,7 @@ class OfficeSandboxTests(unittest.TestCase):
             ws = OverlayWorkspace(td)
             # The source file is inside the workspace; write the bytes under another name.
             ws.write_bytes("kept.docx", good.read_bytes())
-            with patch.dict(os.environ, {"PATH": _path_without_soffice()}):
+            with _missing_soffice():
                 self.assertIsNone(office_finish_block(ws))
 
 

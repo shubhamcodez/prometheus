@@ -39,8 +39,26 @@ def run_computer_use_loop(
 ) -> str:
     from agents.planning import get_plan
 
+    if run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(run_id)
+            if halt:
+                return halt
+        except Exception:
+            pass
     mem = WorkingMemory(phase="plan")
     plan = get_plan(goal, "desktop", api_key, provider) or [goal]
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, (goal or "")[:4000], "\n".join(plan))
+            if halt:
+                return halt
+        except Exception:
+            pass
     plan_text = "Plan:\n" + "\n".join(f"  {i + 1}. {s}" for i, s in enumerate(plan))
     if on_step:
         on_step(0, plan_text, "plan", plan_text, None, False, screenshot_base64=None)
@@ -114,9 +132,13 @@ def run_computer_use_loop(
             )
         if run_id:
             try:
-                from agents.run_control import add_tokens
+                from agents.run_control import add_tokens, stop_reason
 
                 add_tokens(run_id, 900, 250)
+                halt = stop_reason(run_id)
+                if halt:
+                    trace.append(halt)
+                    break
             except Exception:
                 pass
         thought = action.get("thought") or action.get("description") or action.get("action")

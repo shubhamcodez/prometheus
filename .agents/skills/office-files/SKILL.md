@@ -19,7 +19,7 @@ Save a plain filename in the sandbox working directory (`deck.pptx`, `brief.docx
 
 ### xlsx
 - Use openpyxl. Leave formulas as formulas (`=SUM(A1:A3)`). Do not write the calculated number into a cell that should stay a formula.
-- Recalc runs only when `soffice` is on PATH, in a fresh LibreOffice profile. Do not trust the process exit code. Do not use XLOOKUP, FILTER, UNIQUE, or SEQUENCE; that calc engine will not evaluate them. Use SUM, SUMIF, INDEX/MATCH, VLOOKUP, or IF.
+- Recalc runs when `soffice` is on PATH, else `C:\Program Files\LibreOffice\program\soffice.com`, else `C:\Program Files (x86)\LibreOffice\program\soffice.com`, in a fresh LibreOffice profile. Do not trust the process exit code. Do not use XLOOKUP, FILTER, UNIQUE, or SEQUENCE; that calc engine will not evaluate them. Use SUM, SUMIF, INDEX/MATCH, VLOOKUP, or IF.
 - A workbook with formulas fails closed when `soffice` is missing. A workbook with no formulas does not need soffice. If `soffice` is missing, render is skipped, not passed.
 
 ### Text

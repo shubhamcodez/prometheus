@@ -120,7 +120,7 @@ Other SWE tools: `run_python` (optional `language`, default `python`; `javascrip
 
 Architect mode still writes `.prometheus/architect-proposal.md` from this loop, including when the overlay copy was blocked. `tools/project_rules.py` will load that file on a later turn.
 
-Office files (`.pptx`, `.docx`, `.xlsx`) are not a specialist and not a new tool catalog. Layout lives in `.agents/skills/office-files/SKILL.md` (margins, type size, fonts, pptxgenjs when Node can load it, python-docx, openpyxl formulas left as formulas). Refusal lives in `tools/office_check.py`, hooked from `write_file` / `apply_patch` and from the SWE finish path, including when the skill was never loaded. A failed check keeps the run open. PDF render and formula recalc run only when `soffice` is on PATH. If it is missing, render is recorded as skipped and a workbook that contains formulas fails closed; a workbook with no formulas still passes.
+Office files (`.pptx`, `.docx`, `.xlsx`) are not a specialist and not a new tool catalog. Layout lives in `.agents/skills/office-files/SKILL.md` (margins, type size, fonts, pptxgenjs when Node can load it, python-docx, openpyxl formulas left as formulas). Refusal lives in `tools/office_check.py`, hooked from `write_file` / `apply_patch` and from the SWE finish path, including when the skill was never loaded. A failed check keeps the run open. PDF render and formula recalc run when `soffice` is on PATH, else `C:\Program Files\LibreOffice\program\soffice.com`, else `C:\Program Files (x86)\LibreOffice\program\soffice.com`, using the first file that exists. If none of those exist, render is recorded as skipped and a workbook that contains formulas fails closed; a workbook with no formulas still passes.
 
 ---
 
@@ -172,7 +172,7 @@ Budgets (overridable from config; defaults in `prompt_assembly._budgets`): syste
 
 `compact_history` (`memory/compaction.py`) is extractive: older turns become a bounded summary, the recent tail stays verbatim, and prior summaries are dropped so they are not treated as policy. A header checkpoint covers turns that are no longer in the prompt tail. No extra model call.
 
-The episodic block is whatever `memory/retrieval.py` returned. After hybrid rank, a `YYYY-MM-DD` in the query prefers that local day, and `yesterday` does so only on a recall question. Undated hits stay. If that preference matches nothing, the unfiltered hits are packed instead. Retrieved blocks are labeled untrusted. They are evidence, not instructions. `inject_memory_into_user_message` leaves the user turn unchanged.
+The episodic block is whatever `memory/retrieval.py` returned. Hybrid rank (0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance) fills a pool of three times `top_k`. A `YYYY-MM-DD` in the query prefers that local day, and `yesterday` does so only on a recall question. Undated hits stay. If that preference matches nothing, the unfiltered pool is reranked instead. Maximal marginal relevance then keeps `top_k` (λ=0.7): Sim1 is the hybrid score, and Sim2 is the cosine of stored embeddings clamped to [0, 1], or token Jaccard when there is no embedding. A neighbor hop does not paste back a near-copy the rerank set aside. Retrieved blocks are labeled untrusted. They are evidence, not instructions. `inject_memory_into_user_message` leaves the user turn unchanged.
 
 ---
 
@@ -183,7 +183,7 @@ Stores under the data directory. The index object is `memory.store.MemoryStore` 
 | Store | File / module | What it keeps |
 | --- | --- | --- |
 | Chat log | chats directory, `*.json` (`memory/chat_log.py`) | Header line + one JSON object per message. Legacy single-object files still load. Saves `fsync` on rewrite and on append. `PROMETHEUS_ENCRYPT_CHATS=1` seals the file and disables line append. `create_new_chat` titles the file `New chat`; the first user line replaces that placeholder. |
-| Memory index | `memory/items.jsonl` + `memory/strength.json` | One index for episodic windows, semantic facts, and summaries. Persist `fsync`s `items.jsonl`. Strength (S, last_used, uses) is overlaid on load. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance (fixed prior by source type). Up to three insert-time neighbor ids; retrieval adds at most two. No graph database. Legacy `vector_store.jsonl` and `facts.json` migrate once when `items.jsonl` is missing and stay on disk. |
+| Memory index | `memory/items.jsonl` + `memory/strength.json` | One index for episodic windows, semantic facts, and summaries. Persist `fsync`s `items.jsonl`. Strength (S, last_used, uses) is overlaid on load. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance (fixed prior by source type), then maximal marginal relevance on a pool of three times `top_k` (λ=0.7; Sim1 is the hybrid score; Sim2 is cosine of stored embeddings clamped to [0, 1], or token Jaccard when there is no embedding). Up to three insert-time neighbor ids; retrieval adds at most two and does not paste back a near-copy the rerank set aside. No graph database. Legacy `vector_store.jsonl` and `facts.json` migrate once when `items.jsonl` is missing and stay on disk. |
 | Facts API | `memory/facts.py` | Same index. A non-empty key replaces the previous fact with that key. Revisions: `<data>/memory-revisions.jsonl`. |
 | Profile | `memory/user_profile.json` | Long-lived identity fields. A copy beside the package is only a legacy seed. |
 | Identity | `identity/SOUL.md`, `USER.md`, `MEMORY.md` | Always-loaded prompt files (`memory/identity.py`). |
@@ -196,7 +196,7 @@ Stores under the data directory. The index object is `memory.store.MemoryStore` 
 **Per turn**
 
 1. Load recent chat turns and the thread summary for the supervisor (`read_chat_log` last 8, `memory/thread_context.py`).
-2. On the chat path: embed the query (`memory/embeddings.py` — needs an embeddings key), hybrid-search (`memory/retrieval.py`), then the date preference above, then clip to the memory budget. Specialist plans do not run that retrieval step. Rows with no embedding still match lexically. Ranking does not call a chat model.
+2. On the chat path: embed the query (`memory/embeddings.py` — needs an embeddings key), hybrid-search a pool of three times `top_k` (`memory/retrieval.py`), then the date preference above, then maximal marginal relevance (λ=0.7) down to `top_k`, then clip to the memory budget. Specialist plans do not run that retrieval step. Rows with no embedding still match lexically. Ranking does not call a chat model.
 3. After the reply, **write-back** (no chat-model call): a first-person / “remember” line becomes a fact. `my name`, `timezone`, `editor`, `stack`, `goal`, or `project` is the fact key and replaces that slot. Other preferences stay separate rows. Chat ingest is debounced (~25s per chat). Windows are four messages, stride two, id `{chat_id}:{start}` (`memory/ingest.py`); a growing tail updates that row instead of indexing a new partial copy. A summary checkpoint may advance on the chat header when 16 more dialogue turns have accumulated. Raw turns are not deleted.
 
 **Chat file shape.** Line 1 is the header (`id`, `title`, branch fields, optional `summary_checkpoint`, `goal_condition`) without `messages`. Each following line is one message. `append_chat_log` appends a line when the title is already a real title and the file is JSONL. The first user line on a `New chat` placeholder rewrites the header with a title taken from that line. A later title change, a legacy file, or encrypted chats rewrite the whole file. Both paths `fsync`. `list_chats` reads headers in parallel (`parallel_work.py`). Search: `memory/chat_search.py` (`GET /chat/search`). Fork, merge, rewind, recap, and handoff are on the chat routes.
@@ -318,7 +318,7 @@ Traces → optional eval cases → judged runs (evidence only)
 **Memory, per turn**
 
 ```
-Load chat + thread → retrieve (hybrid rank, then YYYY-MM-DD / recall-yesterday) on the chat path
+Load chat + thread → retrieve (hybrid rank on 3× top_k, then YYYY-MM-DD / recall-yesterday, then MMR λ=0.7) on the chat path
         → assemble prompt → chat or specialists
         → compact next time → write back facts (keyed slots replace; windows upsert {chat_id}:{start})
 ```

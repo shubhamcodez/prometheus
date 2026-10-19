@@ -106,8 +106,8 @@ TOOL_CATALOG = [
     {
         "name": "fan_worktrees",
         "risk": "write",
-        "description": "Copy the task into isolated git worktrees.",
-        "args": {"count": "int"},
+        "description": "Copy the task into isolated git worktrees and start one run in each.",
+        "args": {"count": "int", "task": "string optional"},
     },
     {
         "name": "mcp_call",
@@ -590,14 +590,26 @@ def dispatch(
     if n == "fan_worktrees":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot create worktrees"}
-        from tools.remaining import fan_git_worktrees, open_fan_panes
+        from tools.remaining import fan_git_worktrees, fan_prompt, open_fan_panes, write_fan_brief
 
         count = int(args.get("count") or 2)
+        task = str(args.get("task") or "").strip()
 
         def _fan():
+            from agents.run_control import current_chat_id
+
             paths = fan_git_worktrees(workspace.root, count)
-            panes = open_fan_panes(paths)
-            return {"ok": True, "worktrees": paths, "panes": panes}
+            write_fan_brief(paths, task)
+            cid = current_chat_id() or ""
+            panes = open_fan_panes(paths, chat_id=cid, task=task)
+            parked = 0
+            if task and paths:
+                from tools.product_asks import park_prompt
+
+                for path in paths:
+                    park_prompt(cid, fan_prompt(path, task), delay_sec=1, reason="fan")
+                    parked += 1
+            return {"ok": True, "worktrees": paths, "panes": panes, "parked": parked, "task": task}
 
         return _real_workspace_write(f"Create {count} git worktrees", {"count": count}, _fan)
     if n == "mcp_call":

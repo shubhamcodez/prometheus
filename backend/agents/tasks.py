@@ -84,7 +84,7 @@ def create_task(
     run_id: str = "",
     title: str = "",
     goal: str = "",
-    owner: str = "ada",
+    owner: str = "prometheus",
     plan: Optional[list[dict[str, Any]]] = None,
     next_action: str = "",
 ) -> dict[str, Any]:
@@ -95,7 +95,7 @@ def create_task(
         "run_id": run_id or "",
         "title": (title or goal or "Untitled task")[:160],
         "goal": (goal or "")[:2000],
-        "owner": (owner or "ada")[:80],
+        "owner": (owner or "prometheus")[:80],
         "status": "active",
         "next_action": (next_action or "")[:400],
         "artifact": "",
@@ -214,7 +214,7 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
     next_action = ""
     for step in plan:
         if step.get("status") in ("active", "pending"):
-            next_action = f"{step.get('agent') or 'ada'}: {step.get('goal') or ''}".strip()
+            next_action = f"{step.get('agent') or 'prometheus'}: {step.get('goal') or ''}".strip()
             break
     findings = state.get("findings") or []
     pending = False

@@ -1,7 +1,6 @@
 """Paths for observability data (traces, evals, optimization).
 
-Writes always go to jarvis-observability. The leftover ada-observability
-folder is read as a fallback and copied once if Jarvis has no files yet.
+Writes go to prometheus-observability.
 """
 from __future__ import annotations
 
@@ -18,11 +17,7 @@ def _root() -> Path:
 
 
 def obs_dir() -> Path:
-    return _root() / "jarvis-observability"
-
-
-def legacy_obs_dir() -> Path:
-    return _root() / "ada-observability"
+    return _root() / "prometheus-observability"
 
 
 def _bind() -> None:
@@ -39,47 +34,12 @@ EVALS_DIR = OBS_DIR / "evals"
 OPT_DIR = OBS_DIR / "optimization"
 
 
-def _copy_if_dest_empty(src: Path, dest: Path) -> None:
-    if not src.exists() or src.stat().st_size == 0:
-        return
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists() and dest.stat().st_size > 0:
-        return
-    dest.write_bytes(src.read_bytes())
-
-
-def _migrate_legacy() -> None:
-    src = legacy_obs_dir()
-    dst = OBS_DIR
-    try:
-        if not src.is_dir() or src.resolve() == dst.resolve():
-            return
-    except OSError:
-        return
-    pairs = (
-        (src / "traces" / "trace.jsonl", TRACES_DIR / "trace.jsonl"),
-        (src / "traces" / "spans.jsonl", TRACES_DIR / "spans.jsonl"),
-        (src / "traces" / "actions.jsonl", TRACES_DIR / "actions.jsonl"),
-        (src / "logs" / "app.jsonl", OBS_DIR / "logs" / "app.jsonl"),
-        (src / "evals" / "eval_cases.jsonl", EVALS_DIR / "eval_cases.jsonl"),
-        (src / "evals" / "eval_runs.jsonl", EVALS_DIR / "eval_runs.jsonl"),
-        (src / "optimization" / "metrics.json", OPT_DIR / "metrics.json"),
-        (src / "optimization" / "optimization_stats.json", OPT_DIR / "optimization_stats.json"),
-    )
-    for a, b in pairs:
-        try:
-            _copy_if_dest_empty(a, b)
-        except OSError:
-            continue
-
-
 def ensure_dirs() -> None:
     _bind()
     TRACES_DIR.mkdir(parents=True, exist_ok=True)
     EVALS_DIR.mkdir(parents=True, exist_ok=True)
     OPT_DIR.mkdir(parents=True, exist_ok=True)
     (OBS_DIR / "logs").mkdir(parents=True, exist_ok=True)
-    _migrate_legacy()
 
 
 def _tail_lines(path: Path, max_lines: int) -> list[str]:
@@ -104,7 +64,7 @@ def _tail_lines(path: Path, max_lines: int) -> list[str]:
 
 
 def read_jsonl_records(*relative: str, limit: int = 200) -> list[dict]:
-    """Tail-merge Jarvis + leftover Ada jsonl, oldest first, then clip to limit."""
+    """Tail Prometheus jsonl, oldest first, then clip to limit."""
     import json
 
     rows: list[dict] = []
@@ -126,13 +86,5 @@ def read_jsonl_records(*relative: str, limit: int = 200) -> list[dict]:
 
 
 def jsonl_read_paths(*relative: str) -> list[Path]:
-    """Jarvis file first, then leftover Ada file if it still has bytes."""
-    rel = Path(*relative)
-    paths = [obs_dir() / rel]
-    legacy = legacy_obs_dir() / rel
-    try:
-        if legacy.exists() and legacy.resolve() != paths[0].resolve():
-            paths.append(legacy)
-    except OSError:
-        pass
-    return paths
+    """Path of a jsonl file under prometheus-observability."""
+    return [obs_dir() / Path(*relative)]

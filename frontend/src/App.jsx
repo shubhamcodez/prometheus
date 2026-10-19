@@ -114,10 +114,10 @@ import { getActiveFileMention, rankProjectPathMatches } from './projectPathSugge
 import { ProjectFileTree } from './ProjectFileTree'
 import { CodingEditSummaryCards } from './CodingEditSummaryCards'
 import { WorkspaceFileReview } from './WorkspaceFileReview'
-import { stripJarvisFileFencesForDisplay } from './workspaceFileEdits'
+import { stripPrometheusFileFencesForDisplay } from './workspaceFileEdits'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
-import { ensureNotifyPermission, notifyJarvis } from './notify'
+import { ensureNotifyPermission, notifyPrometheus } from './notify'
 import {
   EMPTY_USER_PROFILE,
   INTRODUCE_STEPS,
@@ -144,7 +144,7 @@ import './App.css'
 const REMARK_PLUGINS = [remarkGfm]
 let lastWorkspacePathsJson = ''
 
-const CODING_LAYOUT_STORAGE_KEY = 'jarvis-coding-layout-widths'
+const CODING_LAYOUT_STORAGE_KEY = 'prometheus-coding-layout-widths'
 
 const EXPLORER_PANEL = { min: 200, max: 560, default: 280 }
 const CHAT_RAIL_PANEL = { min: 280, max: 720, default: 400 }
@@ -211,7 +211,7 @@ function redactImagePayloadsInText(text) {
     .split('\n')
     .map((line) => {
       const t = line.trim()
-      if (/^(?:ADA|JARVIS)_IMAGE_(PNG|JPE?G|GIF|WEBP):/i.test(t)) return '[chart image hidden]'
+      if (/^PROMETHEUS_IMAGE_(PNG|JPE?G|GIF|WEBP):/i.test(t)) return '[chart image hidden]'
       if (t.length > 200 && /^[A-Za-z0-9+/=]+$/.test(t) && t.startsWith('iVBOR')) return '[chart image hidden]'
       if (t.length > 200 && /^[A-Za-z0-9+/=]+$/.test(t) && t.startsWith('/9j')) return '[chart image hidden]'
       return line
@@ -733,11 +733,11 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
   )
 }
 
-const CODING_MODE_KEY = 'jarvis-coding-mode-enabled'
+const CODING_MODE_KEY = 'prometheus-coding-mode-enabled'
 
 function readStoredCodingMode() {
   try {
-    const v = localStorage.getItem(CODING_MODE_KEY) ?? localStorage.getItem('ada-coding-mode-enabled')
+    const v = localStorage.getItem(CODING_MODE_KEY)
     if (v === '0') return false
     if (v === '1') return true
   } catch {
@@ -746,11 +746,11 @@ function readStoredCodingMode() {
   return true
 }
 
-const COLOR_SCHEME_KEY = 'jarvis-color-scheme'
+const COLOR_SCHEME_KEY = 'prometheus-color-scheme'
 
 function readStoredColorScheme() {
   try {
-    const v = localStorage.getItem(COLOR_SCHEME_KEY) ?? localStorage.getItem('ada-color-scheme')
+    const v = localStorage.getItem(COLOR_SCHEME_KEY)
     if (v === 'light' || v === 'dark') return v
   } catch {
     /* ignore */
@@ -758,13 +758,13 @@ function readStoredColorScheme() {
   return 'dark'
 }
 
-const TERMINAL_EXPANDED_KEY = 'jarvis-terminal-expanded'
+const TERMINAL_EXPANDED_KEY = 'prometheus-terminal-expanded'
 
 /** VS Code–style host shell strip: one-line collapsed bar; expand for output + single-line input (uses POST /tools/shell). */
 const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   const [expanded, setExpanded] = useState(() => {
     try {
-      return (localStorage.getItem(TERMINAL_EXPANDED_KEY) ?? localStorage.getItem('ada-terminal-expanded')) === '1'
+      return localStorage.getItem(TERMINAL_EXPANDED_KEY) === '1'
     } catch {
       return false
     }
@@ -980,7 +980,7 @@ function App() {
   /** Screenshots arrive on WebSocket; SSE step may arrive first or second — stash by step id */
   const screenshotPendingRef = useRef({})
   const wsRef = useRef(null)
-  const streamJarvisStripRef = useRef('')
+  const streamPrometheusStripRef = useRef('')
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
   const projectFolderInputRef = useRef(null)
@@ -996,28 +996,28 @@ function App() {
   const workspaceClearedRef = useRef(false)
   const [webSearchMode, setWebSearchMode] = useState(() => {
     try {
-      return sessionStorage.getItem('jarvis-web-search-mode') === '1' || sessionStorage.getItem('ada-web-search-mode') === '1'
+      return sessionStorage.getItem('prometheus-web-search-mode') === '1'
     } catch {
       return false
     }
   })
   const [workspaceLocalLabel, setWorkspaceLocalLabel] = useState(() => {
     try {
-      return sessionStorage.getItem('jarvis-workspace-local-label') || sessionStorage.getItem('ada-workspace-local-label') || ''
+      return sessionStorage.getItem('prometheus-workspace-local-label') || ''
     } catch {
       return ''
     }
   })
   const [workspaceSnapshot, setWorkspaceSnapshot] = useState(() => {
     try {
-      return sessionStorage.getItem('jarvis-workspace-snapshot') || sessionStorage.getItem('ada-workspace-snapshot') || ''
+      return sessionStorage.getItem('prometheus-workspace-snapshot') || ''
     } catch {
       return ''
     }
   })
   const [workspaceRelPaths, setWorkspaceRelPaths] = useState(() => {
     try {
-      const raw = sessionStorage.getItem('jarvis-workspace-paths') || sessionStorage.getItem('ada-workspace-paths')
+      const raw = sessionStorage.getItem('prometheus-workspace-paths')
       const parsed = raw ? JSON.parse(raw) : null
       return Array.isArray(parsed) ? parsed : []
     } catch {
@@ -1027,7 +1027,7 @@ function App() {
   const [projectImportBusy, setProjectImportBusy] = useState(false)
   const [codingModeEnabled, setCodingModeEnabled] = useState(readStoredCodingMode)
   const [filePreview, setFilePreview] = useState(null)
-  /** Pending ```jarvis-file``` edits from last assistant turn (review before apply). */
+  /** Pending ```prometheus-file``` edits from last assistant turn (review before apply). */
   const [pendingWorkspaceEdits, setPendingWorkspaceEdits] = useState(null)
   const [workspaceReviewFileIndex, setWorkspaceReviewFileIndex] = useState(0)
   /** Paths removed from the review queue (kept/discarded) so the right-rail cards stay in sync. */
@@ -1564,15 +1564,15 @@ function App() {
         if (listed?.ok && Array.isArray(listed.paths) && listed.paths.length && !workspaceClearedRef.current) {
           setWorkspaceRelPaths(listed.paths)
           try {
-            sessionStorage.setItem('jarvis-workspace-paths', JSON.stringify(listed.paths))
+            sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(listed.paths))
           } catch {
             /* ignore */
           }
           if (ws.label) {
             setWorkspaceLocalLabel((prev) => prev || ws.label)
             try {
-              if (!sessionStorage.getItem('jarvis-workspace-local-label')) {
-                sessionStorage.setItem('jarvis-workspace-local-label', ws.label)
+              if (!sessionStorage.getItem('prometheus-workspace-local-label')) {
+                sessionStorage.setItem('prometheus-workspace-local-label', ws.label)
               }
             } catch {
               /* ignore */
@@ -1711,7 +1711,7 @@ function App() {
     [selectChat],
   )
 
-  const selectJarvis = useCallback(async () => {
+  const selectPrometheus = useCallback(async () => {
     setAgentEditorId(null)
     setPanel('chats')
     const owner = (customAgents || []).find((a) => a.chat_id && a.chat_id === currentChatId)
@@ -1762,14 +1762,14 @@ function App() {
             if (!cancelled && listed?.ok && Array.isArray(listed.paths) && listed.paths.length) {
               setWorkspaceRelPaths(listed.paths)
               try {
-                sessionStorage.setItem('jarvis-workspace-paths', JSON.stringify(listed.paths))
+                sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(listed.paths))
               } catch {
                 /* ignore */
               }
               if (ws.label) {
                 setWorkspaceLocalLabel((prev) => prev || ws.label)
                 try {
-                  sessionStorage.setItem('jarvis-workspace-local-label', ws.label)
+                  sessionStorage.setItem('prometheus-workspace-local-label', ws.label)
                 } catch {
                   /* ignore */
                 }
@@ -1960,7 +1960,7 @@ function App() {
               if (prev.includes(rel)) return prev
               const next = [...prev, rel]
               try {
-                sessionStorage.setItem('jarvis-workspace-paths', JSON.stringify(next))
+                sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(next))
               } catch {
                 /* ignore */
               }
@@ -2405,8 +2405,8 @@ function App() {
     setWebSearchMode((m) => {
       const next = !m
       try {
-        if (next) sessionStorage.setItem('jarvis-web-search-mode', '1')
-        else sessionStorage.removeItem('jarvis-web-search-mode')
+        if (next) sessionStorage.setItem('prometheus-web-search-mode', '1')
+        else sessionStorage.removeItem('prometheus-web-search-mode')
       } catch {
         /* ignore */
       }
@@ -2423,16 +2423,16 @@ function App() {
     workspaceTreeStampRef.current = ''
     if (snapshot != null) setWorkspaceSnapshot(snapshot)
     try {
-      localStorage.removeItem('jarvis-workspace-folder')
-      sessionStorage.removeItem('jarvis-workspace-folder')
-      sessionStorage.removeItem('jarvis-coding-project-path')
-      sessionStorage.removeItem('jarvis-coding-project-mode')
-      sessionStorage.setItem('jarvis-workspace-local-label', label)
-      sessionStorage.setItem('jarvis-workspace-paths', JSON.stringify(list))
-      if (snapshot != null) sessionStorage.setItem('jarvis-workspace-snapshot', snapshot)
+      localStorage.removeItem('prometheus-workspace-folder')
+      sessionStorage.removeItem('prometheus-workspace-folder')
+      sessionStorage.removeItem('prometheus-coding-project-path')
+      sessionStorage.removeItem('prometheus-coding-project-mode')
+      sessionStorage.setItem('prometheus-workspace-local-label', label)
+      sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(list))
+      if (snapshot != null) sessionStorage.setItem('prometheus-workspace-snapshot', snapshot)
     } catch (e) {
       try {
-        sessionStorage.removeItem('jarvis-workspace-snapshot')
+        sessionStorage.removeItem('prometheus-workspace-snapshot')
       } catch {
         /* ignore */
       }
@@ -2454,7 +2454,7 @@ function App() {
       const raw = JSON.stringify(list)
       if (raw !== lastWorkspacePathsJson) {
         lastWorkspacePathsJson = raw
-        sessionStorage.setItem('jarvis-workspace-paths', raw)
+        sessionStorage.setItem('prometheus-workspace-paths', raw)
       }
     } catch {
       /* ignore */
@@ -2537,13 +2537,13 @@ function App() {
     setWorkspaceSnapshot('')
     setWorkspaceRelPaths([])
     try {
-      localStorage.removeItem('jarvis-workspace-folder')
-      sessionStorage.removeItem('jarvis-workspace-folder')
-      sessionStorage.removeItem('jarvis-workspace-snapshot')
-      sessionStorage.removeItem('jarvis-workspace-local-label')
-      sessionStorage.removeItem('jarvis-workspace-paths')
-      sessionStorage.removeItem('jarvis-coding-project-path')
-      sessionStorage.removeItem('jarvis-coding-project-mode')
+      localStorage.removeItem('prometheus-workspace-folder')
+      sessionStorage.removeItem('prometheus-workspace-folder')
+      sessionStorage.removeItem('prometheus-workspace-snapshot')
+      sessionStorage.removeItem('prometheus-workspace-local-label')
+      sessionStorage.removeItem('prometheus-workspace-paths')
+      sessionStorage.removeItem('prometheus-coding-project-path')
+      sessionStorage.removeItem('prometheus-coding-project-mode')
     } catch {
       /* ignore */
     }
@@ -2553,7 +2553,7 @@ function App() {
     if (!workspaceSnapshot.trim() || !workspaceLocalLabel.trim()) return
     if (workspaceRelPaths.length > 0) return
     try {
-      const raw = sessionStorage.getItem('jarvis-workspace-paths')
+      const raw = sessionStorage.getItem('prometheus-workspace-paths')
       const parsed = raw ? JSON.parse(raw) : null
       if (Array.isArray(parsed) && parsed.length > 0) return
     } catch {
@@ -2563,7 +2563,7 @@ function App() {
     if (parsed.length) {
       setWorkspaceRelPaths(parsed)
       try {
-        sessionStorage.setItem('jarvis-workspace-paths', JSON.stringify(parsed))
+        sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(parsed))
       } catch {
         /* ignore */
       }
@@ -2949,7 +2949,7 @@ function App() {
         }
         if (data?.kind === 'notify') {
           const perm = await ensureNotifyPermission()
-          notifyJarvis('Jarvis', perm === 'granted' ? 'Notifications are on.' : 'Notifications were blocked.')
+          notifyPrometheus('Prometheus', perm === 'granted' ? 'Notifications are on.' : 'Notifications were blocked.')
         }
         if (data?.set_provider) {
           try {
@@ -2987,7 +2987,7 @@ function App() {
           const url = URL.createObjectURL(blob)
           const a = document.createElement('a')
           a.href = url
-          a.download = data.filename || 'jarvis-chat.md'
+          a.download = data.filename || 'prometheus-chat.md'
           a.click()
           URL.revokeObjectURL(url)
         }
@@ -3107,7 +3107,7 @@ function App() {
     abortRef.current = ac
     lastRunIdRef.current = null
     setLiveReply('')
-    streamJarvisStripRef.current = ''
+    streamPrometheusStripRef.current = ''
     setStreamTimeline([])
     setLivePlan([])
     screenshotPendingRef.current = {}
@@ -3191,8 +3191,8 @@ function App() {
             resumeTaskId: opts.resumeTaskId || null,
             onUsage: (u) => setLiveUsage(u),
             onChunk: (delta) => {
-              streamJarvisStripRef.current += delta
-              setLiveReply(stripJarvisFileFencesForDisplay(streamJarvisStripRef.current))
+              streamPrometheusStripRef.current += delta
+              setLiveReply(stripPrometheusFileFencesForDisplay(streamPrometheusStripRef.current))
             },
             onStatus: (d) => {
               if (d.phase === 'done') return
@@ -3239,10 +3239,10 @@ function App() {
         }
         if (streamResult?.pending_approvals?.length) {
           setPendingApprovals(streamResult.pending_approvals)
-          notifyJarvis('Jarvis needs approval', streamResult.pending_approvals[0]?.summary || 'A write is waiting.')
+          notifyPrometheus('Prometheus needs approval', streamResult.pending_approvals[0]?.summary || 'A write is waiting.')
         } else {
           refreshPendingApprovals()
-          notifyJarvis('Jarvis finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
+          notifyPrometheus('Prometheus finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
         }
         appendMessage(reply || '', false)
         await appendChatLog('assistant', reply || '', chatId)
@@ -3577,7 +3577,7 @@ function App() {
                         <button
                           type="button"
                           className={`msg-pin-btn msg-react-btn${vote === 'up' ? ' is-on' : ''}`}
-                          title="This reply helped — Jarvis keeps it in mind"
+                          title="This reply helped — Prometheus keeps it in mind"
                           disabled={busy}
                           onClick={() => rate('up')}
                         >
@@ -3586,7 +3586,7 @@ function App() {
                         <button
                           type="button"
                           className={`msg-pin-btn msg-react-btn${vote === 'down' ? ' is-on' : ''}`}
-                          title="This reply missed — Jarvis notes it and tries another approach"
+                          title="This reply missed — Prometheus notes it and tries another approach"
                           disabled={busy}
                           onClick={() => rate('down')}
                         >
@@ -3952,14 +3952,14 @@ function App() {
               id="chat-input"
               placeholder={
                 sending
-                  ? 'Jarvis is working — Enter or Tab queues a follow-up'
+                  ? 'Prometheus is working — Enter or Tab queues a follow-up'
                   : activeAgent
                     ? `Message ${activeAgent.name}…`
                   : codingModeEnabled && workspaceSnapshot.trim()
-                    ? 'Message Jarvis… @file — Ctrl+click several, Enter to insert'
+                    ? 'Message Prometheus… @file — Ctrl+click several, Enter to insert'
                     : webSearchMode
-                      ? 'Message Jarvis… (each send uses the web: top results inform the reply)'
-                      : 'Message Jarvis…'
+                      ? 'Message Prometheus… (each send uses the web: top results inform the reply)'
+                      : 'Message Prometheus…'
               }
               rows={1}
               value={input}
@@ -4014,8 +4014,8 @@ function App() {
     <div className="app">
       <header className="app-navbar">
         <div className="navbar-brand">
-          <img src="/Jarvis.jpg" alt="" className="navbar-logo" />
-          <span className="navbar-title">Jarvis</span>
+          <img src="/Prometheus.jpg" alt="" className="navbar-logo" />
+          <span className="navbar-title">Prometheus</span>
         </div>
         <div className="navbar-center">
           <button
@@ -4183,14 +4183,14 @@ function App() {
                       type="button"
                       className="chat-history-item"
                       onClick={() => {
-                        selectJarvis()
+                        selectPrometheus()
                         setPanel('chats')
                       }}
                     >
                       <span className="navbar-agent-emoji" aria-hidden>
                         A
                       </span>
-                      <span className="chat-history-title">Jarvis</span>
+                      <span className="chat-history-title">Prometheus</span>
                     </button>
                   </div>
                   {visibleAgents.length === 0 ? (
@@ -4298,7 +4298,7 @@ function App() {
                 <h2 className="repo-context-card__title">Project context</h2>
               </div>
               <p className="repo-context-card__subtitle">
-                Open a folder on this computer. Desktop Jarvis uses the real path (allowlisted); the browser still builds a local index.
+                Open a folder on this computer. Desktop Prometheus uses the real path (allowlisted); the browser still builds a local index.
               </p>
               <input
                 ref={projectFolderInputRef}
@@ -4311,7 +4311,7 @@ function App() {
                 {!(workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length) ? (
                   <div className="repo-context-empty">
                     <p className="repo-context-empty__hint">
-                      Choose a folder — Jarvis reads files in your browser and sends an index to the model (no path
+                      Choose a folder — Prometheus reads files in your browser and sends an index to the model (no path
                       copy-paste needed).
                     </p>
                     <button
@@ -4467,7 +4467,7 @@ function App() {
                   <div className="coding-workbench-empty__inner">
                     <h2 className="coding-workbench-empty__title">Coding workspace</h2>
                     <p className="coding-workbench-empty__text">
-                      Open a file from the tree to preview it here, or send a message so Jarvis can propose edits—diffs
+                      Open a file from the tree to preview it here, or send a message so Prometheus can propose edits—diffs
                       appear in this pane for review.
                     </p>
                   </div>
@@ -4699,7 +4699,7 @@ function App() {
               <div className="settings-section">
                 <label className="settings-label">Model</label>
                 <p className="settings-description">
-                  Jarvis probes GPU, NPU, and RAM on this PC at launch (Windows, macOS, Linux) and picks a local model that fits. Cloud APIs stay optional.
+                  Prometheus probes GPU, NPU, and RAM on this PC at launch (Windows, macOS, Linux) and picks a local model that fits. Cloud APIs stay optional.
                 </p>
                 <select
                   className="settings-model-select"
@@ -4843,7 +4843,7 @@ function App() {
               <div className="settings-section">
                 <label className="settings-label">Autonomy</label>
                 <p className="settings-description">
-                  How much Jarvis may execute without asking when the composer is on Agent. Switch Plan / Draft / Agent next to the chat box. High-impact writes (email, delete, shell, GUI) stay gated by default.
+                  How much Prometheus may execute without asking when the composer is on Agent. Switch Plan / Draft / Agent next to the chat box. High-impact writes (email, delete, shell, GUI) stay gated by default.
                 </p>
                 <select
                   className="settings-model-select"
@@ -4996,7 +4996,7 @@ function App() {
               <div className="settings-section">
                 <label className="settings-label">Desktop GUI control</label>
                 <p className="settings-description">
-                  When Armed, Jarvis may screenshot and click/type. When Off, it will not, and chat will tell you to arm this first.
+                  When Armed, Prometheus may screenshot and click/type. When Off, it will not, and chat will tell you to arm this first.
                 </p>
                 <div className="settings-theme-switch" role="group" aria-label="Desktop armed">
                   <button

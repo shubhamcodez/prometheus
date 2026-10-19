@@ -8,12 +8,13 @@ from pathlib import Path
 
 def _platform_data_dir() -> Path:
     if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        return Path(appdata) / "Jarvis"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Jarvis"
-    xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
-    return Path(xdg) / "Jarvis" if xdg else Path.home() / ".local" / "share" / "Jarvis"
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "Prometheus"
 
 
 def _truthy(name: str) -> bool:
@@ -23,20 +24,18 @@ def _truthy(name: str) -> bool:
 def _prepare_env() -> None:
     frozen = getattr(sys, "frozen", False)
     if frozen:
-        os.environ.setdefault("JARVIS_PACKAGED", "1")
-        os.environ.setdefault("ADA_PACKAGED", "1")
+        os.environ.setdefault("PROMETHEUS_PACKAGED", "1")
     os.environ.setdefault("UVICORN_RELOAD", "0")
     if frozen:
         here = Path(sys.executable).resolve().parent
     else:
         here = Path(__file__).resolve().parent
     os.chdir(str(here) if (here / "main.py").exists() else str(Path(__file__).resolve().parent))
-    os.environ.setdefault("JARVIS_DATA_DIR", str(_platform_data_dir()))
-    os.environ.setdefault("ADA_DATA_DIR", str(_platform_data_dir()))
+    os.environ.setdefault("PROMETHEUS_DATA_DIR", str(_platform_data_dir()))
 
 
 def main() -> None:
-    if _truthy("JARVIS_SANDBOX_WORKER") or _truthy("ADA_SANDBOX_WORKER"):
+    if _truthy("PROMETHEUS_SANDBOX_WORKER"):
         from tools.sandbox_worker import main as worker_main
 
         worker_main()

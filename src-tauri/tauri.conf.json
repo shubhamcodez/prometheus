@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Jarvis",
-  "mainBinaryName": "Jarvis",
+  "productName": "Prometheus",
+  "mainBinaryName": "Prometheus",
   "version": "0.1.0",
-  "identifier": "com.jarvis.desktop",
+  "identifier": "com.prometheus.desktop",
   "build": {
     "frontendDist": "../frontend/dist",
     "devUrl": "http://localhost:5173",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Jarvis",
+        "title": "Prometheus",
         "width": 1280,
         "height": 840,
         "minWidth": 900,
@@ -34,7 +34,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "binaries/jarvis-backend.exe": "jarvis-backend.exe"
+      "binaries/prometheus-backend.exe": "prometheus-backend.exe"
     },
     "windows": {
       "webviewInstallMode": {

@@ -1,4 +1,4 @@
-"""Stdio JSON-RPC LSP client. Prefers jedi/pylsp/pyright; falls back to bundled jarvis-pylsp."""
+"""Stdio JSON-RPC LSP client. Prefers jedi/pylsp/pyright; falls back to bundled prometheus-pylsp."""
 from __future__ import annotations
 
 import json
@@ -39,7 +39,7 @@ def _pick_server() -> list[str]:
     for cand in _SERVER_CANDIDATES:
         if shutil.which(cand[0]):
             return list(cand)
-    return [sys.executable, str(Path(__file__).resolve().parent / "ada_pylsp.py")]
+    return [sys.executable, str(Path(__file__).resolve().parent / "prometheus_pylsp.py")]
 
 
 class LspClient:
@@ -205,9 +205,9 @@ def run_lsp_diagnostics(
         return {"ok": True, "engine": "none", "diagnostics": [], "checked": 0}
 
     cmd = _pick_server()
-    engine = Path(cmd[0]).name if cmd else "jarvis-pylsp"
-    if cmd and cmd[-1].endswith("ada_pylsp.py"):
-        engine = "jarvis-pylsp"
+    engine = Path(cmd[0]).name if cmd else "prometheus-pylsp"
+    if cmd and cmd[-1].endswith("prometheus_pylsp.py"):
+        engine = "prometheus-pylsp"
     client = LspClient(cmd, workspace.root, timeout_sec=timeout_sec)
     try:
         client.initialize()

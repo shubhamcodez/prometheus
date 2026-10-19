@@ -1,10 +1,10 @@
 """
 Host shell execution for the shell agent (enabled by default — dangerous).
 
-Shell is **on** unless explicitly turned off with `ADA_ENABLE_SHELL=0` / `false`, or
-`ADA_DISABLE_SHELL=1` (JARVIS_* variants still honored). Commands run under a configurable
-working directory (default: <repo>/jarvis-shell-work). On Windows, uses Git Bash if `bash` is on PATH,
-otherwise PowerShell. Override with ADA_SHELL=bash|powershell|sh.
+Shell is **on** unless explicitly turned off with `PROMETHEUS_ENABLE_SHELL=0` / `false`, or
+`PROMETHEUS_DISABLE_SHELL=1`. Commands run under a configurable
+working directory (default: <repo>/prometheus-shell-work). On Windows, uses Git Bash if `bash` is on PATH,
+otherwise PowerShell. Override with PROMETHEUS_SHELL=bash|powershell|sh.
 
 This is NOT a security boundary. Anyone who can reach the API can wipe data.
 """
@@ -28,11 +28,11 @@ def _getenv(*keys: str) -> str:
 
 
 def is_shell_enabled() -> bool:
-    """On in repo/dev; off in packaged installs unless ADA_ENABLE_SHELL=1."""
-    d = _getenv("ADA_DISABLE_SHELL", "JARVIS_DISABLE_SHELL").strip().lower()
+    """On in repo/dev; off in packaged installs unless PROMETHEUS_ENABLE_SHELL=1."""
+    d = _getenv("PROMETHEUS_DISABLE_SHELL").strip().lower()
     if d in ("1", "true", "yes", "on"):
         return False
-    v = _getenv("ADA_ENABLE_SHELL", "JARVIS_ENABLE_SHELL").strip().lower()
+    v = _getenv("PROMETHEUS_ENABLE_SHELL").strip().lower()
     if v in ("0", "false", "no", "off", "disabled"):
         return False
     if v in ("1", "true", "yes", "on"):
@@ -43,9 +43,8 @@ def is_shell_enabled() -> bool:
         if is_packaged():
             return False
     except Exception:
-        for key in ("JARVIS_PACKAGED", "ADA_PACKAGED"):
-            if os.environ.get(key, "").strip().lower() in ("1", "true", "yes", "on"):
-                return False
+        if os.environ.get("PROMETHEUS_PACKAGED", "").strip().lower() in ("1", "true", "yes", "on"):
+            return False
     return True
 
 
@@ -56,14 +55,11 @@ def _repo_root() -> Path:
 
 
 def get_shell_workdir() -> Path:
-    raw = _getenv("JARVIS_SHELL_WORKDIR", "ADA_SHELL_WORKDIR").strip()
+    raw = _getenv("PROMETHEUS_SHELL_WORKDIR").strip()
     if raw:
         p = Path(raw).expanduser()
     else:
-        root = _repo_root()
-        jarvis_p = root / "jarvis-shell-work"
-        ada_p = root / "ada-shell-work"
-        p = ada_p if ada_p.exists() and not jarvis_p.exists() else jarvis_p
+        p = _repo_root() / "prometheus-shell-work"
     return p.resolve()
 
 
@@ -82,7 +78,7 @@ def shell_runtime_label() -> str:
 
 
 def _resolve_shell_mode() -> str:
-    v = _getenv("ADA_SHELL", "JARVIS_SHELL").strip().lower()
+    v = _getenv("PROMETHEUS_SHELL").strip().lower()
     if v in ("powershell", "pwsh", "bash", "sh"):
         return v
     if sys.platform == "win32":
@@ -169,7 +165,7 @@ def run_shell_command(
     run_id: str | None = None,
 ) -> dict:
     """
-    Run one command in the configured shell under ADA_SHELL_WORKDIR.
+    Run one command in the configured shell under PROMETHEUS_SHELL_WORKDIR.
     Returns dict: ok, returncode, stdout, stderr, error (optional), shell (mode).
     """
     if not is_shell_enabled():
@@ -178,7 +174,7 @@ def run_shell_command(
             "returncode": -1,
             "stdout": "",
             "stderr": "",
-            "error": "Shell tool disabled (ADA_ENABLE_SHELL=0 or ADA_DISABLE_SHELL=1).",
+            "error": "Shell tool disabled (PROMETHEUS_ENABLE_SHELL=0 or PROMETHEUS_DISABLE_SHELL=1).",
             "shell": None,
         }
 
@@ -196,9 +192,9 @@ def run_shell_command(
     cwd = ensure_shell_workdir()
     mode = _resolve_shell_mode()
     t = timeout_sec if timeout_sec is not None else float(
-        _getenv("ADA_SHELL_TIMEOUT", "JARVIS_SHELL_TIMEOUT") or "120"
+        _getenv("PROMETHEUS_SHELL_TIMEOUT") or "120"
     )
-    max_out = int(_getenv("ADA_SHELL_MAX_OUTPUT", "JARVIS_SHELL_MAX_OUTPUT") or "32000")
+    max_out = int(_getenv("PROMETHEUS_SHELL_MAX_OUTPUT") or "32000")
     _KEEP = {
         "PATH",
         "PATHEXT",

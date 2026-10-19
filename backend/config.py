@@ -1,4 +1,4 @@
-"""Load env (secrets), paths, and jarvis-config.yaml (provider + app settings)."""
+"""Load env (secrets), paths, and prometheus-config.yaml (provider + app settings)."""
 from __future__ import annotations
 
 import copy
@@ -17,33 +17,29 @@ from dotenv import load_dotenv
 def is_packaged() -> bool:
     if getattr(sys, "frozen", False):
         return True
-    for key in ("JARVIS_PACKAGED", "ADA_PACKAGED"):
-        if os.environ.get(key, "").strip().lower() in ("1", "true", "yes", "on"):
-            return True
-    return False
+    return os.environ.get("PROMETHEUS_PACKAGED", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _packaged_data_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "Prometheus"
 
 
 def data_root() -> Path:
-    """Writable app data: AppData\\Jarvis when packaged, otherwise the git repo root."""
-    env_dir = (os.environ.get("JARVIS_DATA_DIR") or os.environ.get("ADA_DATA_DIR") or "").strip()
+    """Writable app data: AppData\\Prometheus when packaged, otherwise the git repo root."""
+    env_dir = (os.environ.get("PROMETHEUS_DATA_DIR") or "").strip()
     if env_dir:
         p = Path(env_dir).expanduser()
         p.mkdir(parents=True, exist_ok=True)
         return p
     if is_packaged():
-        if sys.platform == "win32":
-            appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-            brand = Path(appdata) / "Jarvis"
-            legacy = Path(appdata) / "Ada"
-        elif sys.platform == "darwin":
-            brand = Path.home() / "Library" / "Application Support" / "Jarvis"
-            legacy = Path.home() / "Library" / "Application Support" / "Ada"
-        else:
-            xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
-            base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-            brand = base / "Jarvis"
-            legacy = base / "Ada"
-        p = brand if brand.exists() or not legacy.exists() else legacy
+        p = _packaged_data_dir()
         p.mkdir(parents=True, exist_ok=True)
         return p
     return Path(__file__).resolve().parent.parent
@@ -60,22 +56,16 @@ else:
     load_dotenv(_REPO_ROOT / ".env")
 
 def _config_yaml_path() -> Path:
-    packaged = data_root() / "jarvis-config.yaml"
-    bundled = _BACKEND_ROOT / "jarvis-config.yaml"
-    legacy = _BACKEND_ROOT / "ada-config.yaml"
     if is_packaged():
-        return packaged
-    return bundled if bundled.exists() or not legacy.exists() else legacy
+        return data_root() / "prometheus-config.yaml"
+    return _BACKEND_ROOT / "prometheus-config.yaml"
 
 
 CONFIG_YAML = _config_yaml_path()
-_LEGACY_CONFIG_YAML = _BACKEND_ROOT / "ada-config.yaml"
 
 # Legacy paths at repo root (used only if no yaml)
-_LLM_PROVIDER_FILE = _REPO_ROOT / "ada-llm-provider.txt"
-_LEGACY_LLM_PROVIDER_FILE = _REPO_ROOT / "jarvis-llm-provider.txt"
-_GREP_ROOT_FILE = _REPO_ROOT / "jarvis-grep-root.txt"
-_LEGACY_GREP_ROOT_FILE = _REPO_ROOT / "jarvis-grep-root.txt"
+_LLM_PROVIDER_FILES = (_REPO_ROOT / "prometheus-llm-provider.txt",)
+_GREP_ROOT_FILES = (_REPO_ROOT / "prometheus-grep-root.txt",)
 
 
 _DEFAULTS: dict[str, Any] = {
@@ -117,7 +107,7 @@ _DEFAULTS: dict[str, Any] = {
 }
 
 
-_LOG = logging.getLogger("jarvis.config")
+_LOG = logging.getLogger("prometheus.config")
 _WRITE_LOCK = threading.Lock()
 
 
@@ -148,11 +138,7 @@ def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 
 
 def _yaml_to_load() -> Path | None:
-    if CONFIG_YAML.exists():
-        return CONFIG_YAML
-    if _LEGACY_CONFIG_YAML.exists():
-        return _LEGACY_CONFIG_YAML
-    return None
+    return CONFIG_YAML if CONFIG_YAML.exists() else None
 
 
 def _load_raw_user_config() -> dict[str, Any]:
@@ -168,13 +154,13 @@ def _load_raw_user_config() -> dict[str, Any]:
         return raw if isinstance(raw, dict) else {}
 
     legacy: dict[str, Any] = {}
-    llm_txt = _LLM_PROVIDER_FILE if _LLM_PROVIDER_FILE.exists() else _LEGACY_LLM_PROVIDER_FILE
-    if llm_txt.exists():
+    llm_txt = next((path for path in _LLM_PROVIDER_FILES if path.exists()), None)
+    if llm_txt is not None:
         p = llm_txt.read_text(encoding="utf-8").strip().lower()
         if p in ("openai", "xai"):
             legacy["llm_provider"] = p
-    grep_txt = _GREP_ROOT_FILE if _GREP_ROOT_FILE.exists() else _LEGACY_GREP_ROOT_FILE
-    if grep_txt.exists():
+    grep_txt = next((path for path in _GREP_ROOT_FILES if path.exists()), None)
+    if grep_txt is not None:
         s = grep_txt.read_text(encoding="utf-8").strip()
         if s:
             legacy.setdefault("grep", {})["default_root"] = s
@@ -219,7 +205,7 @@ def get_llm_provider() -> str:
 
 
 def set_llm_provider(provider: str) -> None:
-    """Set LLM provider; writes jarvis-config.yaml."""
+    """Set LLM provider; writes prometheus-config.yaml."""
     p = (provider or "").strip().lower()
     if p not in _PROVIDERS:
         raise ValueError("provider must be 'openai', 'xai', or 'local'")
@@ -311,16 +297,14 @@ def _write_merged_yaml(raw: dict[str, Any]) -> None:
 
 def chats_config_path() -> Path:
     """Path to file storing custom chats directory."""
-    return data_root() / "jarvis-chats-dir.txt"
+    return data_root() / "prometheus-chats-dir.txt"
 
 
 def chats_dir() -> Path:
     """Directory where chat logs are stored."""
     for p in (
         chats_config_path(),
-        data_root() / "ada-chats-dir.txt",
-        _REPO_ROOT / "ada-chats-dir.txt",
-        _REPO_ROOT / "jarvis-chats-dir.txt",
+        _REPO_ROOT / "prometheus-chats-dir.txt",
     ):
         if p.exists():
             s = p.read_text(encoding="utf-8").strip()
@@ -342,8 +326,8 @@ def chats_dir() -> Path:
 
 def get_grep_root() -> Path | None:
     """
-    Optional default search root for file grep: jarvis-config.yaml grep.default_root,
-    or jarvis-grep-root.txt / legacy jarvis-grep-root.txt if yaml is missing.
+    Optional default search root for file grep: prometheus-config.yaml grep.default_root,
+    or prometheus-grep-root.txt / legacy prometheus-grep-root.txt if yaml is missing.
     """
     raw = (_merged_config().get("grep") or {}).get("default_root")
     if raw is None:
@@ -426,11 +410,7 @@ def set_autonomy_level(level: str) -> None:
 
 
 def is_desktop_armed() -> bool:
-    env = (
-        os.environ.get("JARVIS_DESKTOP_ARMED")
-        or os.environ.get("ADA_DESKTOP_ARMED")
-        or ""
-    ).strip().lower()
+    env = (os.environ.get("PROMETHEUS_DESKTOP_ARMED") or "").strip().lower()
     if env in ("0", "false", "no", "off"):
         return False
     if env in ("1", "true", "yes", "on"):
@@ -446,19 +426,16 @@ def set_desktop_armed(armed: bool) -> None:
             raw = yaml.safe_load(f) or {}
     raw["desktop_armed"] = bool(armed)
     _write_merged_yaml(raw)
-    flag = "1" if armed else "0"
-    os.environ["ADA_DESKTOP_ARMED"] = flag
-    os.environ["JARVIS_DESKTOP_ARMED"] = flag
+    os.environ["PROMETHEUS_DESKTOP_ARMED"] = "1" if armed else "0"
 
 
 def get_workspace_root() -> str:
     raw = (_merged_config().get("workspace_root") or "").strip()
     if raw:
         return raw
-    for name in ("jarvis-workspace-root.txt", "ada-workspace-root.txt"):
-        marker = data_root() / name
-        if marker.exists():
-            return marker.read_text(encoding="utf-8").strip()
+    marker = data_root() / "prometheus-workspace-root.txt"
+    if marker.exists():
+        return marker.read_text(encoding="utf-8").strip()
     return ""
 
 
@@ -471,7 +448,7 @@ def set_workspace_root(path: str) -> None:
             raw = yaml.safe_load(f) or {}
     raw["workspace_root"] = p or None
     _write_merged_yaml(raw)
-    marker = data_root() / "jarvis-workspace-root.txt"
+    marker = data_root() / "prometheus-workspace-root.txt"
     if p:
         marker.write_text(p, encoding="utf-8")
     elif marker.exists():

@@ -26,7 +26,7 @@ export async function initApiAuth() {
 }
 
 export function authHeaders() {
-  return _apiToken ? { 'X-Jarvis-Token': _apiToken } : {}
+  return _apiToken ? { 'X-Prometheus-Token': _apiToken } : {}
 }
 
 export function isDesktopShell() {

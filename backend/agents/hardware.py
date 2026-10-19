@@ -591,7 +591,7 @@ def schedule_hardware_probe() -> None:
             with _PROBE_LOCK:
                 _PROBE_RUNNING = False
 
-    threading.Thread(target=_run, name="jarvis-hw-probe", daemon=True).start()
+    threading.Thread(target=_run, name="prometheus-hw-probe", daemon=True).start()
 
 
 def detect_hardware(*, force: bool = False) -> dict[str, Any]:

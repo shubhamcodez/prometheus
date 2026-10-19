@@ -15,9 +15,9 @@ _CACHE_MAX = 1500
 
 
 def _path() -> Path:
-    p = data_root() / "jarvis-observability" / "reactions.jsonl"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
+    dest = data_root() / "prometheus-observability" / "reactions.jsonl"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    return dest
 
 
 def _norm_vote(vote: str) -> str:

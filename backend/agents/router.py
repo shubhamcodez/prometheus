@@ -129,7 +129,7 @@ async def _supervisor_node(state: RouterState) -> RouterState:
                     run_id=rid,
                 )
         except Exception:
-            logging.getLogger("jarvis.router").warning("start_run attach failed", exc_info=True)
+            logging.getLogger("prometheus.router").warning("start_run attach failed", exc_info=True)
     return {
         "supervisor_decision": decision,
         "goal": goal,
@@ -470,7 +470,7 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
                 unfinished=unfinished,
             )
         except Exception:
-            logging.getLogger("jarvis.router").warning("record_thread_turn failed", exc_info=True)
+            logging.getLogger("prometheus.router").warning("record_thread_turn failed", exc_info=True)
 
         if tu:
             last_tool = tu

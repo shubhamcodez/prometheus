@@ -3,11 +3,10 @@ Parse proposed project file updates from model output.
 
 Models are instructed to wrap full-file replacements in fences:
 
-```jarvis-file:relative/path/to/file.ext
+```prometheus-file:relative/path/to/file.ext
 <complete new file contents>
 ```
 
-`ada-file:` fences from older chats are still accepted.
 Parsed edits are returned separately from the user-visible reply (fences stripped).
 """
 from __future__ import annotations
@@ -17,7 +16,7 @@ from typing import Any, Optional
 
 # Opening fence on its own line. Closer is a line that is exactly ```, or
 # ``` at the end of the last content line (models often omit the newline).
-_OPEN = re.compile(r"^```\s*(?:jarvis|ada)-file:([^\n`]+)\s*$")
+_OPEN = re.compile(r"^```\s*prometheus-file:([^\n`]+)\s*$")
 _CLOSE = re.compile(r"^```\s*$")
 
 
@@ -34,7 +33,7 @@ def normalize_workspace_relative_path(raw: str) -> Optional[str]:
 
 def extract_workspace_file_edits(text: str) -> tuple[str, list[dict[str, Any]]]:
     """
-    Strip jarvis-file / ada-file fences from text and return ({clean_markdown}, [{path, content}, ...]).
+    Strip prometheus-file fences from text and return ({clean_markdown}, [{path, content}, ...]).
     Order preserved. Duplicate paths: last wins (caller may dedupe).
     """
     if not text:

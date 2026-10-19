@@ -1,6 +1,6 @@
-# Jarvis desktop (Windows)
+# Prometheus desktop (Windows)
 
-Jarvis is a **desktop app**: a Tauri window around the existing React UI, with the Python agent runtime as a localhost sidecar (`127.0.0.1:8000`).
+Prometheus is a **desktop app**: a Tauri window around the existing React UI, with the Python agent runtime as a localhost sidecar (`127.0.0.1:8000`).
 
 ## Develop
 
@@ -19,7 +19,7 @@ npm run tauri:dev
 
 Browser-only (no Tauri): `npm run dev:all` then open http://localhost:5173.
 
-## Installer (`Jarvis_*_x64-setup.exe`)
+## Installer (`Prometheus_*_x64-setup.exe`)
 
 On a Windows build machine:
 
@@ -27,15 +27,15 @@ On a Windows build machine:
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-Output: `src-tauri/target/release/bundle/nsis/Jarvis_0.1.0_x64-setup.exe`
+Output: `src-tauri/target/release/bundle/nsis/Prometheus_0.1.0_x64-setup.exe`
 
-The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys (stored in `%APPDATA%\Jarvis\.env`).
+The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys (stored in `%APPDATA%\Prometheus\.env`).
 
 Unsigned builds may show SmartScreen — **More info → Run anyway**. Code signing is a follow-on.
 
 This repo’s Tauri crate compiles on both x64 and ARM64 Windows (`rustc` target triple is whatever `rustup` detects).
 
-**Packaged safety:** host shell is **off** unless `ADA_ENABLE_SHELL=1`. Google OAuth uses loopback `http://127.0.0.1:8000/auth/google/callback` (add that URI in GCP; JS origin `https://tauri.localhost`).
+**Packaged safety:** host shell is **off** unless `PROMETHEUS_ENABLE_SHELL=1`. Google OAuth uses loopback `http://127.0.0.1:8000/auth/google/callback` (add that URI in GCP; JS origin `https://tauri.localhost`).
 
 Antivirus may flag PyInstaller + desktop automation (`pyautogui`).
 
@@ -43,5 +43,5 @@ Antivirus may flag PyInstaller + desktop automation (`pyautogui`).
 
 | | Path |
 | --- | --- |
-| App | `%LOCALAPPDATA%\Jarvis\` (typical) |
-| Chats, keys, agent state | `%APPDATA%\Jarvis\` |
+| App | `%LOCALAPPDATA%\Prometheus\` (typical) |
+| Chats, keys, agent state | `%APPDATA%\Prometheus\` |

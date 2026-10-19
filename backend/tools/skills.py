@@ -13,8 +13,7 @@ _SKILL_TTL = 8.0
 
 SKILL_DIRS = (
     ".agents/skills",
-    ".jarvis/skills",
-    ".ada/skills",
+    ".prometheus/skills",
     ".cursor/skills",
     ".claude/skills",
     "skills",

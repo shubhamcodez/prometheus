@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 # Repo root: backend/auth/google_oauth.py -> parents[2]
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _dotenv_override = (
-    os.environ.get("JARVIS_DOTENV_PATH") or os.environ.get("ADA_DOTENV_PATH") or ""
+    os.environ.get("PROMETHEUS_DOTENV_PATH") or ""
 ).strip()
 if _dotenv_override:
     load_dotenv(Path(_dotenv_override).expanduser(), encoding="utf-8")
@@ -49,10 +49,7 @@ def _now() -> int:
 def _is_packaged() -> bool:
     if getattr(__import__("sys"), "frozen", False):
         return True
-    for key in ("JARVIS_PACKAGED", "ADA_PACKAGED"):
-        if os.environ.get(key, "").strip().lower() in ("1", "true", "yes", "on"):
-            return True
-    return False
+    return os.environ.get("PROMETHEUS_PACKAGED", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _store_path() -> Path:
@@ -66,8 +63,7 @@ def _store_path() -> Path:
             return data_root() / ".secrets" / "google-oauth-store.json"
         except Exception:
             appdata = (
-                os.environ.get("JARVIS_DATA_DIR")
-                or os.environ.get("ADA_DATA_DIR")
+                os.environ.get("PROMETHEUS_DATA_DIR")
                 or os.environ.get("APPDATA")
             )
             if appdata:

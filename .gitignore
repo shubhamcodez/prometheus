@@ -21,12 +21,10 @@ src-tauri/target/
 # Custom agent data (uploads, memory, schedules)
 custom_agents/
 venv/
-jarvis-observability/
-ada-observability/
+prometheus-observability/
 
 # Shell agent default workdir (host commands)
-ada-shell-work/
-jarvis-shell-work/
+prometheus-shell-work/
 
 # Logs and caches
 *.log
@@ -54,4 +52,4 @@ Thumbs.db
 
 # Downloaded benchmark corpora + SWE run artifacts
 backend/benchmarks/data/
-jarvis-artifacts/
+prometheus-artifacts/

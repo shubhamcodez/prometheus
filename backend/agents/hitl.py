@@ -243,7 +243,7 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
             _persist_pending_locked()
             return {
                 "ok": False,
-                "error": "This approval expired after a restart. Ask Jarvis to retry the action.",
+                "error": "This approval expired after a restart. Ask Prometheus to retry the action.",
                 "id": approval_id,
                 "stale": True,
             }
@@ -305,7 +305,7 @@ def maybe_gate_google(
         "ok": False,
         "pending_approval": True,
         "approval_id": pending["id"],
-        "error": "Awaiting user confirmation in the Jarvis window.",
+        "error": "Awaiting user confirmation in the Prometheus window.",
         "op": op,
     }
 

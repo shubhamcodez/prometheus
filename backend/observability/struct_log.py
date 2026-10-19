@@ -58,11 +58,11 @@ _CONFIGURED = False
 
 
 def configure_struct_logging() -> None:
-    """Attach a JSON formatter to jarvis.* and leftover ada.* loggers (idempotent)."""
+    """Attach a JSON formatter to prometheus.* loggers (idempotent)."""
     global _CONFIGURED
     if _CONFIGURED:
         return
-    roots = [logging.getLogger("jarvis"), logging.getLogger("ada")]
+    roots = [logging.getLogger("prometheus")]
     if any(
         isinstance(h.formatter, JsonFormatter)
         for root in roots

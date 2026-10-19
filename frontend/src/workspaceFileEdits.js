@@ -1,6 +1,6 @@
-/** Parse / strip ```jarvis-file:...``` / ```ada-file:...``` blocks. */
+/** Parse / strip ```prometheus-file:...``` blocks. */
 
-const OPEN = /^```\s*(?:jarvis|ada)-file:([^\n`]+)\s*$/
+const OPEN = /^```\s*prometheus-file:([^\n`]+)\s*$/
 const CLOSE = /^```\s*$/
 
 function splitKeepEnds(text) {
@@ -79,7 +79,7 @@ export function extractWorkspaceFileEdits(text) {
   return { clean, edits }
 }
 
-export function stripJarvisFileFencesForDisplay(text) {
+export function stripPrometheusFileFencesForDisplay(text) {
   if (!text) return ''
   return extractWorkspaceFileEdits(text).clean
 }

@@ -11,8 +11,12 @@ from unittest.mock import patch
 class LocalTokenTests(unittest.TestCase):
     def test_verify_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:
-            path = Path(td) / "jarvis-api-token"
-            with patch.dict("os.environ", {"ADA_API_TOKEN": "", "ADA_API_TOKEN_PATH": str(path)}, clear=False):
+            path = Path(td) / "prometheus-api-token"
+            with patch.dict(
+                "os.environ",
+                {"PROMETHEUS_API_TOKEN": "", "PROMETHEUS_API_TOKEN_PATH": str(path)},
+                clear=False,
+            ):
                 import auth.local_token as lt
 
                 lt._TOKEN = None
@@ -233,8 +237,8 @@ class WorkspaceTreeListTests(unittest.TestCase):
 
 
 class BrandEnvAliasTests(unittest.TestCase):
-    def test_oauth_packaged_reads_jarvis(self):
-        with patch.dict("os.environ", {"JARVIS_PACKAGED": "1", "ADA_PACKAGED": ""}, clear=False):
+    def test_oauth_packaged_reads_prometheus(self):
+        with patch.dict("os.environ", {"PROMETHEUS_PACKAGED": "1"}, clear=False):
             import importlib
 
             import auth.google_oauth as go
@@ -242,21 +246,18 @@ class BrandEnvAliasTests(unittest.TestCase):
             importlib.reload(go)
             self.assertTrue(go._is_packaged())
 
-    def test_desktop_armed_reads_jarvis(self):
-        with patch.dict("os.environ", {"JARVIS_DESKTOP_ARMED": "1", "ADA_DESKTOP_ARMED": ""}, clear=False):
+    def test_desktop_armed_reads_prometheus(self):
+        with patch.dict("os.environ", {"PROMETHEUS_DESKTOP_ARMED": "1"}, clear=False):
             with patch("config._merged_config", return_value={"desktop_armed": False}):
                 from config import is_desktop_armed
 
                 self.assertTrue(is_desktop_armed())
 
-    def test_shell_fallback_reads_jarvis_packaged(self):
+    def test_shell_fallback_reads_prometheus_packaged(self):
         env = {
-            "JARVIS_PACKAGED": "1",
-            "ADA_PACKAGED": "",
-            "ADA_ENABLE_SHELL": "",
-            "JARVIS_ENABLE_SHELL": "",
-            "ADA_DISABLE_SHELL": "",
-            "JARVIS_DISABLE_SHELL": "",
+            "PROMETHEUS_PACKAGED": "1",
+            "PROMETHEUS_ENABLE_SHELL": "",
+            "PROMETHEUS_DISABLE_SHELL": "",
         }
         with patch.dict("os.environ", env, clear=False):
             with patch("config.is_packaged", side_effect=RuntimeError("no config")):
@@ -264,20 +265,24 @@ class BrandEnvAliasTests(unittest.TestCase):
 
                 self.assertFalse(is_shell_enabled())
 
-    def test_shell_workdir_defaults_to_jarvis(self):
+    def test_shell_workdir_defaults_to_prometheus(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            with patch.dict("os.environ", {"ADA_SHELL_WORKDIR": "", "JARVIS_SHELL_WORKDIR": ""}, clear=False):
+            with patch.dict(
+                "os.environ",
+                {"PROMETHEUS_SHELL_WORKDIR": ""},
+                clear=False,
+            ):
                 with patch("tools.shell_runner._repo_root", return_value=root):
                     from tools.shell_runner import get_shell_workdir
 
                     wd = get_shell_workdir()
-                    self.assertTrue(str(wd).replace("\\", "/").endswith("jarvis-shell-work"))
+                    self.assertTrue(str(wd).replace("\\", "/").endswith("prometheus-shell-work"))
 
-    def test_chats_config_path_is_jarvis(self):
+    def test_chats_config_path_is_prometheus(self):
         from config import chats_config_path
 
-        self.assertTrue(str(chats_config_path()).replace("\\", "/").endswith("jarvis-chats-dir.txt"))
+        self.assertTrue(str(chats_config_path()).replace("\\", "/").endswith("prometheus-chats-dir.txt"))
 
 
 class WorkspaceWriteTests(unittest.TestCase):
@@ -324,13 +329,13 @@ class WorkspaceRunTests(unittest.TestCase):
     def test_runs_python_file(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            (root / "hi.py").write_text("print('hello-jarvis')\n", encoding="utf-8")
+            (root / "hi.py").write_text("print('hello-prometheus')\n", encoding="utf-8")
             with patch("tools.workspace_io.get_workspace_root", return_value=str(root)):
                 from tools.workspace_run import run_workspace_file
 
                 r = run_workspace_file("hi.py", timeout_sec=15)
                 self.assertTrue(r["ok"], r)
-                self.assertIn("hello-jarvis", r.get("stdout") or "")
+                self.assertIn("hello-prometheus", r.get("stdout") or "")
                 self.assertEqual(r.get("runtime"), "Python")
 
     def test_path_escape_rejected(self):

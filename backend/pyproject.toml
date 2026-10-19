@@ -1,7 +1,7 @@
 [tool.poetry]
-name = "jarvis-backend"
+name = "prometheus-backend"
 version = "0.1.0"
-description = "Jarvis FastAPI backend: OpenAI chat, task classification, desktop agent"
+description = "Prometheus FastAPI backend: OpenAI chat, task classification, desktop agent"
 authors = []
 package-mode = false
 

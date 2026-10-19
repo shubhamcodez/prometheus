@@ -1,5 +1,5 @@
-# PyInstaller spec for the Jarvis FastAPI sidecar (Windows).
-# Run from backend/: poetry run pyinstaller jarvis-backend.spec
+# PyInstaller spec for the Prometheus FastAPI sidecar (Windows).
+# Run from backend/: poetry run pyinstaller prometheus-backend.spec
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -8,7 +8,7 @@ block_cipher = None
 here = Path(SPECPATH)
 
 datas = []
-for name in ("jarvis-config.yaml", "ada-config.yaml"):
+for name in ("prometheus-config.yaml",):
     p = here / name
     if p.exists():
         datas.append((str(p), "."))
@@ -52,7 +52,7 @@ for pkg in (
         pass
 
 a = Analysis(
-    [str(here / "jarvis_sidecar.py")],
+    [str(here / "prometheus_sidecar.py")],
     pathex=[str(here)],
     binaries=[],
     datas=datas,
@@ -74,7 +74,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name="jarvis-backend",
+    name="prometheus-backend",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

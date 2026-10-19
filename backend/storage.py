@@ -33,7 +33,7 @@ def set_chats_storage_path(path: str) -> str:
         raise ValueError(f"Cannot create chats directory: {exc}") from exc
     if not resolved.is_dir():
         raise ValueError("Chats storage path must be a directory.")
-    probe = resolved / ".ada-write-check"
+    probe = resolved / ".prometheus-write-check"
     try:
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()

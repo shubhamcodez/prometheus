@@ -5,16 +5,16 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('jarvis-color-scheme') || localStorage.getItem('ada-color-scheme');
+          var t = localStorage.getItem('prometheus-color-scheme');
           document.documentElement.setAttribute('data-theme', t === 'light' || t === 'dark' ? t : 'dark');
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
         }
       })();
     </script>
-    <link rel="icon" type="image/jpeg" href="/Jarvis.jpg" />
+    <link rel="icon" type="image/jpeg" href="/Prometheus.jpg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Jarvis</title>
+    <title>Prometheus</title>
   </head>
   <body>
     <div id="root"></div>

@@ -10,7 +10,7 @@ from tools.shell_runner import is_shell_enabled
 
 MAX_AGENTS_PER_PLAN = 5
 
-_SUPERVISOR_SYSTEM = """You are the Jarvis supervisor. You decide how to handle each user message.
+_SUPERVISOR_SYSTEM = """You are the Prometheus supervisor. You decide how to handle each user message.
 
 You can assign **one specialist** or **several in sequence** when the task naturally splits (e.g. fetch market data then plot it; run shell prep then coding; desktop navigation then a summary — use your judgment).
 
@@ -735,7 +735,7 @@ def compute_supervisor_decision(
         next_s = (
             "1. Use the project snapshot (open folder) for paths and file bodies. "
             "2. Run Python in the sandbox when analysis, plots, or computation are needed; otherwise propose file updates directly. "
-            "3. Emit full files as jarvis-file fences so the UI can diff and the user can apply changes locally."
+            "3. Emit full files as prometheus-file fences so the UI can diff and the user can apply changes locally."
         )
         if ctx:
             reasoning += " Project folder snapshot is attached for this turn."

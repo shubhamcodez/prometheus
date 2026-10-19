@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Optional
 
-logger = logging.getLogger("jarvis.memory.writeback")
+logger = logging.getLogger("prometheus.memory.writeback")
 
 _FACT_HINTS = re.compile(
     r"(?i)\b("
@@ -162,7 +162,7 @@ def schedule_write_back(
             _TASKS.add(task)
             task.add_done_callback(_TASKS.discard)
         except RuntimeError:
-            t = threading.Thread(target=_run, name="ada-writeback", daemon=True)
+            t = threading.Thread(target=_run, name="prometheus-writeback", daemon=True)
             t.start()
     except Exception as exc:
         logger.debug("schedule write-back skipped: %s", exc)

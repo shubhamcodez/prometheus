@@ -1,4 +1,4 @@
-"""Load project instruction files (JARVIS.md / AGENTS.md / CLAUDE.md) into context."""
+"""Load project instruction files (PROMETHEUS.md / AGENTS.md / CLAUDE.md) into context."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,14 +8,11 @@ from config import get_workspace_root
 _RULES_CACHE: dict[str, tuple[tuple[int, ...], str]] = {}
 
 _RULE_NAMES = (
-    "JARVIS.md",
+    "PROMETHEUS.md",
     "AGENTS.md",
     "CLAUDE.md",
-    ".jarvis/rules.md",
-    ".jarvis/JARVIS.md",
-    "ADA.md",
-    ".ada/rules.md",
-    ".ada/ADA.md",
+    ".prometheus/rules.md",
+    ".prometheus/PROMETHEUS.md",
 )
 
 

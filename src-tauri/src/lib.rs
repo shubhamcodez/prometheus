@@ -44,7 +44,7 @@ fn spawn_dev_backend() -> std::io::Result<Child> {
             "--port",
             "8000",
         ])
-        .env("ADA_PACKAGED", "0")
+        .env("PROMETHEUS_PACKAGED", "0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     hide_console(&mut cmd);
@@ -54,12 +54,9 @@ fn spawn_dev_backend() -> std::io::Result<Child> {
 fn sidecar_exe(app: &tauri::AppHandle) -> Option<PathBuf> {
     if let Ok(res) = app.path().resource_dir() {
         let candidates = [
-            res.join("jarvis-backend.exe"),
-            res.join("binaries").join("jarvis-backend.exe"),
-            res.join("jarvis-backend"),
-            res.join("ada-backend.exe"),
-            res.join("binaries").join("ada-backend.exe"),
-            res.join("ada-backend"),
+            res.join("prometheus-backend.exe"),
+            res.join("binaries").join("prometheus-backend.exe"),
+            res.join("prometheus-backend"),
         ];
         for c in candidates {
             if c.exists() {
@@ -68,7 +65,7 @@ fn sidecar_exe(app: &tauri::AppHandle) -> Option<PathBuf> {
         }
     }
     if let Ok(exe) = app.path().executable_dir() {
-        for name in ["jarvis-backend.exe", "ada-backend.exe"] {
+        for name in ["prometheus-backend.exe"] {
             let c = exe.join(name);
             if c.exists() {
                 return Some(c);
@@ -80,10 +77,10 @@ fn sidecar_exe(app: &tauri::AppHandle) -> Option<PathBuf> {
 
 fn spawn_packaged_backend(app: &tauri::AppHandle) -> std::io::Result<Child> {
     let exe = sidecar_exe(app).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "jarvis-backend sidecar not found")
+        std::io::Error::new(std::io::ErrorKind::NotFound, "prometheus-backend sidecar not found")
     })?;
     let mut cmd = Command::new(exe);
-    cmd.env("ADA_PACKAGED", "1")
+    cmd.env("PROMETHEUS_PACKAGED", "1")
         .env("PORT", "8000")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -111,7 +108,7 @@ fn pipe_child_logs(child: &mut Child) {
         thread::spawn(move || {
             let reader = BufReader::new(out);
             for line in reader.lines().flatten() {
-                eprintln!("[jarvis-backend] {line}");
+                eprintln!("[prometheus-backend] {line}");
             }
         });
     }
@@ -119,7 +116,7 @@ fn pipe_child_logs(child: &mut Child) {
         thread::spawn(move || {
             let reader = BufReader::new(err);
             for line in reader.lines().flatten() {
-                eprintln!("[jarvis-backend] {line}");
+                eprintln!("[prometheus-backend] {line}");
             }
         });
     }
@@ -140,35 +137,26 @@ fn api_token_path(packaged: bool) -> PathBuf {
             .unwrap_or_else(|_| ".".into());
         let mut p = PathBuf::from(appdata);
         if cfg!(target_os = "windows") {
-            p.push("Jarvis");
+            p.push("Prometheus");
         } else if cfg!(target_os = "macos") {
             p.push("Library");
             p.push("Application Support");
-            p.push("Jarvis");
+            p.push("Prometheus");
         } else {
             p.push(".local");
             p.push("share");
-            p.push("Jarvis");
+            p.push("Prometheus");
         }
         p.push(".secrets");
-        p.push("jarvis-api-token");
-        p
-    } else {
-        repo_root().join(".secrets").join("jarvis-api-token")
+        p.push("prometheus-api-token");
+        return p;
     }
+    repo_root().join(".secrets").join("prometheus-api-token")
 }
 
 fn read_api_token() -> String {
     let packaged = !cfg!(debug_assertions);
-    let primary = api_token_path(packaged);
-    if let Ok(t) = std::fs::read_to_string(&primary) {
-        let t = t.trim().to_string();
-        if !t.is_empty() {
-            return t;
-        }
-    }
-    let legacy = primary.with_file_name("ada-api-token");
-    std::fs::read_to_string(legacy)
+    std::fs::read_to_string(api_token_path(packaged))
         .unwrap_or_default()
         .trim()
         .to_string()
@@ -208,13 +196,13 @@ pub fn run() {
                     let _ = wait_for_health(Duration::from_secs(45));
                 }
                 Err(e) => {
-                    eprintln!("Failed to start Jarvis backend: {e}");
+                    eprintln!("Failed to start Prometheus backend: {e}");
                 }
             }
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building Jarvis")
+        .expect("error while building Prometheus")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<BackendChild>() {

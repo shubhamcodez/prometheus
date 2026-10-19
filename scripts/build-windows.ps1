@@ -1,4 +1,4 @@
-# Build Jarvis_x.y.z_x64-setup.exe (NSIS). Requires: Node, Poetry, Rust, Python 3.11+.
+# Build Prometheus_x.y.z_x64-setup.exe (NSIS). Requires: Node, Poetry, Rust, Python 3.11+.
 # Usage (from repo root):  powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -21,17 +21,17 @@ if (-not (Test-Path $iconIco)) {
 
 Write-Host "==> PyInstaller sidecar"
 Push-Location "$Root\backend"
-poetry run pyinstaller --noconfirm jarvis-backend.spec
+poetry run pyinstaller --noconfirm prometheus-backend.spec
 Pop-Location
 
-$sidecar = Join-Path $Root "backend\dist\jarvis-backend.exe"
+$sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
 if (-not (Test-Path $sidecar)) {
-  throw "PyInstaller did not produce backend/dist/jarvis-backend.exe"
+  throw "PyInstaller did not produce backend/dist/prometheus-backend.exe"
 }
 $binDir = Join-Path $Root "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-Copy-Item $sidecar (Join-Path $binDir "jarvis-backend.exe") -Force
-Write-Host "Sidecar copied to src-tauri/binaries/jarvis-backend.exe"
+Copy-Item $sidecar (Join-Path $binDir "prometheus-backend.exe") -Force
+Write-Host "Sidecar copied to src-tauri/binaries/prometheus-backend.exe"
 
 Write-Host "==> Frontend + Tauri NSIS"
 npm install
@@ -46,11 +46,11 @@ if ($env:CARGO_TARGET_DIR) {
 }
 $nsis = $search | ForEach-Object {
   if (Test-Path $_) {
-    Get-ChildItem -Recurse -Path $_ -Filter "Jarvis_*setup.exe" -ErrorAction SilentlyContinue
+    Get-ChildItem -Recurse -Path $_ -Filter "Prometheus_*setup.exe" -ErrorAction SilentlyContinue
   }
 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $nsis) {
-  $nsis = Get-ChildItem -Recurse -Path "$Root\src-tauri" -Filter "Jarvis_*setup.exe" -ErrorAction SilentlyContinue |
+  $nsis = Get-ChildItem -Recurse -Path "$Root\src-tauri" -Filter "Prometheus_*setup.exe" -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 }
 $distDir = Join-Path $Root "dist"

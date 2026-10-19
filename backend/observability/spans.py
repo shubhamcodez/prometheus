@@ -7,7 +7,7 @@ turn
   ├ llm
   └ specialist
 
-Persisted as jsonl under jarvis-observability/traces/spans.jsonl.
+Persisted as jsonl under prometheus-observability/traces/spans.jsonl.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from typing import Any, Iterator, Optional
 from .config import ensure_dirs, obs_dir
 from .redact import redact_text, redact_value
 
-_CURRENT: ContextVar[Optional["Span"]] = ContextVar("ada_span", default=None)
+_CURRENT: ContextVar[Optional["Span"]] = ContextVar("prometheus_span", default=None)
 _LOCK = threading.Lock()
 SPAN_FILE = "spans.jsonl"
 _MAX_BYTES = 12_000_000

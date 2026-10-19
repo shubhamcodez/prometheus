@@ -293,7 +293,7 @@ export function relPathsFromRecords(records) {
 }
 
 /**
- * Recover file paths from an existing markdown snapshot (sessions before ada-workspace-paths existed).
+ * Recover file paths from an existing markdown snapshot.
  * @param {string} snapshot
  * @param {string} rootLabel must match **Tree root label** in the snapshot
  */

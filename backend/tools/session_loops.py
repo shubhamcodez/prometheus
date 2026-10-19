@@ -137,7 +137,7 @@ def _fire(item: dict[str, Any]) -> None:
                 f"Loop check-in (short status only; do not start an agent plan):\n{prompt}",
                 None,
                 None,
-                "You are Jarvis doing a scheduled check-in. Reply in at most 6 lines.",
+                "You are Prometheus doing a scheduled check-in. Reply in at most 6 lines.",
             )
         finally:
             finish_run(rid, "cancelled" if stop_reason(rid) else "complete")

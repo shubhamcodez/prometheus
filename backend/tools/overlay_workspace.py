@@ -45,7 +45,7 @@ def resolve_under(root: Path, rel_path: str) -> Path:
 
 
 class OverlayWorkspace:
-    """Read-through filesystem with in-memory writes, deletes, and jarvis-file export."""
+    """Read-through filesystem with in-memory writes, deletes, and prometheus-file export."""
 
     def __init__(self, root: str | Path):
         self.root = Path(root).expanduser().resolve()
@@ -154,13 +154,13 @@ class OverlayWorkspace:
     def changed_paths(self) -> list[str]:
         return sorted(set(self.files) | self.deleted)
 
-    def ada_file_fences(self) -> str:
+    def prometheus_file_fences(self) -> str:
         blocks: list[str] = []
         for rel in sorted(self.files):
             body = self.files[rel]
             if not body.endswith("\n"):
                 body += "\n"
-            blocks.append(f"```jarvis-file:{rel}\n{body}```")
+            blocks.append(f"```prometheus-file:{rel}\n{body}```")
         return "\n\n".join(blocks)
 
     def tree_summary(self, max_files: int = 200) -> str:

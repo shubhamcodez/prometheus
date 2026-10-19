@@ -1,12 +1,12 @@
 [package]
-name = "jarvis"
+name = "prometheus"
 version = "0.1.0"
-description = "Jarvis desktop shell"
-authors = ["Jarvis"]
+description = "Prometheus desktop shell"
+authors = ["Prometheus"]
 edition = "2021"
 
 [lib]
-name = "jarvis_lib"
+name = "prometheus_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]

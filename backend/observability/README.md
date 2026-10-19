@@ -13,14 +13,14 @@ system prefix are recorded on every turn.
 - **Context assembly** (MemGPT/Letta + CAL): stable prefix (identity, policy,
   core facts) then dynamic (working state, episodic hits, tools). History is
   compacted to a token budget. The user turn is not stuffed with memory.
-- Token budgets live in `jarvis-config.yaml` under `context:`
+- Token budgets live in `prometheus-config.yaml` under `context:`
   (`system_stable_tokens`, `system_dynamic_tokens`, `history_tokens`,
   `memory_tokens`, `facts_tokens`, `identity_tokens`).
 - `GET /memory/status` reports store size, fact count, and those budgets.
 
 ## Hierarchical spans (local LangSmith-style)
 
-Every turn writes nested spans to `jarvis-observability/traces/spans.jsonl`:
+Every turn writes nested spans to `prometheus-observability/traces/spans.jsonl`:
 
 ```
 turn
@@ -38,13 +38,13 @@ turn
 
 ## Structured logs + metrics
 
-- JSON logs on the `jarvis.*` loggers (legacy `ada.*` still attached; stderr + rotating `jarvis-observability/logs/app.jsonl`).
-- Specialist steps (desktop clicks, coding, shell) append to `jarvis-observability/traces/actions.jsonl` and as span events. `GET /observability/actions`.
-- Leftover `ada-observability/` is read as a fallback and copied once if Jarvis has no files yet. New writes always go to `jarvis-observability/`.
+- JSON logs on the `prometheus.*` loggers (stderr + rotating `prometheus-observability/logs/app.jsonl`).
+- Specialist steps (desktop clicks, coding, shell) append to `prometheus-observability/traces/actions.jsonl` and as span events. `GET /observability/actions`.
+- New writes go to `prometheus-observability/`.
 - Correlated with `trace_id` when a span is open.
 - `GET /observability/logs?limit=200`
 - In-process counters/histograms (Prometheus-shaped keys) flush to
-  `jarvis-observability/optimization/metrics.json` every 15s.
+  `prometheus-observability/optimization/metrics.json` every 15s.
 - `GET /observability/metrics` returns `{ live, persisted }`.
 - Turn metrics: `turns.total`, `turns.success`, `turns.error`,
   `turn.duration_sec`, `turn.tokens_in`, `turn.tokens_out`.
@@ -54,7 +54,7 @@ turn
 
 ## Trace logging (automatic)
 
-- Every chat/agent run is logged to `jarvis-observability/traces/trace.jsonl`.
+- Every chat/agent run is logged to `prometheus-observability/traces/trace.jsonl`.
 - Fields: `provider`, `route` (chat | run_desktop | run_coding | run_shell | run_finance), `message`, `reply`, `success`, `error`, `duration_sec`, `token_input`, `token_output`.
 - **Streaming chat** (`/chat/send-message/stream` on the chat path) now also writes a trace row when the stream completes.
 - **Success rates, tokens, errors** can be aggregated per model via `GET /observability/traces` or `observability.optimize.aggregate_trace_stats()`.
@@ -70,17 +70,15 @@ After each **successful** turn (trace written), the backend schedules **backgrou
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `ADA_AUTO_OBSERVABILITY` | `1` | Master switch for the background task |
-| `ADA_AUTO_EVAL_GEN` | `1` | Generate eval cases from logs |
-| `ADA_AUTO_EVAL_COOLDOWN_SEC` | `60` | Min seconds between eval generations |
-| `ADA_AUTO_EVAL_NUM_TRACES` | `15` | Traces sampled for each auto generation |
-| `ADA_AUTO_EVAL_NUM_CASES` | `2` | Max cases appended per run |
-| `ADA_AUTO_OPTIMIZATION_SUGGESTIONS` | `1` | Refresh optimization JSON with LLM suggestions |
-| `ADA_AUTO_OPT_COOLDOWN_SEC` | `600` | Min seconds between optimization runs (10 min) |
+| `PROMETHEUS_AUTO_OBSERVABILITY` | `1` | Master switch for the background task |
+| `PROMETHEUS_AUTO_EVAL_GEN` | `1` | Generate eval cases from logs |
+| `PROMETHEUS_AUTO_EVAL_COOLDOWN_SEC` | `60` | Min seconds between eval generations |
+| `PROMETHEUS_AUTO_EVAL_NUM_TRACES` | `15` | Traces sampled for each auto generation |
+| `PROMETHEUS_AUTO_EVAL_NUM_CASES` | `2` | Max cases appended per run |
+| `PROMETHEUS_AUTO_OPTIMIZATION_SUGGESTIONS` | `1` | Refresh optimization JSON with LLM suggestions |
+| `PROMETHEUS_AUTO_OPT_COOLDOWN_SEC` | `600` | Min seconds between optimization runs (10 min) |
 
-Legacy `JARVIS_AUTO_*` names are still read if the `ADA_*` variable is unset.
-
-Set any `*_AUTO_*` to `0` / `false` / `off` to disable that piece.
+Set any `PROMETHEUS_AUTO_*` value to `0` / `false` / `off` to disable that piece.
 
 ## Evals (multi-turn, from logs)
 

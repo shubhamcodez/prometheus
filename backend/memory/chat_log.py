@@ -322,7 +322,7 @@ def export_chat_markdown(chat_id: str) -> dict:
         "ok": True,
         "id": chat_id,
         "title": title,
-        "filename": f"ada-{chat_id}.md",
+        "filename": f"prometheus-{chat_id}.md",
         "markdown": "\n".join(lines).strip() + "\n",
         "message_count": len(data.get("messages") or []),
     }

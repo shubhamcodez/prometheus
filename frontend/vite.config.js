@@ -7,15 +7,13 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-function jarvisTokenPath() {
+function prometheusTokenPath() {
   const root = path.resolve(__dirname, '..', '.secrets')
-  const brand = path.join(root, 'jarvis-api-token')
-  const legacy = path.join(root, 'ada-api-token')
-  return fs.existsSync(brand) || !fs.existsSync(legacy) ? brand : legacy
+  return path.join(root, 'prometheus-api-token')
 }
 
-function ensureJarvisToken() {
-  const p = jarvisTokenPath()
+function ensurePrometheusToken() {
+  const p = prometheusTokenPath()
   try {
     if (fs.existsSync(p)) {
       const t = fs.readFileSync(p, 'utf8').trim()
@@ -30,9 +28,9 @@ function ensureJarvisToken() {
   }
 }
 
-function injectJarvisToken(proxyReq) {
-  const t = ensureJarvisToken()
-  if (t) proxyReq.setHeader('X-Jarvis-Token', t)
+function injectPrometheusToken(proxyReq) {
+  const t = ensurePrometheusToken()
+  if (t) proxyReq.setHeader('X-Prometheus-Token', t)
 }
 
 // https://vite.dev/config/
@@ -46,15 +44,15 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api/, ''),
         configure: (proxy) => {
-          proxy.on('proxyReq', injectJarvisToken)
+          proxy.on('proxyReq', injectPrometheusToken)
         },
       },
       '/ws': {
         target: 'http://127.0.0.1:8000',
         ws: true,
         configure: (proxy) => {
-          proxy.on('proxyReq', injectJarvisToken)
-          proxy.on('proxyReqWs', injectJarvisToken)
+          proxy.on('proxyReq', injectPrometheusToken)
+          proxy.on('proxyReqWs', injectPrometheusToken)
         },
       },
     },

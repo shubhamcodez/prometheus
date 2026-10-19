@@ -13,8 +13,8 @@ from config import chats_dir, get_spend_limits
 
 _LOCK = threading.Lock()
 _RUNS: dict[str, dict[str, Any]] = {}
-_CURRENT_RUN: ContextVar[Optional[str]] = ContextVar("ada_run_id", default=None)
-_CURRENT_CHAT: ContextVar[Optional[str]] = ContextVar("ada_chat_id", default=None)
+_CURRENT_RUN: ContextVar[Optional[str]] = ContextVar("prometheus_run_id", default=None)
+_CURRENT_CHAT: ContextVar[Optional[str]] = ContextVar("prometheus_chat_id", default=None)
 
 
 def set_current_ids(*, run_id: Optional[str] = None, chat_id: Optional[str] = None) -> None:

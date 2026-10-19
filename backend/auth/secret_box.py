@@ -15,7 +15,7 @@ import sys
 from typing import Any
 
 
-_MAGIC = b"ADA1"
+_MAGIC = b"PRM1"
 
 
 def _xor_keystream(data: bytes, key: bytes, nonce: bytes) -> bytes:
@@ -38,10 +38,8 @@ def _software_key() -> bytes:
 
         material = get_or_create_token().encode("utf-8")
     except Exception:
-        material = (
-            os.environ.get("JARVIS_API_TOKEN") or os.environ.get("ADA_API_TOKEN") or "jarvis-local"
-        ).encode("utf-8")
-    return hashlib.pbkdf2_hmac("sha256", material, b"jarvis-oauth-v1", 120_000, dklen=32)
+        material = (os.environ.get("PROMETHEUS_API_TOKEN") or "prometheus-local").encode("utf-8")
+    return hashlib.pbkdf2_hmac("sha256", material, b"prometheus-oauth-v1", 120_000, dklen=32)
 
 
 def _dpapi_protect(data: bytes) -> bytes | None:
@@ -60,7 +58,7 @@ def _dpapi_protect(data: bytes) -> bytes | None:
         blob_out = DATA_BLOB()
         if not crypt32.CryptProtectData(
             ctypes.byref(blob_in),
-            "AdaOAuth",
+            "PrometheusOAuth",
             None,
             None,
             None,

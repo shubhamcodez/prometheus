@@ -93,7 +93,7 @@ def recap_markdown(chat_id: str, extra: str = "") -> str:
     for m in msgs[-40:]:
         text = m.get("content") or ""
         for line in text.splitlines():
-            if "```jarvis-file:" in line or "```ada-file:" in line:
+            if "```prometheus-file:" in line:
                 files.append(line.split("-file:", 1)[-1].strip())
     files = list(dict.fromkeys(files))[:12]
     lines = [
@@ -123,7 +123,7 @@ def recap_markdown(chat_id: str, extra: str = "") -> str:
 def handoff_markdown(chat_id: str, extra: str = "") -> str:
     msgs = read_chat_log(chat_id)
     lines = [
-        "# Jarvis session handoff",
+        "# Prometheus session handoff",
         "",
         "Paste this into a new chat (or another tool) so you do not re-explain the thread.",
         "",

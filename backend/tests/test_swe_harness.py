@@ -35,7 +35,7 @@ class TestPatchApply(unittest.TestCase):
 
 class TestOverlay(unittest.TestCase):
     def test_read_write_patch(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-ov-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-ov-"))
         try:
             (dest / "foo.py").write_text("n = 1\n", encoding="utf-8")
             ws = OverlayWorkspace(dest)
@@ -53,7 +53,7 @@ class TestFixturesGold(unittest.TestCase):
     def test_buggy_fails_gold_passes(self):
         for item in SWE_FIXTURES:
             src = swe_fixture_path(item)
-            work = Path(tempfile.mkdtemp(prefix="ada-gold-"))
+            work = Path(tempfile.mkdtemp(prefix="prometheus-gold-"))
             try:
                 shutil.copytree(
                     src,
@@ -94,18 +94,18 @@ class TestRecap(unittest.TestCase):
 
 class TestLsp(unittest.TestCase):
     def test_undefined_name(self):
-        from tools.ada_pylsp import analyze_python
+        from tools.prometheus_pylsp import analyze_python
 
         diags = analyze_python("print(not_defined_xyz)\n")
         self.assertTrue(any("not_defined_xyz" in d["message"] for d in diags))
 
     def test_clean_python(self):
-        from tools.ada_pylsp import analyze_python
+        from tools.prometheus_pylsp import analyze_python
 
         self.assertEqual(analyze_python("x = 1\nprint(x)\n"), [])
 
     def test_lsp_client_on_overlay(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-lsp-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-lsp-"))
         try:
             (dest / "bad.py").write_text("print(missing_symbol_qqq)\n", encoding="utf-8")
             ws = OverlayWorkspace(dest)
@@ -122,14 +122,14 @@ class TestPreviewConvention(unittest.TestCase):
     def test_html_preview_fence(self):
         from tools.sandbox_markdown import stdout_to_markdown_body
 
-        md = stdout_to_markdown_body("ADA_PREVIEW_HTML:<h1>Hi</h1>\n")
+        md = stdout_to_markdown_body("PROMETHEUS_PREVIEW_HTML:<h1>Hi</h1>\n")
         self.assertIn("```html", md)
         self.assertIn("<h1>Hi</h1>", md)
 
 
 class TestChatFork(unittest.TestCase):
     def test_fork_and_merge(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-chats-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-chats-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import append_chat_log, create_new_chat, fork_chat, merge_branch, read_chat_log
@@ -158,7 +158,7 @@ class TestSlashCommands(unittest.TestCase):
         self.assertIn("hello", expand_command("No placeholder", "hello"))
 
     def test_discover_command_and_skill_resolve(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-cmd-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-cmd-"))
         try:
             (dest / ".agents" / "commands").mkdir(parents=True)
             (dest / ".agents" / "commands" / "fix-issue.md").write_text(
@@ -179,7 +179,7 @@ class TestSlashCommands(unittest.TestCase):
 
 class TestAgentsInit(unittest.TestCase):
     def test_write_once(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-init-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-init-"))
         try:
             (dest / "app.py").write_text("print(1)\n", encoding="utf-8")
             from tools.agents_init import draft_agents_md, write_agents_md
@@ -197,7 +197,7 @@ class TestAgentsInit(unittest.TestCase):
 
 class TestRewind(unittest.TestCase):
     def test_unanswered_user_does_not_drop_prior_assistant(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-rew-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-rew-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import append_chat_log, create_new_chat, read_chat_log, rewind_chat
@@ -215,7 +215,7 @@ class TestRewind(unittest.TestCase):
             shutil.rmtree(dest, ignore_errors=True)
 
     def test_drop_last_assistant(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-rew-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-rew-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import append_chat_log, create_new_chat, read_chat_log, rewind_chat
@@ -236,15 +236,15 @@ class TestRewind(unittest.TestCase):
 
 class TestGitHistory(unittest.TestCase):
     def test_log_and_recent(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-git-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-git-"))
         try:
             import subprocess
 
             if not shutil.which("git"):
                 self.skipTest("git not installed")
             subprocess.run(["git", "init"], cwd=dest, check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "ada@test"], cwd=dest, check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "Jarvis"], cwd=dest, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "prometheus@test"], cwd=dest, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Prometheus"], cwd=dest, check=True, capture_output=True)
             (dest / "mod.py").write_text("x = 1\n", encoding="utf-8")
             subprocess.run(["git", "add", "mod.py"], cwd=dest, check=True, capture_output=True)
             subprocess.run(
@@ -272,7 +272,7 @@ class TestSlashRuntime(unittest.TestCase):
         self.assertIn("python", md)
 
     def test_rename_export_copy_context(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-exp-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-exp-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import (
@@ -305,7 +305,7 @@ class TestSlashRuntime(unittest.TestCase):
 
 class TestSessionLoops(unittest.TestCase):
     def test_parse_and_start_stop(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-loop-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-loop-"))
         try:
             with patch("tools.session_loops.data_root", return_value=dest), patch(
                 "tools.session_loops.chats_dir", return_value=dest
@@ -327,7 +327,7 @@ class TestSessionLoops(unittest.TestCase):
 
 class TestChatGoal(unittest.TestCase):
     def test_set_and_clear(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-goal-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-goal-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import create_new_chat, get_chat_meta, set_chat_goal
@@ -345,7 +345,7 @@ class TestMermaidPreview(unittest.TestCase):
     def test_mermaid_fence(self):
         from tools.sandbox_markdown import stdout_to_markdown_body
 
-        md = stdout_to_markdown_body("ADA_PREVIEW_MERMAID:graph TD; A --> B\n")
+        md = stdout_to_markdown_body("PROMETHEUS_PREVIEW_MERMAID:graph TD; A --> B\n")
         self.assertIn("```mermaid", md)
         self.assertIn("A --> B", md)
 
@@ -363,7 +363,7 @@ class TestSweRouting(unittest.TestCase):
 
 class TestWriteFileReason(unittest.TestCase):
     def test_existing_file_needs_reason(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-wf-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-wf-"))
         try:
             (dest / "foo.py").write_text("n = 1\n", encoding="utf-8")
             ws = OverlayWorkspace(dest)
@@ -387,8 +387,8 @@ class TestWriteFileReason(unittest.TestCase):
 
 class TestOverlayCheckpoint(unittest.TestCase):
     def test_originals_and_restore(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-cp-"))
-        chats = Path(tempfile.mkdtemp(prefix="ada-chats-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-cp-"))
+        chats = Path(tempfile.mkdtemp(prefix="prometheus-chats-"))
         try:
             (dest / "foo.py").write_text("n = 1\n", encoding="utf-8")
             ws = OverlayWorkspace(dest)
@@ -419,7 +419,7 @@ class TestOverlayCheckpoint(unittest.TestCase):
 
 class TestDiscoverTestCommand(unittest.TestCase):
     def test_npm_when_only_package_json(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-npm-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-npm-"))
         try:
             (dest / "package.json").write_text(
                 '{"scripts":{"test":"node -e \\"process.exit(0)\\""}}',
@@ -434,7 +434,7 @@ class TestDiscoverTestCommand(unittest.TestCase):
             shutil.rmtree(dest, ignore_errors=True)
 
     def test_pytest_when_tests_dir(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-pyt-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-pyt-"))
         try:
             (dest / "tests").mkdir()
             (dest / "tests" / "test_a.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
@@ -448,7 +448,7 @@ class TestDiscoverTestCommand(unittest.TestCase):
 
 class TestChatPlan(unittest.TestCase):
     def test_set_and_read(self):
-        dest = Path(tempfile.mkdtemp(prefix="ada-plan-"))
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-plan-"))
         try:
             with patch("memory.chat_log.chats_dir", return_value=dest):
                 from memory.chat_log import create_new_chat, get_chat_meta, set_chat_plan
@@ -465,7 +465,7 @@ class TestWorkspaceFileEdits(unittest.TestCase):
     def test_same_line_closer_is_extracted(self):
         from tools.workspace_file_edits import extract_workspace_file_edits
 
-        text = "```jarvis-file:pkg/hello.py\nprint('hi')```\n"
+        text = "```prometheus-file:pkg/hello.py\nprint('hi')```\n"
         clean, edits = extract_workspace_file_edits(text)
         self.assertEqual(len(edits), 1, f"expected one edit, got {edits!r} clean={clean!r}")
         self.assertEqual(edits[0]["path"], "pkg/hello.py")
@@ -474,7 +474,7 @@ class TestWorkspaceFileEdits(unittest.TestCase):
     def test_empty_file_fence_is_extracted(self):
         from tools.workspace_file_edits import extract_workspace_file_edits
 
-        text = "```jarvis-file:empty.txt\n```\n"
+        text = "```prometheus-file:empty.txt\n```\n"
         clean, edits = extract_workspace_file_edits(text)
         self.assertEqual(len(edits), 1, f"expected empty-file edit, got {edits!r} clean={clean!r}")
         self.assertEqual(edits[0]["path"], "empty.txt")
@@ -482,7 +482,7 @@ class TestWorkspaceFileEdits(unittest.TestCase):
     def test_standard_fence_still_works(self):
         from tools.workspace_file_edits import extract_workspace_file_edits
 
-        text = "```jarvis-file:a.py\nx = 1\n```\n"
+        text = "```prometheus-file:a.py\nx = 1\n```\n"
         clean, edits = extract_workspace_file_edits(text)
         self.assertEqual(len(edits), 1)
         self.assertEqual(edits[0]["path"], "a.py")

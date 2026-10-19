@@ -117,8 +117,8 @@ from custom_agents.context import build_agent_system_prompt, filter_supervisor_p
 from custom_agents.runtime import remember_note_from_message
 from custom_agents.store import append_memory_note, resolve_agent
 
-_GOOGLE_SID_COOKIE = "ada_google_sid"
-_LEGACY_GOOGLE_SID_COOKIE = "jarvis_google_sid"
+_GOOGLE_SID_COOKIE = "prometheus_google_sid"
+_LEGACY_GOOGLE_SID_COOKIE = "prometheus_google_sid"
 
 
 def _google_session_cookie(request: Request) -> str | None:
@@ -220,7 +220,7 @@ _CORS_ORIGINS = (
 _AUTH_PUBLIC_PATHS = frozenset({"/health", "/auth/google/callback"})
 
 app = FastAPI(
-    title="Jarvis API",
+    title="Prometheus API",
     lifespan=_lifespan,
     docs_url=None if is_packaged() else "/docs",
     redoc_url=None if is_packaged() else "/redoc",
@@ -261,7 +261,7 @@ async def _require_local_api_token(request: Request, call_next):
 _ws_connections: list[WebSocket] = []
 _ws_lock = asyncio.Lock()
 _SENTINEL = object()
-_UPLOAD_ROOT = Path(__import__("tempfile").gettempdir()) / "jarvis-uploads"
+_UPLOAD_ROOT = Path(__import__("tempfile").gettempdir()) / "prometheus-uploads"
 
 
 def _jail_attachment_paths(paths: Optional[list[str]]) -> list[str]:
@@ -332,7 +332,7 @@ def _sse_data(obj: dict) -> str:
 
 
 def _strip_workspace_edits_from_reply(reply: str) -> tuple[str, list | None]:
-    """Remove ```jarvis-file:...``` blocks from visible reply; return pending edits for UI."""
+    """Remove ```prometheus-file:...``` blocks from visible reply; return pending edits for UI."""
     clean, edits = extract_workspace_file_edits(reply or "")
     return clean, edits if edits else None
 
@@ -631,7 +631,7 @@ class PythonSandboxRequest(BaseModel):
 
 
 class ShellRunRequest(BaseModel):
-    """Run one host shell command on the host (see tools/shell_runner.py; disable with ADA_ENABLE_SHELL=0)."""
+    """Run one host shell command on the host (see tools/shell_runner.py; disable with PROMETHEUS_ENABLE_SHELL=0)."""
 
     command: str
     timeout_sec: float | None = None
@@ -1130,10 +1130,10 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 "\n\n## Project workspace (linked folder)\n"
                 "The client sends a snapshot of the user's **currently open folder**. When they ask you to fix, implement, "
                 "or refactor **project** code, output each updated file as a markdown code fence whose **first line** is "
-                "exactly `jarvis-file:relative/path/from/root.ext` (then a newline), then the **complete** new file contents "
+                "exactly `prometheus-file:relative/path/from/root.ext` (then a newline), then the **complete** new file contents "
                 "(full file, not a patch), then a closing line ` ``` ` (three backticks) alone. "
                 "Use forward slashes; one fence per file. The UI shows a diff and applies changes on the user's machine. "
-                "Other code fences are for examples only; only `jarvis-file:` openers become pending workspace edits."
+                "Other code fences are for examples only; only `prometheus-file:` openers become pending workspace edits."
             )
             sys_final = (sys_final + inj) if sys_final else inj.strip()
         try:
@@ -2671,7 +2671,7 @@ async def api_tools_grep(
     q: str = Query(..., description="Search pattern (literal by default; set regex=1 for regex)"),
     root: Optional[str] = Query(
         None,
-        description="Directory to search (defaults to grep.default_root in jarvis-config.yaml or jarvis-grep-root.txt)",
+        description="Directory to search (defaults to grep.default_root in prometheus-config.yaml or prometheus-grep-root.txt)",
     ),
     limit: int = Query(100, ge=1, le=5000),
     regex: bool = Query(False, description="If true, pattern is a regex (ripgrep / Python re)"),
@@ -2716,7 +2716,7 @@ async def api_tools_grep(
         if gr is None:
             return {
                 "ok": False,
-                "error": "No search root: pass root= or set grep.default_root in jarvis-config.yaml or create jarvis-grep-root.txt with a directory path.",
+                "error": "No search root: pass root= or set grep.default_root in prometheus-config.yaml or create prometheus-grep-root.txt with a directory path.",
                 "matches": [],
             }
         base = gr
@@ -2762,12 +2762,12 @@ async def api_tools_python_sandbox(body: PythonSandboxRequest):
 async def api_tools_shell(body: ShellRunRequest):
     """
     Run a single shell command on the host (same backend as the shell agent).
-    Disabled only if ADA_ENABLE_SHELL=0 or ADA_DISABLE_SHELL=1. Dangerous — do not expose publicly.
+    Disabled only if PROMETHEUS_ENABLE_SHELL=0 or PROMETHEUS_DISABLE_SHELL=1. Dangerous — do not expose publicly.
     """
     if not is_shell_enabled():
         raise HTTPException(
             status_code=403,
-            detail="Shell disabled on server (remove ADA_DISABLE_SHELL or set ADA_ENABLE_SHELL=1).",
+            detail="Shell disabled on server (remove PROMETHEUS_DISABLE_SHELL or set PROMETHEUS_ENABLE_SHELL=1).",
         )
     if in_quiet_hours():
         raise HTTPException(status_code=403, detail="Quiet hours are enabled; shell is paused.")

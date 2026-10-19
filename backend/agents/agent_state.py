@@ -46,7 +46,7 @@ def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, An
         "task_id": "",
         "status": "idle",
         "next_action": "",
-        "owner": "ada",
+        "owner": "prometheus",
         "updated_at": time.time(),
     }
 
@@ -135,7 +135,7 @@ def begin_run(
     st["plan"] = plan
     st["current_step"] = 1 if plan else 0
     st["status"] = "active"
-    st["owner"] = (plan[0].get("agent") if plan else None) or "ada"
+    st["owner"] = (plan[0].get("agent") if plan else None) or "prometheus"
     st["next_action"] = (plan[0].get("goal") if plan else "") or st.get("goal") or ""
     save_state(st)
     if plan:
@@ -147,14 +147,14 @@ def begin_run(
                 run_id=st.get("run_id") or "",
                 title=st.get("goal") or "",
                 goal=st.get("goal") or "",
-                owner=st.get("owner") or "ada",
+                owner=st.get("owner") or "prometheus",
                 plan=plan,
                 next_action=st.get("next_action") or "",
             )
             st["task_id"] = task.get("id") or ""
             save_state(st)
         except Exception:
-            logging.getLogger("jarvis.agent_state").warning("create_task failed", exc_info=True)
+            logging.getLogger("prometheus.agent_state").warning("create_task failed", exc_info=True)
     return st
 
 
@@ -176,7 +176,7 @@ def resume_run(
     st["plan"] = list(task.get("plan") or st.get("plan") or [])
     st["task_id"] = task.get("id") or ""
     st["status"] = "active"
-    st["owner"] = task.get("owner") or "ada"
+    st["owner"] = task.get("owner") or "prometheus"
     st["next_action"] = task.get("next_action") or ""
     for step in st["plan"]:
         if step.get("status") == "error":
@@ -212,7 +212,7 @@ def mark_plan_step(state: dict[str, Any], index: int, status: str, finding: Opti
     active = next((s for s in plan if s.get("status") == "active"), None)
     if active:
         state["next_action"] = f"{active.get('agent') or ''}: {active.get('goal') or ''}".strip()
-        state["owner"] = active.get("agent") or state.get("owner") or "ada"
+        state["owner"] = active.get("agent") or state.get("owner") or "prometheus"
     save_state(state)
     try:
         from agents.tasks import sync_from_agent_state

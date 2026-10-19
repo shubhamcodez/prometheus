@@ -2,9 +2,9 @@
 Format sandbox stdout as Markdown with embedded images for the chat UI.
 
 Convention (preferred): print one line per figure:
-  JARVIS_IMAGE_PNG:<base64 with no newlines>
-  JARVIS_IMAGE_JPEG:...
-  (Legacy ADA_IMAGE_* lines are still accepted.)
+  PROMETHEUS_IMAGE_PNG:<base64 with no newlines>
+  PROMETHEUS_IMAGE_JPEG:...
+  Other text on separate lines stays as plain output.
 Heuristic: a single line that looks like PNG/JPEG base64 (e.g. raw print of b64) is also embedded.
 """
 from __future__ import annotations
@@ -15,11 +15,11 @@ import re
 from typing import List
 
 _TAG_RE = re.compile(
-    r"^(?:ADA|JARVIS)_IMAGE_(PNG|JPE?G|GIF|WEBP):\s*([A-Za-z0-9+/=\s]+)\s*$",
+    r"^PROMETHEUS_IMAGE_(PNG|JPE?G|GIF|WEBP):\s*([A-Za-z0-9+/=\s]+)\s*$",
     re.IGNORECASE,
 )
 _PREVIEW_RE = re.compile(
-    r"^(?:ADA|JARVIS)_PREVIEW_(HTML|SVG|MERMAID):\s*(.*)\s*$",
+    r"^PROMETHEUS_PREVIEW_(HTML|SVG|MERMAID):\s*(.*)\s*$",
     re.IGNORECASE,
 )
 

@@ -1,4 +1,4 @@
-"""Run Jarvis against local SWE fixtures, HumanEval, and general sandbox tasks."""
+"""Run Prometheus against local SWE fixtures, HumanEval, and general sandbox tasks."""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,7 @@ from tools.overlay_workspace import OverlayWorkspace
 
 
 def _copy_fixture(src: Path) -> Path:
-    dest = Path(tempfile.mkdtemp(prefix="ada-bench-"))
+    dest = Path(tempfile.mkdtemp(prefix="prometheus-bench-"))
     shutil.copytree(
         src,
         dest,
@@ -201,7 +201,7 @@ def summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Jarvis benchmark runner")
+    parser = argparse.ArgumentParser(description="Prometheus benchmark runner")
     parser.add_argument(
         "--suite",
         choices=("gold", "swe", "general", "humaneval", "gsm8k", "all"),

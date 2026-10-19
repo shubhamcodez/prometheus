@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Jarvis is a local desktop assistant (FastAPI + LangGraph + Tauri).
+Prometheus is a local desktop assistant (FastAPI + LangGraph + Tauri).
 
 ## Setup
 

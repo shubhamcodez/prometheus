@@ -39,7 +39,7 @@ def syntax_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[st
 
 
 def lsp_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[str]] = None) -> dict[str, Any]:
-    """Language-server diagnostics after edits. Falls back to bundled jarvis-pylsp."""
+    """Language-server diagnostics after edits. Falls back to bundled prometheus-pylsp."""
     try:
         return run_lsp_diagnostics(workspace, rel_paths)
     except Exception as e:
@@ -104,7 +104,7 @@ def run_python_tests(
     timeout_sec: float = 45.0,
     include_all: bool = True,
 ) -> dict[str, Any]:
-    dest = Path(tempfile.mkdtemp(prefix="ada-swe-test-"))
+    dest = Path(tempfile.mkdtemp(prefix="prometheus-swe-test-"))
     try:
         workspace.materialize(dest, include_all=include_all)
         cmd = discover_test_command(dest, path)

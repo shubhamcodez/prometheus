@@ -137,7 +137,7 @@ def _rotate_if_needed(path: Path) -> None:
 
 
 def list_traces(limit: int = 500) -> list[dict]:
-    """Read latest trace records from Jarvis (plus leftover Ada file if needed)."""
+    """Read latest trace records from prometheus-observability."""
     from .config import read_jsonl_records
 
     ensure_dirs()

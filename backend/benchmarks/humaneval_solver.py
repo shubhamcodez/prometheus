@@ -59,10 +59,10 @@ def run_humaneval_item(
         code
         + "\n\n"
         + test
-        + f"\n\ncheck({entry})\nprint('ADA_HE_PASS')\n"
+        + f"\n\ncheck({entry})\nprint('PROMETHEUS_HE_PASS')\n"
     )
     result = run_sandboxed_python(harness, timeout_sec=20.0)
-    passed = bool(result.get("ok")) and "ADA_HE_PASS" in (result.get("stdout") or "")
+    passed = bool(result.get("ok")) and "PROMETHEUS_HE_PASS" in (result.get("stdout") or "")
     return {
         "task_id": item.get("task_id"),
         "passed": passed,

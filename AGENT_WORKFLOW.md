@@ -1,6 +1,6 @@
 # Prometheus Agent Workflow
 
-End-to-end flow from user message to reply: routing, supervisor, desktop / coding / shell / finance / **google** specialists, **memory**, run control, and the self-improving harness.
+End-to-end flow from user message to reply: routing, supervisor, desktop / coding / shell / finance / **google** specialists, **voice** on the open chat, **memory**, run control, and the self-improving harness.
 
 Data root (`config.data_root()`): the git repo in a checkout, `%APPDATA%\Prometheus` when packaged, or `PROMETHEUS_DATA_DIR`.
 
@@ -12,6 +12,7 @@ Data root (`config.data_root()`): the git repo in a checkout, `%APPDATA%\Prometh
 - **POST `/chat/send-message/stream`** (streaming): SSE used by the frontend. Chat streams `delta` chunks. A specialist plan also streams step events, then one final `{ done: true, reply }`. Status events (`type: status`) mark supervisor, context, and stream phases. The first event is `{ type: "run", run_id }`.
 - **POST `/chat/response`**: chat-only, no routing.
 - **POST `/chat/slash`**: local commands (`tools/slash_runtime.py`) that do not start a specialist unless the command returns a prompt.
+- **Voice** (`POST /voice/session`, `/voice/turn`, `/voice/recall`, `/voice/remember`): speech-to-speech on the open chat. It does not call the supervisor or the graph. See §17.
 
 The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`prometheus-config.yaml`; keys stay in `.env` / `auth/key_store.py`). A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
 
@@ -280,13 +281,52 @@ These are in the process. They are not extra router specialists.
 | Rate limit | `observability/rate_limit.py` | Token bucket on expensive localhost routes. |
 | Sidecar | `prometheus_sidecar.py`, `src-tauri/src/lib.rs` | Packaged app starts the API, waits on `/health`, passes `pick_workspace_folder` and `api_token`. |
 | Benchmarks | `benchmarks/runner.py`, `benchmarks/catalog.py` | Suites: `gold` (copy fixture gold, no model), `swe`, `general` (sandbox), `humaneval`, `gsm8k`, `all`. Downloads: `benchmarks/download.py`. |
-| Frontend panels | `frontend/src/App.jsx` | Pages: Chats, Activity, Settings. Agents is a dropdown picker, not a selected page. Coding chats: explorer, workbench, chat rail; the rail composer wraps so Send stays in the rail. The custom-agent editor overlays that body. Settings edits SOUL, USER, and MEMORY, plus keys, autonomy, spend, quiet hours, desktop arm, local model, and the memory map. A Google return to `/settings`, or `google_connected` / `google_auth_error`, opens Settings. |
+| Voice | `frontend/src/voiceSession.js`, `tools/voice_session.py`, `tools/voice_log.py` | §17. Waveform on the open chat. Ephemeral token, same context pack, transcripts written back. |
+| Frontend panels | `frontend/src/App.jsx` | Pages: Chats, Activity, Settings. Agents is a dropdown picker, not a selected page. Coding chats: explorer, workbench, chat rail; the rail composer wraps so Send stays in the rail. The waveform / send / stop button stays in that rail. The custom-agent editor overlays that body. Settings edits SOUL, USER, and MEMORY, plus keys, autonomy, spend, quiet hours, desktop arm, local model, and the memory map. A Google return to `/settings`, or `google_connected` / `google_auth_error`, opens Settings. |
 
 ---
 
-## 17. Summary
+## 17. Voice
+
+Voice is a spoken path on the current chat. It is not a router specialist and it does not call `compute_supervisor_decision` or `graph.ainvoke`.
+
+**Composer** (`frontend/src/App.jsx`, `frontend/src/voiceSession.js`). One primary button on the right of the composer:
+
+- Empty box → waveform. Click starts voice. The `AudioContext` is created in that click.
+- Text in the box → send arrow. A normal click calls `handleSend`. While voice is live, the same click sends `conversation.item.create` (`input_text`) and `response.create` into the open socket.
+- A streaming text reply → stop square (`stopEverything`, which also hangs up voice).
+- Voice live and the box empty → animated waveform. Click hangs up. Placeholder text is `Connecting…` / `Listening…` / `Thinking…` / `Speaking…` plus `session <8 hex chars>`. An `sr-only` `role="status"` repeats that line.
+
+The microphone button (`frontend/src/voiceInput.js`) is hold-to-dictate into the textarea (Web Speech API). It is disabled while voice is live. It never opens the realtime socket.
+
+**Start.** `POST /voice/session` (`tools/voice_session.py` `build_voice_context`, `mint_ephemeral_token`):
+
+1. Resolve `chat_id` (body, else current chat, else `create_new_chat`).
+2. Load `prompt_history`, retrieve memory for the last user line, and call `assemble_turn_context` (identity, facts, retrieved memory, custom-agent prompt, thread). `compose_instructions` appends the last eight dialogue lines and a spoken coda. Retrieved memory is labeled untrusted context.
+3. Return `instructions`, up to 16 clipped user/assistant turns, tools, `voice: eve`, `model: grok-voice-latest`, `url`, `chat_id`, and a 300s ephemeral token from `POST https://api.x.ai/v1/realtime/client_secrets`. The xAI API key is not in the JSON. A missing key is HTTP 503.
+
+The browser opens `wss://api.x.ai/v1/realtime?model=grok-voice-latest` with protocol `xai-client-secret.<token>`. Mic capture starts in parallel and buffers until `session.updated`. `session.update` sets `turn_detection: server_vad`, `reasoning.effort: none`, PCM 24 kHz in and out, and `audio.input.transcription.model: grok-transcribe`. Prior turns are `conversation.item.create` (`input_text` / `output_text`). The client plays `response.output_audio.delta` with about 150 ms of lead and stops playback on `input_audio_buffer.speech_started`.
+
+**Memory while talking.**
+
+- `recall_memory` → `POST /voice/recall` → `recall_for_voice` (facts + `run_retrieval_pipeline`). The client returns `function_call_output` after playback finishes, then `response.create`.
+- `remember_this` → `POST /voice/remember` → `add_fact` with `fact_key_for` (`source: voice`).
+- The composer web-search toggle adds the server-side `web_search` tool on `session.update`. No other specialist tools are offered. File edits, shell, and desktop clicks stay on a typed turn.
+
+**Write-back.** On `response.done`, after the user transcript is in (or about two seconds), `POST /voice/turn` calls `record_voice_turn`: `append_chat_log` for the user line and the assistant line, then `schedule_write_back` (same fact heuristic and debounced ingest as a text turn). Switching chats calls `stop`, which flushes the open exchange first. The next text send or voice start reads those lines through `prompt_history`.
+
+**Logs.** `POST /voice/log` and `POST /api/voice/log` (`tools/voice_log.py`) append `.voice-logs/<sessionId>.ndjson` under `data_root()`. `sessionId` must match `^[a-z0-9]{4,64}$`. Audio deltas are byte counts. Token-like fields are dropped. Dev checkouts accept the post. A packaged install returns 404 unless `VOICE_LOG=1`. `python -m tools.voice_log <sessionId>` prints a short summary. `python -m tests.test_voice` covers the context pack, the token parse, and the sink.
+
+Use headphones. On speakers the mic hears the reply and the model answers itself.
+
+---
+
+## 18. Summary
 
 ```
+Voice?  POST /voice/session → ephemeral token + context pack → realtime socket
+        spoken turn → POST /voice/turn → chat log + write-back (no supervisor)
+        ↓
 Slash command?  POST /chat/slash → local reply, or a prompt that continues as a turn
         ↓
 POST /chat/send-message/stream

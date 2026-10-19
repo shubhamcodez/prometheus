@@ -174,12 +174,10 @@ Again, **on_step** is the same callback; the backend sends these steps over the 
 1. **Trace** — Every chat/agent run is logged (see §8).  
 2. **Generate evals** — POST `/observability/evals/generate`: an LLM turns recent traces into multi-turn eval cases; stored in `prometheus-observability/evals/eval_cases.jsonl` (same legacy-folder rule as traces). Background generation from traces is **off by default**; set `PROMETHEUS_AUTO_EVAL_GEN=1` to re-enable on a cooldown.  
 3. **Run evals** — POST `/observability/evals/run`: each case is run with **both** OpenAI and xAI; optional LLM judge scores replies; results in `eval_runs.jsonl`, pass@1 per model.  
-4. **Optimization** — POST `/observability/optimization/run`: aggregates trace stats + eval pass rates, then calls an LLM to produce:
-   - **prompt_modification_instructions** (target: supervisor | desktop | coding | shell | finance | chat; what to add/change and why),
-   - **code_addition_suggestions** (file, suggestion, reason).  
-5. **Apply** — You (or automation) edit prompts/code from those instructions; the next runs and evals reflect the improvement.
+4. **Harness edit** — `/improve` on a chat that already has a completed turn. It reads that turn, the other provider’s single-turn reply, and any stored eval cases and judged runs. It proposes a procedure edit and a domain edit, reruns the same task under each, and composes one harness. Tests, syntax, and LSP stay hard evidence on coding turns. Only a change marked `helped`, with a reusable cue, is written into the shared harness under the data directory (`harness/`). Task-specific facts stay in `harness-library/`. Ordinary turns do not run this step.
+5. **Stats** — POST `/observability/optimization/run` still aggregates trace success rates and eval pass@1. It does not write prompt or code suggestions.
 
-So: **complaint → feedback_assess (per chat)**; optionally **traces → evals → scores → optimization → apply → better agents**.
+So: **complaint → feedback_assess (per chat)**; optionally **traces → eval cases → judged runs**; **`/improve` → shared harness** when you ask.
 
 ---
 

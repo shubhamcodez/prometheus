@@ -129,8 +129,8 @@ def _generate_prompt_and_code_suggestions(
 
 def run_optimization_step() -> dict[str, Any]:
     """
-    One optimization step: aggregate traces + eval runs, write stats, then ask LLM for
-    prompt modification instructions and code addition suggestions. Return full summary.
+    One optimization step: aggregate traces + eval runs and write stats.
+    Harness edits are applied by /improve, not by this step.
     """
     trace_stats = aggregate_trace_stats()
     eval_pass = aggregate_eval_pass()
@@ -160,16 +160,9 @@ def run_optimization_step() -> dict[str, Any]:
                 "pass_gap": best[1] - worst[1],
             })
 
-    # Sample failed eval runs (passed=False or low score) and trace errors for LLM context
-    runs = load_eval_runs(limit=100)
-    sample_failed_runs = [r for r in runs if r.get("passed") is False or (r.get("score") is not None and float(r.get("score", 1)) < 0.5)]
-    traces = list_traces(limit=200)
-    sample_trace_errors = [t for t in traces if t.get("success") is False]
-    prompt_instructions, code_suggestions = _generate_prompt_and_code_suggestions(
-        trace_stats, eval_pass, sample_failed_runs, sample_trace_errors
-    )
-    summary["prompt_modification_instructions"] = prompt_instructions
-    summary["code_addition_suggestions"] = code_suggestions
+    summary["note"] = "Prompt and code suggestions are not written here. /improve applies harness edits."
+    summary["prompt_modification_instructions"] = []
+    summary["code_addition_suggestions"] = []
 
     path = _stats_path()
     try:

@@ -1058,49 +1058,58 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         _lim = get_chat_history_limit()
         raw_hist = list(read_chat_log(chat_id)[-_lim:] if chat_id else [])
         recent_for_tools = _history_with_current(raw_hist, message) or []
-        memory_context = ""
-        with span("retrieval", chat_id=chat_id or "", route="chat") as sp:
-            try:
-                store = get_memory_store()
-                if len(store) > 0:
-                    try:
-                        key = get_openai_api_key()
-                    except ValueError:
-                        key = get_llm_api_key()
-                    from agents.agent_state import load_state as _load_ast
-                    from memory.thread_context import infer_thread_from_turns, merge_thread, thread_from_state
-
-                    _th = merge_thread(
-                        thread_from_state(_load_ast(chat_id)),
-                        infer_thread_from_turns(recent_for_tools),
-                    )
-                    memory_context, hits = run_retrieval_pipeline(
-                        store,
-                        key,
-                        current_message=message,
-                        recent_turns=recent_for_tools,
-                        task_state={
-                            "route": _th.get("last_route") or "chat",
-                            "goal": _th.get("last_goal") or message,
-                        },
-                        top_k=8,
-                        include_raw_top_n=3,
-                        max_memory_raw_chars=1800,
-                    )
-                    memory_context = (memory_context or "").strip()
-                    sp.set(hits=len(hits), store_size=len(store))
-                    incr("retrieval.calls")
-                    observe("retrieval.hits", float(len(hits)))
-            except Exception as exc:
-                sp.fail(str(exc))
         allowed = set(custom_profile.get("tools") or []) if custom_profile else None
-        with span("tools", chat_id=chat_id or ""):
-            tool_system, tool_used = run_tools_for_turn(
-                message or "",
-                recent_turns=recent_for_tools,
-                web_search_query=ws_q or None,
-                allowed_tools=allowed,
-            )
+
+        def _retrieve() -> str:
+            memory_context = ""
+            with span("retrieval", chat_id=chat_id or "", route="chat") as sp:
+                try:
+                    store = get_memory_store()
+                    if len(store) > 0:
+                        try:
+                            key = get_openai_api_key()
+                        except ValueError:
+                            key = get_llm_api_key()
+                        from agents.agent_state import load_state as _load_ast
+                        from memory.thread_context import infer_thread_from_turns, merge_thread, thread_from_state
+
+                        _th = merge_thread(
+                            thread_from_state(_load_ast(chat_id)),
+                            infer_thread_from_turns(recent_for_tools),
+                        )
+                        memory_context, hits = run_retrieval_pipeline(
+                            store,
+                            key,
+                            current_message=message,
+                            recent_turns=recent_for_tools,
+                            task_state={
+                                "route": _th.get("last_route") or "chat",
+                                "goal": _th.get("last_goal") or message,
+                            },
+                            top_k=8,
+                            include_raw_top_n=3,
+                            max_memory_raw_chars=1800,
+                        )
+                        memory_context = (memory_context or "").strip()
+                        sp.set(hits=len(hits), store_size=len(store))
+                        incr("retrieval.calls")
+                        observe("retrieval.hits", float(len(hits)))
+                except Exception as exc:
+                    sp.fail(str(exc))
+            return memory_context
+
+        def _tools():
+            with span("tools", chat_id=chat_id or ""):
+                return run_tools_for_turn(
+                    message or "",
+                    recent_turns=recent_for_tools,
+                    web_search_query=ws_q or None,
+                    allowed_tools=allowed,
+                )
+
+        from parallel_work import call_concurrent
+
+        memory_context, (tool_system, tool_used) = call_concurrent(_retrieve, _tools)
         custom_sys_text = ""
         if custom_profile:
             custom_sys_text = build_agent_system_prompt(custom_profile, message or "") or ""

@@ -238,8 +238,11 @@ def run_swe_loop(
             False,
         )
 
+    from harness.store import route_system
+
     system = (
-        _SWE_SYSTEM
+        route_system("swe", _SWE_SYSTEM)
+        + "\n\n"
         + catalog_prompt()
         + "\n\nWorkspace files (bounded):\n"
         + ws.tree_summary(160)
@@ -292,6 +295,7 @@ def run_swe_loop(
     finished = False
     step_used = 0
     writes = 0
+    hook_counts: dict[str, int] = {}
     readonly_streak = 0
     refusals = 0
     empty_json = 0
@@ -330,7 +334,7 @@ def run_swe_loop(
                         ),
                     }
                 ]
-                system = _SWE_SYSTEM + catalog_prompt()
+                system = route_system("swe", _SWE_SYSTEM) + "\n\n" + catalog_prompt()
                 continue
             break
         call = _parse_tool_call(raw)
@@ -367,6 +371,20 @@ def run_swe_loop(
             result = {**result, "syntax": last_syntax, "lsp": last_lsp}
         if last_lsp is not None:
             lsp_blocked = not bool(last_lsp.get("ok"))
+        try:
+            from harness.hooks import consult
+
+            hook = consult(
+                tool,
+                result if isinstance(result, dict) else {"result": result},
+                hook_counts,
+                tests_passed=(last_tests or {}).get("passed") if isinstance(last_tests, dict) else None,
+                writes=writes,
+            )
+        except Exception:
+            hook = {"hint": "", "block": False}
+        if hook.get("hint") and isinstance(result, dict):
+            result = {**result, "harness_hook": hook["hint"]}
         tsum = ""
         if isinstance(result, dict):
             tests = result.get("tests") if isinstance(result.get("tests"), dict) else {}
@@ -386,6 +404,16 @@ def run_swe_loop(
             elif tool == "grep":
                 desc = f"grep {args.get('pattern')}"
             on_step(step, raw[:400], tool, desc, _clip(result, 800), False)
+
+        if tool == "finish" and hook.get("block"):
+            history.append({"role": "assistant", "content": raw[:2500]})
+            history.append(
+                {
+                    "role": "user",
+                    "content": "finish refused by a harness hook. " + str(hook.get("hint") or "Fix the blocked condition first."),
+                }
+            )
+            continue
 
         if tool == "finish":
             if writes and last_tests is None:

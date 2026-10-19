@@ -1,14 +1,14 @@
 """Persistent vector store with hybrid (cosine + lexical + recency) ranking."""
 from __future__ import annotations
 
-import heapq
 import json
-import math
 import re
 import threading
 import time
 from pathlib import Path
 from typing import List, Optional, Set
+
+import numpy as np
 
 from .schemas import Chunk, SearchResult
 
@@ -22,31 +22,15 @@ _SOURCE_BOOST = {
     "code": 0.02,
     "doc": 0.03,
 }
-
-
-def _vec_norm(a: List[float]) -> float:
-    return math.sqrt(sum(x * x for x in a)) if a else 0.0
-
-
-def _cosine_pre(a: List[float], b: List[float], na: float, nb: float) -> float:
-    if not a or not b or na == 0.0 or nb == 0.0 or len(a) != len(b):
-        return 0.0
-    return sum(x * y for x, y in zip(a, b)) / (na * nb)
+_RECENCY_SCALE = 86400.0 * 7
 
 
 def _lex_tokens(text: str) -> Set[str]:
     return set(_WORD.findall((text or "").lower()))
 
 
-def _cosine_sim(a: List[float], b: List[float]) -> float:
-    return _cosine_pre(a, b, _vec_norm(a), _vec_norm(b))
-
-
-def _lexical_overlap(query: str, text: str) -> float:
-    q = _lex_tokens(query)
-    if not q:
-        return 0.0
-    return len(q & _lex_tokens(text)) / len(q)
+def _as_vec(embedding: List[float]) -> np.ndarray:
+    return np.asarray(embedding, dtype=np.float64)
 
 
 def _store_path() -> Path:
@@ -61,82 +45,122 @@ class VectorStore:
     """
     Upserts by chunk_id. Persists under data_root()/memory so restart keeps retrieval.
     Hybrid search: 0.62 cosine + 0.26 lexical + 0.08 recency + source boost.
+
+    Embeddings live in one float64 matrix so a query is a single BLAS dot product
+    instead of a Python loop over every dimension.
     """
 
     def __init__(self, *, max_chunks: int = 4000) -> None:
         self._chunks: List[Chunk] = []
-        self._embeddings: List[List[float]] = []
-        self._norms: List[float] = []
         self._lex: List[Set[str]] = []
         self._index: dict[str, int] = {}
         self._dim: Optional[int] = None
         self._max_chunks = max_chunks
+        self._count = 0
+        self._gen = 0
         self._dirty = False
         self._lock = threading.Lock()
+        self._mat: Optional[np.ndarray] = None
+        self._norms: Optional[np.ndarray] = None
+        self._boost: Optional[np.ndarray] = None
+        self._ingested: Optional[np.ndarray] = None
 
     def _lex_for(self, chunk: Chunk) -> Set[str]:
         return _lex_tokens(f"{chunk.content} {chunk.summary or ''}")
 
+    def _grow(self, needed: int) -> None:
+        dim = self._dim or 0
+        if self._mat is not None and needed <= int(self._mat.shape[0]) and int(self._mat.shape[1]) == dim:
+            return
+        cap = 32 if self._mat is None else int(self._mat.shape[0])
+        while cap < needed:
+            cap = max(needed, int(cap * 1.5) + 1)
+        mat = np.empty((cap, dim), dtype=np.float64)
+        norms = np.empty((cap,), dtype=np.float64)
+        boost = np.empty((cap,), dtype=np.float64)
+        ingested = np.empty((cap,), dtype=np.float64)
+        n = self._count
+        if n and self._mat is not None and self._norms is not None and self._boost is not None and self._ingested is not None:
+            mat[:n] = self._mat[:n]
+            norms[:n] = self._norms[:n]
+            boost[:n] = self._boost[:n]
+            ingested[:n] = self._ingested[:n]
+        self._mat = mat
+        self._norms = norms
+        self._boost = boost
+        self._ingested = ingested
+
+    def _write_row(self, index: int, vec: np.ndarray, chunk: Chunk) -> None:
+        assert self._mat is not None and self._norms is not None
+        assert self._boost is not None and self._ingested is not None
+        self._mat[index] = vec
+        self._norms[index] = float(np.linalg.norm(vec))
+        self._boost[index] = _SOURCE_BOOST.get(chunk.source_type, 0.0)
+        self._ingested[index] = float((chunk.metadata or {}).get("ingested_at") or 0.0)
+
+    def _touch(self) -> None:
+        self._dirty = True
+        self._gen += 1
+
+    def _evict(self) -> None:
+        overflow = self._count - self._max_chunks
+        if overflow <= 0 or self._ingested is None or self._boost is None or self._mat is None:
+            return
+        n = self._count
+        rank = self._ingested[:n] + self._boost[:n] * _RECENCY_SCALE
+        order = np.lexsort((np.arange(n), rank))
+        drop = order[:overflow]
+        keep = np.ones(n, dtype=bool)
+        keep[drop] = False
+        keep_idx = np.flatnonzero(keep)
+        self._chunks = [self._chunks[i] for i in keep_idx]
+        self._lex = [self._lex[i] for i in keep_idx]
+        self._count = len(self._chunks)
+        self._mat[: self._count] = self._mat[keep_idx].copy()
+        self._norms[: self._count] = self._norms[keep_idx].copy()
+        self._boost[: self._count] = self._boost[keep_idx].copy()
+        self._ingested[: self._count] = self._ingested[keep_idx].copy()
+        self._index = {c.chunk_id: i for i, c in enumerate(self._chunks)}
+
     def add(self, chunk: Chunk, embedding: List[float]) -> None:
         if not embedding:
             return
+        vec = _as_vec(embedding)
+        if vec.ndim != 1 or vec.size == 0:
+            return
         with self._lock:
             if self._dim is None:
-                self._dim = len(embedding)
-            elif len(embedding) != self._dim:
+                self._dim = int(vec.size)
+            elif int(vec.size) != self._dim:
                 import logging
 
                 logging.getLogger("prometheus.memory").warning(
                     "drop chunk %s: embedding dim %s != store %s",
                     chunk.chunk_id,
-                    len(embedding),
+                    int(vec.size),
                     self._dim,
                 )
                 return
             meta = dict(chunk.metadata or {})
             meta.setdefault("ingested_at", time.time())
             chunk.metadata = meta
-            existing = self._index.get(chunk.chunk_id)
-            norm = _vec_norm(embedding)
             lex = self._lex_for(chunk)
+            existing = self._index.get(chunk.chunk_id)
             if existing is not None:
                 self._chunks[existing] = chunk
-                self._embeddings[existing] = embedding
-                self._norms[existing] = norm
                 self._lex[existing] = lex
+                self._write_row(existing, vec, chunk)
             else:
-                self._index[chunk.chunk_id] = len(self._chunks)
+                self._grow(self._count + 1)
+                index = self._count
+                self._index[chunk.chunk_id] = index
                 self._chunks.append(chunk)
-                self._embeddings.append(embedding)
-                self._norms.append(norm)
                 self._lex.append(lex)
-            if len(self._chunks) > self._max_chunks:
-                scored = []
-                now = time.time()
-                for i, c in enumerate(self._chunks):
-                    ingested = float((c.metadata or {}).get("ingested_at") or 0.0)
-                    boost = _SOURCE_BOOST.get(c.source_type, 0.0)
-                    scored.append((ingested + boost * 86400.0 * 7, i))
-                scored.sort()
-                drop_n = len(self._chunks) - self._max_chunks
-                drop_idx = set(i for _, i in scored[:drop_n])
-                keep_c = []
-                keep_e = []
-                keep_n = []
-                keep_l = []
-                for i, (c, e) in enumerate(zip(self._chunks, self._embeddings)):
-                    if i in drop_idx:
-                        continue
-                    keep_c.append(c)
-                    keep_e.append(e)
-                    keep_n.append(self._norms[i] if i < len(self._norms) else _vec_norm(e))
-                    keep_l.append(self._lex[i] if i < len(self._lex) else self._lex_for(c))
-                self._chunks = keep_c
-                self._embeddings = keep_e
-                self._norms = keep_n
-                self._lex = keep_l
-                self._index = {c.chunk_id: i for i, c in enumerate(self._chunks)}
-            self._dirty = True
+                self._write_row(index, vec, chunk)
+                self._count += 1
+            if self._count > self._max_chunks:
+                self._evict()
+            self._touch()
 
     def has(self, chunk_id: str) -> bool:
         with self._lock:
@@ -151,38 +175,54 @@ class VectorStore:
         query_text: str = "",
     ) -> List[SearchResult]:
         with self._lock:
-            if not self._chunks or not query_embedding:
+            n = self._count
+            if n == 0 or not query_embedding or self._mat is None or self._norms is None:
                 return []
             if self._dim is not None and len(query_embedding) != self._dim:
                 return []
-            now = time.time()
-            st_set = set(source_types) if source_types is not None else None
-            q_words = _lex_tokens(query_text) if query_text else set()
-            q_norm = _vec_norm(query_embedding)
-            scored: list[tuple[float, int]] = []
             t0 = time.perf_counter()
-            for i, emb in enumerate(self._embeddings):
-                c = self._chunks[i]
-                if st_set is not None and c.source_type not in st_set:
-                    continue
-                nb = self._norms[i] if i < len(self._norms) else _vec_norm(emb)
-                cosine = _cosine_pre(query_embedding, emb, q_norm, nb)
-                if q_words:
-                    lex_set = self._lex[i] if i < len(self._lex) else self._lex_for(c)
-                    lex = len(q_words & lex_set) / len(q_words)
-                else:
-                    lex = 0.0
-                ingested = float((c.metadata or {}).get("ingested_at") or 0.0)
-                age_days = max(0.0, (now - ingested) / 86400.0) if ingested else 30.0
-                recency = 0.5 ** (age_days / 21.0)
-                boost = _SOURCE_BOOST.get(c.source_type, 0.0)
-                score = 0.62 * cosine + 0.26 * lex + 0.08 * recency + boost
-                if min_score is not None and score < min_score:
-                    continue
-                scored.append((score, i))
+            q = _as_vec(query_embedding)
+            q_norm = float(np.linalg.norm(q))
+            mat = self._mat[:n]
+            norms = self._norms[:n]
+            if q_norm == 0.0:
+                cosine = np.zeros(n, dtype=np.float64)
+            else:
+                denom = norms * q_norm
+                cosine = np.divide(
+                    mat @ q,
+                    denom,
+                    out=np.zeros(n, dtype=np.float64),
+                    where=denom > 0.0,
+                )
+            q_words = _lex_tokens(query_text) if query_text else set()
+            if q_words:
+                qn = float(len(q_words))
+                lex = np.empty(n, dtype=np.float64)
+                for i, tokens in enumerate(self._lex):
+                    lex[i] = len(q_words & tokens) / qn
+            else:
+                lex = 0.0
+            now = time.time()
+            ingested = self._ingested[:n] if self._ingested is not None else np.zeros(n, dtype=np.float64)
+            age = np.where(ingested > 0.0, np.maximum(0.0, (now - ingested) / 86400.0), 30.0)
+            recency = np.power(0.5, age / 21.0)
+            boost = self._boost[:n] if self._boost is not None else 0.0
+            scores = 0.62 * cosine + 0.26 * lex + 0.08 * recency + boost
+            if source_types is not None:
+                st_set = set(source_types)
+                for i, chunk in enumerate(self._chunks):
+                    if chunk.source_type not in st_set:
+                        scores[i] = np.nan
+            if min_score is not None:
+                scores = np.where(scores >= float(min_score), scores, np.nan)
+            finite = np.flatnonzero(~np.isnan(scores))
+            if finite.size == 0:
+                return []
             k = max(1, int(top_k))
-            top_pairs = heapq.nlargest(k, scored) if len(scored) > k else sorted(scored, reverse=True)
-            top = [(idx, score) for score, idx in top_pairs]
+            sub_scores = scores[finite]
+            order = np.lexsort((-finite.astype(np.int64, copy=False), -sub_scores))
+            chosen = finite[order[:k]]
             # #region agent log
             try:
                 from _perf_log import perf_log
@@ -190,19 +230,24 @@ class VectorStore:
                 perf_log(
                     "vector_store.py:search",
                     "vector search",
-                    {"n": len(self._chunks), "kept": len(scored), "ms": round((time.perf_counter() - t0) * 1000, 2)},
+                    {
+                        "n": n,
+                        "kept": int(finite.size),
+                        "ms": round((time.perf_counter() - t0) * 1000, 2),
+                    },
                     "D",
                 )
             except Exception:
                 pass
             # #endregion
             out: List[SearchResult] = []
-            for idx, score in top:
-                c = self._chunks[idx]
+            for idx in chosen:
+                i = int(idx)
+                c = self._chunks[i]
                 out.append(
                     SearchResult(
                         chunk_id=c.chunk_id,
-                        score=round(score, 4),
+                        score=round(float(scores[i]), 4),
                         summary=c.summary,
                         metadata=c.metadata.copy(),
                         raw_content=c.content,
@@ -216,11 +261,13 @@ class VectorStore:
         with self._lock:
             if not self._dirty:
                 return
+            gen = self._gen
             path = _store_path()
-            tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
-            with tmp.open("w", encoding="utf-8") as f:
-                for chunk, emb in zip(self._chunks, self._embeddings):
-                    rec = {
+            rows = []
+            for i, chunk in enumerate(self._chunks):
+                emb = np.round(self._mat[i], 6).tolist()
+                rows.append(
+                    {
                         "chunk": {
                             "chunk_id": chunk.chunk_id,
                             "content": chunk.content,
@@ -229,8 +276,13 @@ class VectorStore:
                             "summary": chunk.summary,
                             "metadata": chunk.metadata,
                         },
-                        "embedding": [round(float(x), 6) for x in emb],
+                        "embedding": emb,
                     }
+                )
+        tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as f:
+                for rec in rows:
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 f.flush()
                 try:
@@ -240,7 +292,12 @@ class VectorStore:
                 except OSError:
                     pass
             tmp.replace(path)
-            self._dirty = False
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+        with self._lock:
+            if self._gen == gen:
+                self._dirty = False
 
     def load(self) -> int:
         path = _store_path()
@@ -269,32 +326,35 @@ class VectorStore:
                             summary=raw.get("summary"),
                             metadata=dict(raw.get("metadata") or {}),
                         )
+                        vec = _as_vec(emb)
+                        if vec.ndim != 1 or vec.size == 0:
+                            continue
                         if self._dim is None:
-                            self._dim = len(emb)
-                        elif len(emb) != self._dim:
+                            self._dim = int(vec.size)
+                        elif int(vec.size) != self._dim:
                             import logging
 
                             logging.getLogger("prometheus.memory").warning(
                                 "skip persisted chunk %s: dim %s != %s",
                                 chunk.chunk_id,
-                                len(emb),
+                                int(vec.size),
                                 self._dim,
                             )
                             continue
-                        existing = self._index.get(chunk.chunk_id)
-                        norm = _vec_norm(emb)
                         lex = self._lex_for(chunk)
+                        existing = self._index.get(chunk.chunk_id)
                         if existing is not None:
                             self._chunks[existing] = chunk
-                            self._embeddings[existing] = emb
-                            self._norms[existing] = norm
                             self._lex[existing] = lex
+                            self._write_row(existing, vec, chunk)
                         else:
-                            self._index[chunk.chunk_id] = len(self._chunks)
+                            self._grow(self._count + 1)
+                            index = self._count
+                            self._index[chunk.chunk_id] = index
                             self._chunks.append(chunk)
-                            self._embeddings.append(emb)
-                            self._norms.append(norm)
                             self._lex.append(lex)
+                            self._write_row(index, vec, chunk)
+                            self._count += 1
                         n += 1
             except OSError:
                 return 0
@@ -302,4 +362,4 @@ class VectorStore:
         return n
 
     def __len__(self) -> int:
-        return len(self._chunks)
+        return self._count

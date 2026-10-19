@@ -194,8 +194,20 @@ def search_python_scan(
     if not root.is_dir():
         return [], False
 
+    file_has = None
     if fixed_string:
         needle = pattern.lower() if ignore_case else pattern
+        if ignore_case and pattern.isascii():
+            needle_b = needle.encode("ascii")
+
+            def file_has(data: bytes, _needle: bytes = needle_b) -> bool:
+                return _needle in data.lower()
+
+        elif not ignore_case:
+            needle_b = pattern.encode("utf-8")
+
+            def file_has(data: bytes, _needle: bytes = needle_b) -> bool:
+                return _needle in data
 
         def line_hits(text: str) -> bool:
             if ignore_case:
@@ -243,6 +255,8 @@ def search_python_scan(
             except OSError:
                 continue
             if b"\x00" in data[:8192]:
+                continue
+            if file_has is not None and not file_has(data):
                 continue
             try:
                 text = data.decode("utf-8", errors="replace")

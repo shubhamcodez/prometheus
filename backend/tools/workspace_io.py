@@ -212,21 +212,25 @@ def tree_stamp(max_files: int = 8000) -> dict[str, Any]:
     global _PATHS_CACHE, _TREE_CACHE, _LAST_STAMP
     t0 = time.perf_counter()
     root = _root()
+    root_s = os.path.normcase(str(root))
     count = 0
     latest = 0
     mix = 0
     for dirpath, dirnames, filenames in os.walk(root, topdown=True):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIR_NAMES]
-        rel_dir = Path(dirpath).relative_to(root)
-        if rel_dir.parts:
-            key = rel_dir.as_posix().replace("\\", "/") + "/"
-            mix ^= hash(key)
+        if os.path.normcase(dirpath) == root_s:
+            rel = ""
+        else:
+            rel = os.path.relpath(dirpath, root).replace("\\", "/")
+        if rel:
+            mix ^= hash(rel + "/")
             count += 1
+            if count >= max_files:
+                break
         for fn in filenames:
-            rp = (rel_dir / fn).as_posix() if rel_dir.parts else fn
-            rp = rp.replace("\\", "/")
+            rp = f"{rel}/{fn}" if rel else fn
             try:
-                m = int((Path(dirpath) / fn).stat().st_mtime_ns)
+                m = os.stat(os.path.join(dirpath, fn)).st_mtime_ns
             except OSError:
                 m = 0
             if m > latest:

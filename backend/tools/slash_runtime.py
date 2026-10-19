@@ -127,6 +127,16 @@ def run_slash(
     extra = (args or "").strip()
     root = (workspace_root or get_workspace_root() or "").strip()
 
+    if cmd == "improve":
+        if not chat_id:
+            return {"ok": False, "kind": "local", "markdown": "No active chat. Open a chat with a completed turn, then run `/improve`."}
+        from harness.improve import run_improve
+
+        try:
+            markdown = run_improve(chat_id)
+        except Exception as exc:
+            return {"ok": False, "kind": "local", "markdown": f"/improve failed: {exc}"}
+        return {"ok": True, "kind": "local", "markdown": markdown}
     if cmd in {"usage", "cost", "stats"}:
         return {"ok": True, "kind": "local", "markdown": _usage_markdown()}
     if cmd == "doctor":

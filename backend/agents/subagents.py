@@ -25,12 +25,26 @@ def run_explore(
     run_id: str,
     max_steps: int = 8,
 ) -> dict[str, Any]:
+    from harness.store import route_system
+
+    system = route_system("explore", _EXPLORE_SYSTEM)
+    explore_note = ""
+    try:
+        from harness.store import safe_join, active_root
+
+        path = safe_join(active_root(), "subagents/explore/AGENT.md")
+        if path.is_file():
+            explore_note = path.read_text(encoding="utf-8", errors="replace")[:2500]
+    except Exception:
+        explore_note = ""
+    if explore_note:
+        system += "\n\nHARNESS SUBAGENT:\n" + explore_note
     history = [{"role": "user", "content": f"Explore this repo for:\n{goal}\nFirst tool call now."}]
     plan: list[dict[str, Any]] = []
     summary = ""
     files: list[str] = []
     for _ in range(max_steps):
-        raw = _llm_json(api_key, provider, _EXPLORE_SYSTEM, history, max_tokens=900)
+        raw = _llm_json(api_key, provider, system, history, max_tokens=900)
         from agents.swe_loop import _parse_tool_call, _clip
 
         call = _parse_tool_call(raw)

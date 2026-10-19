@@ -63,6 +63,12 @@ Rules:
 - Be decisive. Output only valid JSON."""
 
 
+def _supervisor_system() -> str:
+    from harness.store import route_system
+
+    return route_system("supervisor", _SUPERVISOR_SYSTEM)
+
+
 def _decision_with_agents(
     agents: list[dict],
     reasoning: str = "",
@@ -664,7 +670,7 @@ def supervisor_decision(
     resp = client.chat.completions.create(
         model=model,
         messages=[
-            {"role": "system", "content": _SUPERVISOR_SYSTEM},
+            {"role": "system", "content": _supervisor_system()},
             {"role": "user", "content": llm_body},
         ],
         **chat_completion_limit_kwargs(provider, model, 500),

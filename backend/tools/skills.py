@@ -39,14 +39,24 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) -> list[dict[str, Any]]:
     raw = (workspace_root or get_workspace_root() or "").strip()
     if not raw:
-        return []
+        try:
+            from harness.store import harness_skill_records
+
+            return list(harness_skill_records())
+        except Exception:
+            return []
     now = time.monotonic()
     hit = _SKILL_CACHE.get(raw)
     if hit and now - hit[0] < _SKILL_TTL:
         return hit[1]
     root = Path(raw)
     if not root.is_dir():
-        return []
+        try:
+            from harness.store import harness_skill_records
+
+            return list(harness_skill_records())
+        except Exception:
+            return []
     found: list[dict[str, Any]] = []
     seen: set[str] = set()
     for rel in SKILL_DIRS:
@@ -75,6 +85,17 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
             if len(found) >= max_skills:
                 _SKILL_CACHE[raw] = (now, found)
                 return found
+    try:
+        from harness.store import harness_skill_records
+
+        for skill in harness_skill_records():
+            key = str(skill.get("name") or "").lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            found.append(skill)
+    except Exception:
+        pass
     _SKILL_CACHE[raw] = (now, found)
     return found
 

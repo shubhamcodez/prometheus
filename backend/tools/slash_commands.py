@@ -130,6 +130,7 @@ BUILTIN_SLASH = [
     {"name": "usage", "description": "Recent token totals"},
     {"name": "init", "description": "Write AGENTS.md if missing"},
     {"name": "doctor", "description": "Setup checkup (never prints secrets)"},
+    {"name": "improve", "description": "Contrast the last turn and promote reusable harness edits"},
     {"name": "export", "description": "Download this chat as Markdown"},
     {"name": "rename", "description": "Rename this chat", "argument_hint": "title"},
     {"name": "copy", "description": "Copy the last assistant reply"},

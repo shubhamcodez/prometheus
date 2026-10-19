@@ -63,19 +63,19 @@ turn
 
 After each **successful** turn (trace written), the backend schedules **background** work (does not block the HTTP response):
 
-1. **Eval generation** (default **on**): runs the same LLM-based generator as `POST /observability/evals/generate`, using recent traces. New cases are **appended** to `eval_cases.jsonl` with `meta.source = "eval_gen_auto"`. Nothing is executed against your codebase.
-2. **Optimization step** (default **on**): runs `run_optimization_step()` which refreshes `optimization_stats.json` with trace/eval aggregates plus **prompt_modification_instructions** and **code_addition_suggestions** (text only—**no auto-apply**).
+1. **Eval generation** (default **off**): set `ADA_AUTO_EVAL_GEN=1` to run the same generator as `POST /observability/evals/generate`. New cases are **appended** to `eval_cases.jsonl` with `meta.source = "eval_gen_auto"`.
+2. **Stats refresh** (default **off**): `ADA_AUTO_OPTIMIZATION_SUGGESTIONS=1` refreshes trace and eval aggregates in `optimization_stats.json`. It does not write prompt or code suggestions. Harness edits are applied only by `/improve`.
 
 **Environment variables** (all optional):
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `PROMETHEUS_AUTO_OBSERVABILITY` | `1` | Master switch for the background task |
-| `PROMETHEUS_AUTO_EVAL_GEN` | `1` | Generate eval cases from logs |
+| `PROMETHEUS_AUTO_EVAL_GEN` | `0` | Generate eval cases from logs |
 | `PROMETHEUS_AUTO_EVAL_COOLDOWN_SEC` | `60` | Min seconds between eval generations |
 | `PROMETHEUS_AUTO_EVAL_NUM_TRACES` | `15` | Traces sampled for each auto generation |
 | `PROMETHEUS_AUTO_EVAL_NUM_CASES` | `2` | Max cases appended per run |
-| `PROMETHEUS_AUTO_OPTIMIZATION_SUGGESTIONS` | `1` | Refresh optimization JSON with LLM suggestions |
+| `PROMETHEUS_AUTO_OPTIMIZATION_SUGGESTIONS` | `0` | Refresh trace and eval aggregates |
 | `PROMETHEUS_AUTO_OPT_COOLDOWN_SEC` | `600` | Min seconds between optimization runs (10 min) |
 
 Set any `PROMETHEUS_AUTO_*` value to `0` / `false` / `off` to disable that piece.
@@ -97,7 +97,7 @@ Set any `PROMETHEUS_AUTO_*` value to `0` / `false` / `off` to disable that piece
 
 - **Run optimization step**:  
   `POST /observability/optimization/run`  
-  Aggregates traces + eval runs → per-model success rate, eval pass rate, and simple **suggestions** (e.g. “success rate &lt; 0.8”, “benchmark gap between models”).
+  Aggregates traces + eval runs → per-model success rate and eval pass rate. Harness changes are applied by `/improve`, not by this endpoint.
 
 - **Read latest stats**:  
   `GET /observability/optimization`  

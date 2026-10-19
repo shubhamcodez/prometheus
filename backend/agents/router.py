@@ -166,46 +166,59 @@ async def _chat_node(state: RouterState) -> RouterState:
     from .task_spec import format_task_spec_for_prompt
     from observability.spans import span
 
-    memory_context = ""
-    with span("retrieval", chat_id=chat_id, route="chat") as sp:
-        try:
-            store = get_memory_store()
-            if len(store) > 0:
-                try:
-                    openai_api_key = get_openai_api_key()
-                except ValueError:
-                    openai_api_key = get_llm_api_key()
-                task_state = {"goal": state.get("goal"), "route": "chat"}
-                memory_context, hits = run_retrieval_pipeline(
-                    store,
-                    openai_api_key,
-                    current_message=message,
-                    recent_turns=recent_turns,
-                    task_state=task_state,
-                    top_k=8,
-                    include_raw_top_n=3,
-                    max_memory_raw_chars=1800,
-                )
-                sp.set(hits=len(hits), store_size=len(store))
-                try:
-                    from observability.metrics import incr, observe
-
-                    incr("retrieval.calls")
-                    observe("retrieval.hits", float(len(hits)))
-                except Exception:
-                    pass
-        except Exception as exc:
-            sp.fail(str(exc))
-
     wq = (state.get("web_search_query") or "").strip() or None
     allowed = state.get("custom_agent_tools")
-    with span("tools", chat_id=chat_id):
-        tool_system, tool_used = run_tools_for_turn(
-            message or "",
-            recent_turns=recent_turns or [],
-            web_search_query=wq,
-            allowed_tools=set(allowed) if allowed is not None else None,
-        )
+
+    def _retrieve() -> tuple[str, int]:
+        memory_context = ""
+        hit_n = 0
+        with span("retrieval", chat_id=chat_id, route="chat") as sp:
+            try:
+                store = get_memory_store()
+                if len(store) > 0:
+                    try:
+                        openai_api_key = get_openai_api_key()
+                    except ValueError:
+                        openai_api_key = get_llm_api_key()
+                    task_state = {"goal": state.get("goal"), "route": "chat"}
+                    memory_context, hits = run_retrieval_pipeline(
+                        store,
+                        openai_api_key,
+                        current_message=message,
+                        recent_turns=recent_turns,
+                        task_state=task_state,
+                        top_k=8,
+                        include_raw_top_n=3,
+                        max_memory_raw_chars=1800,
+                    )
+                    hit_n = len(hits)
+                    sp.set(hits=hit_n, store_size=len(store))
+                    try:
+                        from observability.metrics import incr, observe
+
+                        incr("retrieval.calls")
+                        observe("retrieval.hits", float(hit_n))
+                    except Exception:
+                        pass
+            except Exception as exc:
+                sp.fail(str(exc))
+        return memory_context, hit_n
+
+    def _tools() -> tuple[str, object]:
+        with span("tools", chat_id=chat_id):
+            return run_tools_for_turn(
+                message or "",
+                recent_turns=recent_turns or [],
+                web_search_query=wq,
+                allowed_tools=set(allowed) if allowed is not None else None,
+            )
+
+    # Retrieval embeds over the network; tools may hit weather or web search.
+    # Neither result feeds the other, so wait for them together.
+    (memory_context, _hit_n), (tool_system, tool_used) = await asyncio.gather(
+        asyncio.to_thread(_retrieve),
+        asyncio.to_thread(_tools),
+    )
 
     from memory.thread_context import format_thread_context, infer_thread_from_turns, merge_thread, thread_from_state
 

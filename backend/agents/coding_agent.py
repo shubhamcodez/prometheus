@@ -33,6 +33,12 @@ Example for "factorial of 10":
 {"code": "import math\\nprint(math.factorial(10))"}
 """
 
+
+def _coding_system() -> str:
+    from harness.store import route_system
+
+    return route_system("coding", _CODING_GEN_SYSTEM)
+
 _CODING_LINKED_PROJECT_NOTE = """
 **Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).
 Your Python **cannot** modify those files on disk. When they ask you to fix, implement, or refactor **project** code,
@@ -411,7 +417,7 @@ def run_coding_agent(
 
     def call_llm(follow_ups: Optional[list[dict]] = None) -> str:
         messages: list[dict] = [
-            {"role": "system", "content": _CODING_GEN_SYSTEM},
+            {"role": "system", "content": _coding_system()},
             {"role": "user", "content": user_msg},
         ]
         if follow_ups:

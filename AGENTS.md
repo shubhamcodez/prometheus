@@ -11,6 +11,7 @@ Prometheus is a local desktop assistant (FastAPI + LangGraph + Tauri).
 ## Coding agent
 
 - Linked workspace + repo task → `agents/swe_loop.py` (overlay, patch, tests, critic)
+- Shared harness files live in the data dir (`harness/`). `/improve` is the only writer: it promotes a reusable edit that a rerun showed helped. Complaints, eval cases, and two-provider judged runs stay evidence and are not applied on their own.
 - Plots / numeric scripts → Python sandbox (`backend/SANDBOX.md`)
 - Prefer `apply_patch` over rewriting whole files
 - Do not modify `backend/benchmarks/fixtures/*/tests`

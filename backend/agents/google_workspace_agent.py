@@ -63,6 +63,12 @@ Rules:
 """
 
 
+def _google_system() -> str:
+    from harness.store import route_system
+
+    return route_system("google", _PLANNER_SYSTEM)
+
+
 def _parse_json_obj(raw: str) -> Optional[dict]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -128,7 +134,7 @@ def run_google_workspace_agent(
     create_kw: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _PLANNER_SYSTEM},
+            {"role": "system", "content": _google_system()},
             {"role": "user", "content": plan_msg},
         ],
         **chat_completion_limit_kwargs(provider, model, 1200),

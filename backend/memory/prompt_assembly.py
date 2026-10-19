@@ -95,6 +95,15 @@ def assemble_turn_context(
     stable: list[str] = []
     dynamic: list[str] = []
 
+    try:
+        from harness.store import route_system
+
+        chat_harness = route_system("chat", "You are Prometheus. Answer clearly and concisely.")
+        if chat_harness:
+            stable.append(clip_to_tokens(chat_harness, 900))
+    except Exception:
+        pass
+
     extra = (custom_agent_system or "").strip()
     if extra:
         stable.append(clip_to_tokens(extra, 800))

@@ -112,7 +112,9 @@ def ask_desktop_action(
         f"Click x in [0,{image_width - 1}], y in [0,{image_height - 1}]. (0,0) is top-left. "
         "Click the CENTER of the target."
     )
-    system = _ACTION_SYSTEM.format(coord_rule=coord_rule)
+    from harness.store import route_system
+
+    system = route_system("desktop", _ACTION_SYSTEM, coord_rule=coord_rule)
     user = f"Goal: {goal}\nStep: {step}\n"
     if last_result:
         user += f"Last result: {last_result}\n"

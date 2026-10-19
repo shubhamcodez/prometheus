@@ -21,6 +21,7 @@ export const CHAT_HELP_MANUAL_MARKDOWN = `
 | \`/usage\` / \`/cost\` / \`/stats\` | Token totals for recent traces. |
 | \`/init\` | Write a starter \`AGENTS.md\` if missing (\`/init force\` replaces). |
 | \`/doctor\` | Setup checkup (keys present, workspace, git, skills) — never prints secret values. |
+| \`/improve\` | Rerun the last turn under two harness edits and write only a reusable, helped change into the shared harness. |
 | \`/commands\` | List workspace skills and file-based commands. |
 | \`/skill name …\` or \`/name\` | Run a \`SKILL.md\` or \`.agents/commands/*.md\` playbook (\`$ARGUMENTS\` expanded). |
 | \`/export\` | Download the full transcript as Markdown (also copied when allowed). |

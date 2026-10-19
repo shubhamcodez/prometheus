@@ -78,7 +78,9 @@ def run_shell_agent(
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")
     runtime = shell_runtime_label()
-    system = _SHELL_SYSTEM_TEMPLATE.format(runtime=runtime)
+    from harness.store import route_system
+
+    system = route_system("shell", _SHELL_SYSTEM_TEMPLATE, runtime=runtime)
 
     plan = (
         f"Plan (shell agent, {runtime}):\n"

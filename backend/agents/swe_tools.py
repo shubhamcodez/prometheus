@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any, Optional
 
 from tools.artifact_store import read_artifact, write_artifact
@@ -53,6 +54,12 @@ TOOL_CATALOG = [
         "risk": "read",
         "description": "Execute a short Python snippet in the sandbox (no workspace disk).",
         "args": {"code": "string"},
+    },
+    {
+        "name": "run_script",
+        "risk": "read",
+        "description": "Run a harness script from scripts/<name>.py inside the Python sandbox.",
+        "args": {"name": "filename.py"},
     },
     {
         "name": "git_history",
@@ -159,6 +166,19 @@ def dispatch(
         }
     if n == "run_python":
         return run_sandboxed_python(str(args.get("code") or ""), timeout_sec=20.0)
+    if n == "run_script":
+        from harness.store import active_root, safe_join
+
+        name = Path(str(args.get("name") or "")).name
+        if not name.endswith(".py"):
+            return {"ok": False, "error": "script name must end with .py"}
+        try:
+            path = safe_join(active_root() / "scripts", name)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not path.is_file():
+            return {"ok": False, "error": f"missing script {name}"}
+        return run_sandboxed_python(path.read_text(encoding="utf-8", errors="replace"), timeout_sec=20.0)
     if n == "git_history":
         return git_history(
             workspace.root,

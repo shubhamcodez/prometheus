@@ -41,6 +41,12 @@ Rules:
 """
 
 
+def _finance_system(name: str, fallback: str) -> str:
+    from harness.store import route_system
+
+    return route_system(name, fallback)
+
+
 def _parse_json_obj(raw: str) -> Optional[dict]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -113,7 +119,7 @@ def run_finance_agent(
     create_kw_plan: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _PLAN_SYSTEM},
+            {"role": "system", "content": _finance_system("finance", _PLAN_SYSTEM)},
             {"role": "user", "content": plan_msg},
         ],
         **chat_completion_limit_kwargs(provider, model, 800),
@@ -183,7 +189,7 @@ def run_finance_agent(
     create_kw2: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _ANALYSIS_SYSTEM},
+            {"role": "system", "content": _finance_system("finance_analysis", _ANALYSIS_SYSTEM)},
             {"role": "user", "content": user_analysis},
         ],
         **chat_completion_limit_kwargs(provider, model, 6000),

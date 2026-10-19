@@ -6,45 +6,53 @@ from typing import Any
 from memory.chat_log import list_chats, read_chat_log
 
 
+def _score_chat(chat: dict[str, Any], q: str) -> dict[str, Any] | None:
+    title = chat.get("title") or ""
+    cid = chat.get("id") or ""
+    try:
+        msgs = read_chat_log(cid)[-80:]
+    except Exception:
+        return None
+    snippet = ""
+    score = 0
+    title_l = title.lower()
+    if q in title_l:
+        score += 5
+        snippet = title
+    for m in msgs:
+        if (m.get("role") or "") == "tool":
+            continue
+        body = m.get("content") or ""
+        if len(body) > 4000:
+            body = body[:4000]
+        body_l = body.lower()
+        if q in body_l:
+            score += 1
+            if not snippet:
+                idx = body_l.find(q)
+                start = max(0, idx - 40)
+                snippet = body[start : start + 160].replace("\n", " ")
+            if score >= 12:
+                break
+    if not score:
+        return None
+    return {
+        "id": cid,
+        "title": title or "Chat",
+        "snippet": snippet[:200],
+        "score": score,
+    }
+
+
 def search_chats(query: str, limit: int = 30) -> list[dict[str, Any]]:
     q = (query or "").strip().lower()
     if not q:
         return []
-    hits: list[dict[str, Any]] = []
-    for chat in list_chats()[:2000]:
-        title = chat.get("title") or ""
-        cid = chat.get("id") or ""
-        msgs = read_chat_log(cid)[-80:]
-        snippet = ""
-        score = 0
-        title_l = title.lower()
-        if q in title_l:
-            score += 5
-            snippet = title
-        for m in msgs:
-            if (m.get("role") or "") == "tool":
-                continue
-            body = (m.get("content") or "")
-            if len(body) > 4000:
-                body = body[:4000]
-            body_l = body.lower()
-            if q in body_l:
-                score += 1
-                if not snippet:
-                    idx = body_l.find(q)
-                    start = max(0, idx - 40)
-                    snippet = body[start : start + 160].replace("\n", " ")
-                if score >= 12:
-                    break
-        if score:
-            hits.append(
-                {
-                    "id": cid,
-                    "title": title or "Chat",
-                    "snippet": snippet[:200],
-                    "score": score,
-                }
-            )
+    chats = list_chats()[:2000]
+    from parallel_work import map_concurrent
+
+    scored = map_concurrent(lambda chat: _score_chat(chat, q), chats)
+    hits = [hit for hit in scored if hit]
     hits.sort(key=lambda x: (-x["score"], x["id"]))
     return hits[:limit]
 

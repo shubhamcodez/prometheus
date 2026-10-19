@@ -24,6 +24,9 @@ src-tauri/target/
 
 # Chat logs (dev data root is the repo)
 chats/
+harness/
+harness-library/
+harness-runs/
 jarvis-chats-dir.txt
 ada-chats-dir.txt
 venv/

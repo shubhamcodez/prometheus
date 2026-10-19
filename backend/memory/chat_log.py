@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional
 
@@ -20,11 +21,13 @@ RESERVED_CHAT_STEMS = frozenset({"bookmarks", "tasks"})
 _TITLE_SKIP_PREFIXES = ("/",)
 
 _LOCK = threading.Lock()
+_CACHE_LOCK = threading.Lock()
 
 # In-memory current chat path (per process)
 _current_path: Optional[Path] = None
 _CHATS_ROOT: Optional[Path] = None
-_CHAT_DATA_CACHE: dict[str, tuple[int, dict]] = {}
+_CHAT_DATA_CACHE: OrderedDict[str, tuple[int, dict]] = OrderedDict()
+_CHAT_CACHE_MAX = 80
 _LIST_CACHE: Optional[tuple[int, int, list]] = None
 
 
@@ -81,23 +84,37 @@ def _title_from_messages(messages: list[dict]) -> str:
     return "New chat"
 
 
-def _load(path: Path) -> dict:
-    if not path.exists():
-        return {"id": path.stem, "title": "", "messages": [], "agent_session_ids": []}
-    try:
-        mt = path.stat().st_mtime_ns
-    except OSError:
-        mt = None
-    key = str(path)
-    hit = _CHAT_DATA_CACHE.get(key)
-    if hit and mt is not None and hit[0] == mt:
-        return hit[1]
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {"id": path.stem, "title": "", "messages": [], "agent_session_ids": []}
-    if not isinstance(data, dict):
-        return {"id": path.stem, "title": "", "messages": [], "agent_session_ids": []}
+def _empty_chat(path: Path) -> dict:
+    return {"id": path.stem, "title": "", "messages": [], "agent_session_ids": []}
+
+
+def _cache_get(key: str, mt: Optional[int]) -> Optional[dict]:
+    if mt is None:
+        return None
+    with _CACHE_LOCK:
+        hit = _CHAT_DATA_CACHE.get(key)
+        if hit and hit[0] == mt:
+            _CHAT_DATA_CACHE.move_to_end(key)
+            return hit[1]
+    return None
+
+
+def _cache_put(key: str, mt: Optional[int], data: dict) -> None:
+    if mt is None:
+        return
+    with _CACHE_LOCK:
+        _CHAT_DATA_CACHE[key] = (mt, data)
+        _CHAT_DATA_CACHE.move_to_end(key)
+        while len(_CHAT_DATA_CACHE) > _CHAT_CACHE_MAX:
+            _CHAT_DATA_CACHE.popitem(last=False)
+
+
+def _cache_drop(key: str) -> None:
+    with _CACHE_LOCK:
+        _CHAT_DATA_CACHE.pop(key, None)
+
+
+def _normalize_chat(path: Path, data: dict) -> dict:
     data.setdefault("id", path.stem)
     data.setdefault("messages", [])
     data.setdefault("agent_session_ids", [])
@@ -105,22 +122,51 @@ def _load(path: Path) -> dict:
         data["messages"] = []
     if not data.get("title") and data.get("messages"):
         data["title"] = _title_from_messages(data["messages"])
-    if mt is not None:
-        _CHAT_DATA_CACHE[key] = (mt, data)
-        if len(_CHAT_DATA_CACHE) > 80:
-            _CHAT_DATA_CACHE.pop(next(iter(_CHAT_DATA_CACHE)))
+    return data
+
+
+def _load(path: Path) -> dict:
+    """Read a chat file. Safe to call from several threads; writes stay atomic via replace."""
+    if not path.exists():
+        return _empty_chat(path)
+    key = str(path)
+    for _attempt in range(2):
+        try:
+            mt = path.stat().st_mtime_ns
+        except OSError:
+            mt = None
+        cached = _cache_get(key, mt)
+        if cached is not None:
+            return cached
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return _empty_chat(path)
+        if not isinstance(data, dict):
+            return _empty_chat(path)
+        data = _normalize_chat(path, data)
+        try:
+            mt2 = path.stat().st_mtime_ns
+        except OSError:
+            mt2 = None
+        if mt is not None and mt == mt2:
+            _cache_put(key, mt2, data)
+            return data
+        fresh = _cache_get(key, mt2)
+        if fresh is not None:
+            return fresh
     return data
 
 
 def _save(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(path)
     try:
-        _CHAT_DATA_CACHE[str(path)] = (path.stat().st_mtime_ns, data)
+        _cache_put(str(path), path.stat().st_mtime_ns, data)
     except OSError:
-        _CHAT_DATA_CACHE.pop(str(path), None)
+        _cache_drop(str(path))
     _invalidate_list_cache()
 
 
@@ -168,25 +214,10 @@ def list_chats() -> list[dict]:
             cached = True
             entries = list(_LIST_CACHE[2])
         else:
-            for p in paths:
-                if p.stem.lower() in RESERVED_CHAT_STEMS or not is_valid_chat_id(p.stem):
-                    continue
-                try:
-                    data = _load(p)
-                    if not isinstance(data.get("messages"), list):
-                        continue
-                    title = data.get("title") or _title_from_messages(data.get("messages", []))
-                    entries.append(
-                        {
-                            "id": p.stem,
-                            "title": title or "New chat",
-                            "parent_id": data.get("parent_id") or "",
-                            "branch_label": data.get("branch_label") or "",
-                            "fork_from_index": data.get("fork_from_index"),
-                        }
-                    )
-                except Exception:
-                    continue
+            from parallel_work import map_concurrent
+
+            loaded = map_concurrent(_chat_list_entry, paths)
+            entries = [entry for entry in loaded if entry]
             entries.sort(key=lambda e: e["id"], reverse=True)
             _LIST_CACHE = (stamp_n, stamp_m, entries)
     # #region agent log
@@ -203,6 +234,25 @@ def list_chats() -> list[dict]:
         pass
     # #endregion
     return list(entries)
+
+
+def _chat_list_entry(path: Path) -> Optional[dict]:
+    if path.stem.lower() in RESERVED_CHAT_STEMS or not is_valid_chat_id(path.stem):
+        return None
+    try:
+        data = _load(path)
+        if not isinstance(data.get("messages"), list):
+            return None
+        title = data.get("title") or _title_from_messages(data.get("messages", []))
+        return {
+            "id": path.stem,
+            "title": title or "New chat",
+            "parent_id": data.get("parent_id") or "",
+            "branch_label": data.get("branch_label") or "",
+            "fork_from_index": data.get("fork_from_index"),
+        }
+    except Exception:
+        return None
 
 
 def set_current_chat(chat_id: str) -> None:
@@ -250,7 +300,7 @@ def delete_chat(chat_id: str) -> bool:
             path.unlink()
         except OSError:
             return False
-        _CHAT_DATA_CACHE.pop(str(path), None)
+        _cache_drop(str(path))
         _invalidate_list_cache()
         if _current_path is not None:
             try:
@@ -277,11 +327,11 @@ def clear_current_chat() -> None:
 
 def read_chat_log(chat_id: str) -> list[dict]:
     path = _chat_path(chat_id)
-    with _LOCK:
-        if not path.exists():
-            return []
-        data = _load(path)
-    return [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in data.get("messages", [])]
+    if not path.exists():
+        return []
+    data = _load(path)
+    messages = data.get("messages") or []
+    return [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in messages]
 
 
 def rename_chat(chat_id: str, title: str = "") -> dict:

@@ -35,6 +35,9 @@ prometheus-observability/
 # Shell agent default workdir (host commands)
 prometheus-shell-work/
 
+# Dev voice-session traces (no audio, no tokens)
+/.voice-logs
+
 # Logs and caches
 *.log
 npm-debug.log*

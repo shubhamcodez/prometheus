@@ -124,6 +124,7 @@ import { choiceLines } from './choiceLines'
 import { planProgressLine } from './planProgress'
 import { outlineEntries, transcriptWindow } from './chatOutline'
 import { composeTalk, speechTranscript } from './voiceInput'
+import { createVoiceSession } from './voiceSession'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
 import { ensureNotifyPermission, notifyPrometheus, playFinishSound, shouldPlayFinishSound } from './notify'
@@ -314,6 +315,51 @@ const CLIP_MENU_ICON = (
     <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
   </svg>
 )
+
+const MIC_ICON = (
+  <svg className="chat-dictate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+    <path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3z" />
+    <path d="M19 11a7 7 0 01-14 0" />
+    <path d="M12 18v3" />
+  </svg>
+)
+
+const WAVEFORM_ICON = (
+  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
+    <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+  </svg>
+)
+
+const SEND_ARROW_ICON = (
+  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M22 2L11 13" />
+    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+  </svg>
+)
+
+const STOP_SQUARE_ICON = (
+  <svg className="chat-primary-icon" viewBox="0 0 24 24" aria-hidden>
+    <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+  </svg>
+)
+
+function VoiceBars({ phase }) {
+  return (
+    <span className={`voice-bars voice-bars--${phase || 'listening'}`} aria-hidden>
+      <span />
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}
+
+const VOICE_PHASE_LABEL = {
+  connecting: 'Connecting…',
+  listening: 'Listening…',
+  thinking: 'Thinking…',
+  speaking: 'Speaking…',
+}
 
 const GLOBE_MENU_ICON = (
   <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -1002,6 +1048,9 @@ function App() {
   const voiceHeldRef = useRef(false)
   const voicePrefixRef = useRef('')
   const [listening, setListening] = useState(false)
+  const voiceRef = useRef(null)
+  const [voicePhase, setVoicePhase] = useState('')
+  const [voiceSessionId, setVoiceSessionId] = useState('')
   const mentionUiRef = useRef(null)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [fileMention, setFileMention] = useState(null)
@@ -1690,6 +1739,7 @@ function App() {
   }, [activeRuns])
 
   const stopEverything = useCallback(async () => {
+    voiceRef.current?.stop('client')
     abortRef.current?.abort()
     const ids = new Set()
     if (lastRunIdRef.current) ids.add(lastRunIdRef.current)
@@ -1699,6 +1749,12 @@ function App() {
     }
     await Promise.all([...ids].map((id) => stopActiveRun(id).catch(() => {})))
   }, [])
+
+  useEffect(() => {
+    const live = voiceRef.current
+    if (!live?.chatId || !currentChatId) return
+    if (live.chatId !== currentChatId) live.stop('chat-change')
+  }, [currentChatId])
 
   const selectChat = useCallback(async (chatId) => {
     try {
@@ -2435,6 +2491,18 @@ function App() {
 
   const removeAttachment = (index) => {
     setAttachments((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const upsertVoiceMessage = (id, role, content) => {
+    setMessages((prev) => {
+      const index = prev.findIndex((msg) => msg.id === id)
+      if (index === -1) {
+        return [...prev, { id, role, content, ts: Date.now() / 1000 }]
+      }
+      const next = prev.slice()
+      next[index] = { ...next[index], content }
+      return next
+    })
   }
 
   const appendMessage = (text, isUser) => {
@@ -3395,6 +3463,87 @@ function App() {
     setWorkspaceReviewHiddenPaths(new Set())
   }, [])
 
+  const voiceLive = voicePhase === 'connecting' || voicePhase === 'listening' || voicePhase === 'thinking' || voicePhase === 'speaking'
+
+  const startVoice = () => {
+    if (voiceRef.current) return
+    voiceHeldRef.current = false
+    try {
+      voiceRecRef.current?.stop()
+    } catch {
+      /* ignore */
+    }
+    setListening(false)
+    const session = createVoiceSession({
+      chatId: currentChatIdRef.current || '',
+      customAgentId: activeAgentId || '',
+      webSearch: webSearchMode,
+      onPhase: (phase) => setVoicePhase(phase || ''),
+      onSession: (id) => setVoiceSessionId(id || ''),
+      onChatId: (id) => {
+        if (!id) return
+        session.chatId = id
+        if (id !== currentChatIdRef.current) {
+          setCurrentChat(id).catch(() => {})
+          setCurrentChatIdState(id)
+        }
+      },
+      onUserOpen: (id) => upsertVoiceMessage(`voice-${id}`, 'user', '…'),
+      onUserText: (id, text) => upsertVoiceMessage(`voice-${id}`, 'user', text || '…'),
+      onAssistantText: (id, text) => upsertVoiceMessage(`voice-${id}`, 'assistant', text || '…'),
+      onError: (message) => {
+        window.alert(message)
+      },
+      onClose: () => {
+        if (voiceRef.current === session) voiceRef.current = null
+        setVoicePhase('')
+      },
+      onPersisted: () => {
+        refreshChatList().catch(() => {})
+      },
+    })
+    voiceRef.current = session
+    try {
+      session.beginAudio()
+    } catch (err) {
+      voiceRef.current = null
+      window.alert(`${err?.message || 'Could not open audio.'} (voice session ${session.sessionId})`)
+      return
+    }
+    setVoicePhase('connecting')
+    setVoiceSessionId(session.sessionId)
+    session.start()
+  }
+
+  const sendComposerText = () => {
+    const text = input.trim()
+    if (!text) return
+    if (voiceRef.current) {
+      setInput('')
+      setFileMention(null)
+      setSlashMention(null)
+      voiceRef.current.sendText(text)
+      return
+    }
+    handleSend({})
+  }
+
+  const onPrimaryAction = () => {
+    if (sending) {
+      stopEverything().catch(() => {})
+      return
+    }
+    if (input.trim()) {
+      sendComposerText()
+      return
+    }
+    if (voiceRef.current) {
+      voiceRef.current.stop('client')
+      return
+    }
+    startVoice()
+  }
+
   const handleKeyDown = (e) => {
     const su = slashUiRef.current
     if (su && su.matches.length > 0) {
@@ -3469,6 +3618,10 @@ function App() {
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
+      if (voiceRef.current && input.trim()) {
+        sendComposerText()
+        return
+      }
       if (sendingRef.current && input.trim()) {
         const text = input.trim()
         messageQueueRef.current = [...messageQueueRef.current, text]
@@ -4129,11 +4282,14 @@ function App() {
                 )}
               </div>
             ) : null}
+            <div className="chat-input-field">
             <textarea
               ref={chatInputRef}
               id="chat-input"
               placeholder={
-                sending
+                voiceLive
+                  ? `${VOICE_PHASE_LABEL[voicePhase] || 'Listening…'}${voiceSessionId ? ` · session ${voiceSessionId}` : ''}`
+                  : sending
                   ? 'Prometheus is working — Enter or Tab queues a follow-up'
                   : activeAgent
                     ? `Message ${activeAgent.name}…`
@@ -4189,9 +4345,11 @@ function App() {
             />
             <button
               type="button"
-              className="chat-voice-btn"
-              title="Hold to talk"
+              className="chat-dictate-btn"
+              title="Hold to dictate"
+              aria-label={listening ? 'Dictating' : 'Hold to dictate'}
               aria-pressed={listening}
+              disabled={voiceLive}
               onPointerDown={(e) => {
                 if (e.button != null && e.button !== 0) return
                 e.preventDefault()
@@ -4256,25 +4414,52 @@ function App() {
                 setListening(false)
               }}
             >
-              {listening ? 'Listening' : 'Talk'}
+              {MIC_ICON}
             </button>
+            <span className="sr-only" role="status">
+              {voiceLive
+                ? `${VOICE_PHASE_LABEL[voicePhase] || 'Voice'}. Voice session ${voiceSessionId}`
+                : ''}
+            </span>
+            </div>
           </div>
-          {sending ? (
-            <button
-              type="button"
-              id="chat-stop"
-              className="chat-stop-btn"
-              onClick={() => {
-                stopEverything().catch(() => {})
-              }}
-            >
-              Stop
-            </button>
-          ) : (
-            <button type="button" id="chat-send" onClick={() => handleSend({})}>
-              Send
-            </button>
-          )}
+          <button
+            type="button"
+            id="chat-send"
+            className={`chat-primary-btn${sending ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !sending ? ' chat-primary-btn--live' : ''}${!sending && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
+            aria-label={
+              sending
+                ? 'Stop'
+                : input.trim()
+                  ? 'Send'
+                  : voiceLive
+                    ? 'End voice'
+                    : 'Start voice'
+            }
+            title={
+              sending
+                ? 'Stop'
+                : input.trim()
+                  ? voiceLive
+                    ? 'Send this into the voice session'
+                    : 'Send'
+                  : voiceLive
+                    ? 'End voice'
+                    : 'Start voice. Use headphones so the microphone does not hear the reply.'
+            }
+            aria-pressed={voiceLive && !input.trim() && !sending ? true : undefined}
+            onClick={onPrimaryAction}
+          >
+            {sending ? (
+              STOP_SQUARE_ICON
+            ) : input.trim() ? (
+              SEND_ARROW_ICON
+            ) : voiceLive ? (
+              <VoiceBars phase={voicePhase} />
+            ) : (
+              WAVEFORM_ICON
+            )}
+          </button>
         </div>
       </div>
     </>

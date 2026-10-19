@@ -50,6 +50,7 @@ Uninstalling the app does not delete that folder. Copy it if you want a backup.
 ## Features
 
 - **Chat.** Start a new conversation, search older ones, and keep going later. Say `remember …` to store a fact Prometheus can use again.
+- **Voice.** With an xAI key saved, the waveform button on an empty message box starts a spoken conversation in the same chat. Prometheus keeps the thread and your saved memory, and writes each spoken turn back so the next message still knows what you said. Use headphones. The microphone icon only dictates into the box.
 - **Ask, Agent, Plan, Architect, and Draft.** Next to the message box: **Ask** answers without editing, **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, or drive the screen, **Architect** writes a proposal and does not copy it onto the project, and **Draft** asks before those actions.
 - **Autonomy and spend.** Settings control how much Prometheus may do on its own. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
 - **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects. Short scripts can run as Python or JavaScript.

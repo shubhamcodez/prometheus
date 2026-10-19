@@ -21,6 +21,7 @@ One supervisor call (`agents/supervisor.py`, at most five steps), then chat or a
 - Shell (`tools/shell_runner.py`): **on** in a dev checkout. **Off** in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1` turns it off. Workdir: `PROMETHEUS_SHELL_WORKDIR` or `<repo>/prometheus-shell-work`. This is not a security boundary.
 - A spend cap, cancel, and steer apply per run (`agents/run_control.py`). Durable tasks: `memory/tasks.json` (`agents/tasks.py`). Checkpoints restore with `/undo`.
 - Custom agents (`backend/custom_agents/`) keep only the specialists listed on that profile (`filter_supervisor_plan`).
+- Voice is not a specialist. The composer waveform (`frontend/src/voiceSession.js`) opens Grok speech-to-speech (`wss://api.x.ai/v1/realtime?model=grok-voice-latest`) with an ephemeral token from `POST /voice/session` (`tools/voice_session.py`). Instructions are the chat context pack: identity, facts, retrieved memory, and recent turns. Spoken turns append to the chat log and schedule write-back. During the call, `recall_memory` and `remember_this` read and save that memory. The microphone button only dictates into the composer. Dev traces: `POST /voice/log` → `.voice-logs/` (404 in a packaged install unless `VOICE_LOG=1`).
 
 ## Coding agent
 
@@ -74,6 +75,7 @@ Memory is on for every turn. Do not treat it as a future design. Live index modu
 | Harness | `harness/` | `store.route_system` feeds supervisor and chat. `harness/hooks.py` can refuse a SWE tool result. `tools/product_asks.py` `consult_hook` can rewrite or block a tool before it runs. |
 | Observability | `observability/` | `traces/trace.jsonl`, `traces/spans.jsonl`, metrics JSON, `logs/`, `evals/`, `optimization/`. Redact before disk (`redact.py`). |
 | Product files | `tools/product_asks.py`, `tools/remaining.py`, `tools/product_wave2.py`, `tools/session_loops.py` | Plan name, append-only `DECISIONS.md`, hooks, parked prompts, webhooks, issue queue, hunk approval, profiles, worktrees, MCP tool approval, notebook cells, in-file AI comments. `/loop` only stores `memory/session_loops.json`. The process lifespan starts `scheduler_loop`, and each `tick` calls `run_due_loops_sync`, which fires due loops and parked prompts. |
+| Voice | `frontend/src/voiceSession.js`, `tools/voice_session.py` | Composer waveform. Ephemeral xAI token, same memory pack as chat, transcripts written back with `schedule_write_back`. |
 | Frontend | `frontend/src/App.jsx` | Pages: Chats, Activity, Settings. Agents is a navbar picker, not a page. Mode menu (`ControlPlane.jsx`): Ask, Agent, Plan, Architect, Draft. Run strip above the composer, and the same strip on Activity and Settings: Stop and Steer on each live run, Resume when a task can resume, Cancel on open tasks (the list scrolls), approval Confirm/Deny. Coding mode is explorer, workbench, and a chat rail whose composer wraps so Send stays inside. The agent editor overlays that body. Settings edits SOUL, USER, and MEMORY. `/settings`, `google_connected`, or `google_auth_error` opens Settings. Also `MemoryMap.jsx`, `LivePreview.jsx`. Client: `api.js`. |
 | Desktop shell | `src-tauri/src/lib.rs` | Spawns the backend, folder picker, API token. Installer notes: `DESKTOP.md`. |
 | Benchmarks | `backend/benchmarks/` | `runner.py --suite gold\|swe\|general\|humaneval\|gsm8k\|all`. Fixtures under `fixtures/*/`. Do not edit their `tests/`. |
@@ -87,7 +89,7 @@ python -m tests.test_perf_paths
 python -m benchmarks.runner --suite gold
 ```
 
-Other checks live under `backend/tests/` (`test_memory_bank`, `test_harness_improve`, `test_computer_use`, `test_observability_paths`, `test_launch_hardening`, `test_wave2`, `test_remaining`, `test_product_asks`, `test_agentignore`).
+Other checks live under `backend/tests/` (`test_memory_bank`, `test_harness_improve`, `test_computer_use`, `test_observability_paths`, `test_launch_hardening`, `test_wave2`, `test_remaining`, `test_product_asks`, `test_agentignore`, `test_voice`).
 
 ## Style
 

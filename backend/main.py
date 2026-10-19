@@ -34,7 +34,7 @@ import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from config import (
@@ -562,6 +562,28 @@ class AppendChatLogRequest(BaseModel):
     role: str
     content: str
     chat_id: Optional[str] = None
+
+
+class VoiceSessionRequest(BaseModel):
+    chat_id: Optional[str] = None
+    custom_agent_id: Optional[str] = None
+    web_search: bool = False
+    session_id: str = ""
+
+
+class VoiceTurnRequest(BaseModel):
+    chat_id: Optional[str] = None
+    user_text: str = ""
+    assistant_text: str = ""
+
+
+class VoiceRecallRequest(BaseModel):
+    chat_id: Optional[str] = None
+    query: str = ""
+
+
+class VoiceRememberRequest(BaseModel):
+    fact: str = ""
 
 
 class SetCurrentChatRequest(BaseModel):
@@ -1644,6 +1666,125 @@ async def api_append_chat_log(body: AppendChatLogRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {}
+
+
+@app.post("/voice/session")
+async def api_voice_session(body: VoiceSessionRequest):
+    """Ephemeral realtime token plus this chat's memory and recent turns."""
+    from tools.voice_log import append_server_voice_log
+    from tools.voice_session import REALTIME_URL, build_voice_context, mint_ephemeral_token
+
+    chat_id = (body.chat_id or "").strip()
+    if chat_id:
+        _require_chat_id(chat_id)
+    else:
+        chat_id = get_current_chat_id() or ""
+        if not chat_id:
+            chat_id = create_new_chat()
+    try:
+        brief = await asyncio.to_thread(
+            build_voice_context,
+            chat_id,
+            custom_agent_id=body.custom_agent_id,
+            web_search=bool(body.web_search),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not assemble voice context") from exc
+    started = time.perf_counter()
+    try:
+        token, status, elapsed = await mint_ephemeral_token()
+    except ValueError as exc:
+        text = str(exc)
+        status = 502
+        if text.startswith("status:"):
+            bits = text.split(":")
+            try:
+                status = int(bits[1])
+            except (IndexError, ValueError):
+                status = 502
+        elapsed = int((time.perf_counter() - started) * 1000)
+        append_server_voice_log(
+            body.session_id,
+            "server.token",
+            {"ok": False, "status": status, "ms": elapsed, "upstream": "https://api.x.ai/v1/realtime/client_secrets"},
+        )
+        if "xAI_API_KEY" in text or "not set" in text:
+            raise HTTPException(status_code=503, detail="Add an xAI API key in Settings to use voice.") from exc
+        raise HTTPException(status_code=502, detail="Could not start a voice session.") from exc
+    except Exception as exc:
+        elapsed = int((time.perf_counter() - started) * 1000)
+        append_server_voice_log(
+            body.session_id,
+            "server.token",
+            {"ok": False, "status": 502, "ms": elapsed, "upstream": "https://api.x.ai/v1/realtime/client_secrets"},
+        )
+        raise HTTPException(status_code=502, detail="Could not start a voice session.") from exc
+    append_server_voice_log(
+        body.session_id,
+        "server.token",
+        {"ok": True, "status": status, "ms": elapsed, "upstream": "https://api.x.ai/v1/realtime/client_secrets"},
+    )
+    brief["token"] = token
+    brief["expires_in"] = 300
+    brief["url"] = REALTIME_URL
+    return brief
+
+
+@app.post("/voice/turn")
+async def api_voice_turn(body: VoiceTurnRequest):
+    """Store a spoken exchange on the chat log and schedule memory write-back."""
+    from tools.voice_session import record_voice_turn
+
+    chat_id = (body.chat_id or "").strip()
+    if chat_id:
+        _require_chat_id(chat_id)
+    try:
+        saved = await asyncio.to_thread(record_voice_turn, chat_id or None, body.user_text, body.assistant_text)
+    except InvalidChatId as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "chat_id": saved}
+
+
+@app.post("/voice/recall")
+async def api_voice_recall(body: VoiceRecallRequest):
+    from tools.voice_session import recall_for_voice
+
+    chat_id = (body.chat_id or "").strip()
+    if chat_id:
+        _require_chat_id(chat_id)
+    text = await asyncio.to_thread(recall_for_voice, chat_id, body.query or "")
+    return {"text": text}
+
+
+@app.post("/voice/remember")
+async def api_voice_remember(body: VoiceRememberRequest):
+    from tools.voice_session import remember_spoken
+
+    fact = (body.fact or "").strip()
+    if not fact:
+        raise HTTPException(status_code=400, detail="empty fact")
+    text = await asyncio.to_thread(remember_spoken, fact[:500])
+    return {"text": text}
+
+
+@app.post("/voice/log")
+@app.post("/api/voice/log")
+async def api_voice_log(request: Request):
+    """Dev voice trace. 404 in a packaged install unless VOICE_LOG=1."""
+    from tools.voice_log import accept_voice_log, voice_log_enabled
+
+    if not voice_log_enabled():
+        return Response(status_code=404)
+    try:
+        body = await request.json()
+    except Exception:
+        return Response(status_code=400)
+    if not isinstance(body, dict):
+        return Response(status_code=400)
+    status = accept_voice_log(body.get("sessionId"), body.get("entries"))
+    return Response(status_code=status)
 
 
 @app.post("/chat/new")

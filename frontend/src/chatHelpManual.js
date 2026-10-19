@@ -50,7 +50,9 @@ Above the composer: **Plan** (no writes), **Draft** (approve every write), **Age
 
 ## Sending messages
 
-- **Enter** — Send. While Prometheus is working, Enter **queues** the follow-up (does not kill the run).
+- **Waveform** on an empty composer — Start voice in this same chat. Prometheus speaks back with your saved memory and the thread so far, and each spoken turn is stored so the next text or voice turn still has it. Use headphones so the mic does not hear the reply. Click the live waveform to hang up. Text you type while voice is on is sent into that session. Needs an xAI key in Settings.
+- **Microphone** — Hold to dictate into the composer. That text is not sent until you press Send.
+- **Enter** — Send. While Prometheus is working, Enter **queues** the follow-up (does not kill the run). While voice is on, Enter sends the line into the voice session.
 - **Tab** while a run is active — Queue the composer (Codex-style deferred follow-up).
 - **Hold / Resume** on the queue — Keep follow-ups visible without auto-sending (review first).
 - **Stop** — Abort the current stream. The queue stays unless you remove items.

@@ -11,6 +11,12 @@ export async function ensureNotifyPermission() {
   }
 }
 
+export const LONG_RUN_MS = 20000
+
+export function shouldPlayFinishSound(elapsedMs, minMs = LONG_RUN_MS) {
+  return Number(elapsedMs) >= minMs
+}
+
 export function playFinishSound() {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext

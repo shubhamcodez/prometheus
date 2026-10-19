@@ -28,6 +28,7 @@ def run_desktop_agent(
     provider: str = "openai",
     duration_sec: Optional[float] = None,
     run_id: Optional[str] = None,
+    chat_id: Optional[str] = None,
 ) -> str:
     if api_key is None:
         from config import get_llm_api_key
@@ -42,17 +43,36 @@ def run_desktop_agent(
             on_step(0, armed_err, "permission", armed_err, None, True, screenshot_base64=None)
         return armed_err
 
+    from agents.hitl import enqueue_approval, grant_desktop_input, needs_approval
+
     if duration_sec is None:
         duration_sec = parse_duration(goal) or implied_duration(goal)
     if duration_sec:
         max_steps = max(max_steps, steps_for_budget(duration_sec, max_steps))
 
-    return run_computer_use_loop(
-        goal,
-        api_key=api_key,
-        provider=provider,
-        max_steps=max_steps,
-        duration_sec=duration_sec,
-        on_step=on_step,
-        run_id=run_id,
-    )
+    def _run() -> str:
+        with grant_desktop_input():
+            return run_computer_use_loop(
+                goal,
+                api_key=api_key,
+                provider=provider,
+                max_steps=max_steps,
+                duration_sec=duration_sec,
+                on_step=on_step,
+                run_id=run_id,
+            )
+
+    if needs_approval("write"):
+        pending = enqueue_approval(
+            kind="desktop",
+            summary=f"Desktop input: {(goal or '')[:300]}",
+            args={"goal": (goal or "")[:500]},
+            chat_id=chat_id,
+            execute=_run,
+        )
+        msg = f"Awaiting user confirmation before desktop input. Approval {pending['id']}."
+        if on_step:
+            on_step(0, msg, "permission", msg, None, True, screenshot_base64=None)
+        return msg
+
+    return _run()

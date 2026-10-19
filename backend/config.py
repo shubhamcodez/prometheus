@@ -94,7 +94,7 @@ _DEFAULTS: dict[str, Any] = {
     "autonomy": "gated",
     "desktop_armed": False,
     "workspace_root": None,
-    "run_mode": "plan",
+    "run_mode": "ask",
     "spend": {
         "max_tokens_per_run": 80000,
         "warn_tokens": 40000,
@@ -500,14 +500,23 @@ def api_keys_status() -> dict[str, bool]:
     }
 
 
-_RUN_MODES = ("plan", "draft", "agent", "architect")
+_RUN_MODES = ("ask", "plan", "draft", "agent", "architect")
+
+
+def get_editor_model() -> str:
+    """Model for the editor pass. Empty until the user names one that is not the architect model."""
+    env = (os.environ.get("PROMETHEUS_EDITOR_MODEL") or "").strip()
+    if env:
+        return env
+    models = _merged_config().get("models") or {}
+    return str(models.get("editor") or "").strip()
 
 
 def get_run_mode() -> str:
-    v = str(_merged_config().get("run_mode") or "plan").strip().lower()
+    v = str(_merged_config().get("run_mode") or "ask").strip().lower()
     if v not in _RUN_MODES:
-        _LOG.warning("Invalid run_mode %r; falling back to agent", v)
-        return "agent"
+        _LOG.warning("Invalid run_mode %r; falling back to ask", v)
+        return "ask"
     return v
 
 

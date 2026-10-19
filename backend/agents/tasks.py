@@ -151,6 +151,8 @@ def update_task(task_id: str, **fields: Any) -> Optional[dict[str, Any]]:
         "goal",
         "resumable",
         "chat_id",
+        "cost_usd",
+        "tokens_used",
     }
     with _LOCK:
         data = _load()
@@ -263,7 +265,7 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
 def remaining_plan(task: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for i, step in enumerate(task.get("plan") or []):
-        if step.get("status") in ("pending", "active", "error"):
+        if step.get("status") in ("pending", "active", "error", "blocked"):
             out.append({
                 "index": i,
                 "agent": step.get("agent"),

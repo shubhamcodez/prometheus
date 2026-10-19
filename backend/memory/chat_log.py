@@ -217,12 +217,22 @@ def _peek_header(path: Path) -> dict:
     return _normalize_chat(path, data)
 
 
+def _encryption_flag_path():
+    from config import data_root
+
+    return data_root() / "chat-encryption.txt"
+
+
 def set_chat_encryption(enabled: bool) -> dict:
     """Turn chat encryption on or off and rewrite the files already on disk."""
+    flag = _encryption_flag_path()
+    flag.parent.mkdir(parents=True, exist_ok=True)
     if enabled:
         os.environ["PROMETHEUS_ENCRYPT_CHATS"] = "1"
+        flag.write_text("1\n", encoding="utf-8")
     else:
         os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+        flag.unlink(missing_ok=True)
     root = _chats_root()
     rewritten = 0
     if root.is_dir():
@@ -236,7 +246,15 @@ def set_chat_encryption(enabled: bool) -> dict:
 
 
 def _chats_encrypted() -> bool:
-    return os.environ.get("PROMETHEUS_ENCRYPT_CHATS", "").strip().lower() in ("1", "true", "yes", "on")
+    env = os.environ.get("PROMETHEUS_ENCRYPT_CHATS", "").strip().lower()
+    if env in ("0", "false", "no", "off"):
+        return False
+    if env in ("1", "true", "yes", "on"):
+        return True
+    try:
+        return _encryption_flag_path().read_text(encoding="utf-8").strip() == "1"
+    except OSError:
+        return False
 
 
 def _decode_chat_file(text: str) -> str:
@@ -315,7 +333,8 @@ def _save(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     body = _chat_text(data)
-    if _chats_encrypted():
+    sealed = _chats_encrypted()
+    if sealed:
         from auth.secret_box import seal_json
 
         body = json.dumps(seal_json({"text": body}), ensure_ascii=False)
@@ -324,10 +343,10 @@ def _save(path: Path, data: dict) -> None:
         fh.flush()
         _fsync_handle(fh)
     tmp.replace(path)
-    if data.get("messages"):
-        _JSONL_PATHS.add(str(path))
-    else:
+    if sealed or not data.get("messages"):
         _JSONL_PATHS.discard(str(path))
+    else:
+        _JSONL_PATHS.add(str(path))
     _remember_saved(path, data)
 
 

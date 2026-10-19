@@ -25,7 +25,8 @@ import {
   googleDisconnect,
   agentStepsWsUrl,
   initApiAuth,
-  runHostShellCommand,
+  startShellSession,
+  writeShellSession,
   runWorkspaceFile,
   getUserProfile,
   saveUserProfile,
@@ -74,6 +75,8 @@ import {
   restoreCheckpoint,
   listFacts,
   addFact,
+  previewFactDiff,
+  revertFacts,
   deleteFact,
   getIdentity,
   saveIdentity,
@@ -116,10 +119,14 @@ import { getActiveFileMention, rankProjectPathMatches } from './projectPathSugge
 import { ProjectFileTree } from './ProjectFileTree'
 import { CodingEditSummaryCards } from './CodingEditSummaryCards'
 import { WorkspaceFileReview } from './WorkspaceFileReview'
-import { stripPrometheusFileFencesForDisplay } from './workspaceFileEdits'
+import { stripPrometheusFileFencesForDisplay, hiddenDiffLabel } from './workspaceFileEdits'
+import { choiceLines } from './choiceLines'
+import { planProgressLine } from './planProgress'
+import { outlineEntries, transcriptWindow } from './chatOutline'
+import { composeTalk, speechTranscript } from './voiceInput'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
-import { ensureNotifyPermission, notifyPrometheus, playFinishSound } from './notify'
+import { ensureNotifyPermission, notifyPrometheus, playFinishSound, shouldPlayFinishSound } from './notify'
 import {
   EMPTY_USER_PROFILE,
   INTRODUCE_STEPS,
@@ -234,18 +241,6 @@ function formatToolCardResult(raw) {
   }
 }
 
-const TOOL_PREVIEW_MAX_CHARS = 180
-
-function truncateToolPreview(text, maxChars = TOOL_PREVIEW_MAX_CHARS) {
-  const s = String(text)
-  if (s.length <= maxChars) return s
-  const cut = s.slice(0, maxChars)
-  const lastNl = cut.lastIndexOf('\n')
-  if (lastNl > 48) return `${cut.slice(0, lastNl).trimEnd()}…`
-  const sp = cut.lastIndexOf(' ')
-  return `${(sp > 56 ? cut.slice(0, sp) : cut).trimEnd()}…`
-}
-
 const ToolMessageCard = memo(function ToolMessageCard({ content }) {
   const [expanded, setExpanded] = useState(false)
   try {
@@ -260,26 +255,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
       ''
     const label = file ? `${name} · ${file}` : name
     const formatted = formatToolCardResult(result)
-    const collapsible =
-      name === 'web_search' ||
-      (typeof formatted === 'string' && formatted.length > 1400)
-
-    if (!collapsible) {
-      return (
-        <div className="msg-tool-card">
-          <div className="msg-tool-title-row">
-            <span className="msg-tool-label">
-              🔧 {label}
-              {!file && input !== '' && input != null ? ` (${input})` : ''}
-            </span>
-          </div>
-          <div className="msg-tool-result msg-tool-result--body">{formatted}</div>
-        </div>
-      )
-    }
-
     const showFull = expanded
-    const body = showFull ? formatted : truncateToolPreview(formatted)
 
     return (
       <div className={`msg-tool-card${showFull ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}`}>
@@ -297,7 +273,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
             {showFull ? 'Collapse' : 'View full'}
           </button>
         </div>
-        <div className="msg-tool-result msg-tool-result--body">{body}</div>
+        {showFull ? <div className="msg-tool-result msg-tool-result--body">{formatted}</div> : null}
       </div>
     )
   } catch {
@@ -766,9 +742,19 @@ function readStoredColorScheme() {
   return 'dark'
 }
 
+function readInitialPanel() {
+  if (typeof window === 'undefined') return 'chats'
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('google_connected') === '1' || params.get('google_auth_error')) return 'settings'
+  const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
+  if (path === '/settings' || path.endsWith('/settings')) return 'settings'
+  if (path === '/activity' || path.endsWith('/activity')) return 'activity'
+  return 'chats'
+}
+
 const TERMINAL_EXPANDED_KEY = 'prometheus-terminal-expanded'
 
-/** VS Code–style host shell strip: one-line collapsed bar; expand for output + single-line input (uses POST /tools/shell). */
+/** Host shell strip. Lines go to one open process, not a new process per command. */
 const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   const [expanded, setExpanded] = useState(() => {
     try {
@@ -792,6 +778,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   const [busy, setBusy] = useState(false)
   const [shellLabel, setShellLabel] = useState(null)
   const outRef = useRef(null)
+  const sessionRef = useRef('')
 
   useEffect(() => {
     if (!expanded) return
@@ -850,19 +837,21 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
     setLines((L) => [...L, { kind: 'in', text: c }].slice(-400))
     setBusy(true)
     try {
-      const r = await runHostShellCommand(c, 120)
+      if (!sessionRef.current) {
+        const started = await startShellSession()
+        sessionRef.current = started.id
+        if (started.shell) setShellLabel(started.shell)
+      }
+      const r = await writeShellSession(sessionRef.current, c)
       if (r.shell) setShellLabel(r.shell)
       if (!r.ok) {
-        const parts = [r.error, r.stderr].filter(Boolean)
-        const msg = parts.join('\n') || `Exited with code ${r.returncode ?? -1}.`
-        setLines((L) => [...L, { kind: 'err', text: msg }].slice(-400))
+        if ((r.error || '').toLowerCase().includes('unknown shell session')) sessionRef.current = ''
+        setLines((L) => [...L, { kind: 'err', text: r.error || 'The shell rejected that line.' }].slice(-400))
       } else {
-        let out = ''
-        if (r.stdout) out += r.stdout
-        if (r.stderr) out += (out ? '\n' : '') + r.stderr
-        setLines((L) => [...L, { kind: 'out', text: out || `(exit ${r.returncode})` }].slice(-400))
+        setLines((L) => [...L, { kind: 'out', text: r.output || '(no output)' }].slice(-400))
       }
     } catch (e) {
+      sessionRef.current = ''
       setLines((L) => [...L, { kind: 'err', text: e?.message || String(e) }].slice(-400))
     } finally {
       setBusy(false)
@@ -959,7 +948,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
 
 function App() {
   const [colorScheme, setColorScheme] = useState(readStoredColorScheme)
-  const [panel, setPanel] = useState('chats')
+  const [panel, setPanel] = useState(readInitialPanel)
   const [chats, setChats] = useState([])
   const [currentChatId, setCurrentChatIdState] = useState(null)
   const [chatMeta, setChatMeta] = useState(null)
@@ -967,6 +956,10 @@ function App() {
   const loopPollRef = useRef(null)
   const terminalRef = useRef(null)
   const [messages, setMessages] = useState([])
+  const [transcriptFrom, setTranscriptFrom] = useState(null)
+  useEffect(() => {
+    setTranscriptFrom(null)
+  }, [currentChatId])
   const [input, setInput] = useState('')
   const [attachments, setAttachments] = useState([])
   const [storagePath, setStoragePath] = useState('')
@@ -985,6 +978,7 @@ function App() {
   const [liveReply, setLiveReply] = useState(null)
   const [streamTimeline, setStreamTimeline] = useState([])
   const [livePlan, setLivePlan] = useState([])
+  const [planStepsOpen, setPlanStepsOpen] = useState(false)
   /** Screenshots arrive on WebSocket; SSE step may arrive first or second — stash by step id */
   const screenshotPendingRef = useRef({})
   const wsRef = useRef(null)
@@ -995,7 +989,18 @@ function App() {
   const projectRootHandleRef = useRef(null)
   const addMenuRef = useRef(null)
   const chatInputRef = useRef(null)
+  useEffect(() => {
+    const el = chatInputRef.current
+    if (!el) return
+    const long = input.length > 400 || input.split('\n').length > 6
+    const cap = long ? Math.round(Math.min(window.innerHeight * 0.62, 720)) : 160
+    el.style.maxHeight = `${cap}px`
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`
+  }, [input])
   const voiceRecRef = useRef(null)
+  const voiceHeldRef = useRef(false)
+  const voicePrefixRef = useRef('')
   const [listening, setListening] = useState(false)
   const mentionUiRef = useRef(null)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
@@ -1049,7 +1054,7 @@ function App() {
   const introduceWizardRef = useRef(null)
   const [pendingApprovals, setPendingApprovals] = useState([])
   const [autonomyLevel, setAutonomyLevelState] = useState('gated')
-  const [runMode, setRunModeState] = useState('plan')
+  const [runMode, setRunModeState] = useState('ask')
   const [spendLimits, setSpendLimitsState] = useState({ max_tokens_per_run: 80000, warn_tokens: 40000 })
   const [quietHours, setQuietHoursState] = useState({
     enabled: false,
@@ -1059,9 +1064,11 @@ function App() {
   })
   const [controlTasks, setControlTasks] = useState([])
   const [activeRuns, setActiveRuns] = useState([])
+  const [finishedCosts, setFinishedCosts] = useState([])
   const [liveUsage, setLiveUsage] = useState(null)
   const [checkpoints, setCheckpoints] = useState([])
   const [facts, setFacts] = useState([])
+  const [factDiff, setFactDiff] = useState([])
   const [factDraft, setFactDraft] = useState('')
   const [identity, setIdentity] = useState({ soul: '', user: '', memory: '' })
   const [desktopArmed, setDesktopArmedState] = useState(false)
@@ -1087,6 +1094,7 @@ function App() {
   const abortRef = useRef(null)
   const workspaceTreeStampRef = useRef('')
   const lastRunIdRef = useRef(null)
+  const sendStartedAtRef = useRef(0)
   const activeRunsRef = useRef([])
   const sendingRef = useRef(false)
   const messageQueueRef = useRef([])
@@ -1278,7 +1286,9 @@ function App() {
     const pre = (props) => {
       const child = Array.isArray(props.children) ? props.children[0] : props.children
       const className = child?.props?.className || ''
+      const hidden = hiddenDiffLabel(className, hideInlineDiffs)
       const lang = (className.match(/language-([\w-]+)/) || [, ''])[1]
+      if (hidden) return <p className="msg-diff-hidden">{hidden}</p>
       if (isPreviewLanguage(lang)) {
         return (
           <LivePreview language={lang} className={className}>
@@ -1318,7 +1328,7 @@ function App() {
       h3: mk('h3'),
       h4: mk('h4'),
     }
-  }, [visibleWorkspaceEditsSession, selectWorkspaceEditFile])
+  }, [visibleWorkspaceEditsSession, selectWorkspaceEditFile, hideInlineDiffs])
 
   const syncSlashMentionFromCaret = useCallback(
     (value, cursorPos) => {
@@ -1558,6 +1568,10 @@ function App() {
   const refreshRuntime = useCallback(async () => {
     try {
       const rt = await getRuntimeSettings()
+      if (rt?.provider) setModelProvider(rt.provider)
+      if (rt && Object.prototype.hasOwnProperty.call(rt, 'local_model_id')) {
+        setLocalModelId(rt.local_model_id || '')
+      }
       if (rt?.autonomy) setAutonomyLevelState(rt.autonomy)
       if (rt?.run_mode) setRunModeState(rt.run_mode)
       if (rt?.spend) setSpendLimitsState(rt.spend)
@@ -1618,8 +1632,10 @@ function App() {
     }
     if (runsRes.status === 'fulfilled') {
       setActiveRuns(Array.isArray(runsRes.value?.runs) ? runsRes.value.runs : [])
+      setFinishedCosts(Array.isArray(runsRes.value?.finished) ? runsRes.value.finished : [])
     } else {
       setActiveRuns([])
+      setFinishedCosts([])
     }
     if (cpsRes.status === 'fulfilled') {
       setCheckpoints(Array.isArray(cpsRes.value?.checkpoints) ? cpsRes.value.checkpoints : [])
@@ -1689,6 +1705,7 @@ function App() {
       await stopEverything()
       await setCurrentChat(chatId)
       setCurrentChatIdState(chatId)
+      setTranscriptFrom(null)
       const msgs = await readChatLog(chatId)
       setMessages(msgs || [])
       try {
@@ -1731,6 +1748,8 @@ function App() {
         const chatId = await createNewChat()
         setCurrentChatIdState(chatId)
         setMessages([])
+        await setRunMode('ask')
+        setRunModeState('ask')
         await refreshChatList()
       } catch (e) {
         console.error(e)
@@ -1763,6 +1782,8 @@ function App() {
     let cancelled = false
     ;(async () => {
       await initApiAuth()
+      if (cancelled) return
+      await refreshRuntime()
       if (cancelled) return
       try {
         if (!workspaceClearedRef.current) {
@@ -1806,7 +1827,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [refreshChatList, refreshCustomAgents, selectChat])
+  }, [refreshChatList, refreshCustomAgents, selectChat, refreshRuntime])
 
   useEffect(() => {
     const owner = (customAgents || []).find((a) => a.chat_id && a.chat_id === currentChatId)
@@ -1827,13 +1848,13 @@ function App() {
   }, [refreshControlPlane, refreshMemoryExtras])
 
   useEffect(() => {
-    if (!sending) return undefined
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       refreshControlPlane()
+      if (sending) refreshChatList()
     }, 5000)
     return () => clearInterval(t)
-  }, [sending, refreshControlPlane])
+  }, [sending, refreshControlPlane, refreshChatList])
 
   useEffect(() => {
     if (panel === 'settings') refreshSettings()
@@ -2257,6 +2278,7 @@ function App() {
     const connected = params.get('google_connected')
     const err = params.get('google_auth_error')
     if (connected === '1' || err) {
+      setPanel('settings')
       if (connected === '1') refreshGoogleAuth()
       if (err) alert(`Google sign-in failed: ${err}`)
       params.delete('google_connected')
@@ -2266,6 +2288,23 @@ function App() {
       window.history.replaceState({}, '', next)
     }
   }, [refreshGoogleAuth])
+
+  useEffect(() => {
+    const current = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
+    const known =
+      current === '/' ||
+      current === '/settings' ||
+      current === '/activity' ||
+      current.endsWith('/settings') ||
+      current.endsWith('/activity')
+    if (!known) return
+    const desired = panel === 'chats' ? '/' : `/${panel}`
+    if (current === desired) return
+    const params = new URLSearchParams(window.location.search)
+    const q = params.toString()
+    const next = `${desired}${q ? `?${q}` : ''}${window.location.hash || ''}`
+    window.history.replaceState({}, '', next)
+  }, [panel])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
@@ -2401,14 +2440,24 @@ function App() {
   const appendMessage = (text, isUser) => {
     setMessages((prev) => [
       ...prev,
-      { id: `${Date.now()}-${prev.length}`, role: isUser ? 'user' : 'assistant', content: text },
+      {
+        id: `${Date.now()}-${prev.length}`,
+        role: isUser ? 'user' : 'assistant',
+        content: text,
+        ts: Date.now() / 1000,
+      },
     ])
   }
 
   const appendToolMessage = (toolUsed) => {
     setMessages((prev) => [
       ...prev,
-      { id: `${Date.now()}-tool-${prev.length}`, role: 'tool', content: JSON.stringify(toolUsed) },
+      {
+        id: `${Date.now()}-tool-${prev.length}`,
+        role: 'tool',
+        content: JSON.stringify(toolUsed),
+        ts: Date.now() / 1000,
+      },
     ])
   }
 
@@ -2958,6 +3007,16 @@ function App() {
             /* ignore */
           }
         }
+        if (data?.reload_runtime) {
+          try {
+            await refreshRuntime()
+          } catch {
+            /* ignore */
+          }
+        }
+        if (typeof data?.restore_prompt === 'string') {
+          setInput(data.restore_prompt)
+        }
         if (data?.kind === 'notify') {
           const perm = await ensureNotifyPermission()
           notifyPrometheus('Prometheus', perm === 'granted' ? 'Notifications are on.' : 'Notifications were blocked.')
@@ -3113,6 +3172,7 @@ function App() {
     }
     appendMessage(displayText, true)
     sendingRef.current = true
+    sendStartedAtRef.current = Date.now()
     setSending(true)
     const ac = new AbortController()
     abortRef.current = ac
@@ -3253,7 +3313,7 @@ function App() {
           notifyPrometheus('Prometheus needs approval', streamResult.pending_approvals[0]?.summary || 'A write is waiting.')
         } else {
           refreshPendingApprovals()
-          playFinishSound()
+          if (shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
           notifyPrometheus('Prometheus finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
         }
         appendMessage(reply || '', false)
@@ -3274,6 +3334,7 @@ function App() {
       setStreamTimeline([])
       screenshotPendingRef.current = {}
       const aborted = err?.name === 'AbortError' || /aborted/i.test(err?.message || '')
+      if (!aborted && shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
       const msg = aborted
         ? 'Stopped.'
         : err?.message || 'Sorry, something went wrong. Please try again.'
@@ -3446,11 +3507,93 @@ function App() {
     }
   }
 
+  const shown = transcriptWindow(messages.length, transcriptFrom)
   const displayMessages = useMemo(
-    () => (messages.length > 200 ? messages.slice(-200) : messages),
-    [messages],
+    () => messages.slice(shown.start, shown.end),
+    [messages, shown.start, shown.end],
   )
-  const displayOffset = messages.length > 200 ? messages.length - 200 : 0
+  const displayOffset = shown.start
+  const questionOutline = useMemo(() => outlineEntries(messages), [messages])
+
+  const toggleQueueHold = () => {
+    const next = !queueHeldRef.current
+    queueHeldRef.current = next
+    setQueueHeld(next)
+    if (!next && !sendingRef.current && messageQueueRef.current.length) {
+      const [first, ...rest] = messageQueueRef.current
+      messageQueueRef.current = rest
+      setMessageQueue(rest)
+      setTimeout(() => handleSend({ text: first, fromQueue: true }), 0)
+    }
+  }
+
+  const removeQueuedMessage = (index) => {
+    const next = messageQueueRef.current.filter((_, j) => j !== index)
+    messageQueueRef.current = next
+    setMessageQueue(next)
+  }
+
+  const runControlBlock = (
+    <>
+      <ControlPlane
+        liveUsage={liveUsage || { tokens_used: 0, max_tokens: spendLimits.max_tokens_per_run }}
+        tasks={controlTasks}
+        runs={activeRuns}
+        finishedCosts={finishedCosts}
+        onResumeTask={(t) => {
+          setPanel('chats')
+          handleSend({
+            text: t.next_action || t.goal || 'Resume the paused task.',
+            resumeTaskId: t.id,
+          })
+        }}
+        onCancelTask={async (id) => {
+          await cancelTask(id)
+          refreshControlPlane()
+        }}
+        onStopRun={async (id) => {
+          await stopActiveRun(id)
+          abortRef.current?.abort()
+          refreshControlPlane()
+        }}
+        onSteer={async (id, note) => {
+          await steerActiveRun(id, note)
+        }}
+      />
+      {pendingApprovals.length > 0 ? (
+        <div className="hitl-stack" role="region" aria-label="Pending approvals">
+          {pendingApprovals.map((p) => (
+            <div key={p.id} className="hitl-card">
+              <div className="hitl-card__head">Needs your approval</div>
+              <p className="hitl-card__summary">{p.summary || p.kind}</p>
+              <div className="hitl-card__actions">
+                <button
+                  type="button"
+                  className="workspace-file-review__btn workspace-file-review__btn--accent"
+                  onClick={async () => {
+                    await resolveAgentApproval(p.id, true, currentChatId)
+                    refreshPendingApprovals()
+                  }}
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  className="workspace-file-review__btn workspace-file-review__btn--ghost"
+                  onClick={async () => {
+                    await resolveAgentApproval(p.id, false, currentChatId)
+                    refreshPendingApprovals()
+                  }}
+                >
+                  Deny
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
 
   const chatMainInner = (
     <>
@@ -3477,16 +3620,29 @@ function App() {
         </div>
       ) : null}
       {livePlan.length ? (
-        <ol className="swe-todo-strip" aria-label="Agent plan">
-          {livePlan.map((item) => (
-            <li key={item.id || item.text} className={`swe-todo-strip__item is-${item.status || 'pending'}`}>
-              <span className="swe-todo-strip__mark" aria-hidden>
-                {item.status === 'done' ? '✓' : item.status === 'active' ? '▸' : '○'}
-              </span>
-              <span>{item.text || item.id}</span>
-            </li>
-          ))}
-        </ol>
+        <div className="swe-todo-strip" role="region" aria-label="Agent plan">
+          <span className="swe-todo-strip__line">{planProgressLine(livePlan)}</span>
+          <button
+            type="button"
+            className="msg-tool-toggle"
+            aria-expanded={planStepsOpen}
+            onClick={() => setPlanStepsOpen((open) => !open)}
+          >
+            {planStepsOpen ? 'Hide steps' : 'Steps'}
+          </button>
+          {planStepsOpen ? (
+            <ol className="swe-todo-strip__steps">
+              {livePlan.map((item) => (
+                <li key={item.id || item.text} className={`swe-todo-strip__item is-${item.status || 'pending'}`}>
+                  <span className="swe-todo-strip__mark" aria-hidden>
+                    {item.status === 'done' ? '✓' : item.status === 'active' ? '▸' : '○'}
+                  </span>
+                  <span>{item.text || item.id}</span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
       ) : null}
       {visibleWorkspaceEditsSession?.files?.length ? (
         <div className="workspace-apply-bar" role="region" aria-label="Proposed file changes">
@@ -3540,15 +3696,28 @@ function App() {
         </div>
       ) : null}
       <div className="chat-messages">
-        {displayMessages.some((msg) => msg.role === 'user' && (msg.content || '').trim()) ? (
+        {questionOutline.length ? (
           <nav className="chat-outline" aria-label="Questions in this chat">
-            {displayMessages.map((msg, i) =>
-              msg.role === 'user' && (msg.content || '').trim() ? (
-                <a key={`outline-${displayOffset + i}`} href={`#msg-${displayOffset + i}`}>
-                  {(msg.content || '').trim().slice(0, 80)}
-                </a>
-              ) : null,
-            )}
+            {transcriptFrom != null ? (
+              <button type="button" className="chat-outline__latest" onClick={() => setTranscriptFrom(null)}>
+                Latest
+              </button>
+            ) : null}
+            {questionOutline.map((item) => (
+              <a
+                key={`outline-${item.index}`}
+                href={`#msg-${item.index}`}
+                onClick={(event) => {
+                  event.preventDefault()
+                  setTranscriptFrom(item.index)
+                  requestAnimationFrame(() => {
+                    document.getElementById(`msg-${item.index}`)?.scrollIntoView({ block: 'start' })
+                  })
+                }}
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
         ) : null}
         {displayMessages.map((msg, i) => (
@@ -3577,8 +3746,13 @@ function App() {
                       title="Put this prompt back in the composer and restore files changed after it"
                       onClick={async () => {
                         const at = displayOffset + i
-                        if (!confirm('Restore files changed after this prompt, and edit the prompt again?')) return
                         try {
+                          const preview = await undoPrompt(currentChatId, at, false)
+                          const files = (preview?.files || []).join(', ') || 'no files'
+                          const skipped = (preview?.skipped || []).length
+                            ? `\nLeft alone: ${preview.skipped.join(', ')}`
+                            : ''
+                          if (!confirm(`Restore ${files} and edit this prompt again?${skipped}`)) return
                           const result = await undoPrompt(currentChatId, at, true)
                           if (result?.prompt) setInput(result.prompt)
                           await selectChat(currentChatId)
@@ -3607,10 +3781,7 @@ function App() {
                   </ReactMarkdown>
                 </div>
                 {(() => {
-                  const match = String(msg.content || '').match(/```choices\n([\s\S]*?)```/)
-                  const choices = match
-                    ? match[1].split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 8)
-                    : []
+                  const choices = choiceLines(msg.content)
                   if (!choices.length) return null
                   return (
                     <div className="msg-choices">
@@ -3772,62 +3943,7 @@ function App() {
         )}
         <div ref={messagesEndRef} />
       </div>
-      <ControlPlane
-        liveUsage={liveUsage || { tokens_used: 0, max_tokens: spendLimits.max_tokens_per_run }}
-        tasks={controlTasks}
-        runs={activeRuns}
-        sending={sending}
-        onResumeTask={(t) => {
-          handleSend({
-            text: t.next_action || t.goal || 'Resume the paused task.',
-            resumeTaskId: t.id,
-          })
-        }}
-        onCancelTask={async (id) => {
-          await cancelTask(id)
-          refreshControlPlane()
-        }}
-        onStopRun={async (id) => {
-          await stopActiveRun(id)
-          abortRef.current?.abort()
-          refreshControlPlane()
-        }}
-        onSteer={async (id, note) => {
-          await steerActiveRun(id, note)
-        }}
-      />
-      {pendingApprovals.length > 0 ? (
-        <div className="hitl-stack" role="region" aria-label="Pending approvals">
-          {pendingApprovals.map((p) => (
-            <div key={p.id} className="hitl-card">
-              <div className="hitl-card__head">Needs your approval</div>
-              <p className="hitl-card__summary">{p.summary || p.kind}</p>
-              <div className="hitl-card__actions">
-                <button
-                  type="button"
-                  className="workspace-file-review__btn workspace-file-review__btn--accent"
-                  onClick={async () => {
-                    await resolveAgentApproval(p.id, true, currentChatId)
-                    refreshPendingApprovals()
-                  }}
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  className="workspace-file-review__btn workspace-file-review__btn--ghost"
-                  onClick={async () => {
-                    await resolveAgentApproval(p.id, false, currentChatId)
-                    refreshPendingApprovals()
-                  }}
-                >
-                  Deny
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {runControlBlock}
       <div className="chat-input-area">
         {messageQueue.length > 0 ? (
           <div className="message-queue" aria-label="Queued follow-ups">
@@ -3839,17 +3955,7 @@ function App() {
             <button
               type="button"
               className="message-queue__hold"
-              onClick={() => {
-                const next = !queueHeldRef.current
-                queueHeldRef.current = next
-                setQueueHeld(next)
-                if (!next && !sendingRef.current && messageQueueRef.current.length) {
-                  const [first, ...rest] = messageQueueRef.current
-                  messageQueueRef.current = rest
-                  setMessageQueue(rest)
-                  setTimeout(() => handleSend({ text: first, fromQueue: true }), 0)
-                }
-              }}
+              onClick={toggleQueueHold}
             >
               {queueHeld ? 'Resume' : 'Hold'}
             </button>
@@ -3859,11 +3965,7 @@ function App() {
                 type="button"
                 className="message-queue__item"
                 title="Remove from queue"
-                onClick={() => {
-                  const next = messageQueueRef.current.filter((_, j) => j !== i)
-                  messageQueueRef.current = next
-                  setMessageQueue(next)
-                }}
+                onClick={() => removeQueuedMessage(i)}
               >
                 {t.slice(0, 80)}
                 {t.length > 80 ? '…' : ''}
@@ -4056,12 +4158,20 @@ function App() {
               onKeyDown={handleKeyDown}
               onPaste={(e) => {
                 const text = e.clipboardData?.getData('text/plain')
-                if (text == null) return
+                if (text == null || text === '') return
                 e.preventDefault()
                 const el = e.target
-                const start = el.selectionStart ?? input.length
+                const start = el.selectionStart ?? el.value.length
                 const end = el.selectionEnd ?? start
-                setInput(input.slice(0, start) + text + input.slice(end))
+                const next = el.value.slice(0, start) + text + el.value.slice(end)
+                setInput(next)
+                requestAnimationFrame(() => {
+                  const node = chatInputRef.current
+                  if (!node) return
+                  const caret = start + text.length
+                  node.selectionStart = caret
+                  node.selectionEnd = caret
+                })
               }}
               autoComplete="off"
               aria-autocomplete={fileMention || slashMention ? 'list' : undefined}
@@ -4082,30 +4192,62 @@ function App() {
               className="chat-voice-btn"
               title="Hold to talk"
               aria-pressed={listening}
-              onMouseDown={(e) => {
+              onPointerDown={(e) => {
+                if (e.button != null && e.button !== 0) return
                 e.preventDefault()
                 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
                 if (!Rec) {
                   alert('This browser has no speech recognition.')
                   return
                 }
+                e.currentTarget.setPointerCapture?.(e.pointerId)
+                voiceHeldRef.current = true
+                voicePrefixRef.current = chatInputRef.current?.value || ''
                 const rec = new Rec()
                 rec.lang = 'en-US'
+                rec.continuous = true
+                rec.interimResults = true
                 rec.onresult = (ev) => {
-                  const said = ev.results?.[0]?.[0]?.transcript || ''
+                  const said = speechTranscript(ev.results)
                   if (!said) return
-                  setInput((prev) => (prev && !prev.endsWith(' ') ? `${prev} ${said}` : `${prev}${said}`))
+                  setInput(composeTalk(voicePrefixRef.current, said))
                 }
-                rec.onend = () => setListening(false)
+                rec.onerror = () => {
+                  voiceHeldRef.current = false
+                  setListening(false)
+                }
+                rec.onend = () => {
+                  if (!voiceHeldRef.current) {
+                    setListening(false)
+                    return
+                  }
+                  try {
+                    rec.start()
+                  } catch {
+                    voiceHeldRef.current = false
+                    setListening(false)
+                  }
+                }
                 voiceRecRef.current = rec
                 setListening(true)
                 try {
                   rec.start()
                 } catch {
+                  voiceHeldRef.current = false
                   setListening(false)
                 }
               }}
-              onMouseUp={() => {
+              onPointerUp={() => {
+                voiceHeldRef.current = false
+                try {
+                  voiceRecRef.current?.stop()
+                } catch {
+                  /* ignore */
+                }
+                setListening(false)
+              }}
+              onPointerCancel={() => {
+                voiceHeldRef.current = false
                 try {
                   voiceRecRef.current?.stop()
                 } catch {
@@ -4158,8 +4300,8 @@ function App() {
                 const chatId = await createNewChat()
                 setCurrentChatIdState(chatId)
                 setMessages([])
-                await setRunMode('plan')
-                setRunModeState('plan')
+                await setRunMode('ask')
+                setRunModeState('ask')
                 setPanel('chats')
                 await refreshChatList()
               } catch (e) {
@@ -4284,7 +4426,7 @@ function App() {
           <div className="navbar-chats-wrap">
             <button
               type="button"
-              className={`navbar-link${activeAgentId ? ' navbar-link--active' : ''}`}
+              className="navbar-link"
               onClick={() => setPanel('chats')}
               aria-haspopup="true"
             >
@@ -4699,19 +4841,23 @@ function App() {
         {panel === 'activity' ? (
           <div className="main-panel main-panel--activity">
             <div className="main-panel-inner activity-list">
+              {runControlBlock}
               {messageQueue.length ? (
                 <div className="activity-block">
                   <h3 className="activity-heading">Queued follow-ups</h3>
+                  <button type="button" className="message-queue__hold" onClick={toggleQueueHold}>
+                    {queueHeld ? 'Resume' : 'Hold'}
+                  </button>
                   {messageQueue.map((t, i) => (
-                    <p key={i} className="activity-line">{t}</p>
-                  ))}
-                </div>
-              ) : null}
-              {pendingApprovals.length ? (
-                <div className="activity-block">
-                  <h3 className="activity-heading">Awaiting approval</h3>
-                  {pendingApprovals.map((p) => (
-                    <p key={p.id} className="activity-line">{p.summary || p.kind}</p>
+                    <button
+                      key={`${i}-${t.slice(0, 12)}`}
+                      type="button"
+                      className="message-queue__item"
+                      title="Remove from queue"
+                      onClick={() => removeQueuedMessage(i)}
+                    >
+                      {t}
+                    </button>
                   ))}
                 </div>
               ) : null}
@@ -4761,6 +4907,7 @@ function App() {
         {panel === 'settings' ? (
           <div className="main-panel main-panel--settings">
             <div className="main-panel-inner settings-panel">
+              {runControlBlock}
               <div className="settings-section">
                 <label className="settings-label">Appearance</label>
                 <p className="settings-description">Interface color scheme.</p>
@@ -5065,13 +5212,32 @@ function App() {
                 <p className="settings-description">
                   Always-loaded SOUL / USER / MEMORY files, plus decaying exact facts. Say <code>remember …</code> in chat to add a fact.
                 </p>
+                <p className="settings-description">SOUL.md</p>
+                <textarea
+                  className="settings-identity"
+                  rows={4}
+                  value={identity.soul || ''}
+                  onChange={(e) => setIdentity({ ...identity, soul: e.target.value })}
+                  onBlur={(e) => saveIdentity({ soul: e.target.value })}
+                  aria-label="SOUL.md"
+                />
+                <p className="settings-description">USER.md</p>
                 <textarea
                   className="settings-identity"
                   rows={4}
                   value={identity.user || ''}
                   onChange={(e) => setIdentity({ ...identity, user: e.target.value })}
-                  onBlur={() => saveIdentity({ user: identity.user })}
-                  placeholder="USER.md"
+                  onBlur={(e) => saveIdentity({ user: e.target.value })}
+                  aria-label="USER.md"
+                />
+                <p className="settings-description">MEMORY.md</p>
+                <textarea
+                  className="settings-identity"
+                  rows={4}
+                  value={identity.memory || ''}
+                  onChange={(e) => setIdentity({ ...identity, memory: e.target.value })}
+                  onBlur={(e) => saveIdentity({ memory: e.target.value })}
+                  aria-label="MEMORY.md"
                 />
                 <div className="settings-fact-add">
                   <input
@@ -5092,6 +5258,40 @@ function App() {
                     Add
                   </button>
                 </div>
+                <div className="settings-fact-add">
+                  <button
+                    type="button"
+                    className="settings-storage-btn"
+                    onClick={async () => {
+                      const data = await previewFactDiff()
+                      setFactDiff(Array.isArray(data?.diff) ? data.diff : [])
+                    }}
+                  >
+                    Diff
+                  </button>
+                  <button
+                    type="button"
+                    className="settings-storage-btn"
+                    onClick={async () => {
+                      await revertFacts()
+                      setFactDiff([])
+                      refreshMemoryExtras()
+                    }}
+                  >
+                    Revert
+                  </button>
+                </div>
+                {factDiff.length > 0 ? (
+                  <ul className="settings-fact-list">
+                    {factDiff.map((row) => (
+                      <li key={`${row.op}-${row.id}`}>
+                        <span>
+                          {row.op === 'change' ? `${row.before} → ${row.text}` : `${row.op} ${row.text}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <ul className="settings-fact-list">
                   {facts.slice(0, 8).map((f) => (
                     <li key={f.id}>
@@ -5297,6 +5497,8 @@ function App() {
               const chatId = await createNewChat()
               setCurrentChatIdState(chatId)
               setMessages([])
+              await setRunMode('ask')
+              setRunModeState('ask')
               await refreshChatList()
             }}
           />

@@ -104,16 +104,17 @@ def _llm_json(
     *,
     max_tokens: int = 1800,
     temperature: float = 0.1,
+    model: str = "",
 ) -> str:
     mod = get_llm_client(provider)
     client = mod._client(api_key)
-    model = getattr(mod, "CHAT_MODEL", "gpt-4o")
+    chosen = (model or "").strip() or getattr(mod, "CHAT_MODEL", "gpt-4o")
     create_kw: dict[str, Any] = {
-        "model": model,
+        "model": chosen,
         "messages": [{"role": "system", "content": system}, *messages],
-        **chat_completion_limit_kwargs(provider, model, max_tokens),
+        **chat_completion_limit_kwargs(provider, chosen, max_tokens),
     }
-    if not should_omit_temperature(provider, model):
+    if not should_omit_temperature(provider, chosen):
         create_kw["temperature"] = temperature
     resp = client.chat.completions.create(**create_kw)
     return (resp.choices[0].message.content or "").strip()
@@ -159,10 +160,12 @@ def critic_evaluate(
         f"LSP: {_clip(lsp, 800)}\n"
         f"Agent summary: {summary[:1500]}"
     )
+    from tools.product_asks import with_decisions
+
     raw = _llm_json(
         api_key,
         provider,
-        _CRITIC_SYSTEM,
+        with_decisions(_CRITIC_SYSTEM),
         [{"role": "user", "content": payload}],
         max_tokens=400,
         temperature=0.0,
@@ -203,13 +206,19 @@ def run_swe_loop(
 
         api_key = get_llm_api_key()
 
+    editor_model = ""
+    architect = False
     goal = (goal or "").strip()
-    proposal = Path(workspace_root) / ".prometheus" / "architect-proposal.md"
     try:
-        from config import get_run_mode
+        from agents.execution_policy import mode_label
+        from tools.remaining import take_editor_pass
 
-        if get_run_mode() == "agent" and proposal.is_file():
-            goal = proposal.read_text(encoding="utf-8")[:4000] + "\n\nEditor pass:\n" + goal
+        architect = mode_label() == "architect"
+        if mode_label() == "agent":
+            passed = take_editor_pass(workspace_root)
+            if passed:
+                editor_model = passed.get("model") or ""
+                goal = (passed.get("text") or "")[:4000] + "\n\nEditor pass:\n" + goal
     except Exception:
         pass
     if not goal:
@@ -226,7 +235,9 @@ def run_swe_loop(
 
             if on_step:
                 on_step(0, "Localization was thin; running explore", "explore", "", None, False)
-            exp = run_explore(goal, ws, api_key, provider, run_id=run_id, max_steps=5)
+            exp = run_explore(
+                goal, ws, api_key, provider, run_id=run_id, max_steps=5, control_run_id=control_run_id
+            )
             extra = [p for p in (exp.get("files") or []) if p not in (loc.get("files") or [])]
             if extra:
                 loc["files"] = list(loc.get("files") or []) + extra
@@ -261,6 +272,11 @@ def run_swe_loop(
             ensure_ascii=False,
         )
     )
+    if architect:
+        system += (
+            "\n\nARCHITECT MODE: Read the code and describe the edit. "
+            "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
+        )
     if rules:
         system += "\n\n" + rules[:4000]
     try:
@@ -311,6 +327,7 @@ def run_swe_loop(
     stall = 0
     last_fp = ""
     lsp_blocked = False
+    critic_retries = 0
 
     for step in range(1, max(2, int(max_steps)) + 1):
         if control_run_id:
@@ -324,7 +341,19 @@ def run_swe_loop(
                 pass
         step_used = step
         try:
-            raw = _llm_json(api_key, provider, system, history, max_tokens=1800)
+            raw = _llm_json(api_key, provider, system, history, max_tokens=1800, model=editor_model)
+            if control_run_id:
+                from agents.run_control import add_tokens, estimate_tokens, stop_reason
+
+                prior = history[-1].get("content") if history else ""
+                add_tokens(
+                    control_run_id,
+                    estimate_tokens(str(prior)[:4000]),
+                    estimate_tokens(raw or ""),
+                )
+                halt = stop_reason(control_run_id)
+                if halt:
+                    return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
         except Exception as e:
             err = str(e)
             last_summary = f"Model error: {err}"
@@ -344,6 +373,11 @@ def run_swe_loop(
                     }
                 ]
                 system = route_system("swe", _SWE_SYSTEM) + "\n\n" + catalog_prompt()
+                if architect:
+                    system += (
+                        "\n\nARCHITECT MODE: Read the code and describe the edit. "
+                        "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
+                    )
                 continue
             break
         call = _parse_tool_call(raw)
@@ -364,7 +398,15 @@ def run_swe_loop(
                 "error": "LSP errors remain; use read_file, apply_patch, write_file, or run_tests until clean",
             }
         else:
-            result = dispatch(ws, tool, args, run_id=run_id, plan=plan, allow_writes=True)
+            result = dispatch(ws, tool, args, run_id=run_id, plan=plan, allow_writes=not architect)
+        if isinstance(result, dict) and result.get("ask"):
+            last_summary = str(result.get("error") or "Waiting for approval.")
+            if on_step:
+                on_step(step, raw[:400], tool, "paused for approval", _clip(result, 800), True)
+            return (
+                last_summary + "\n\nPaused. The next model step waits until this is approved.",
+                {"name": "swe", "input": goal[:500], "result": "paused", "ask": True, "tool": tool},
+            )
         if tool in ("apply_patch", "write_file") and result.get("ok"):
             writes += 1
             readonly_streak = 0
@@ -452,10 +494,10 @@ def run_swe_loop(
             if critic.get("passed") or critic.get("score", 0) >= 0.85:
                 finished = True
                 break
-            retries_left = _CRITIC_RETRIES - (step // 6)
-            if retries_left <= 0:
+            if critic_retries >= _CRITIC_RETRIES:
                 finished = True
                 break
+            critic_retries += 1
             history.append({"role": "assistant", "content": raw[:2500]})
             history.append(
                 {
@@ -472,10 +514,13 @@ def run_swe_loop(
         history.append({"role": "assistant", "content": raw[:2500]})
         follow = f"Tool result for {tool}:\n{_clip(result)}"
         if readonly_streak >= 3 and writes == 0:
-            follow += (
-                "\n\nYou have only inspected files. apply_patch the implementation now. "
-                "Do not finish until a patch is applied and run_tests has been called."
-            )
+            if architect:
+                follow += "\n\nArchitect mode: finish with the proposal. Do not edit files."
+            else:
+                follow += (
+                    "\n\nYou have only inspected files. apply_patch the implementation now. "
+                    "Do not finish until a patch is applied and run_tests has been called."
+                )
         if tool == "apply_patch" and not result.get("ok"):
             follow += "\nPatch failed. Re-read the file (no line-number prefixes in old) and try a smaller unique old string."
         if stall >= 2:
@@ -497,6 +542,11 @@ def run_swe_loop(
         )
 
     checkpoint_id = ""
+    if apply_writes and ws.changed_paths():
+        from agents.execution_policy import deny_if_blocked, force_hitl
+
+        if deny_if_blocked("workspace_write") or force_hitl("workspace_write"):
+            apply_writes = False
     if apply_writes and ws.changed_paths():
         try:
             from agents.run_control import current_run_id, record_checkpoint
@@ -525,16 +575,18 @@ def run_swe_loop(
         if critic.get("issues"):
             critic_line += " — " + "; ".join(str(x) for x in critic["issues"][:4])
 
+    architect_hold = False
     try:
-        from config import get_run_mode
+        from agents.execution_policy import mode_label
 
-        if get_run_mode() == "architect":
+        if mode_label() == "architect":
             dest = Path(ws.root) / ".prometheus"
             dest.mkdir(parents=True, exist_ok=True)
             (dest / "architect-proposal.md").write_text(
                 f"# Architect proposal\n\n{goal}\n\n{last_summary or ''}\n",
                 encoding="utf-8",
             )
+            architect_hold = True
     except Exception:
         pass
 
@@ -547,6 +599,11 @@ def run_swe_loop(
         + tests_line
         + critic_line
         + (f"\n\n{last_summary}" if last_summary else "")
+        + (
+            "\n\nThe architect proposal is saved. The editor model will not write until you run `/editor`."
+            if architect_hold
+            else ""
+        )
     )
     reply = intro
     if fences and not apply_writes:

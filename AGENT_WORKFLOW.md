@@ -15,7 +15,7 @@ Data root (`config.data_root()`): the git repo in a checkout, `%APPDATA%\Prometh
 
 The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`prometheus-config.yaml`; keys stay in `.env` / `auth/key_store.py`). A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
 
-**Run mode** is Agent, Plan, Architect, or Draft (`agents/execution_policy.py`, `frontend/src/ControlPlane.jsx`). Plan forces `run_agent` false and blocks shell, workspace writes, Google writes, and desktop input. Architect uses the same write gate and does **not** clear the plan; the SWE loop also writes `.prometheus/architect-proposal.md`. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop clicks also require Desktop GUI control = Armed. The config default is `plan`.
+**Run mode** in the composer menu is Ask, Agent, Plan, Architect, or Draft (`frontend/src/ControlPlane.jsx`). The menu loads `GET /settings/runtime` at startup, before the first send. Config default is `ask` (`_DEFAULTS["run_mode"]`, `get_run_mode`). Ask and Plan empty the specialist plan, including a `resume_task_id`, and do not mark that task active. They block shell, workspace writes, Google writes, and desktop input. Agent, Draft, and Architect replace the plan with the leftover task, then the custom-agent allow-list filters it. Architect uses the write gate and does **not** clear the plan; the SWE loop still writes `.prometheus/architect-proposal.md` and does not copy the overlay onto the project. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop GUI control must be Armed, and that is not enough to start a click: Ask, Plan, and Architect refuse first; Draft and gated autonomy wait for approval.
 
 Loopback routes expect the per-install token from `auth/local_token.py` (`<data>/.secrets/prometheus-api-token`). Vite and Tauri attach it. The token is not served over HTTP.
 
@@ -37,10 +37,10 @@ The frontend calls **`sendMessageStream`** → **POST `/chat/send-message/stream
 3. **Message present**  
    - **Supervisor** runs once in `main.py` (sync, in a thread), with the last eight turns and the thread summary.  
    - Returns `run_agent`, an **`agents`** list (`desktop` | `coding` | `shell` | `finance` | `google`), `goal`, `reasoning`, `next_steps`.  
-   - Plan mode clears that list. A custom agent drops specialists that are not in its tool list.
+   - `apply_supervisor_gates` runs here. Ask and Plan clear the list, including a leftover task. Agent, Draft, and Architect replace the list with that leftover task, then a custom agent drops specialists that are not in its tool list.
 
 4. **If `run_agent` is false or `agents` is empty**  
-   - Does **not** enter the graph. `_chat_history_and_system` compacts history, retrieves memory, runs chat tools, and calls `assemble_turn_context`. A linked-project snapshot also appends the `prometheus-file:` fence instruction.  
+   - Does **not** enter the graph, so `resume_task_id` is not passed into `graph.ainvoke` on this path. The gates above already ran in `main.py`. `_chat_history_and_system` compacts history, retrieves memory, runs chat tools, and calls `assemble_turn_context`. A linked-project snapshot also appends the `prometheus-file:` fence instruction.  
    - SSE `delta` chunks from `client.chat_stream`, then `{ done: true, reply }`.
 
 5. **If `run_agent` is true and the plan is non-empty**  
@@ -66,10 +66,10 @@ Complaints short-circuit the same way. Otherwise the graph runs the supervisor i
 **Graph** (`agents/router.py`):
 
 1. **Start** — attachments and no message → **chat**; otherwise → **supervisor**.
-2. **Supervisor node** — `compute_supervisor_decision(...)`. Writes `agents` (up to 5) and the first goal. Starts a run record when a plan will execute. Plan mode stores an empty plan. `agents/task_spec.py` builds the task spec.
+2. **Supervisor node** — `compute_supervisor_decision(...)`, then `apply_supervisor_gates`. Writes `agents` (up to 5) and the first goal. Starts a run record when a plan will execute. Ask and Plan store an empty plan and do not call `resume_run`. `agents/task_spec.py` builds the task spec.
 3. **After supervisor** — empty plan → **chat**; otherwise → **run_agent_plan**.
 4. **Chat node** — used by the non-streaming route and by any graph call that was not given a decision. Compact history, assemble context, run `tools/runner.py`, `client.chat(...)`. Sets **reply** and **route: "chat"**. Retrieval and tools run together. The streaming chat reply calls those same functions from `main.py` and does not enter this node.
-5. **run_agent_plan** — emit the supervisor step, then run each specialist in order. Later steps see truncated earlier replies (last three). Optional web-search augment on the **first** step only. Step numbers are offset by 80 per specialist so they do not collide. A `resume_task_id` on the state replaces the plan with the leftover durable task (`agents/tasks.py`) inside the supervisor node. After the plan, `agents/control_loop.py` classifies a miss. It does not launch a second plan.
+5. **run_agent_plan** — emit the supervisor step, then run each specialist in order. Later steps see truncated earlier replies (last three). Optional web-search augment on the **first** step only. Step numbers are offset by 80 per specialist so they do not collide. A `resume_task_id` replaces the plan with the leftover durable task only in Agent, Draft, and Architect, then the custom-agent allow-list filters that list (`agents/tasks.py`, `apply_supervisor_gates`). Ask and Plan keep the empty plan. After the plan, `agents/control_loop.py` classifies a miss. It does not launch a second plan.
 
 **Reply** is markdown sections (`### Desktop`, `### Coding`, `### Google`, …). **route** is `run_multi_agent` when more than one section ran, otherwise `run_desktop` / `run_coding` / `run_shell` / `run_finance` / `run_google`.
 
@@ -81,18 +81,18 @@ There is no embedded Playwright agent. On-screen work uses **desktop** (the real
 
 - **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("supervisor", …)`).
 - **Output:** `run_agent`, **`agents`**, plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 5`.
-- **Heuristics** can force a one-element plan (coding, shell, finance, desktop, google) before the model call. Per-step sanitization reroutes a sub-goal when its text clearly belongs to another specialist (desktop→coding/shell, finance→coding, calendar/mail→google).
+- **Heuristics** can force a one-element plan (coding, shell, finance, desktop, google) before the model call. Per-step sanitization reroutes a sub-goal when its text clearly belongs to another specialist (desktop→coding/shell, finance→coding). Calendar or mail text on desktop, coding, or any other non-google step is rewritten to **google** (`_google_reroute_for`).
 - The supervisor only **routes**. The reply comes from **chat** or from the specialists.
 
 ---
 
 ## 6. Desktop agent
 
-`agents/desktop_agent.py` calls `agents/computer_use/loop.py` after `agents/hitl.py` checks Armed.
+`agents/desktop_agent.py` calls `agents/computer_use/loop.py` only after `require_desktop_armed` and, when a write needs approval, after that approval runs inside `grant_desktop_input`. Ask, Plan, and Architect fail the armed check because the desktop write kind is blocked, so Armed does not start the loop. Draft and gated autonomy enqueue approval and return before the loop. `computer_use/actions.py` refuses a click, type, or other pointer action in Ask, Plan, and Architect. When a write needs approval, it also refuses that action unless `grant_desktop_input` is active.
 
 Loop: `agents/planning.py` plan → screenshot (`computer_use/perception.py`, mss, DPI map) → vision JSON (`computer_use/vision.py`) → pyautogui (`computer_use/actions.py`: click, double-click, right-click, scroll, type, press, hotkey) → `computer_use/verify.py` (pixel hash, no extra model call). `observability/guards.py` stops a repeated action. Step count scales with an implied duration (`computer_use/budget.py`). Working notes: `computer_use/memory.py`.
 
-A live-chess goal can take `chess_play.py` (board geometry, optional Stockfish in `engine.py`) instead of a free-form click. It does not run unless Desktop GUI control is Armed and Plan/Architect write gates are off. Unfinished desktop goals stay on this specialist (`memory/thread_context.py`).
+A live-chess goal can take `chess_play.py` (board geometry, optional Stockfish in `engine.py`) instead of a free-form click. It does not run unless the desktop loop itself was allowed to start. Unfinished desktop goals stay on this specialist (`memory/thread_context.py`).
 
 ---
 
@@ -108,7 +108,7 @@ Workspace Run of `.js` / `.mjs` / `.cjs` / `.ts` uses the same Node flags with t
 
 On Windows the child is placed in a Job Object with `KILL_ON_JOB_CLOSE`. That reaps the process tree when the job handle closes. It is not Seatbelt, Landlock, bubblewrap, AppContainer, or WSL2. If the job cannot be assigned, the child is a plain subprocess.
 
-**SWE loop** (`agents/swe_loop.py`) — a linked folder plus an edit/fix/implement goal. Work happens on an **overlay copy** (`tools/overlay_workspace.py`), not the user’s tree, until apply. Cap 18 steps. Critic retries: 2.
+**SWE loop** (`agents/swe_loop.py`) — a linked folder plus an edit/fix/implement goal. Work happens on an **overlay copy** (`tools/overlay_workspace.py`), not the user’s tree, until apply. Cap 18 steps. A rejected finish is continued at most twice (`_CRITIC_RETRIES = 2`); the next rejection ends the loop. The old `2 - (step // 6)` cutoff is gone.
 
 1. Localize (`tools/localize.py`, then `list_dir`, `grep`, `read_file`, `goto_definition`, `git_history`).
 2. `update_plan`, then surgical `apply_patch` (prefer this over `write_file`).
@@ -116,15 +116,15 @@ On Windows the child is placed in a Job Object with `KILL_ON_JOB_CLOSE`. That re
 4. A separate **critic** (`critic_evaluate`; explore/evaluate also in `agents/subagents.py`) can send the loop back.
 5. `finish` only when tests pass, diagnostics are clean, or there is a hard blocker.
 
-Other SWE tools: `run_python` (optional `language`, default `python`; `javascript` uses the same runner), `run_script` (harness `scripts/*.py` only), `write_note`, `record_decision` (append-only `DECISIONS.md`), `set_status`, `mcp_call` (only after `POST /mcp/approve`). `tools/product_asks.py` `consult_hook` can rewrite args or refuse a tool. `apply_writes` is what lands the overlay on the linked project; the workbench still reviews before apply. Do not edit `backend/benchmarks/fixtures/*/tests`.
+Other SWE tools: `run_python` (optional `language`, default `python`; `javascript` uses the same runner), `run_script` (harness `scripts/*.py` only), `write_note`, `record_decision` (append-only `DECISIONS.md`), `edit_notebook`, `fan_worktrees`, `set_status`, `mcp_call` (only after `POST /mcp/approve`). `tools/product_asks.py` `consult_hook` can rewrite args or refuse a tool. `edit_notebook`, `record_decision`, and `fan_worktrees` go through `_real_workspace_write`: Ask, Plan, and Architect are blocked; Draft, or autonomy that requires a write, waits for approval and does not touch the tree until then. `apply_writes=True` does not copy the overlay in Ask, Plan, Architect, or Draft — those modes turn the flag off, with no approval step on the copy. Agent mode still copies when the flag stays true. The workbench still reviews before apply. Do not edit `backend/benchmarks/fixtures/*/tests`.
 
-Architect mode writes `.prometheus/architect-proposal.md` from this loop. `tools/project_rules.py` will load that file on a later turn.
+Architect mode still writes `.prometheus/architect-proposal.md` from this loop, including when the overlay copy was blocked. `tools/project_rules.py` will load that file on a later turn.
 
 ---
 
 ## 6c. Shell agent
 
-`agents/shell_agent.py` + `tools/shell_runner.py`. On in a dev checkout. Off when packaged unless `PROMETHEUS_ENABLE_SHELL=1`. Also off when `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1`. Multi-turn JSON `{"done", "command", "thought"}` under `PROMETHEUS_SHELL_WORKDIR` (default `<repo>/prometheus-shell-work`). Windows uses Git Bash when `bash` is on PATH, else PowerShell (`PROMETHEUS_SHELL=bash|powershell|sh`). This is not a security boundary. Plan and Architect block it; Draft asks first. `agents/hitl.py` `classify_shell_command` escalates write-like commands.
+`agents/shell_agent.py` + `tools/shell_runner.py`. On in a dev checkout. Off when packaged unless `PROMETHEUS_ENABLE_SHELL=1`. Also off when `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1`. Multi-turn JSON `{"done", "command", "thought"}` under `PROMETHEUS_SHELL_WORKDIR` (default `<repo>/prometheus-shell-work`). Windows uses Git Bash when `bash` is on PATH, else PowerShell (`PROMETHEUS_SHELL=bash|powershell|sh`). This is not a security boundary. Ask, Plan, and Architect block it; Draft asks first. `agents/hitl.py` `classify_shell_command` escalates write-like commands.
 
 ---
 
@@ -147,9 +147,10 @@ Calendar and Gmail through the user’s OAuth session (`agents/google_workspace_
 - **Spend** — token cap checked before each specialist and inside the desktop loop (`/effort low|medium|high|max` → 20k / 80k / 200k / 400k, or Settings).
 - **Cancel** — `/agent/runs/{id}/stop` ends the plan with “Stopped by user.”
 - **Steer** — `/agent/runs/{id}/steer` is prepended to the next specialist goal.
-- **Checkpoints** — `/undo` restores the latest one (`/agent/checkpoints/restore`). Durable tasks live in `memory/tasks.json` and can resume a leftover plan (`POST` body `resume_task_id`).
+- **Checkpoints** — `/undo` restores the latest one (`/agent/checkpoints/restore`). Durable tasks live in `memory/tasks.json`. A `resume_task_id` replaces the plan only in Agent, Draft, and Architect. Ask and Plan leave the task inactive.
+- **On screen** — the same strip is above the composer and again on Activity and Settings. Each live run has Stop and Steer (child specialist panes do not). Resume appears when the task is resumable and paused, blocked, waiting for approval, or in error. Cancel is on every open task. That list scrolls. Pending approvals are Confirm and Deny on the same strip.
 
-Pending approvals are in `memory/pending_approvals.json`. The model cannot skip `assert_allowed` / `force_hitl`. Autonomy levels: `recommend`, `draft`, `low_risk_auto`, `gated` (default: confirm writes), `limited_auto`.
+Pending approvals are in `memory/pending_approvals.json`. The model cannot skip `assert_allowed` / `force_hitl`. Autonomy levels: `recommend`, `draft`, `low_risk_auto`, `gated` (default: confirm writes), `limited_auto`. `classify_specialist_outcome` stores an approval pause as `blocked` before it looks at `ok: false`, so resume still sees that step (`remaining_plan` keeps `blocked`). It is not stored as `error`.
 
 `agents/control_loop.py` checks success criteria after the plan and may append a stalled note. It does not re-enter the graph.
 
@@ -169,7 +170,7 @@ Budgets (overridable from config; defaults in `prompt_assembly._budgets`): syste
 
 `compact_history` (`memory/compaction.py`) is extractive: older turns become a bounded summary, the recent tail stays verbatim, and prior summaries are dropped so they are not treated as policy. A header checkpoint covers turns that are no longer in the prompt tail. No extra model call.
 
-Retrieved blocks are labeled untrusted. They are evidence, not instructions. `inject_memory_into_user_message` leaves the user turn unchanged.
+The episodic block is whatever `memory/retrieval.py` returned. After hybrid rank, a `YYYY-MM-DD` in the query prefers that local day, and `yesterday` does so only on a recall question. Undated hits stay. If that preference matches nothing, the unfiltered hits are packed instead. Retrieved blocks are labeled untrusted. They are evidence, not instructions. `inject_memory_into_user_message` leaves the user turn unchanged.
 
 ---
 
@@ -179,24 +180,24 @@ Stores under the data directory. The index object is `memory.store.MemoryStore` 
 
 | Store | File / module | What it keeps |
 | --- | --- | --- |
-| Chat log | chats directory, `*.json` (`memory/chat_log.py`) | Header line + one JSON object per message. Legacy single-object files still load. `PROMETHEUS_ENCRYPT_CHATS=1` seals the file and disables line append. |
-| Memory index | `memory/items.jsonl` + `memory/strength.json` | Episodic windows, semantic facts, and summaries. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance. Strength (S, last_used, uses) is a side file. Legacy `vector_store.jsonl` and `facts.json` migrate on first load and stay on disk. Neighbor ids support one associative hop. |
-| Facts API | `memory/facts.py` | Same index. Revisions: `<data>/memory-revisions.jsonl`. |
+| Chat log | chats directory, `*.json` (`memory/chat_log.py`) | Header line + one JSON object per message. Legacy single-object files still load. Saves `fsync` on rewrite and on append. `PROMETHEUS_ENCRYPT_CHATS=1` seals the file and disables line append. `create_new_chat` titles the file `New chat`; the first user line replaces that placeholder. |
+| Memory index | `memory/items.jsonl` + `memory/strength.json` | One index for episodic windows, semantic facts, and summaries. Persist `fsync`s `items.jsonl`. Strength (S, last_used, uses) is overlaid on load. Rank: 0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance (fixed prior by source type). Up to three insert-time neighbor ids; retrieval adds at most two. No graph database. Legacy `vector_store.jsonl` and `facts.json` migrate once when `items.jsonl` is missing and stay on disk. |
+| Facts API | `memory/facts.py` | Same index. A non-empty key replaces the previous fact with that key. Revisions: `<data>/memory-revisions.jsonl`. |
 | Profile | `memory/user_profile.json` | Long-lived identity fields. A copy beside the package is only a legacy seed. |
 | Identity | `identity/SOUL.md`, `USER.md`, `MEMORY.md` | Always-loaded prompt files (`memory/identity.py`). |
 | Reactions | `prometheus-observability/reactions.jsonl` | Thumbs. A short block enters the stable prefix. |
 | Bookmarks | `memory/bookmarks.json` | Pinned replies. |
 | Tasks | `memory/tasks.json` | Durable plan status (`agents/tasks.py`). |
-| Map | `GET /memory/map` | PCA coordinates (`memory/projection.py`), drawn by `frontend/src/MemoryMap.jsx`. |
+| Map | `GET /memory/map` | PCA of stored embeddings (`store.embedding_map` → `memory/projection.py`). `MemoryMap.jsx` plots those points. Rows with no embedding are not drawn. |
 | Working thread | `chats/agent-state/<id>.json` | Current goal, route, unfinished desktop work. |
 
 **Per turn**
 
 1. Load recent chat turns and the thread summary for the supervisor (`read_chat_log` last 8, `memory/thread_context.py`).
-2. On the chat path: embed the query (`memory/embeddings.py` — needs an embeddings key), hybrid-search (`memory/retrieval.py`), clip to the memory budget. Specialist plans do not run that retrieval step. Rows with no embedding still match lexically.
-3. After the reply, **write-back** (no extra model call): a first-person / “remember” line becomes a fact in the same index; chat ingest is debounced (~25s per chat) and incremental (`memory/ingest.py`). A summary checkpoint may advance on the chat header when 16 more dialogue turns have accumulated. Raw turns are not deleted.
+2. On the chat path: embed the query (`memory/embeddings.py` — needs an embeddings key), hybrid-search (`memory/retrieval.py`), then the date preference above, then clip to the memory budget. Specialist plans do not run that retrieval step. Rows with no embedding still match lexically. Ranking does not call a chat model.
+3. After the reply, **write-back** (no chat-model call): a first-person / “remember” line becomes a fact. `my name`, `timezone`, `editor`, `stack`, `goal`, or `project` is the fact key and replaces that slot. Other preferences stay separate rows. Chat ingest is debounced (~25s per chat). Windows are four messages, stride two, id `{chat_id}:{start}` (`memory/ingest.py`); a growing tail updates that row instead of indexing a new partial copy. A summary checkpoint may advance on the chat header when 16 more dialogue turns have accumulated. Raw turns are not deleted.
 
-**Chat file shape.** Line 1 is the header (`id`, `title`, branch fields, optional `summary_checkpoint`, `goal_condition`) without `messages`. Each following line is one message. `append_chat_log` appends a line when the title is already set and the file is JSONL. A title change, a legacy file, or encrypted chats rewrite the whole file. `list_chats` reads headers in parallel (`parallel_work.py`). Search: `memory/chat_search.py` (`GET /chat/search`). Fork, merge, rewind, recap, and handoff are on the chat routes.
+**Chat file shape.** Line 1 is the header (`id`, `title`, branch fields, optional `summary_checkpoint`, `goal_condition`) without `messages`. Each following line is one message. `append_chat_log` appends a line when the title is already a real title and the file is JSONL. The first user line on a `New chat` placeholder rewrites the header with a title taken from that line. A later title change, a legacy file, or encrypted chats rewrite the whole file. Both paths `fsync`. `list_chats` reads headers in parallel (`parallel_work.py`). Search: `memory/chat_search.py` (`GET /chat/search`). Fork, merge, rewind, recap, and handoff are on the chat routes.
 
 **Caches.** `chats_dir()` remembers the pointer file for about a second and must be invalidated with `invalidate_chats_dir_cache()` when Settings changes the folder. Facts and the user profile cache on mtime. The chat list cache is keyed by the chats root plus file stamps.
 
@@ -210,7 +211,7 @@ Linked-project snapshots (`tools/project_repository.py`) and workspace listings 
 
 ## 12. Custom agents
 
-Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). `send` and `delete` are approval flags, not router specialists. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence; quiet hours hold those runs. Explicit “remember” lines append a profile note (`custom_agents/runtime.py`).
+Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines append a profile note (`custom_agents/runtime.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync`.
 
 ---
 
@@ -230,7 +231,7 @@ The client (`frontend/src/App.jsx`) handles these itself and does not call `slas
 | `/improve` | Harness promotion (see §15). |
 | `/undo` | Restore the latest run checkpoint. |
 | `/rewind` | Drop messages from the end of this chat. |
-| `/loop` | Stores a chat-only check-in in `memory/session_loops.json` (`tools/session_loops.py`). `/loop stop` deletes it. `run_due_loops_sync` is the firer (quiet hours skip; parked prompts drain there too). No lifespan task calls it. |
+| `/loop` | Stores a chat-only check-in in `memory/session_loops.json` (`tools/session_loops.py`). `/loop stop` deletes it. The lifespan scheduler calls `run_due_loops_sync`, which fires due loops and drains parked prompts. Quiet hours skip a loop tick. |
 | `/goal` | Condition stored on the chat; the critic checks it after a turn. |
 | `/effort` | Set the per-run token cap. |
 | `/model` | `openai`, `xai`, or `local`. |
@@ -273,11 +274,11 @@ These are in the process. They are not extra router specialists.
 | Hunks / profiles / handoff | `tools/remaining.py` | `POST /workspace/hunks`, `/profiles`, `/handoff/apply`. |
 | Notebooks / reviews | `tools/product_wave2.py` | Cell text, `# AI:` comments, review-host post, batch submit. |
 | Automation | `main.py` + `tools/product_asks.py` | `POST /automation/webhooks`, `/automation/queue` (issue queue). `park_prompt` writes a delayed prompt. |
-| Remote / A2A | `main.py` | `GET /remote` is a tiny HTML form. `POST /remote/send` and `POST /a2a/tasks` call `park_prompt` (1s delay). The custom-agent scheduler does not drain that queue. |
+| Remote / A2A | `main.py` | `GET /remote` is a tiny HTML form. `POST /remote/send` and `POST /a2a/tasks` call `park_prompt` (1s delay). `scheduler.tick` drains due parked prompts through `run_due_loops_sync`. |
 | Rate limit | `observability/rate_limit.py` | Token bucket on expensive localhost routes. |
 | Sidecar | `prometheus_sidecar.py`, `src-tauri/src/lib.rs` | Packaged app starts the API, waits on `/health`, passes `pick_workspace_folder` and `api_token`. |
 | Benchmarks | `benchmarks/runner.py`, `benchmarks/catalog.py` | Suites: `gold` (copy fixture gold, no model), `swe`, `general` (sandbox), `humaneval`, `gsm8k`, `all`. Downloads: `benchmarks/download.py`. |
-| Frontend panels | `frontend/src/App.jsx` | `chats` (composer, coding layout, custom-agent picker), `activity`, `settings` (keys, autonomy, spend, quiet hours, desktop arm, local model, memory map, identity). |
+| Frontend panels | `frontend/src/App.jsx` | Pages: Chats, Activity, Settings. Agents is a dropdown picker, not a selected page. Coding chats: explorer, workbench, chat rail; the rail composer wraps so Send stays in the rail. The custom-agent editor overlays that body. Settings edits SOUL, USER, and MEMORY, plus keys, autonomy, spend, quiet hours, desktop arm, local model, and the memory map. A Google return to `/settings`, or `google_connected` / `google_auth_error`, opens Settings. |
 
 ---
 
@@ -293,7 +294,7 @@ No text? → attachments / web query / coding snapshot, or { error: "empty messa
         ↓
 supervisor in main.py (recent turns + thread)
         ↓
-Plan mode or empty agents? → compact + retrieval + chat tools → chat_stream → done
+Ask, Plan, or empty agents? → compact + retrieval + chat tools → chat_stream → done
         ↓
 graph.ainvoke with that decision
         spend / cancel / steer between steps
@@ -315,7 +316,7 @@ Traces → optional eval cases → judged runs (evidence only)
 **Memory, per turn**
 
 ```
-Load chat + thread → retrieve (hybrid, token budget) on the chat path
+Load chat + thread → retrieve (hybrid rank, then YYYY-MM-DD / recall-yesterday) on the chat path
         → assemble prompt → chat or specialists
-        → compact next time → write back durable facts
+        → compact next time → write back facts (keyed slots replace; windows upsert {chat_id}:{start})
 ```

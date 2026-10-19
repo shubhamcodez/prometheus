@@ -24,6 +24,7 @@ def run_explore(
     *,
     run_id: str,
     max_steps: int = 8,
+    control_run_id: str | None = None,
 ) -> dict[str, Any]:
     from harness.store import route_system
 
@@ -45,6 +46,17 @@ def run_explore(
     files: list[str] = []
     for _ in range(max_steps):
         raw = _llm_json(api_key, provider, system, history, max_tokens=900)
+        if control_run_id:
+            from agents.run_control import add_tokens, estimate_tokens, stop_reason
+
+            prior = history[-1].get("content") if history else ""
+            add_tokens(
+                control_run_id,
+                estimate_tokens(str(prior)[:4000]),
+                estimate_tokens(raw or ""),
+            )
+            if stop_reason(control_run_id):
+                break
         from agents.swe_loop import _parse_tool_call, _clip
 
         call = _parse_tool_call(raw)

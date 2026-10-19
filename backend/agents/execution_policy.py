@@ -8,7 +8,9 @@ from config import get_run_mode
 WRITE_KINDS = frozenset({"shell", "workspace_write", "google_write", "desktop"})
 
 _BLOCK_MSG = {
+    "ask": "Ask mode is on — Prometheus will not {kind}. Switch to Agent to make changes.",
     "plan": "Plan mode is on — Prometheus will not {kind}. Switch to Draft or Agent to execute.",
+    "architect": "Architect mode is on — Prometheus will not {kind}. Switch to Draft or Agent to execute.",
     "draft": "Draft mode is on — {kind} needs your confirmation first.",
 }
 
@@ -21,8 +23,8 @@ def assert_allowed(kind: str) -> Optional[str]:
     """Return an error string if this action is blocked, else None."""
     mode = mode_label()
     k = (kind or "").strip().lower()
-    if mode in ("plan", "architect") and k in WRITE_KINDS:
-        return _BLOCK_MSG["plan"].format(kind=k.replace("_", " "))
+    if mode in ("ask", "plan", "architect") and k in WRITE_KINDS:
+        return _BLOCK_MSG[mode].format(kind=k.replace("_", " "))
     return None
 
 
@@ -47,10 +49,21 @@ def force_hitl(kind: str = "write") -> bool:
 
 def plan_mode_system_note() -> str:
     mode = mode_label()
+    if mode == "ask":
+        return (
+            "RUN MODE: ASK. Answer the question. Do not edit files, run shell, send email, or use the desktop. "
+            "New chats open in Ask."
+        )
     if mode == "plan":
         return (
             "RUN MODE: PLAN ONLY. Describe the plan, files, and commands you would use. "
             "Do not claim you executed anything. Shell, desktop, email send, and file writes are blocked."
+        )
+    if mode == "architect":
+        return (
+            "RUN MODE: ARCHITECT. Describe the change and save the proposal. "
+            "Do not edit project files, run shell, send email, or use the desktop. "
+            "The editor writes only after /editor."
         )
     if mode == "draft":
         return (
@@ -73,10 +86,26 @@ def gui_policy_for_prompt() -> str:
     """Chat/supervisor must follow Settings → Desktop GUI control, not a blanket claim."""
     armed = gui_is_armed()
     mode = mode_label()
+    if mode == "ask":
+        return (
+            "GUI POLICY: Ask mode is on, so mouse and keyboard will not run. "
+            "Do not claim you clicked."
+        )
     if mode == "plan":
         return (
             "GUI POLICY: Plan mode is on, so mouse and keyboard will not run. "
             "Do not claim you clicked. Settings → Desktop GUI control must also be Armed to use the desktop agent."
+        )
+    if mode == "architect":
+        return (
+            "GUI POLICY: Architect mode is on, so mouse and keyboard will not run. "
+            "Do not claim you clicked."
+        )
+    if mode == "draft":
+        return (
+            "GUI POLICY: Draft mode asks before mouse and keyboard run. "
+            "Do not claim you clicked until the user confirms. "
+            "Settings → Desktop GUI control must also be Armed."
         )
     if not armed:
         return (
@@ -86,9 +115,18 @@ def gui_policy_for_prompt() -> str:
             "Desktop GUI control to Armed in Settings, then retry. "
             "Do not invent clicks, moves, or pretend you are driving the desktop."
         )
+    confirm = ""
+    try:
+        from agents.hitl import needs_approval
+
+        if needs_approval("write"):
+            confirm = " The first desktop action waits for confirmation."
+    except Exception:
+        confirm = ""
     return (
         "GUI POLICY: Settings → Desktop GUI control is Armed. "
         "The desktop specialist can screenshot and click/type. "
         "Do not say you cannot see or interact with the screen. "
         "Unfinished desktop goals resume with that specialist, not a chat refusal."
+        + confirm
     )

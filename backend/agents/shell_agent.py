@@ -122,6 +122,21 @@ def run_shell_agent(
             except Exception:
                 pass
         raw = call_llm()
+        if run_id:
+            try:
+                from agents.run_control import add_tokens, estimate_tokens, stop_reason
+
+                prior = messages[-1].get("content") if messages else goal
+                add_tokens(run_id, estimate_tokens(str(prior)[:4000]), estimate_tokens(raw or ""))
+                halt = stop_reason(run_id)
+                if halt:
+                    transcript.append(halt)
+                    return (
+                        f"**Shell task** (goal: {goal})\n\n{halt}",
+                        {"name": "shell", "input": goal[:2000], "result": halt},
+                    )
+            except Exception:
+                pass
         data = _parse_shell_json(raw) or {}
         thought = str(data.get("thought") or "").strip()
         done = bool(data.get("done"))

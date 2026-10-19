@@ -150,11 +150,13 @@ def _sanitize_plan_entry(agent: Optional[str], goal: str, signal_text: str) -> O
     if not g:
         return None
     low = (signal_text or "").lower()
-    if a == "desktop" and _coding_override_for(low):
+    if a != "google" and _google_reroute_for(low):
+        a = "google"
+    elif a == "desktop" and _coding_override_for(low):
         a = "coding"
-    if a == "desktop" and is_shell_enabled() and _shell_reroute_for(low):
+    elif a == "desktop" and is_shell_enabled() and _shell_reroute_for(low):
         a = "shell"
-    if a == "finance" and _finance_quant_coding_signals(low):
+    elif a == "finance" and _finance_quant_coding_signals(low):
         a = "coding"
     if a == "shell" and not is_shell_enabled():
         return None
@@ -531,42 +533,49 @@ def _heuristic_desktop_task(
     return None
 
 
+_GOOGLE_HINTS = (
+    "google calendar",
+    "my calendar",
+    "gcal",
+    "calendar event",
+    "add event to calendar",
+    "create event ",
+    "schedule a meeting",
+    "schedule meeting",
+    "delete event ",
+    "cancel event ",
+    "reschedule ",
+    "what's on my calendar",
+    "whats on my calendar",
+    "upcoming events",
+    "gmail",
+    "my gmail",
+    "my inbox",
+    "unread email",
+    "unread mail",
+    "send an email",
+    "send email to",
+    "email to ",
+    "compose email",
+    "draft an email",
+    "mark as read",
+    "trash email",
+    "archive email",
+    "label in gmail",
+)
+
+
+def _google_reroute_for(low: str) -> bool:
+    """Calendar and mail sub-goals belong on the Google specialist."""
+    return any(h in (low or "") for h in _GOOGLE_HINTS)
+
+
 def _heuristic_google_task(message: str) -> Optional[dict]:
     m = (message or "").strip()
     if not m:
         return None
     low = m.lower()
-    hints = [
-        "google calendar",
-        "my calendar",
-        "gcal",
-        "calendar event",
-        "add event to calendar",
-        "create event ",
-        "schedule a meeting",
-        "schedule meeting",
-        "delete event ",
-        "cancel event ",
-        "reschedule ",
-        "what's on my calendar",
-        "whats on my calendar",
-        "upcoming events",
-        "gmail",
-        "my gmail",
-        "my inbox",
-        "unread email",
-        "unread mail",
-        "send an email",
-        "send email to",
-        "email to ",
-        "compose email",
-        "draft an email",
-        "mark as read",
-        "trash email",
-        "archive email",
-        "label in gmail",
-    ]
-    if any(h in low for h in hints):
+    if _google_reroute_for(low):
         return _decision_with_agents(
             [{"agent": "google", "goal": m}],
             "Heuristic: Google Calendar or Gmail (API via user sign-in).",

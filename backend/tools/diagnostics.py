@@ -53,9 +53,109 @@ def lsp_check_python(workspace: OverlayWorkspace, rel_paths: Optional[list[str]]
         from tools.lsp_detect import install_missing
 
         result["servers"] = install_missing(workspace.root)
+        result["diagnostics"] = list(result.get("diagnostics") or []) + _missing_server_notes(
+            workspace,
+            rel_paths,
+        )
+        extra = _installed_language_diagnostics(workspace, rel_paths)
+        result["diagnostics"] = list(result.get("diagnostics") or []) + extra
+        if any(row.get("severity") == "error" for row in extra):
+            result["ok"] = False
     except Exception:
         result["servers"] = []
     return result
+
+
+def _missing_server_notes(workspace: OverlayWorkspace, rel_paths: Optional[list[str]]) -> list[dict[str, Any]]:
+    """Name the server a non-Python file needs when that server is not installed."""
+    from tools.lsp_detect import language_for_path, server_for_path
+
+    paths = list(rel_paths or [])
+    if not paths:
+        paths = [p for p in workspace.changed_paths() if language_for_path(p) not in ("", "python")]
+    notes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for rel in paths:
+        language = language_for_path(rel)
+        if not language or language == "python" or language in seen:
+            continue
+        row = server_for_path(workspace.root, rel)
+        if not row or row.get("installed"):
+            continue
+        seen.add(language)
+        install = " ".join(str(part) for part in (row.get("install") or []))
+        message = f"{row.get('binary')} is not installed for {language}."
+        if install:
+            message += f" Install with: {install}"
+        notes.append(
+            {
+                "path": rel.replace("\\", "/"),
+                "line": 1,
+                "col": 1,
+                "severity": "warning",
+                "message": message,
+                "source": "lsp-detect",
+            }
+        )
+    return notes
+
+
+def _installed_language_diagnostics(workspace: OverlayWorkspace, rel_paths: Optional[list[str]]) -> list[dict[str, Any]]:
+    """Ask an installed non-Python language server for diagnostics on these files."""
+    from tools.lsp_client import LspClient, uri_to_path
+    from tools.lsp_detect import language_for_path, server_for_path
+
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for rel in list(rel_paths or []):
+        language = language_for_path(rel)
+        if not language or language == "python":
+            continue
+        row = server_for_path(workspace.root, rel)
+        if not row or not row.get("installed"):
+            continue
+        groups.setdefault(str(row.get("binary") or ""), []).append((rel, language))
+    found: list[dict[str, Any]] = []
+    for binary, files in groups.items():
+        if not binary:
+            continue
+        client = LspClient([binary], workspace.root, timeout_sec=2.0)
+        try:
+            client.initialize()
+            opened = 0
+            for rel, language in files[:8]:
+                try:
+                    text = workspace.raw_text(rel)
+                except (OSError, FileNotFoundError, ValueError):
+                    continue
+                client.did_open(rel, text, language)
+                opened += 1
+            if opened and hasattr(client, "wait_diagnostics"):
+                client.wait_diagnostics(expected=opened, timeout=1.5)
+            for uri, items in (getattr(client, "diagnostics", None) or {}).items():
+                try:
+                    rel_s = str(Path(uri_to_path(uri)).resolve().relative_to(workspace.root.resolve())).replace("\\", "/")
+                except Exception:
+                    rel_s = Path(uri_to_path(uri)).name
+                for item in list(items or [])[:20]:
+                    start = ((item.get("range") or {}).get("start") or {})
+                    found.append(
+                        {
+                            "path": rel_s,
+                            "line": int(start.get("line") or 0) + 1,
+                            "col": int(start.get("character") or 0) + 1,
+                            "severity": "error" if int(item.get("severity") or 1) <= 1 else "warning",
+                            "message": str(item.get("message") or "")[:240],
+                            "source": binary,
+                        }
+                    )
+        except Exception:
+            continue
+        finally:
+            try:
+                client.close()
+            except Exception:
+                pass
+    return found
 
 
 def discover_test_target(root: Path) -> Optional[str]:

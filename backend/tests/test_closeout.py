@@ -39,7 +39,11 @@ class CloseoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "app.py").write_text("print(1)\n", encoding="utf-8")
-            packed = export_handoff(root, ["app.py"])
+            (root / ".env").write_text("KEY=secret\n", encoding="utf-8")
+            packed = export_handoff(root, ["app.py", ".env"])
+            self.assertNotIn(".env", packed["files"])
+            self.assertIn(".env", packed["skipped"])
+            (root / ".env").unlink()
             packed["files"]["app.py"] = "print(2)\n"
             packed["files"][".env"] = "KEY=secret\n"
             result = apply_handoff(root, packed["files"])
@@ -63,9 +67,13 @@ class CloseoutTests(unittest.TestCase):
             subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
             work.mkdir()
             (work / "app.py").write_text("print(1)\n", encoding="utf-8")
+            (work / ".env").write_text("KEY=secret\n", encoding="utf-8")
             pushed = push_handoff_branch(work, str(bare), "prometheus/handoff")
             self.assertTrue(pushed["ok"], pushed)
+            self.assertIn(".env", pushed.get("skipped") or [])
             subprocess.run(["git", "clone", str(bare), str(agent)], check=True, capture_output=True)
+            self.assertFalse((agent / ".env").exists())
+            self.assertEqual((agent / "app.py").read_text(encoding="utf-8"), "print(1)\n")
             (agent / "app.py").write_text("print(2)\n", encoding="utf-8")
             env = dict(**os.environ)
             env.update(
@@ -100,6 +108,40 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(len(fresh), 1)
         self.assertEqual(fresh[0]["kind"], "ask")
         self.assertTrue(any("second" in item.get("prompt", "") for item in due))
+        self.assertEqual(due[0]["reason"], "ai")
+
+    def test_ai_comment_is_handled_as_the_comment(self):
+        from tools.session_loops import _fire
+
+        seen: dict = {}
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                seen["prompt"] = prompt
+                seen["system"] = _args[-1]
+                return "renamed it"
+
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.start_run", return_value={"run_id": "r1"}),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.finish_run"),
+            patch("memory.chat_log.append_chat_log") as logged,
+        ):
+            _fire(
+                {
+                    "prompt": "ask app.py:3 why is this named x",
+                    "chat_id": "chat",
+                    "reason": "ai",
+                    "interval_sec": 0,
+                }
+            )
+        self.assertIn("why is this named x", seen["prompt"])
+        self.assertIn("AI?", seen["system"])
+        self.assertNotIn("/loop", logged.call_args_list[0].args[1])
 
     def test_review_posts_when_a_token_is_set(self):
         from tools.product_wave2 import post_review
@@ -111,6 +153,38 @@ class CloseoutTests(unittest.TestCase):
             result = post_review("gitlab", "group/repo", "7", "looks good", poster=lambda *a, **k: Response())
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], 201)
+
+    def test_azure_review_targets_the_pull_request_thread(self):
+        from tools.product_wave2 import post_review, review_api
+
+        spec = review_api("azure", "org/proj/repo", "12", "looks good")
+        self.assertIn("/org/proj/_apis/git/repositories/repo/pullRequests/12/threads", spec["url"])
+        self.assertIn("api-version=7.1", spec["url"])
+
+        class Response:
+            status_code = 200
+
+        sent = {}
+
+        def poster(url, headers=None, json=None, timeout=None):
+            sent["url"] = url
+            sent["json"] = json
+            return Response()
+
+        with patch.dict(os.environ, {"AZURE_DEVOPS_TOKEN": "token"}, clear=False):
+            result = post_review("azuredevops", "org/proj/repo", "12", "looks good", poster=poster)
+        self.assertTrue(result["ok"])
+        self.assertEqual(sent["json"]["comments"][0]["content"], "looks good")
+        self.assertEqual(sent["json"]["comments"][0]["parentCommentId"], 0)
+        self.assertIn("pullRequests/12/threads", sent["url"])
+
+    def test_chat_prompt_offers_choice_buttons(self):
+        from memory.prompt_assembly import assemble_turn_context
+
+        pack = assemble_turn_context(user_message="which color?")
+        self.assertIn("```choices", pack.system)
+        self.assertIn("next message", pack.system)
+        self.assertIn("permission prompt", pack.system)
 
     def test_batch_posts_when_the_key_is_set(self):
         from tools.product_wave2 import submit_batch
@@ -127,6 +201,96 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(result["routed"], "anthropic")
         self.assertTrue(result["ok"])
 
+    def test_finished_batch_is_written_back_to_the_chat(self):
+        from tools.product_wave2 import collect_ready_batches, submit_batch
+
+        class Response:
+            status_code = 200
+
+            def json(self):
+                return {"id": "msgbatch_1", "processing_status": "in_progress"}
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "key"}, clear=False),
+                patch("config.data_root", return_value=Path(td)),
+                patch("memory.chat_log.append_chat_log") as logged,
+            ):
+                submitted = submit_batch("summarize the night", poster=lambda *a, **k: Response(), chat_id="night")
+                waiting = collect_ready_batches(getter=lambda batch_id: {"processing_status": "in_progress"})
+                done = collect_ready_batches(
+                    getter=lambda batch_id: {"processing_status": "ended", "text": "the night was quiet"}
+                )
+        self.assertEqual(submitted.get("id"), "msgbatch_1")
+        self.assertEqual(waiting, [])
+        self.assertEqual(done[0]["text"], "the night was quiet")
+        self.assertIn("the night was quiet", logged.call_args.args[1])
+        self.assertEqual(logged.call_args.args[2], "night")
+
+    def test_finished_batch_reads_the_results_url(self):
+        from tools.product_wave2 import collect_ready_batches, submit_batch
+
+        class Response:
+            status_code = 200
+
+            def json(self):
+                return {"id": "msgbatch_1"}
+
+        jsonl = (
+            '{"custom_id":"prometheus-overnight","result":{"type":"succeeded","message":'
+            '{"content":[{"type":"text","text":"shipped the notes"}]}}}\n'
+        )
+        seen: list[str] = []
+
+        def results(url: str) -> str:
+            seen.append(url)
+            return jsonl
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "key"}, clear=False),
+                patch("config.data_root", return_value=Path(td)),
+                patch("memory.chat_log.append_chat_log") as logged,
+            ):
+                submit_batch("summarize the night", poster=lambda *a, **k: Response(), chat_id="night")
+                done = collect_ready_batches(
+                    getter=lambda batch_id: {
+                        "processing_status": "ended",
+                        "results_url": "https://api.anthropic.com/v1/messages/batches/msgbatch_1/results",
+                    },
+                    results_getter=results,
+                )
+        self.assertEqual(seen, ["https://api.anthropic.com/v1/messages/batches/msgbatch_1/results"])
+        self.assertEqual(done[0]["text"], "shipped the notes")
+        self.assertIn("shipped the notes", logged.call_args.args[1])
+
+    def test_windows_shell_skips_the_wsl_bash_stub(self):
+        from tools.shell_runner import _resolve_shell_mode
+
+        def which(name):
+            if name == "bash":
+                return r"C:\Windows\System32\bash.exe"
+            return None
+
+        with (
+            patch.dict(os.environ, {"PROMETHEUS_SHELL": ""}, clear=False),
+            patch("tools.shell_runner.sys.platform", "win32"),
+            patch("tools.shell_runner.shutil.which", side_effect=which),
+        ):
+            self.assertEqual(_resolve_shell_mode(), "powershell")
+
+        def git_bash(name):
+            if name == "bash":
+                return r"C:\Program Files\Git\bin\bash.exe"
+            return None
+
+        with (
+            patch.dict(os.environ, {"PROMETHEUS_SHELL": ""}, clear=False),
+            patch("tools.shell_runner.sys.platform", "win32"),
+            patch("tools.shell_runner.shutil.which", side_effect=git_bash),
+        ):
+            self.assertEqual(_resolve_shell_mode(), "bash")
+
     def test_mcp_call_is_refused_until_approved(self):
         from agents.swe_tools import dispatch
         from tools.overlay_workspace import OverlayWorkspace
@@ -136,10 +300,83 @@ class CloseoutTests(unittest.TestCase):
             ws = OverlayWorkspace(td)
             blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
             approve_mcp_tool("gh", "issues")
-            allowed = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
+            missing = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
+            (Path(td) / ".prometheus").mkdir()
+            (Path(td) / ".prometheus" / "mcp.json").write_text(
+                json.dumps({"gh": {"url": "http://127.0.0.1/mcp"}}),
+                encoding="utf-8",
+            )
+            with patch("tools.remaining._post_mcp", return_value={"result": {"ok": True}}) as posted:
+                allowed = dispatch(
+                    ws,
+                    "mcp_call",
+                    {"server": "gh", "tool": "issues", "arguments": {"state": "open"}},
+                    run_id="r",
+                    plan=[],
+                )
+            still_blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "delete"}, run_id="r", plan=[])
         self.assertTrue(blocked.get("ask"))
+        self.assertFalse(missing.get("ok"))
+        self.assertIn("mcp.json", missing.get("error") or "")
         self.assertTrue(allowed.get("ok"))
         self.assertFalse(allowed.get("ask"))
+        self.assertEqual(posted.call_args.args[1]["method"], "tools/call")
+        self.assertEqual(posted.call_args.args[1]["params"]["name"], "issues")
+        self.assertEqual(posted.call_args.args[1]["params"]["arguments"], {"state": "open"})
+        self.assertTrue(still_blocked.get("ask"))
+
+    def test_hunk_approval_pauses_before_the_next_model_step(self):
+        from agents.swe_loop import run_swe_loop
+        from tools.remaining import stage_hunks
+
+        calls = {"n": 0}
+
+        def llm(*_args, **_kwargs):
+            calls["n"] += 1
+            return json.dumps(
+                {"tool": "apply_patch", "args": {"path": "a.py", "old": "x = 1\n", "new": "x = 2\n"}}
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            stage_hunks("a.py", "@@ -1 +1 @@\n-x = 1\n+x = 2\n")
+            with patch("agents.swe_loop._llm_json", side_effect=llm):
+                reply, meta = run_swe_loop("change a", str(root), api_key="")
+            self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "x = 1\n")
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(meta.get("result"), "paused")
+        self.assertIn("Approve hunks", reply)
+
+    def test_patch_waits_for_its_own_hunks_then_writes(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.remaining import approve_hunk
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            ws = OverlayWorkspace(str(root))
+            first = dispatch(
+                ws,
+                "apply_patch",
+                {"path": "a.py", "old": "x = 1\n", "new": "x = 2\n"},
+                run_id="r",
+                plan=[],
+            )
+            self.assertTrue(first.get("ask"))
+            self.assertEqual(ws.raw_text("a.py"), "x = 1\n")
+            for hunk_id in first.get("hunks") or []:
+                approve_hunk("a.py", hunk_id)
+            second = dispatch(
+                ws,
+                "apply_patch",
+                {"path": "a.py", "old": "x = 1\n", "new": "x = 2\n"},
+                run_id="r",
+                plan=[],
+            )
+            self.assertTrue(second.get("ok"), second)
+            self.assertEqual(ws.raw_text("a.py"), "x = 2\n")
 
     def test_edit_notebook_tool_updates_the_cell(self):
         import json
@@ -154,16 +391,33 @@ class CloseoutTests(unittest.TestCase):
                 json.dumps({"cells": [{"cell_type": "code", "source": "print(1)\n", "outputs": [{"text": ["1\n"]}]}]}),
                 encoding="utf-8",
             )
-            result = dispatch(
+            with (
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.hitl.get_autonomy_level", return_value="low_risk_auto"),
+            ):
+                result = dispatch(
+                    OverlayWorkspace(str(root)),
+                    "edit_notebook",
+                    {"path": "n.ipynb", "index": 0, "source": "print(3)\n"},
+                    run_id="r",
+                    plan=[],
+                )
+            saved = json.loads(notebook.read_text(encoding="utf-8"))
+            self.assertTrue(result.get("ok"), result)
+            self.assertIn("print(3)", "".join(saved["cells"][0]["source"]))
+            self.assertEqual(result.get("file"), "n.ipynb")
+            self.assertIn("1", result.get("output") or "")
+            read = dispatch(
                 OverlayWorkspace(str(root)),
-                "edit_notebook",
-                {"path": "n.ipynb", "index": 0, "source": "print(3)\n"},
+                "read_file",
+                {"path": "n.ipynb"},
                 run_id="r",
                 plan=[],
             )
-            saved = json.loads(notebook.read_text(encoding="utf-8"))
-        self.assertTrue(result.get("ok"), result)
-        self.assertIn("print(3)", "".join(saved["cells"][0]["source"]))
+            self.assertEqual(read.get("file"), "n.ipynb")
+            self.assertIn("output:", read.get("content") or "")
+            self.assertIn("print(3)", read.get("content") or "")
+            self.assertNotIn('"cell_type"', read.get("content") or "")
 
     def test_read_file_can_use_an_extra_repo(self):
         from agents.swe_tools import dispatch
@@ -185,9 +439,33 @@ class CloseoutTests(unittest.TestCase):
                 run_id="r",
                 plan=[],
             )
-        self.assertTrue(result.get("ok"), result)
-        self.assertIn("value = 7", result.get("content") or "")
-        self.assertEqual(result.get("file"), "other:lib.py")
+            self.assertTrue(result.get("ok"), result)
+            self.assertTrue((result.get("content") or "").startswith("other:lib.py\n"))
+            self.assertIn("value = 7", result.get("content") or "")
+            self.assertEqual(result.get("file"), "other:lib.py")
+            (other / "lib.py").write_text("one\ntwo\nthree\n", encoding="utf-8")
+            window = dispatch(
+                OverlayWorkspace(str(primary)),
+                "read_file",
+                {"path": "other:lib.py", "offset": 2, "limit": 1},
+                run_id="r",
+                plan=[],
+            )
+            self.assertTrue(window.get("ok"), window)
+            self.assertIn("2|two", window.get("content") or "")
+            self.assertNotIn("three", window.get("content") or "")
+            self.assertTrue(window.get("truncated"))
+            (other / "big.py").write_text("x = '" + ("a" * 30_000) + "'\n", encoding="utf-8")
+            huge = dispatch(
+                OverlayWorkspace(str(primary)),
+                "read_file",
+                {"path": "other:big.py"},
+                run_id="r",
+                plan=[],
+            )
+            self.assertFalse(huge.get("ok"))
+            self.assertEqual(huge.get("file"), "other:big.py")
+            self.assertNotIn("aaaa", huge.get("content") or "")
 
     def test_grep_finds_a_match_in_an_extra_repo(self):
         from agents.swe_tools import dispatch
@@ -213,6 +491,376 @@ class CloseoutTests(unittest.TestCase):
         paths = [m.get("path") for m in result.get("matches") or []]
         self.assertIn("other:lib.py", paths)
 
+    def test_new_chat_endpoint_opens_in_ask(self):
+        import asyncio
+
+        from main import api_new_chat
+
+        with (
+            patch("main.create_new_chat", return_value="c-new") as created,
+            patch("config.set_run_mode", return_value="ask") as setter,
+        ):
+            result = asyncio.run(api_new_chat())
+        created.assert_called_once()
+        setter.assert_called_once_with("ask")
+        self.assertEqual(result["chat_id"], "c-new")
+        self.assertEqual(result["run_mode"], "ask")
+
+    def test_stream_cap_parks_the_reply(self):
+        from agents.run_control import add_tokens, halt_if_over_budget, start_run
+        from tools.product_asks import take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="stream-budget")
+            add_tokens(rec["run_id"], 10**9, 0)
+            with patch("tools.product_asks._park_dir", return_value=root / "parked"):
+                (root / "parked").mkdir()
+                capped = halt_if_over_budget(rec["run_id"])
+                due = take_due_parked(10**12)
+        self.assertTrue(capped.get("capped"))
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+        self.assertEqual(due[0]["reason"], "token budget")
+        self.assertIsNone(halt_if_over_budget(None))
+
+    def test_sandbox_code_parks_before_it_runs(self):
+        from agents.coding_agent import run_coding_agent
+        from agents.run_control import start_run
+        from tools.product_asks import take_due_parked
+
+        ran = {"n": 0}
+
+        def sandbox(*_args, **_kwargs):
+            ran["n"] += 1
+            return {"ok": True, "stdout": "4\n", "stderr": ""}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": '{"language":"python","code":"print(2+2)"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-sandbox")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.coding_agent.get_llm_client", return_value=Mod()),
+                patch("tools.code_exec.run_sandboxed_code", side_effect=sandbox),
+            ):
+                (root / "parked").mkdir()
+                reply, _tool = run_coding_agent(
+                    "plot 2+2",
+                    api_key="k",
+                    workspace_root="",
+                    run_id=rec["run_id"],
+                )
+                due = take_due_parked(10**12)
+        self.assertEqual(ran["n"], 0)
+        self.assertIn("token budget", reply.lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+
+    def test_agent_plan_parks_before_the_next_specialist(self):
+        import asyncio
+
+        from agents.router import _run_agent_plan_node
+        from agents.run_control import add_tokens, start_run
+        from tools.product_asks import take_due_parked
+
+        called = {"n": 0}
+
+        def shell(*_args, **_kwargs):
+            called["n"] += 1
+            return "listed", {}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="plan-budget")
+            add_tokens(rec["run_id"], 10**9, 0)
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.shell_agent.run_shell_agent", side_effect=shell),
+            ):
+                (root / "parked").mkdir()
+                result = asyncio.run(
+                    _run_agent_plan_node(
+                        {
+                            "supervisor_decision": {
+                                "agents": [{"agent": "shell", "goal": "list the files"}]
+                            },
+                            "api_key": "k",
+                            "provider": "openai",
+                            "run_id": rec["run_id"],
+                            "chat_id": "plan-budget",
+                        }
+                    )
+                )
+                due = take_due_parked(10**12)
+        self.assertEqual(called["n"], 0)
+        self.assertIn("token budget", (result.get("reply") or "").lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+
+    def test_scheduled_reply_parks_when_it_crosses_the_budget(self):
+        from tools.product_asks import take_due_parked
+        from tools.session_loops import _fire
+
+        logged: list[tuple[str, str]] = []
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                return "the night was quiet"
+
+        def record(role, content, chat_id=None):
+            logged.append((role, content or ""))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.models.get_llm_client", return_value=Client()),
+                patch("config.get_llm_api_key", return_value="key"),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("memory.chat_log.append_chat_log", side_effect=record),
+                patch("tools.session_loops.in_quiet_hours", return_value=False),
+            ):
+                (root / "parked").mkdir()
+                _fire({"prompt": "check the deploy", "chat_id": "loop-budget", "interval_sec": 60})
+                due = take_due_parked(10**12)
+        assistant = [text for role, text in logged if role == "assistant"]
+        self.assertTrue(assistant)
+        self.assertIn("token budget", assistant[-1].lower())
+        self.assertNotIn("the night was quiet", assistant[-1])
+        self.assertTrue(due)
+        self.assertEqual(due[0]["reason"], "token budget")
+
+    def test_finance_plan_parks_before_it_fetches(self):
+        from agents.finance_agent import run_finance_agent
+        from agents.run_control import start_run
+        from tools.product_asks import take_due_parked
+
+        fetched = {"n": 0}
+
+        def fetch(*_args, **_kwargs):
+            fetched["n"] += 1
+            return {"tickers": []}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": '{"tickers":["AAPL"]}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-finance")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.finance_agent.get_llm_client", return_value=Mod()),
+                patch("agents.finance_agent.fetch_finance_bundle", side_effect=fetch),
+            ):
+                (root / "parked").mkdir()
+                reply, _tool = run_finance_agent("how is AAPL doing", api_key="k", run_id=rec["run_id"])
+                due = take_due_parked(10**12)
+        self.assertEqual(fetched["n"], 0)
+        self.assertIn("token budget", reply.lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+
+    def test_shell_loop_parks_when_the_model_call_crosses_the_budget(self):
+        from agents.run_control import start_run
+        from agents.shell_agent import run_shell_agent
+        from tools.product_asks import take_due_parked
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": '{"done": true, "thought": "ok", "command": ""}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rec = start_run(chat_id="budget-shell")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.shell_agent.get_llm_client", return_value=Mod()),
+                patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            ):
+                (root / "parked").mkdir()
+                reply, _tool = run_shell_agent("list the files", api_key="k", run_id=rec["run_id"])
+                due = take_due_parked(10**12)
+        self.assertIn("token budget", reply.lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+        self.assertEqual(due[0]["reason"], "token budget")
+
+    def test_swe_loop_parks_when_the_model_call_crosses_the_budget(self):
+        from agents.run_control import start_run
+        from agents.swe_loop import run_swe_loop
+        from tools.product_asks import take_due_parked
+
+        calls = {"n": 0}
+
+        def llm(*_args, **_kwargs):
+            calls["n"] += 1
+            return json.dumps({"tool": "finish", "args": {"summary": "done"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            rec = start_run(chat_id="budget-swe")
+            with (
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.run_control.estimate_tokens", return_value=10**9),
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+            ):
+                (root / "parked").mkdir()
+                reply, meta = run_swe_loop("change a", str(root), api_key="k", control_run_id=rec["run_id"])
+                due = take_due_parked(10**12)
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(meta.get("result"), "cancelled")
+        self.assertIn("token budget", reply.lower())
+        self.assertTrue(due)
+        self.assertIn("Resume the task", due[0]["prompt"])
+        self.assertEqual(due[0]["reason"], "token budget")
+
+    def test_grep_skips_a_huge_file(self):
+        from tools.file_grep import grep_files
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "big.txt").write_text("NEEDLE\n" + ("x" * 120_000), encoding="utf-8")
+            (root / "small.txt").write_text("NEEDLE\n", encoding="utf-8")
+            found = grep_files(root, "NEEDLE", max_results=20)
+        paths = [Path(str(m.get("path") or "")).name for m in found.get("matches") or []]
+        self.assertIn("small.txt", paths)
+        self.assertNotIn("big.txt", paths)
+
+    def test_limited_read_does_not_load_the_tail_of_a_huge_file(self):
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "big.txt").write_bytes(b"a\n" * 60_000 + b"TAILMARKER\n")
+            ws = OverlayWorkspace(str(root))
+            refused = ws.read("big.txt")
+            window = ws.read("big.txt", offset=1, limit=2)
+        self.assertFalse(refused.get("ok"))
+        self.assertTrue(window.get("ok"), window)
+        self.assertNotIn("TAILMARKER", window.get("content") or "")
+        self.assertIn("1|a", window.get("content") or "")
+        self.assertTrue(window.get("truncated"))
+
+    def test_read_file_refuses_a_huge_line(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "big.py").write_text("x = '" + ("a" * 30_000) + "'\n", encoding="utf-8")
+            result = dispatch(OverlayWorkspace(str(root)), "read_file", {"path": "big.py"}, run_id="r", plan=[])
+        self.assertFalse(result.get("ok"))
+        self.assertNotIn("aaaa", result.get("content") or "")
+        self.assertEqual(result.get("file"), "big.py")
+
+    def test_run_script_refuses_a_huge_file(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            (scripts / "big.py").write_text("x = '" + ("a" * 100_000) + "'\n", encoding="utf-8")
+            with patch("harness.store.active_root", return_value=root):
+                found = dispatch(OverlayWorkspace(str(root)), "run_script", {"name": "big.py"}, run_id="r", plan=[])
+        self.assertFalse(found.get("ok"))
+        self.assertEqual(found.get("file"), "big.py")
+        self.assertIn("100000", found.get("error") or "")
+        self.assertNotIn("aaaa", found.get("error") or "")
+
+    def test_goto_definition_refuses_a_huge_file(self):
+        from tools.lsp_client import goto_definition
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "big.py").write_text("x = '" + ("a" * 100_000) + "'\n", encoding="utf-8")
+            found = goto_definition(root, "big.py", 1, 1)
+        self.assertFalse(found.get("ok"))
+        self.assertEqual(found.get("file"), "big.py")
+        self.assertIn("100000", found.get("error") or "")
+        self.assertNotIn("aaaa", found.get("error") or "")
+
+    def test_goto_definition_in_an_extra_repo(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            primary = root / "main"
+            other = root / "other"
+            primary.mkdir()
+            other.mkdir()
+            (primary / ".prometheus").mkdir()
+            (primary / ".prometheus" / "extra-roots").write_text(f"other={other}\n", encoding="utf-8")
+            (other / "lib.py").write_text("def greet():\n    return 1\n\nx = greet()\n", encoding="utf-8")
+            result = dispatch(
+                OverlayWorkspace(str(primary)),
+                "goto_definition",
+                {"path": "other:lib.py", "line": 4, "col": 5},
+                run_id="r",
+                plan=[],
+            )
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(result.get("name"), "greet")
+        self.assertEqual(result.get("line"), 1)
+        self.assertEqual(result.get("file"), "other:lib.py")
+
     def test_loop_batch_is_stored_on_the_schedule(self):
         from tools.slash_runtime import run_slash
 
@@ -236,6 +884,69 @@ class CloseoutTests(unittest.TestCase):
         self.assertTrue(out.get("ok"))
         self.assertIn("use FastAPI", out.get("markdown") or "")
         self.assertIn("add", out.get("markdown") or "")
+
+    def test_fact_diff_previews_a_change_without_reverting(self):
+        import json
+
+        from memory.facts import preview_fact_diff
+        from tools.slash_runtime import run_slash
+
+        snap = [{"id": "1", "text": "use FastAPI", "key": ""}]
+        current = [
+            {"id": "1", "text": "use Flask", "key": ""},
+            {"id": "2", "text": "pytest", "key": ""},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "memory-revisions.jsonl"
+            path.write_text(json.dumps({"before": snap}) + "\n", encoding="utf-8")
+            with (
+                patch("memory.facts._revision_path", return_value=path),
+                patch("memory.facts.list_facts", return_value=current),
+            ):
+                first = preview_fact_diff()
+                second = preview_fact_diff()
+                shown = run_slash("facts", "diff", chat_id="c1")
+            self.assertEqual(path.read_text(encoding="utf-8").count("use FastAPI"), 1)
+        self.assertEqual(first.get("diff"), second.get("diff"))
+        ops = {(row.get("op"), row.get("text")) for row in first.get("diff") or []}
+        self.assertIn(("change", "use Flask"), ops)
+        self.assertIn(("add", "pytest"), ops)
+        self.assertIn("use FastAPI", shown.get("markdown") or "")
+
+    def test_revert_restores_a_changed_fact(self):
+        import json
+
+        from memory.facts import revert_last_facts
+
+        class Store:
+            def __init__(self):
+                self.deleted: list[str] = []
+                self.added: list[tuple[str, str]] = []
+
+            def delete(self, fid):
+                self.deleted.append(fid)
+                return True
+
+            def add_fact(self, text, key="", source="revert"):
+                self.added.append((text, key))
+                return {"id": "1", "text": text}
+
+        store = Store()
+        snap = [{"id": "1", "text": "use FastAPI", "key": "stack"}]
+        current = [{"id": "1", "text": "use Flask", "key": "stack"}]
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "memory-revisions.jsonl"
+            path.write_text(json.dumps({"before": snap}) + "\n", encoding="utf-8")
+            with (
+                patch("memory.facts._revision_path", return_value=path),
+                patch("memory.facts.list_facts", return_value=current),
+                patch("memory.facts._store", return_value=store),
+            ):
+                result = revert_last_facts()
+        self.assertTrue(result.get("ok"))
+        self.assertEqual(store.deleted, ["1"])
+        self.assertEqual(store.added, [("use FastAPI", "stack")])
+        self.assertTrue(any(row.get("op") == "change" and row.get("before") == "use FastAPI" for row in result.get("diff") or []))
 
     def test_queue_command_adds_several_items(self):
         from tools.slash_runtime import run_slash
@@ -266,6 +977,67 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn("fix login", started.get("markdown") or "")
         self.assertEqual([item["status"] for item in items], ["started", "queued"])
         self.assertIn("fix login", due[0]["prompt"])
+        self.assertEqual(due[0]["reason"], "issue")
+
+    def test_issue_queue_wakes_as_the_next_issue(self):
+        from tools.session_loops import _fire
+
+        seen: dict = {}
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                seen["prompt"] = prompt
+                seen["system"] = _args[-1]
+                return "fixed login"
+
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.start_run", return_value={"run_id": "r1"}),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.finish_run"),
+            patch("memory.chat_log.append_chat_log"),
+        ):
+            _fire({"prompt": "Fix: fix login", "chat_id": "c1", "reason": "issue", "interval_sec": 0})
+        self.assertEqual(seen["prompt"], "Fix: fix login")
+        self.assertIn("next issue", seen["system"].lower())
+        self.assertNotIn("token window", seen["system"].lower())
+
+    def test_finishing_one_issue_queues_the_next(self):
+        from tools.product_asks import finish_started_issue, list_issue_queue, take_due_parked
+        from tools.slash_runtime import run_slash
+
+        with tempfile.TemporaryDirectory() as td:
+            queue_path = Path(td) / "issue-queue.json"
+            with (
+                patch("tools.product_asks._queue_path", return_value=queue_path),
+                patch("tools.product_asks._park_dir", return_value=Path(td)),
+            ):
+                run_slash("queue", "fix login | fix logout", chat_id="c1")
+                run_slash("queue", "next", chat_id="c1")
+                finished = finish_started_issue("Fix: fix login", "c1")
+                items = list_issue_queue()
+                due = take_due_parked(10**12)
+        self.assertTrue(finished.get("ok"))
+        self.assertEqual([item["status"] for item in items], ["done", "started"])
+        prompts = [item.get("prompt") for item in due]
+        self.assertIn("Fix: fix login", prompts)
+        self.assertIn("Fix: fix logout", prompts)
+
+    def test_ask_mode_blocks_writes_and_is_a_slash_command(self):
+        from agents.execution_policy import assert_allowed, plan_mode_system_note
+        from tools.slash_runtime import run_slash
+
+        with patch("agents.execution_policy.get_run_mode", return_value="ask"):
+            self.assertIsNotNone(assert_allowed("workspace_write"))
+            self.assertIsNone(assert_allowed("read"))
+            self.assertIn("ASK", plan_mode_system_note())
+        with patch("config.set_run_mode", return_value="ask") as setter:
+            out = run_slash("ask", "", chat_id="c1")
+        setter.assert_called_once_with("ask")
+        self.assertEqual(out.get("set_mode"), "ask")
 
     def test_profile_command_saves_and_switches(self):
         from tools.slash_runtime import run_slash
@@ -295,6 +1067,7 @@ class CloseoutTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, {"PROMETHEUS_ENCRYPT_CHATS": ""}, clear=False),
                 patch("memory.chat_log.chats_dir", return_value=chats),
+                patch("memory.chat_log._encryption_flag_path", return_value=chats / "chat-encryption.txt"),
             ):
                 chat_log._CHATS_ROOT = None
                 chat_log._CHATS_ROOT_KEY = None
@@ -308,6 +1081,31 @@ class CloseoutTests(unittest.TestCase):
         self.assertNotIn("secret plan", sealed)
         self.assertIn("encrypted", turned_on.get("markdown") or "")
         self.assertEqual(loaded["messages"][0]["content"], "secret plan")
+        os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+
+    def test_encryption_stays_on_after_the_environment_is_cleared(self):
+        import memory.chat_log as chat_log
+
+        with tempfile.TemporaryDirectory() as td:
+            chats = Path(td)
+            flag = chats / "chat-encryption.txt"
+            with (
+                patch("memory.chat_log.chats_dir", return_value=chats),
+                patch("memory.chat_log._encryption_flag_path", return_value=flag),
+            ):
+                chat_log._CHATS_ROOT = None
+                chat_log._CHATS_ROOT_KEY = None
+                os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+                chat_log.append_chat_log("user", "secret plan", "enc3")
+                chat_log.set_chat_encryption(True)
+                os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+                self.assertTrue(chat_log._chats_encrypted())
+                chat_log.append_chat_log("assistant", "still sealed", "enc3")
+                sealed = (chats / "enc3.json").read_text(encoding="utf-8")
+                loaded = chat_log._load(chats / "enc3.json")
+        self.assertNotIn("still sealed", sealed)
+        self.assertNotIn("secret plan", sealed)
+        self.assertEqual(loaded["messages"][-1]["content"], "still sealed")
         os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
 
     def test_wake_command_creates_a_webhook_that_parks_a_prompt(self):
@@ -328,6 +1126,11 @@ class CloseoutTests(unittest.TestCase):
                 due = take_due_parked(10**12)
         self.assertTrue(accepted.get("ok"))
         self.assertTrue(any("ci failed" in item.get("prompt", "") and "build 9" in item.get("prompt", "") for item in due))
+        from tools.product_asks import is_webhook_wake_path
+
+        self.assertTrue(is_webhook_wake_path(f"/automation/webhooks/{token}", "POST"))
+        self.assertFalse(is_webhook_wake_path("/automation/webhooks", "POST"))
+        self.assertFalse(is_webhook_wake_path(f"/automation/webhooks/{token}", "GET"))
 
     def test_hunk_command_approves_and_unblocks_the_write(self):
         from tools.remaining import hunk_block_reason, stage_hunks
@@ -383,6 +1186,39 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(out.get("set_mode"), "architect")
         self.assertIn("Architect", out.get("markdown") or "")
 
+    def test_plan_name_command_sets_the_repo_file(self):
+        from tools.product_asks import plan_file_name
+        from tools.slash_runtime import run_slash
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("config.get_workspace_root", return_value=td):
+                bad = run_slash("plan", "name ../secret.txt", chat_id="c1")
+                good = run_slash("plan", "name ROADMAP.md", chat_id="c1")
+            self.assertFalse(bad.get("ok"))
+            self.assertEqual(plan_file_name(td), "ROADMAP.md")
+        self.assertIn("ROADMAP.md", good.get("markdown") or "")
+
+    def test_status_command_sets_the_live_pane(self):
+        from agents.run_control import get_run, set_current_ids, start_run
+        from tools.slash_runtime import run_slash
+
+        rec = start_run(chat_id="c1")
+        set_current_ids(run_id=rec["run_id"], chat_id="c1")
+        out = run_slash("status", "tests running", chat_id="c1")
+        self.assertIn("tests running", out.get("markdown") or "")
+        self.assertEqual(get_run(rec["run_id"]).get("live_status"), "tests running")
+
+    def test_undo_prompt_returns_the_text_for_the_composer(self):
+        from tools.slash_runtime import run_slash
+
+        with patch(
+            "memory.chat_log.undo_to_prompt",
+            return_value={"ok": True, "prompt": "rename the greeting", "restored": ["a.txt"]},
+        ):
+            out = run_slash("undo", "prompt apply", chat_id="c1")
+        self.assertEqual(out.get("restore_prompt"), "rename the greeting")
+        self.assertIn("a.txt", out.get("markdown") or "")
+
     def test_fan_command_creates_worktrees_for_the_workspace(self):
         from tools.slash_runtime import run_slash
 
@@ -394,6 +1230,94 @@ class CloseoutTests(unittest.TestCase):
         fanned.assert_called_once()
         self.assertEqual(fanned.call_args.args[1], 2)
         self.assertIn("work-wt-0", out.get("markdown") or "")
+
+    def test_fan_opens_one_pane_per_worktree(self):
+        from agents.run_control import get_run, set_current_ids, start_run
+        from tools.slash_runtime import run_slash
+
+        rec = start_run(chat_id="c1")
+        set_current_ids(run_id=rec["run_id"], chat_id="c1")
+        with (
+            patch("config.get_workspace_root", return_value="D:/work"),
+            patch("tools.remaining.fan_git_worktrees", return_value=["D:/work-wt-0", "D:/work-wt-1"]),
+        ):
+            out = run_slash("fan", "2", chat_id="c1")
+        children = get_run(rec["run_id"]).get("children") or []
+        running = [child for child in children if child.get("status") == "running"]
+        self.assertEqual([child.get("agent") for child in running], ["work-wt-0", "work-wt-1"])
+        self.assertEqual([child.get("line") for child in running], ["D:/work-wt-0", "D:/work-wt-1"])
+        self.assertIn("own pane", out.get("markdown") or "")
+
+    def test_fan_puts_the_task_in_each_worktree_and_runs_there(self):
+        from tools.product_asks import take_due_parked
+        from tools.session_loops import _fire
+        from tools.slash_runtime import run_slash
+
+        seen: dict = {}
+
+        def fake_loop(goal, workspace_root, **kwargs):
+            seen["goal"] = goal
+            seen["root"] = workspace_root
+            seen["apply"] = kwargs.get("apply_writes")
+            return "edited the copy", {}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trees = [root / "wt-0", root / "wt-1"]
+            for tree in trees:
+                tree.mkdir()
+            with (
+                patch("config.get_workspace_root", return_value=str(root)),
+                patch("tools.remaining.fan_git_worktrees", return_value=[str(tree) for tree in trees]),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("agents.swe_loop.run_swe_loop", side_effect=fake_loop),
+                patch("memory.chat_log.append_chat_log"),
+                patch("tools.session_loops.in_quiet_hours", return_value=False),
+                patch("agents.run_control.start_run", return_value={"run_id": "r1"}),
+                patch("agents.run_control.stop_reason", return_value=None),
+                patch("agents.run_control.finish_run"),
+            ):
+                (root / "parked").mkdir()
+                out = run_slash("fan", "2 fix the parser", chat_id="fan-chat")
+                due = take_due_parked(10**12)
+                _fire(due[0])
+            self.assertIn("fix the parser", (trees[0] / "FAN.md").read_text(encoding="utf-8"))
+            self.assertIn("fix the parser", (trees[1] / "FAN.md").read_text(encoding="utf-8"))
+        self.assertIn("fix the parser", out.get("markdown") or "")
+        self.assertEqual(len(due), 2)
+        self.assertEqual(seen["goal"], "fix the parser")
+        self.assertEqual(seen["root"], due[0]["prompt"].split("Task:", 1)[0].split(":", 1)[1].strip())
+        self.assertTrue(seen["apply"])
+
+    def test_fan_run_shows_the_task_on_its_pane(self):
+        from agents.run_control import list_active
+        from tools.remaining import fan_prompt
+        from tools.session_loops import _fire
+
+        seen: dict = {}
+
+        def fake_loop(goal, workspace_root, **kwargs):
+            runs = list_active("fan-pane")
+            seen["lines"] = [child.get("line") for run in runs for child in (run.get("children") or [])]
+            seen["live"] = [run.get("live_status") for run in runs]
+            return "edited the copy", {}
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("agents.swe_loop.run_swe_loop", side_effect=fake_loop),
+                patch("memory.chat_log.append_chat_log"),
+                patch("tools.session_loops.in_quiet_hours", return_value=False),
+            ):
+                _fire(
+                    {
+                        "prompt": fan_prompt(str(Path(td)), "fix the parser"),
+                        "chat_id": "fan-pane",
+                        "reason": "fan",
+                        "interval_sec": 0,
+                    }
+                )
+        self.assertTrue(any("fix the parser" in (line or "") for line in seen.get("lines") or []))
+        self.assertTrue(any("fix the parser" in (line or "") for line in seen.get("live") or []))
 
     def test_decision_command_appends_a_line(self):
         from tools.slash_runtime import run_slash
@@ -407,6 +1331,42 @@ class CloseoutTests(unittest.TestCase):
         self.assertLess(body.index("use FastAPI"), body.index("do not use Flask"))
         self.assertIn("do not use Flask", second.get("markdown") or "")
 
+    def test_hook_command_asks_and_rewrites(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.slash_runtime import run_slash
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("config.get_workspace_root", return_value=td):
+                asked = run_slash("hook", "write_file ask Confirm the write", chat_id="c1")
+                run_slash("hook", "write_file set reason=reviewed", chat_id="c1")
+            blocked = dispatch(
+                OverlayWorkspace(td),
+                "write_file",
+                {"path": "a.py", "content": "x = 1\n"},
+                run_id="r",
+                plan=[],
+            )
+            self.assertIn("Hook added", asked.get("markdown") or "")
+            self.assertTrue(blocked.get("ask"))
+            self.assertEqual((blocked.get("args") or {}).get("reason"), "reviewed")
+            self.assertIn("Confirm the write", blocked.get("error") or "")
+            self.assertTrue((Path(td) / ".prometheus" / "hook-pending.json").is_file())
+            approved = run_slash("hook", "approve", chat_id="c1", workspace_root=td)
+            self.assertIn("rewritten arguments", approved.get("markdown") or "")
+            self.assertFalse((Path(td) / ".prometheus" / "hook-pending.json").exists())
+            overlay = OverlayWorkspace(td)
+            again = dispatch(
+                overlay,
+                "write_file",
+                {"path": "a.py", "content": "x = 1\n"},
+                run_id="r",
+                plan=[],
+                skip_hook_ask=True,
+            )
+            self.assertTrue(again.get("ok"))
+            self.assertIn("x = 1", overlay.raw_text("a.py"))
+
     def test_usage_includes_cost_for_the_last_task(self):
         from tools.slash_runtime import run_slash
 
@@ -417,6 +1377,155 @@ class CloseoutTests(unittest.TestCase):
             out = run_slash("usage", "", chat_id="c1")
         self.assertIn("Estimated cost: $0.5000", out.get("markdown") or "")
         self.assertIn("cost=$0.5000", out.get("markdown") or "")
+
+    def test_workspace_change_parks_on_the_current_chat(self):
+        from tools.session_loops import push_workspace_events
+        from tools.product_asks import take_due_parked
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("print(1)\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_chat_id", return_value="live-chat"),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+            ):
+                (root / "parked").mkdir()
+                push_workspace_events(str(root))
+                (root / "a.py").write_text("print(2)\n", encoding="utf-8")
+                push_workspace_events(str(root))
+                due = take_due_parked(10**12)
+        self.assertTrue(due)
+        self.assertEqual(due[0]["chat_id"], "live-chat")
+        self.assertIn("Workspace changed: a.py", due[0]["prompt"])
+
+    def test_scheduler_tick_drains_parked_prompts_and_loops(self):
+        import asyncio
+
+        from custom_agents import scheduler
+
+        with (
+            patch("custom_agents.store.list_agents", return_value=[]),
+            patch("tools.session_loops.run_due_loops_sync", return_value=1) as drained,
+        ):
+            asyncio.run(scheduler.tick())
+        drained.assert_called_once()
+
+    def test_workspace_daemon_uses_the_open_chat_when_no_run_is_active(self):
+        from tools.product_asks import take_due_parked
+        from tools.session_loops import push_workspace_events
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("print(1)\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_chat_id", return_value=""),
+                patch("memory.chat_log.get_current_chat_id", return_value="saved-chat"),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+            ):
+                (root / "parked").mkdir()
+                push_workspace_events(str(root))
+                (root / "a.py").write_text("print(2)\n", encoding="utf-8")
+                push_workspace_events(str(root))
+                due = take_due_parked(10**12)
+        self.assertTrue(due)
+        self.assertEqual(due[0]["chat_id"], "saved-chat")
+
+    def test_architect_proposal_is_consumed_once(self):
+        from tools.remaining import take_architect_proposal
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dest = root / ".prometheus"
+            dest.mkdir()
+            (dest / "architect-proposal.md").write_text("# Architect proposal\n\nadd a login\n", encoding="utf-8")
+            first = take_architect_proposal(root)
+            second = take_architect_proposal(root)
+            self.assertIn("add a login", first)
+            self.assertEqual(second, "")
+            self.assertFalse((root / ".prometheus" / "architect-proposal.md").exists())
+            self.assertTrue((root / ".prometheus" / "architect-proposal.applied.md").exists())
+
+    def test_editor_stays_paused_until_the_user_releases_it(self):
+        from tools.remaining import take_editor_pass
+        from tools.slash_runtime import run_slash
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dest = root / ".prometheus"
+            dest.mkdir()
+            (dest / "architect-proposal.md").write_text("# Architect proposal\n\nadd a login\n", encoding="utf-8")
+            self.assertEqual(take_editor_pass(root), {})
+            self.assertTrue((dest / "architect-proposal.md").is_file())
+            with (
+                patch("config.get_editor_model", return_value=""),
+                patch("config.set_run_mode", return_value="agent"),
+            ):
+                blocked = run_slash("editor", "", chat_id="c1", workspace_root=td)
+            self.assertFalse(blocked.get("ok"))
+            self.assertTrue((dest / "architect-proposal.md").is_file())
+            self.assertFalse((dest / "editor-armed").exists())
+            with (
+                patch("config.get_editor_model", return_value="editor-model"),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("agents.models.get_llm_client", return_value=type("M", (), {"CHAT_MODEL": "architect-model"})()),
+                patch("config.set_run_mode", return_value="agent") as setter,
+            ):
+                released = run_slash("editor", "", chat_id="c1", workspace_root=td)
+            self.assertTrue(released.get("ok"))
+            self.assertEqual(released.get("set_mode"), "agent")
+            setter.assert_called_once_with("agent")
+            passed = take_editor_pass(root)
+            self.assertEqual(passed.get("model"), "editor-model")
+            self.assertIn("add a login", passed.get("text") or "")
+            self.assertEqual(take_editor_pass(root), {})
+            self.assertFalse((dest / "architect-proposal.md").exists())
+
+    def test_editor_pass_can_use_a_different_model(self):
+        from agents.swe_loop import _llm_json
+
+        captured: dict = {}
+
+        class FakeClient:
+            def __init__(self):
+                self.chat = self
+                self.completions = self
+
+            def create(self, **kwargs):
+                captured.update(kwargs)
+                message = type("M", (), {"content": "{}"})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        class Mod:
+            CHAT_MODEL = "default-model"
+
+            def _client(self, key):
+                return FakeClient()
+
+        with (
+            patch("agents.swe_loop.get_llm_client", return_value=Mod()),
+            patch("agents.swe_loop.chat_completion_limit_kwargs", return_value={}),
+            patch("agents.swe_loop.should_omit_temperature", return_value=True),
+        ):
+            _llm_json("key", "openai", "system", [], model="editor-model")
+        self.assertEqual(captured.get("model"), "editor-model")
+
+    def test_shell_session_keeps_state_across_lines(self):
+        from tools.shell_runner import start_shell_session, stop_shell_session, write_shell_session
+
+        started = start_shell_session()
+        if not started.get("ok"):
+            self.skipTest(started.get("error") or "shell off")
+        try:
+            if started.get("shell") == "powershell":
+                write_shell_session(started["id"], "$env:PROMETHEUS_TERM='kept'")
+                second = write_shell_session(started["id"], "Write-Output $env:PROMETHEUS_TERM")
+            else:
+                write_shell_session(started["id"], "export PROMETHEUS_TERM=kept")
+                second = write_shell_session(started["id"], "printf '%s\\n' \"$PROMETHEUS_TERM\"")
+            self.assertIn("kept", second.get("output") or "")
+        finally:
+            stop_shell_session(started["id"])
 
     def test_review_command_posts_to_the_named_host(self):
         from tools.slash_runtime import run_slash

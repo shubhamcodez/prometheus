@@ -48,11 +48,18 @@ class UndoPromptTests(unittest.TestCase):
                     payload={"a.txt": {"before": "hello\n", "after": "changed"}},
                 )
                 append_chat_log("assistant", "done", "undo1")
+                (ws / "notes.txt").write_text("unrelated\n", encoding="utf-8")
+                preview = undo_to_prompt("undo1", 0, apply=False)
+                self.assertFalse(preview.get("applied"))
+                self.assertIn("a.txt", preview.get("files") or [])
+                self.assertEqual((ws / "a.txt").read_text(encoding="utf-8"), "changed")
+                self.assertEqual((ws / "notes.txt").read_text(encoding="utf-8"), "unrelated\n")
                 result = undo_to_prompt("undo1", 0, apply=True)
             self.assertTrue(result.get("ok"), result)
             self.assertEqual(result.get("prompt"), "rename the greeting")
             self.assertIn("a.txt", result.get("restored") or [])
             self.assertEqual((ws / "a.txt").read_text(encoding="utf-8"), "hello\n")
+            self.assertEqual((ws / "notes.txt").read_text(encoding="utf-8"), "unrelated\n")
 
 
 if __name__ == "__main__":

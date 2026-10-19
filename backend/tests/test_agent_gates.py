@@ -1,0 +1,289 @@
+"""Run-mode gates: plan resume, custom-agent filter, architect writes, draft desktop, critic retries."""
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import patch
+
+
+def _pending(td: str):
+    path = Path(td) / "pending_approvals.json"
+    return (
+        patch("agents.hitl._pending_path", return_value=path),
+        patch("agents.hitl._LOADED", True),
+        patch("agents.hitl._PENDING", {}),
+    )
+
+
+class SupervisorGateTests(unittest.TestCase):
+    def test_plan_resume_does_not_reopen_the_plan(self):
+        from agents.router import _supervisor_node
+
+        task = {
+            "id": "t1",
+            "chat_id": "c1",
+            "run_id": "old",
+            "goal": "wipe the folder",
+            "plan": [{"id": 1, "agent": "shell", "goal": "rm -rf temp", "status": "active"}],
+        }
+        state = {
+            "message": "resume",
+            "api_key": "k",
+            "provider": "openai",
+            "chat_id": "c1",
+            "run_id": "http-run",
+            "resume_task_id": "t1",
+            "supervisor_decision": {"run_agent": False, "agents": [], "reasoning": "chat"},
+        }
+
+        async def invoke():
+            return await _supervisor_node(state)
+
+        with (
+            patch("observability.spans.span", return_value=nullcontext()),
+            patch("memory.chat_log.read_chat_log", return_value=[]),
+            patch("agents.agent_state.load_state", return_value={"chat_id": "c1"}),
+            patch("agents.tasks.get_task", return_value=task),
+            patch("agents.agent_state.resume_run", side_effect=AssertionError("plan mode resumed")) as resume,
+            patch("agents.agent_state.begin_run", side_effect=AssertionError("plan mode started")) as begin,
+            patch("agents.execution_policy.get_run_mode", return_value="plan"),
+        ):
+            out = asyncio.run(invoke())
+        self.assertEqual(out["supervisor_decision"]["agents"], [])
+        self.assertFalse(out["supervisor_decision"]["run_agent"])
+        resume.assert_not_called()
+        begin.assert_not_called()
+
+    def test_resume_keeps_only_the_custom_agent_specialists(self):
+        from agents.router import apply_supervisor_gates
+
+        out = apply_supervisor_gates(
+            {"run_agent": False, "agents": []},
+            tools=["coding"],
+            resume_agents=[
+                {"index": 0, "agent": "shell", "goal": "npm install"},
+                {"index": 1, "agent": "coding", "goal": "fix the test"},
+            ],
+            mode="agent",
+        )
+        self.assertEqual([step["agent"] for step in out["agents"]], ["coding"])
+        self.assertEqual(out["agents"][0]["index"], 1)
+        self.assertTrue(out["run_agent"])
+
+    def test_architect_keeps_the_plan(self):
+        from agents.router import apply_supervisor_gates
+
+        out = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"agent": "coding", "goal": "add login"}]},
+            mode="architect",
+        )
+        self.assertEqual(out["agents"][0]["agent"], "coding")
+        self.assertTrue(out["run_agent"])
+
+    def test_compact_decision_is_not_dropped(self):
+        from agents.router import apply_supervisor_gates
+
+        out = apply_supervisor_gates(
+            {"run_agent": True, "agent": "finance", "goal": "quote AAPL", "agents": []},
+            mode="agent",
+        )
+        self.assertEqual(out["agent"], "finance")
+        self.assertEqual(out["agents"], [{"agent": "finance", "goal": "quote AAPL"}])
+
+    def test_finished_resume_replaces_a_new_plan(self):
+        from agents.router import apply_supervisor_gates
+
+        out = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"agent": "shell", "goal": "rm x"}]},
+            resume_agents=[],
+            mode="agent",
+        )
+        self.assertEqual(out["agents"], [])
+        self.assertFalse(out["run_agent"])
+
+
+class SanitizeTests(unittest.TestCase):
+    def test_calendar_mail_subgoal_reroutes_to_google(self):
+        from agents.supervisor import _sanitize_plan_entry
+
+        inbox = _sanitize_plan_entry("desktop", "check my inbox", "check my inbox")
+        self.assertEqual(inbox["agent"], "google")
+        mail = _sanitize_plan_entry("coding", "send an email to ada@example.com", "send an email to ada@example.com")
+        self.assertEqual(mail["agent"], "google")
+        code = _sanitize_plan_entry("desktop", "run python factorial", "run python factorial")
+        self.assertEqual(code["agent"], "coding")
+
+
+class RealWriteGateTests(unittest.TestCase):
+    def _notebook(self, root: Path) -> Path:
+        path = root / "n.ipynb"
+        path.write_text(
+            json.dumps({"cells": [{"cell_type": "code", "source": "print(1)\n", "outputs": [{"text": ["1\n"]}]}]}),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_architect_blocks_notebook_and_decision_writes(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            notebook = self._notebook(root)
+            ws = OverlayWorkspace(str(root))
+            with patch("agents.execution_policy.get_run_mode", return_value="architect"):
+                edited = dispatch(
+                    ws,
+                    "edit_notebook",
+                    {"path": "n.ipynb", "index": 0, "source": "print(9)\n"},
+                    run_id="r",
+                    plan=[],
+                )
+                decided = dispatch(ws, "record_decision", {"text": "ship it"}, run_id="r", plan=[])
+                trees = dispatch(ws, "fan_worktrees", {"count": 2}, run_id="r", plan=[])
+            saved = json.loads(notebook.read_text(encoding="utf-8"))
+        self.assertTrue(edited.get("blocked"))
+        self.assertIn("print(1)", "".join(saved["cells"][0]["source"]))
+        self.assertTrue(decided.get("blocked"))
+        self.assertFalse((root / "DECISIONS.md").exists())
+        self.assertTrue(trees.get("blocked"))
+
+    def test_draft_notebook_waits_and_then_writes(self):
+        from agents.hitl import resolve_approval
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            notebook = self._notebook(root)
+            holds = _pending(td)
+            with (
+                holds[0],
+                holds[1],
+                holds[2],
+                patch("agents.execution_policy.get_run_mode", return_value="draft"),
+                patch("agents.hitl.get_autonomy_level", return_value="low_risk_auto"),
+            ):
+                result = dispatch(
+                    OverlayWorkspace(str(root)),
+                    "edit_notebook",
+                    {"path": "n.ipynb", "index": 0, "source": "print(4)\n"},
+                    run_id="r",
+                    plan=[],
+                )
+                self.assertTrue(result.get("pending_approval"))
+                self.assertIn("print(1)", "".join(json.loads(notebook.read_text(encoding="utf-8"))["cells"][0]["source"]))
+                resolved = resolve_approval(result["approval_id"], True)
+            saved = "".join(json.loads(notebook.read_text(encoding="utf-8"))["cells"][0]["source"])
+        self.assertTrue(resolved.get("ok"), resolved)
+        self.assertIn("print(4)", saved)
+
+
+class DesktopGateTests(unittest.TestCase):
+    def test_architect_does_not_start_the_desktop_loop(self):
+        from agents.desktop_agent import run_desktop_agent
+
+        with (
+            patch("agents.execution_policy.get_run_mode", return_value="architect"),
+            patch("agents.hitl.is_desktop_armed", return_value=True),
+            patch("agents.desktop_agent.run_computer_use_loop") as loop,
+        ):
+            reply = run_desktop_agent("click the start button", api_key="k")
+        loop.assert_not_called()
+        self.assertIn("Architect", reply)
+
+    def test_draft_desktop_clicks_only_after_approval(self):
+        from agents.desktop_agent import run_desktop_agent
+        from agents.hitl import resolve_approval
+
+        with tempfile.TemporaryDirectory() as td:
+            holds = _pending(td)
+            with (
+                holds[0],
+                holds[1],
+                holds[2],
+                patch("agents.execution_policy.get_run_mode", return_value="draft"),
+                patch("agents.hitl.get_autonomy_level", return_value="low_risk_auto"),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
+                patch("agents.desktop_agent.run_computer_use_loop", return_value="done") as loop,
+            ):
+                reply = run_desktop_agent("click the start button", api_key="k", chat_id=None)
+                loop.assert_not_called()
+                self.assertIn("awaiting user confirmation", reply.lower())
+                approval_id = reply.split("Approval ", 1)[1].rstrip(".")
+                resolve_approval(approval_id, True)
+        loop.assert_called_once()
+
+    def test_pointer_action_is_blocked_in_architect_mode(self):
+        from agents.computer_use.actions import execute_action
+
+        with patch("agents.execution_policy.get_run_mode", return_value="architect"):
+            out = execute_action({"action": "click", "x": 10, "y": 10})
+        self.assertIn("Architect", out or "")
+
+
+class SweGateTests(unittest.TestCase):
+    def test_critic_stops_after_two_retries(self):
+        from agents.swe_loop import run_swe_loop
+
+        calls = {"n": 0}
+
+        def llm(*_args, **_kwargs):
+            calls["n"] += 1
+            return json.dumps({"tool": "finish", "args": {"summary": "done"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            with (
+                patch("tools.artifact_store.data_root", return_value=root),
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+                patch(
+                    "agents.swe_loop.critic_evaluate",
+                    return_value={"passed": False, "score": 0.1, "issues": ["still wrong"], "retry_instructions": "fix"},
+                ),
+            ):
+                run_swe_loop("change a", str(root), api_key="", max_steps=18)
+        self.assertEqual(calls["n"], 3)
+
+    def test_architect_apply_does_not_touch_the_tree(self):
+        from agents.swe_loop import run_swe_loop
+
+        script = [
+            json.dumps({"tool": "apply_patch", "args": {"path": "a.py", "old": "x = 1\n", "new": "x = 2\n"}}),
+            json.dumps({"tool": "run_tests", "args": {}}),
+            json.dumps({"tool": "finish", "args": {"summary": "patched"}}),
+        ]
+
+        def llm(*_args, **_kwargs):
+            return script.pop(0)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            with (
+                patch("tools.artifact_store.data_root", return_value=root),
+                patch("agents.execution_policy.get_run_mode", return_value="architect"),
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+                patch("agents.swe_tools.run_python_tests", return_value={"passed": True, "ok": True, "summary": "ok"}),
+                patch("agents.swe_tools.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_tools.lsp_check_python", return_value={"ok": True}),
+                patch(
+                    "agents.swe_loop.critic_evaluate",
+                    return_value={"passed": True, "score": 1, "issues": []},
+                ),
+            ):
+                reply, _meta = run_swe_loop("change a", str(root), api_key="", apply_writes=True)
+            self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "x = 1\n")
+            self.assertIn("Changed files: (none)", reply)
+            proposal = (root / ".prometheus" / "architect-proposal.md").read_text(encoding="utf-8")
+        self.assertIn("Architect proposal", proposal)
+        self.assertIn("architect proposal is saved", reply.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

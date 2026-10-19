@@ -143,6 +143,205 @@ class StopReasonTests(unittest.TestCase):
                 due = take_due_parked(10**12)
         self.assertEqual(due[0]["chat_id"], "phone-chat")
         self.assertEqual(due[0]["prompt"], "check the build")
+        self.assertEqual(due[0]["reason"], "phone")
+
+    def test_phone_message_without_a_chat_id_uses_the_open_chat(self):
+        from tools.product_asks import queue_remote_message
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("tools.product_asks._park_dir", return_value=Path(td)),
+                patch("memory.chat_log.get_current_chat_id", return_value="open-chat"),
+            ):
+                queued = queue_remote_message("status?", "")
+        self.assertEqual(queued.get("chat_id"), "open-chat")
+        self.assertEqual(queued.get("reason"), "phone")
+
+    def test_phone_page_shows_the_session_and_escapes_it(self):
+        import memory.chat_log as chat_log
+        from tools.product_asks import remote_page_html
+
+        with tempfile.TemporaryDirectory() as td:
+            chats = Path(td)
+            with patch("memory.chat_log.chats_dir", return_value=chats):
+                chat_log._CHATS_ROOT = None
+                chat_log._CHATS_ROOT_KEY = None
+                chat_log.append_chat_log("user", "check the build", "phone-chat")
+                chat_log.append_chat_log("assistant", "build is green <script>", "phone-chat")
+                page = remote_page_html("phone-chat", "Sent. Waiting for the desktop session to answer.")
+        self.assertIn("check the build", page)
+        self.assertIn("build is green", page)
+        self.assertNotIn("<script>", page)
+        self.assertIn("Waiting for the desktop session", page)
+        self.assertIn('name=view value=page', page)
+
+    def test_finished_run_keeps_a_published_cost(self):
+        from agents.run_control import add_tokens, finish_run, recent_costs, start_run
+
+        with patch("agents.tasks.update_task") as updated:
+            rec = start_run(chat_id="cost-chat", task_id="task-1")
+            add_tokens(rec["run_id"], 1_000_000, 0)
+            done = finish_run(rec["run_id"], "complete")
+        self.assertEqual(done.get("usd"), 0.5)
+        self.assertEqual(recent_costs()[-1]["usd"], 0.5)
+        self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
+        self.assertEqual(updated.call_args.kwargs["cost_usd"], 0.5)
+        self.assertEqual(updated.call_args.args[0], "task-1")
+
+    def test_profile_switch_tells_the_ui_to_reload(self):
+        from tools.slash_runtime import run_slash
+
+        with patch("tools.remaining.switch_profile", return_value={"ok": True, "profile": "work"}):
+            out = run_slash("profile", "work", chat_id="c1")
+        self.assertTrue(out.get("reload_runtime"))
+        self.assertIn("work", out.get("markdown") or "")
+
+    def test_budget_park_resumes_the_same_task(self):
+        from agents.run_control import add_tokens, set_live_status, start_run, stop_reason
+        from tools.product_asks import take_due_parked
+        from tools.session_loops import _fire
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                seen["prompt"] = prompt
+                seen["system"] = _args[-1]
+                return "continued the rename"
+
+        seen: dict = {}
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("tools.product_asks._park_dir", return_value=Path(td)),
+                patch("agents.tasks.get_task", return_value={"goal": "rename the greeting"}),
+            ):
+                rec = start_run(chat_id="budget-chat", task_id="task-9")
+                set_live_status(rec["run_id"], "tests running")
+                add_tokens(rec["run_id"], 2_000_000, 0)
+                self.assertIn("token budget", stop_reason(rec["run_id"]) or "")
+                due = take_due_parked(10**12)
+        self.assertEqual(due[0]["reason"], "token budget")
+        self.assertIn("Resume the task", due[0]["prompt"])
+        self.assertIn("rename the greeting", due[0]["prompt"])
+        self.assertIn("tests running", due[0]["prompt"])
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.start_run", return_value={"run_id": "resume-1"}),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.finish_run"),
+            patch("memory.chat_log.append_chat_log") as logged,
+        ):
+            _fire(due[0])
+        self.assertIn("rename the greeting", seen["prompt"])
+        self.assertIn("token window reset", seen["system"])
+        self.assertNotIn("/loop", logged.call_args_list[0].args[1])
+
+    def test_phone_message_is_answered_in_the_session(self):
+        from tools.session_loops import _fire
+
+        seen: dict = {}
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                seen["prompt"] = prompt
+                seen["system"] = _args[-1]
+                return "build is green"
+
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.start_run", return_value={"run_id": "r1"}),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.finish_run"),
+            patch("memory.chat_log.append_chat_log") as logged,
+        ):
+            _fire({"prompt": "check the build", "chat_id": "phone-chat", "reason": "phone", "interval_sec": 0})
+        self.assertEqual(seen["prompt"], "check the build")
+        self.assertIn("phone", seen["system"].lower())
+        roles = [call.args[0] for call in logged.call_args_list]
+        texts = [call.args[1] for call in logged.call_args_list]
+        self.assertEqual(roles, ["user", "assistant"])
+        self.assertEqual(texts[0], "check the build")
+        self.assertIn("build is green", texts[1])
+        self.assertNotIn("/loop", texts[0])
+
+    def test_a2a_task_is_completed_with_the_reply(self):
+        from tools.product_asks import get_a2a_task, submit_a2a_task
+        from tools.session_loops import _fire
+
+        class Client:
+            def chat(self, key, prompt, *_args):
+                return "renamed the greeting"
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("tools.product_asks._a2a_dir", return_value=root / "a2a"),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+                patch("tools.session_loops.in_quiet_hours", return_value=False),
+                patch("agents.models.get_llm_client", return_value=Client()),
+                patch("config.get_llm_api_key", return_value="key"),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("agents.run_control.start_run", return_value={"run_id": "r1"}),
+                patch("agents.run_control.stop_reason", return_value=None),
+                patch("agents.run_control.finish_run"),
+                patch("memory.chat_log.append_chat_log"),
+            ):
+                (root / "parked").mkdir()
+                (root / "a2a").mkdir()
+                submitted = submit_a2a_task("rename the greeting", "agent-chat")
+                self.assertEqual(submitted.get("state"), "submitted")
+                _fire(
+                    {
+                        "prompt": "rename the greeting",
+                        "chat_id": "agent-chat",
+                        "reason": "a2a",
+                        "task_id": submitted["id"],
+                        "interval_sec": 0,
+                    }
+                )
+                done = get_a2a_task(submitted["id"])
+        self.assertEqual(done.get("state"), "completed")
+        self.assertIn("renamed the greeting", done.get("reply") or "")
+
+    def test_a2a_rpc_returns_the_reply_to_the_other_agent(self):
+        from tools.product_asks import complete_a2a_task, handle_a2a_rpc
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("tools.product_asks._a2a_dir", return_value=root / "a2a"),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+            ):
+                (root / "a2a").mkdir()
+                (root / "parked").mkdir()
+                sent = handle_a2a_rpc(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "1",
+                        "method": "message/send",
+                        "params": {
+                            "contextId": "agent-chat",
+                            "message": {
+                                "role": "user",
+                                "parts": [{"kind": "text", "text": "rename the greeting"}],
+                            },
+                        },
+                    }
+                )
+                task_id = sent["result"]["id"]
+                complete_a2a_task(task_id, "renamed the greeting")
+                got = handle_a2a_rpc(
+                    {"jsonrpc": "2.0", "id": "2", "method": "tasks/get", "params": {"id": task_id}}
+                )
+        self.assertEqual(sent["id"], "1")
+        self.assertEqual(sent["result"]["status"]["state"], "submitted")
+        self.assertEqual(got["result"]["status"]["state"], "completed")
+        self.assertEqual(got["result"]["status"]["message"]["parts"][0]["text"], "renamed the greeting")
+        self.assertEqual(got["result"]["contextId"], "agent-chat")
 
     def test_cancel_does_not_overwrite_complete(self):
         from agents.run_control import cancel_run, finish_run, get_run, start_run

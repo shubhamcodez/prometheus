@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
 from auth.google_oauth import get_valid_access_token_for_session
 from tools.google_workspace import run_google_op, truncate_for_llm
+from tools.product_asks import with_decisions
 
 _PLANNER_SYSTEM = """You are the Google Workspace planner for Prometheus. The user wants Google Calendar and/or Gmail actions.
 You output ONLY valid JSON (no markdown fences).
@@ -94,6 +95,7 @@ def run_google_workspace_agent(
     provider: str = "openai",
     chat_id: Optional[str] = None,
     run_id: Optional[str] = None,
+    custom_agent_tools: Optional[list] = None,
 ) -> tuple[str, dict]:
     """
     Plan Calendar/Gmail ops → execute with user OAuth token → LLM summary.
@@ -143,6 +145,15 @@ def run_google_workspace_agent(
         create_kw["temperature"] = 0.2
     raw_plan = client.chat.completions.create(**create_kw)
     plan_text = (raw_plan.choices[0].message.content or "").strip()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, plan_msg, plan_text)
+            if halt:
+                return halt, {}
+        except Exception:
+            pass
     plan = _parse_json_obj(plan_text) or {}
 
     ops_raw = plan.get("operations")
@@ -186,7 +197,13 @@ def run_google_workspace_agent(
         def _exec(token=token, op=op, args=args):
             return run_google_op(token, op, args)
 
-        out = maybe_gate_google(op, args, chat_id=chat_id, execute=_exec)
+        out = maybe_gate_google(
+            op,
+            args,
+            chat_id=chat_id,
+            execute=_exec,
+            custom_agent_tools=custom_agent_tools,
+        )
         results.append({"op": op, "args": args, "result": out})
         if isinstance(out, dict) and (out.get("pending_approval") or out.get("blocked")):
             break
@@ -218,7 +235,7 @@ def run_google_workspace_agent(
     create_kw2: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _SUMMARY_SYSTEM},
+            {"role": "system", "content": with_decisions(_SUMMARY_SYSTEM)},
             {"role": "user", "content": user_content},
         ],
         **chat_completion_limit_kwargs(provider, model, 5000),
@@ -227,6 +244,15 @@ def run_google_workspace_agent(
         create_kw2["temperature"] = 0.3
     raw_ans = client.chat.completions.create(**create_kw2)
     reply = (raw_ans.choices[0].message.content or "").strip()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, user_content[:4000], reply)
+            if halt:
+                return halt, {"name": "google_workspace", "input": goal[:500], "result": halt}
+        except Exception:
+            pass
     if not reply:
         reply = "No summary produced."
 

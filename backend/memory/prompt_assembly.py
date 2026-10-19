@@ -105,6 +105,15 @@ def assemble_turn_context(
             stable.append(clip_to_tokens(chat_harness, 900))
     except Exception:
         pass
+    stable.append(
+        "When you offer a few explicit choices, end with a fenced block named choices, "
+        "one option per line. Each line becomes a button that sends that line as the next message. "
+        "Do not use that fence for a permission prompt.\n"
+        "```choices\n"
+        "first option\n"
+        "second option\n"
+        "```"
+    )
 
     extra = (custom_agent_system or "").strip()
     if extra:

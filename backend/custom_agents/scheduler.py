@@ -59,6 +59,31 @@ def schedule_next(routine: dict[str, Any], *, after: datetime | None = None) -> 
     return nxt.astimezone(timezone.utc).isoformat()
 
 
+def _chat_for_routine(agent: dict[str, Any], routine: dict[str, Any]) -> str:
+    """isolated writes the agent's own chat. continue writes the open Prometheus chat."""
+    mode = str(routine.get("run_mode") or "isolated").strip().lower()
+    if mode == "continue":
+        try:
+            from memory.chat_log import get_current_chat_id
+
+            current = (get_current_chat_id() or "").strip()
+            if current:
+                return current
+        except Exception:
+            pass
+    return str(agent.get("chat_id") or "")
+
+
+def _hold_until_quiet_hours_end(routine: dict[str, Any]) -> None:
+    """Keep the routine due when the window ends instead of skipping to the next cadence."""
+    from custom_agents.schedule import quiet_hours_end
+
+    end = quiet_hours_end()
+    if end is None:
+        return
+    routine["next_run_at"] = end.astimezone(timezone.utc).isoformat()
+
+
 def _due(routine: dict[str, Any], now: datetime) -> bool:
     if not routine.get("enabled", True):
         return False
@@ -87,11 +112,12 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
     routine = next((r for r in agent.get("routines") or [] if r.get("id") == routine_id), None)
     if not routine:
         raise LookupError("Routine not found")
+    chat_id = _chat_for_routine(agent, routine)
     if routine.get("respect_quiet_hours", True) and in_quiet_hours():
         routine["last_status"] = "quiet_hours"
-        routine["next_run_at"] = schedule_next(routine)
+        _hold_until_quiet_hours_end(routine)
         save_agent(agent)
-        return {"chat_id": agent.get("chat_id"), "status": "quiet_hours"}
+        return {"chat_id": chat_id, "status": "quiet_hours"}
 
     skill_body = ""
     skill_id = routine.get("skill_id") or ""
@@ -104,7 +130,6 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
     if skill_body:
         prompt = f"{prompt}\n\nFollow this skill:\n{skill_body}"
 
-    chat_id = agent.get("chat_id") or ""
     status = "ok"
     error = ""
     reply = ""
@@ -122,7 +147,11 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
                 "coding_project_context": "",
                 "custom_agent_id": agent_id,
                 "custom_agent_system": build_agent_system_prompt(agent, prompt),
-                "custom_agent_tools": list(agent.get("tools") or []),
+                "custom_agent_tools": [
+                    name
+                    for name in (agent.get("tools") or [])
+                    if str(name).strip().lower() not in {"desktop", "send", "delete"}
+                ],
             }
         )
         reply = ((result or {}).get("reply") or "").strip() or "No response."
@@ -163,6 +192,12 @@ async def tick() -> None:
                     await execute_routine(agent["id"], routine["id"])
                 except Exception:
                     continue
+    try:
+        from tools.session_loops import run_due_loops_sync
+
+        await asyncio.to_thread(run_due_loops_sync)
+    except Exception:
+        pass
 
 
 async def scheduler_loop() -> None:

@@ -51,6 +51,20 @@ def fact_diff(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list
     return rows
 
 
+def preview_fact_diff() -> dict[str, Any]:
+    """Show the last fact change without restoring it."""
+    import json
+
+    path = _revision_path()
+    if not path.is_file():
+        return {"ok": True, "diff": []}
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines:
+        return {"ok": True, "diff": []}
+    snap = json.loads(lines[-1]).get("before") or []
+    return {"ok": True, "diff": fact_diff(snap, list_facts(limit=200))}
+
+
 def revert_last_facts() -> dict[str, Any]:
     """Restore the fact list to the snapshot taken before the last add or delete."""
     import json
@@ -70,9 +84,16 @@ def revert_last_facts() -> dict[str, Any]:
     for fid in list(current_by_id):
         if fid not in wanted:
             _store().delete(fid)
+    store = _store()
     for fid, item in wanted.items():
-        if fid not in current_by_id:
-            _store().add_fact(str(item.get("text") or ""), key=str(item.get("key") or ""), source="revert")
+        text = str(item.get("text") or "")
+        key = str(item.get("key") or "")
+        current_item = current_by_id.get(fid)
+        if current_item is None:
+            store.add_fact(text, key=key, source="revert")
+        elif str(current_item.get("text") or "") != text:
+            store.delete(fid)
+            store.add_fact(text, key=key, source="revert")
     return {"ok": True, "restored": len(wanted), "diff": diff}
 
 

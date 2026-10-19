@@ -113,7 +113,7 @@ TOOL_CATALOG = [
         "name": "mcp_call",
         "risk": "read",
         "description": "Call one MCP tool. That tool must be approved on its server first.",
-        "args": {"server": "string", "tool": "string"},
+        "args": {"server": "string", "tool": "string", "arguments": "object optional"},
     },
     {
         "name": "finish",
@@ -124,12 +124,46 @@ TOOL_CATALOG = [
 ]
 
 
+def _real_workspace_write(summary: str, args: dict[str, Any], execute):
+    """Block Plan/Ask/Architect, and ask before a real-tree write in Draft or gated autonomy."""
+    from agents.execution_policy import deny_if_blocked
+    from agents.hitl import enqueue_approval, needs_approval
+    from agents.run_control import current_chat_id
+
+    blocked = deny_if_blocked("workspace_write")
+    if blocked:
+        return blocked
+    if needs_approval("write"):
+        pending = enqueue_approval(
+            kind="workspace_write",
+            summary=summary,
+            args=args,
+            chat_id=current_chat_id() or None,
+            execute=execute,
+        )
+        return {
+            "ok": False,
+            "pending_approval": True,
+            "approval_id": pending["id"],
+            "error": "Awaiting user confirmation before this workspace write.",
+        }
+    return execute()
+
+
 def catalog_prompt() -> str:
     lines = []
     for t in TOOL_CATALOG:
         args = json.dumps(t.get("args") or {}, ensure_ascii=False)
         lines.append(f"- {t['name']}: {t['description']} args={args}")
     return "\n".join(lines)
+
+
+def _labeled(rel: str, content: str) -> str:
+    label = (rel or "").replace("\\", "/")
+    body = content or ""
+    if not label or body.startswith(label + "\n"):
+        return body
+    return f"{label}\n{body}"
 
 
 def dispatch(
@@ -140,15 +174,17 @@ def dispatch(
     run_id: str,
     plan: list[dict[str, Any]],
     allow_writes: bool = True,
+    skip_hook_ask: bool = False,
 ) -> dict[str, Any]:
     args = args or {}
     n = (name or "").strip()
     try:
-        from tools.product_asks import consult_hook
+        from tools.product_asks import consult_hook, save_hook_pending
 
         hook = consult_hook(workspace.root, n, args)
         args = hook.get("args") or args
-        if hook.get("ask"):
+        if hook.get("ask") and not skip_hook_ask:
+            save_hook_pending(workspace.root, n, args)
             return {"ok": False, "ask": True, "error": hook.get("hint") or "A hook asked before this tool runs.", "args": args}
     except Exception:
         pass
@@ -217,11 +253,41 @@ def dispatch(
             target = folder / inner
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
-            data = target.read_bytes()
-            if len(data) > 100_000:
+            offset = max(1, int(args.get("offset") or 1))
+            limit = max(1, min(int(args.get("limit") or 120), 2000))
+            try:
+                size = target.stat().st_size
+            except OSError as e:
+                return {"ok": False, "error": str(e), "path": rel, "file": rel}
+            if size > 100_000 and int(args.get("limit") or 0) <= 0:
                 return {
                     "ok": False,
-                    "error": f"File is {len(data)} bytes, over the 100000 byte read cap.",
+                    "error": (
+                        f"File is {size} bytes, over the 100000 byte read cap. "
+                        "Pass a small limit and an offset instead of reading it whole."
+                    ),
+                    "path": rel,
+                    "file": rel,
+                    "bytes": size,
+                }
+            picked: list[str] = []
+            truncated = False
+            try:
+                with target.open("r", encoding="utf-8", errors="replace") as handle:
+                    for number, line in enumerate(handle, start=1):
+                        if number < offset:
+                            continue
+                        if len(picked) >= limit:
+                            truncated = True
+                            break
+                        picked.append(f"{number}|{line.rstrip(chr(10)).rstrip(chr(13))}")
+            except OSError as e:
+                return {"ok": False, "error": str(e), "path": rel, "file": rel}
+            text = "\n".join(picked)
+            if len(text) > 24_000:
+                return {
+                    "ok": False,
+                    "error": "This read is over 24000 characters. Pass a smaller limit and an offset.",
                     "path": rel,
                     "file": rel,
                 }
@@ -229,7 +295,22 @@ def dispatch(
                 "ok": True,
                 "path": rel,
                 "file": rel,
-                "content": data.decode("utf-8", errors="replace"),
+                "content": _labeled(rel, text),
+                "offset": offset,
+                "truncated": truncated,
+            }
+        if rel.lower().endswith(".ipynb"):
+            from tools.product_wave2 import format_notebook, notebook_text
+
+            target = workspace.root / rel
+            parsed = notebook_text(target)
+            if not parsed.get("ok"):
+                return {"ok": False, "error": parsed.get("error") or "Could not read notebook.", "path": rel, "file": rel}
+            return {
+                "ok": True,
+                "path": rel,
+                "file": rel,
+                "content": _labeled(rel, format_notebook(parsed)),
             }
         result = workspace.read(
             rel,
@@ -238,25 +319,57 @@ def dispatch(
         )
         if result.get("ok"):
             result["file"] = result.get("path") or rel
+            content = str(result.get("content") or "")
+            if len(content) > 24_000:
+                return {
+                    "ok": False,
+                    "error": "This read is over 24000 characters. Pass a smaller limit and an offset.",
+                    "path": result.get("path") or rel,
+                    "file": result["file"],
+                }
+            result["content"] = _labeled(result["file"], content)
         return result
     if n == "goto_definition":
         from tools.lsp_client import goto_definition
+        from tools.remaining import resolve_repo_file
 
-        return goto_definition(
-            workspace.root,
-            str(args.get("path") or ""),
+        rel = str(args.get("path") or "")
+        root = workspace.root
+        prefix = ""
+        if ":" in rel:
+            resolved = resolve_repo_file(workspace.root, rel)
+            if resolved is None:
+                return {"ok": False, "error": f"Unknown repo in {rel}", "path": rel}
+            root, inner = resolved
+            prefix = rel.split(":", 1)[0] + ":"
+            rel = inner
+        found = goto_definition(
+            root,
+            rel,
             int(args.get("line") or 1),
             int(args.get("col") or 1),
         )
+        if prefix and found.get("path"):
+            found["path"] = prefix + str(found["path"]).removeprefix(prefix)
+            found["file"] = found["path"]
+        return found
     if n == "apply_patch":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot patch"}
-        from tools.remaining import hunk_block_reason
+        from tools.remaining import begin_patch_approval
 
-        blocked = hunk_block_reason(str(args.get("path") or ""))
-        if blocked:
-            return {"ok": False, "ask": True, "error": blocked}
-        return workspace.apply_patch(str(args.get("path") or ""), str(args.get("old") or ""), str(args.get("new") or ""))
+        path = str(args.get("path") or "")
+        old = str(args.get("old") or "")
+        new = str(args.get("new") or "")
+        from tools.product_asks import decisions_rewrite_reason
+
+        rewrite = decisions_rewrite_reason(path)
+        if rewrite:
+            return {"ok": False, "error": rewrite, "path": path}
+        gate = begin_patch_approval(path, old, new)
+        if gate.get("action") != "write":
+            return {"ok": False, "ask": True, "error": gate.get("error") or "Approve the hunks before the next write.", "hunks": gate.get("hunks") or []}
+        return workspace.apply_patch(path, old, new)
     if n == "write_file":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot write"}
@@ -266,6 +379,11 @@ def dispatch(
         if blocked:
             return {"ok": False, "ask": True, "error": blocked}
         rel = str(args.get("path") or "")
+        from tools.product_asks import decisions_rewrite_reason
+
+        rewrite = decisions_rewrite_reason(rel)
+        if rewrite:
+            return {"ok": False, "error": rewrite, "path": rel}
         if workspace.exists(rel) and not str(args.get("reason") or "").strip():
             return {
                 "ok": False,
@@ -302,8 +420,21 @@ def dispatch(
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
         if not path.is_file():
-            return {"ok": False, "error": f"missing script {name}"}
-        return run_sandboxed_python(path.read_text(encoding="utf-8", errors="replace"), timeout_sec=20.0)
+            return {"ok": False, "error": f"missing script {name}", "file": name}
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            return {"ok": False, "error": str(exc), "file": name}
+        if size > 100_000:
+            return {
+                "ok": False,
+                "error": f"Script is {size} bytes, over the 100000 byte read cap.",
+                "file": name,
+            }
+        result = run_sandboxed_python(path.read_text(encoding="utf-8", errors="replace"), timeout_sec=20.0)
+        if isinstance(result, dict):
+            result.setdefault("file", name)
+        return result
     if n == "git_history":
         return git_history(
             workspace.root,
@@ -324,6 +455,13 @@ def dispatch(
                     "text": str(it.get("text") or "")[:300],
                 }
             )
+        from tools.product_asks import plan_progress_line
+
+        line = plan_progress_line(plan)
+        if line:
+            from agents.run_control import current_run_id, set_live_status
+
+            set_live_status(current_run_id(), line)
         try:
             lines = ["# Plan", ""]
             for it in plan:
@@ -332,8 +470,14 @@ def dispatch(
             from tools.product_asks import plan_file_name
 
             plan_name = plan_file_name(workspace.root)
-            write_artifact(plan_name, "\n".join(lines) + "\n", run_id=run_id, kind="plan")
-            write_artifact(plan_name, "\n".join(lines) + "\n", kind="plan")
+            body = "\n".join(lines) + "\n"
+            write_artifact(plan_name, body, run_id=run_id, kind="plan")
+            write_artifact(plan_name, body, kind="plan")
+            try:
+                target = Path(workspace.root) / plan_name
+                target.write_text(body, encoding="utf-8")
+            except OSError:
+                pass
             try:
                 from agents.run_control import current_chat_id
                 from memory.chat_log import set_chat_plan
@@ -351,9 +495,16 @@ def dispatch(
     if n == "read_note":
         return read_artifact(str(args.get("name") or ""), run_id=run_id)
     if n == "record_decision":
+        if not allow_writes:
+            return {"ok": False, "error": "read-only subagent cannot record a decision"}
         from tools.product_asks import append_decision
 
-        return append_decision(workspace.root, str(args.get("text") or ""))
+        text = str(args.get("text") or "")
+        return _real_workspace_write(
+            f"Record decision: {text[:160]}",
+            {"text": text},
+            lambda: append_decision(workspace.root, text),
+        )
     if n == "set_status":
         from agents.run_control import current_chat_id, current_run_id
         from memory.chat_log import rename_chat
@@ -380,20 +531,50 @@ def dispatch(
         blocked = deny_reason(rel, root=workspace.root)
         if blocked:
             return {"ok": False, "error": blocked}
-        target = workspace.root / rel
-        return edit_notebook_cell(target, int(args.get("index") or 0), str(args.get("source") or ""))
+        index = int(args.get("index") or 0)
+        source = str(args.get("source") or "")
+
+        def _edit():
+            target = workspace.root / rel
+            edited = edit_notebook_cell(target, index, source)
+            if not edited.get("ok"):
+                return edited
+            from tools.product_wave2 import format_notebook, notebook_text
+
+            parsed = notebook_text(target)
+            edited["file"] = rel
+            edited["output"] = ""
+            if parsed.get("ok"):
+                cells = parsed.get("cells") or []
+                if 0 <= index < len(cells):
+                    edited["output"] = cells[index].get("output") or ""
+                edited["content"] = format_notebook(parsed)
+            return edited
+
+        return _real_workspace_write(f"Edit notebook {rel}", {"path": rel, "index": index}, _edit)
     if n == "fan_worktrees":
-        from tools.remaining import fan_git_worktrees
+        if not allow_writes:
+            return {"ok": False, "error": "read-only subagent cannot create worktrees"}
+        from tools.remaining import fan_git_worktrees, open_fan_panes
 
-        paths = fan_git_worktrees(workspace.root, int(args.get("count") or 2))
-        return {"ok": True, "worktrees": paths}
+        count = int(args.get("count") or 2)
+
+        def _fan():
+            paths = fan_git_worktrees(workspace.root, count)
+            panes = open_fan_panes(paths)
+            return {"ok": True, "worktrees": paths, "panes": panes}
+
+        return _real_workspace_write(f"Create {count} git worktrees", {"count": count}, _fan)
     if n == "mcp_call":
-        from tools.remaining import mcp_block_reason
+        from tools.remaining import call_mcp_tool
 
-        reason = mcp_block_reason(str(args.get("server") or ""), str(args.get("tool") or ""))
-        if reason:
-            return {"ok": False, "ask": True, "error": reason}
-        return {"ok": True, "server": args.get("server"), "tool": args.get("tool")}
+        raw_args = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+        return call_mcp_tool(
+            workspace.root,
+            str(args.get("server") or ""),
+            str(args.get("tool") or ""),
+            raw_args,
+        )
     if n == "finish":
         return {"ok": True, "finished": True, "summary": str(args.get("summary") or "")}
     return {"ok": False, "error": f"unknown tool: {n}"}

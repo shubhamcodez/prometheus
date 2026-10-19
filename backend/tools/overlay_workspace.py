@@ -94,6 +94,7 @@ class OverlayWorkspace:
             return {"ok": False, "error": "File deleted in this session.", "path": rel}
         if rel in self.files:
             text = self.files[rel]
+            bounded = False
         else:
             target = resolve_under(self.root, rel)
             if not target.is_file():
@@ -102,7 +103,8 @@ class OverlayWorkspace:
                 size = target.stat().st_size
             except OSError as e:
                 return {"ok": False, "error": str(e), "path": rel}
-            if size > max_bytes and not (limit and int(limit) > 0):
+            bounded = size > max_bytes
+            if bounded and not (limit and int(limit) > 0):
                 return {
                     "ok": False,
                     "error": (
@@ -112,18 +114,20 @@ class OverlayWorkspace:
                     "path": rel,
                     "bytes": size,
                 }
-            data = target.read_bytes()
+            try:
+                with target.open("rb") as handle:
+                    data = handle.read(max_bytes if bounded else size)
+            except OSError as e:
+                return {"ok": False, "error": str(e), "path": rel}
             if b"\0" in data[:8192]:
                 return {"ok": False, "error": "Binary file.", "path": rel}
-            if limit and int(limit) > 0 and len(data) > max_bytes:
-                data = data[: max(max_bytes, 1)]
             text = data.decode("utf-8", errors="replace")
         lines = text.splitlines()
         start = max(1, int(offset or 1))
         cap = int(limit) if limit and int(limit) > 0 else 400
         cap = max(1, min(cap, 2000))
         chunk = lines[start - 1 : start - 1 + cap]
-        truncated = start - 1 + cap < len(lines)
+        truncated = bounded or (start - 1 + cap < len(lines))
         numbered = "\n".join(f"{i}|{line}" for i, line in enumerate(chunk, start=start))
         return {
             "ok": True,

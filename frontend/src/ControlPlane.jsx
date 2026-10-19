@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { finishedCostRows } from './taskCosts'
 
 const ICON_AGENT = (
   <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
@@ -35,6 +36,7 @@ const ICON_CHEVRON = (
 )
 
 const MODES = [
+  { id: 'ask', label: 'Ask', hint: 'Answers without editing. New chats open here', icon: ICON_PLAN },
   { id: 'agent', label: 'Agent', hint: 'Uses Settings → Autonomy', icon: ICON_AGENT },
   { id: 'plan', label: 'Plan', hint: 'Blocks shell, file writes, email, and GUI', icon: ICON_PLAN },
   { id: 'architect', label: 'Architect', hint: 'Proposes a plan and stops before the editor model writes', icon: ICON_PLAN },
@@ -104,16 +106,14 @@ export function ModeMenu({ runMode, onRunMode }) {
 const OPEN_TASK_STATUSES = ['pending', 'active', 'blocked', 'waiting_approval', 'paused', 'error']
 
 export const ControlPlane = memo(function ControlPlane({
-  runMode,
-  onRunMode,
   liveUsage,
   tasks,
   runs,
+  finishedCosts,
   onResumeTask,
   onCancelTask,
   onStopRun,
   onSteer,
-  sending,
 }) {
   const used = liveUsage?.tokens_used || 0
   const cap = liveUsage?.max_tokens ?? 80000
@@ -123,9 +123,7 @@ export const ControlPlane = memo(function ControlPlane({
     [tasks],
   )
   const liveRuns = useMemo(() => runs || [], [runs])
-  const showStrip = used > 0 || liveRuns.length > 0 || openTasks.length > 0
-
-  if (!showStrip) return null
+  const costRows = finishedCostRows(finishedCosts, tasks)
 
   return (
     <div className="control-plane" role="region" aria-label="Run control">
@@ -135,41 +133,52 @@ export const ControlPlane = memo(function ControlPlane({
             {used} / {cap} tok{liveUsage?.usd ? ` · $${Number(liveUsage.usd).toFixed(4)}` : ''}
           </span>
           <span className="control-plane__meter-bar" aria-hidden="true">
-            <span style={{ width: `${pct}%` }} />
+            <span style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
           </span>
         </div>
+        {costRows.map((row) => (
+          <span key={row.key} className="control-plane__meter-label">
+            {row.label} ${Number(row.usd || 0).toFixed(4)}
+            {' · '}
+            {row.tokens || 0} tok
+          </span>
+        ))}
       </div>
       {liveRuns.length > 0 ? (
         <ul className="control-plane__runs control-plane__runs--panes">
           {liveRuns.flatMap((r) => {
-            const children = (r.children || []).filter((c) => c.status === 'running')
+            const children = (r.children || []).slice(-8)
             const panes = [
-              { key: r.run_id, title: r.live_status || r.status, stop: true },
+              { key: r.run_id, title: r.live_status || r.status, line: '', stop: true },
               ...children.map((c, index) => ({
-                key: `${r.run_id}-${c.agent || index}`,
+                key: `${r.run_id}-${c.id || c.agent || index}`,
                 title: c.agent || 'agent',
+                line: c.line || '',
                 stop: false,
               })),
             ]
             return panes.map((pane) => (
               <li key={pane.key} className="control-plane__run">
-                <span>{pane.title}</span>
+                <span>
+                  {pane.title}
+                  {pane.line ? <em className="control-plane__pane-line">{pane.line}</em> : null}
+                </span>
                 {pane.stop ? (
-                  <button type="button" className="control-plane__mini" onClick={() => onStopRun?.(r.run_id)}>
-                    Stop
-                  </button>
-                ) : null}
-                {pane.stop && sending ? (
-                  <button
-                    type="button"
-                    className="control-plane__mini"
-                    onClick={() => {
-                      const note = window.prompt('Steer this run (one instruction):')
-                      if (note) onSteer?.(r.run_id, note)
-                    }}
-                  >
-                    Steer
-                  </button>
+                  <span className="control-plane__task-btns">
+                    <button type="button" className="control-plane__mini" onClick={() => onStopRun?.(r.run_id)}>
+                      Stop
+                    </button>
+                    <button
+                      type="button"
+                      className="control-plane__mini"
+                      onClick={() => {
+                        const note = window.prompt('Steer this run (one instruction):')
+                        if (note) onSteer?.(r.run_id, note)
+                      }}
+                    >
+                      Steer
+                    </button>
+                  </span>
                 ) : null}
               </li>
             ))
@@ -178,7 +187,7 @@ export const ControlPlane = memo(function ControlPlane({
       ) : null}
       {openTasks.length > 0 ? (
         <ul className="control-plane__tasks">
-          {openTasks.slice(0, 4).map((t) => (
+          {openTasks.map((t) => (
             <li key={t.id} className="control-plane__task">
               <div>
                 <strong>{t.status}</strong> {t.title || t.goal}

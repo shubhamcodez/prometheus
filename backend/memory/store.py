@@ -735,6 +735,83 @@ class MemoryStore:
             found.sort(key=lambda row: row[0], reverse=True)
             return [self._result(self._chunks[i], score) for score, i in found[: max(0, int(limit))]]
 
+    def rerank_mmr(
+        self,
+        hits: List[SearchResult],
+        *,
+        limit: int | None = None,
+        lam: float = 0.7,
+    ) -> List[SearchResult]:
+        """Reorder hits by maximal marginal relevance (Carbonell & Goldstein, SIGIR 1998).
+
+        argmax λ·Sim1(d, q) − (1−λ)·max_{selected} Sim2(d, s).
+        Sim1 is the hybrid score already on the hit. Sim2 is the cosine of stored
+        embeddings, clamped to [0, 1] so it matches their non-negative document
+        similarity. Unembedded rows fall back to token Jaccard. λ=1 keeps
+        relevance order. The hybrid weights themselves are unchanged.
+        """
+        rows = [hit for hit in hits if hit is not None and hit.chunk_id]
+        if len(rows) <= 1:
+            return rows
+        lam = min(1.0, max(0.0, float(lam)))
+        cap = len(rows) if limit is None else max(0, min(len(rows), int(limit)))
+        if cap <= 0:
+            return []
+        with self._lock:
+            sim = self._mmr_sim_matrix(rows)
+        selected: list[int] = []
+        remaining = set(range(len(rows)))
+        while remaining and len(selected) < cap:
+            def key(i: int, selected=selected) -> tuple[float, float, int]:
+                if not selected or lam >= 1.0:
+                    penalty = 0.0
+                else:
+                    penalty = max(sim[i][j] for j in selected)
+                marginal = lam * float(rows[i].score) - (1.0 - lam) * penalty
+                return (marginal, float(rows[i].score), -i)
+
+            pick = max(remaining, key=key)
+            selected.append(pick)
+            remaining.remove(pick)
+        return [rows[i] for i in selected]
+
+    def _mmr_sim_matrix(self, rows: List[SearchResult]) -> list[list[float]]:
+        n = len(rows)
+        sim = [[0.0] * n for _ in range(n)]
+        for i in range(n):
+            for j in range(i + 1, n):
+                value = self._mmr_sim(rows[i].chunk_id, rows[j].chunk_id)
+                sim[i][j] = value
+                sim[j][i] = value
+        return sim
+
+    def _mmr_sim(self, left: str, right: str) -> float:
+        ia = self._index.get(left)
+        ib = self._index.get(right)
+        if ia is not None and ib is not None and self._mat is not None and self._norms is not None:
+            na = float(self._norms[ia])
+            nb = float(self._norms[ib])
+            if na > 0.0 and nb > 0.0:
+                cosine = float(np.dot(self._mat[ia], self._mat[ib]) / (na * nb))
+                if cosine <= 0.0:
+                    return 0.0
+                return 1.0 if cosine > 1.0 else cosine
+        ta = self._tokens_of(left)
+        tb = self._tokens_of(right)
+        if not ta or not tb:
+            return 0.0
+        union = ta | tb
+        return len(ta & tb) / float(len(union))
+
+    def _tokens_of(self, chunk_id: str) -> Set[str]:
+        index = self._index.get(chunk_id)
+        if index is not None and index < len(self._lex):
+            return self._lex[index]
+        plain = self._plain_index.get(chunk_id)
+        if plain is not None and plain < len(self._plain_lex):
+            return self._plain_lex[plain]
+        return set()
+
     def add_fact(
         self,
         text: str,

@@ -83,3 +83,15 @@ export function stripPrometheusFileFencesForDisplay(text) {
   if (!text) return ''
   return extractWorkspaceFileEdits(text).clean
 }
+
+export function hiddenDiffLabel(className, hide) {
+  if (!hide) return ''
+  const full = (String(className || '').match(/language-([^\s]+)/) || [, ''])[1]
+  const lang = (String(className || '').match(/language-([\w-]+)/) || [, ''])[1]
+  if (lang === 'diff' || lang === 'patch') return 'Diff hidden'
+  if (full.startsWith('prometheus-file:')) {
+    return `Diff hidden · ${full.slice('prometheus-file:'.length)}`
+  }
+  if (full === 'prometheus-file') return 'Diff hidden'
+  return ''
+}

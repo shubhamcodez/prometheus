@@ -4,18 +4,18 @@ The coding agent runs model-generated code through one runner, `tools/code_exec.
 
 - **Python** (plots, numeric scripts, yfinance) still uses the restricted worker in `tools/sandbox_worker.py`: a child process, a timeout, restricted builtins, and an import allowlist. `run_sandboxed_python` is that path.
 - **JavaScript** is written to a fresh directory and run with `node --permission` ([Node.js permission model](https://nodejs.org/api/permissions.html), stable since v22.13 / v23.5). Node allows filesystem read/write only in that directory. Network and child processes are left denied (`--allow-net` and `--allow-child-process` are not passed). Node's own docs describe this as a seatbelt for trusted code: malicious code can bypass it, including by following a relative symlink out of an allowed directory. It is not a kernel sandbox.
-- Any other interpreter name is rejected. PowerShell, `cmd`, and Bash are not coding-sandbox languages.
+- Accepted language names are `python`, `py`, `javascript`, `js`, `node`, `mjs`, and `cjs`. Every other name is rejected, including `powershell`, `pwsh`, `cmd`, `bat`, `batch`, `bash`, `sh`, `exe`, `com`, `ruby`, `perl`, `php`, `go`, `lua`, `r`, `rscript`, `deno`, `bun`, and `dotnet`.
 
-`node` must be on `PATH`. This workspace was checked with Node.js v25.9.0 at `C:\Program Files\nodejs\node.exe`. There is no Poetry dependency for Node, and no Docker dependency. Ruby, Go, PHP, Perl, Lua, and Rscript were not on this machine, so they are not accepted.
+`node` must be on `PATH`. This workspace was checked with Node.js v25.9.0 at `C:\Program Files\nodejs\node.exe`. There is no Poetry dependency for Node, and no Docker dependency.
 
 Workspace **Run** (`tools/workspace_run.py`) uses the same spawner. `.js` / `.mjs` / `.cjs` / `.ts` files use the Node permission model with the linked workspace as the jail. `.py` files run under the normal interpreter so project scripts can use the stdlib; that is separate from the restricted plot worker. PowerShell, Batch, and Bash file Run is a host process with a timeout and a working directory. It is not the Node permission model.
 
 ## Allowed Python packages (high level)
 
-- **Stdlib helpers:** `math`, `json`, `itertools`, `collections`, `statistics`, `datetime`, `random`, `re`, `io`, `base64`, `csv`, `hashlib`, `typing`, `warnings`, and related small stdlib modules used by HTTP clients.
-- **Data / charts / market data:** `numpy`, `pandas`, `matplotlib` (the runner sets **`MPLBACKEND=Agg`**), `yfinance`, plus their typical dependencies (`requests`, `urllib3`, `lxml`, `curl_cffi`, etc.).
+- **Stdlib:** `math`, `json`, `itertools`, `functools`, `collections`, `statistics`, `datetime`, `decimal`, `fractions`, `string`, `random`, `re`, `operator`, `copy`, `base64`, `csv`, `hashlib`, `bisect`, `heapq`, `weakref`, `types`, `typing`, `enum`, `warnings`, `textwrap`, `unicodedata`, `email`, `xml`, `xmlrpc`, `gzip`, `zlib`, `binascii`, `struct`, `select`, `hmac`.
+- **Data / charts / market data:** `numpy`, `pandas`, `matplotlib`, `mpl_toolkits`, `pylab`, `yfinance`, `idna`, `certifi`, `charset_normalizer`, `dateutil`, `bs4`, `lxml`, `html5lib`, `webencodings`, `soupsieve`, `multitasking`, `platformdirs`, `pytz`, `tzdata`, `frozendict`, `peewee`, `curl_cffi`, `cffi`, `pycparser`, `_cffi_backend`, `typing_extensions`, `protobuf`, `google`, `websockets`, `kiwisolver`, `packaging`, `pyparsing`, `cycler`, `contourpy`, `fontTools`, `PIL`, `zoneinfo`. The Python child sets **`MPLBACKEND=Agg`**.
 
-The Python worker still allows HTTP, because yfinance and requests are on the import allowlist. JavaScript does not.
+`requests`, `urllib3`, and `io` are not in that set. `import yfinance` and `import curl_cffi` are allowed. JavaScript is started without `--allow-net`.
 
 ## Charts in the chat UI
 
@@ -38,7 +38,7 @@ plt.savefig(buf, format="png")
 print("PROMETHEUS_IMAGE_PNG:" + base64.b64encode(buf.getvalue()).decode())
 ```
 
-The coding agent turns that into a Markdown image so the frontend renders it. A **single stdout line** that is raw PNG base64 (`iVBOR…`) is also detected.
+The coding agent turns that into a Markdown image so the frontend renders it. A **single stdout line** that is raw PNG base64 (`iVBOR…`) is also detected. `io` is not in `ALLOWED_MODULES`, so the `import io` line in that example is rejected by the worker.
 
 ## HTML / SVG live previews
 
@@ -78,7 +78,7 @@ This machine is native Windows. The runner does not use WSL, bubblewrap, Landloc
 
 What a snippet still has, compared with those sandboxes:
 
-- Python can open sockets, because the plot path allowlists HTTP libraries. The confinement is the import list inside the worker, not a syscall filter.
+- Python user code cannot import `socket`, `requests`, or `urllib3`. `yfinance`, `curl_cffi`, and `websockets` are allowlisted, and those packages can open sockets after import. The confinement is that import list inside the worker, not a syscall filter.
 - JavaScript cannot open sockets or spawn processes under Node's permission model, and cannot read or write outside its jail. That enforcement is Node's, not a kernel policy on every descendant if a future Node bug skips the permission check.
 - The Job Object does not block file or registry access.
 - There is no protected-path list for `.git/config`, no overlay filesystem, and no network domain allowlist.

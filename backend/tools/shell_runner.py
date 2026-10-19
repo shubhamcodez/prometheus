@@ -3,8 +3,8 @@ Host shell execution for the shell agent (enabled by default — dangerous).
 
 Shell is **on** unless explicitly turned off with `PROMETHEUS_ENABLE_SHELL=0` / `false`, or
 `PROMETHEUS_DISABLE_SHELL=1`. Commands run under a configurable
-working directory (default: <repo>/prometheus-shell-work). On Windows, uses Git Bash if `bash` is on PATH,
-otherwise PowerShell. Override with PROMETHEUS_SHELL=bash|powershell|sh.
+working directory (default: <repo>/prometheus-shell-work). On Windows, uses Git Bash when it is a real
+bash, otherwise PowerShell. The System32 WSL stub is not used. Override with PROMETHEUS_SHELL=bash|powershell|sh.
 
 This is NOT a security boundary. Anyone who can reach the API can wipe data.
 """
@@ -77,16 +77,50 @@ def shell_runtime_label() -> str:
     return f"{plat}, backend={mode}, cwd={wd}"
 
 
+def _bash_path() -> str:
+    """A real bash. The Windows System32 WSL stub exits before it can run a command."""
+    bash = shutil.which("bash") or ""
+    if sys.platform == "win32" and "system32" in bash.replace("/", "\\").lower():
+        return ""
+    return bash
+
+
+def _powershell_argv() -> tuple[str, list[str]]:
+    forced = _getenv("PROMETHEUS_SHELL").strip().lower()
+    mode = "pwsh" if forced == "pwsh" else "powershell"
+    exe = shutil.which("pwsh" if mode == "pwsh" else "powershell") or mode
+    setup = (
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+        "$OutputEncoding = [Console]::OutputEncoding"
+    )
+    return mode, [exe, "-NoLogo", "-NoProfile", "-NoExit", "-Command", setup]
+
+
+def _interactive_argv() -> tuple[str, list[str]]:
+    """A shell that stays open. On Windows, skip the WSL bash stub and use PowerShell."""
+    forced = _getenv("PROMETHEUS_SHELL").strip().lower()
+    if forced in ("powershell", "pwsh") or (sys.platform == "win32" and forced not in ("bash", "sh")):
+        return _powershell_argv()
+    bash = _bash_path()
+    if bash:
+        return "bash", [bash, "--noprofile", "--norc"]
+    if forced == "bash" and sys.platform == "win32":
+        return _powershell_argv()
+    return "sh", [shutil.which("sh") or "sh"]
+
+
 def _resolve_shell_mode() -> str:
     v = _getenv("PROMETHEUS_SHELL").strip().lower()
-    if v in ("powershell", "pwsh", "bash", "sh"):
+    if v in ("powershell", "pwsh", "sh"):
         return v
-    if sys.platform == "win32":
-        if shutil.which("bash"):
+    if v == "bash":
+        if _bash_path():
             return "bash"
-        return "powershell"
-    if shutil.which("bash"):
+        return "powershell" if sys.platform == "win32" else "bash"
+    if _bash_path():
         return "bash"
+    if sys.platform == "win32":
+        return "powershell"
     return "sh"
 
 
@@ -162,11 +196,14 @@ def why_command_blocked(command: str) -> str | None:
 
 
 def _kill_proc(proc: subprocess.Popen) -> None:
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        try:
+            if stream:
+                stream.close()
+        except Exception:
+            pass
     try:
-        if sys.platform == "win32":
-            proc.kill()
-        else:
-            proc.kill()
+        proc.kill()
     except Exception:
         pass
     try:
@@ -340,10 +377,11 @@ def run_shell_command(
 
 
 class _ShellSession:
-    def __init__(self, proc: subprocess.Popen) -> None:
+    def __init__(self, proc: subprocess.Popen, shell: str) -> None:
         import threading
 
         self.proc = proc
+        self.shell = shell
         self.lines: list[str] = []
         self._lock = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
@@ -361,11 +399,33 @@ class _ShellSession:
                 self.lines.append(text)
                 del self.lines[:-200]
 
-    def write(self, command: str) -> None:
+    def write(self, command: str, timeout: float = 8.0) -> str:
+        """Send one line to the same process and wait until that process prints the sentinel."""
+        import secrets
+
         if not self.proc.stdin:
-            return
-        self.proc.stdin.write((command.rstrip("\n") + "\n").encode("utf-8"))
+            return ""
+        marker = f"__PROM_{secrets.token_hex(4)}__"
+        if self.shell == "powershell":
+            trailer = f"Write-Output '{marker}'"
+        else:
+            trailer = f"printf '%s\\n' '{marker}'"
+        payload = command.rstrip("\n") + "\n" + trailer + "\n"
+        with self._lock:
+            before = len(self.lines)
+        self.proc.stdin.write(payload.encode("utf-8"))
         self.proc.stdin.flush()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with self._lock:
+                chunk = "".join(self.lines[before:])
+            if marker in chunk or self.proc.poll() is not None:
+                break
+            time.sleep(0.05)
+        with self._lock:
+            chunk = "".join(self.lines[before:])
+        kept = [line for line in chunk.splitlines() if line.strip() != marker]
+        return "\n".join(kept).strip()
 
     def output(self) -> str:
         with self._lock:
@@ -383,13 +443,7 @@ def start_shell_session() -> dict:
 
     from tools.win_subprocess import popen_hidden
 
-    mode = _resolve_shell_mode()
-    if mode == "powershell":
-        cmd = ["powershell", "-NoLogo", "-NoExit", "-Command", "-"]
-    elif mode == "bash":
-        cmd = ["bash", "--noprofile", "--norc"]
-    else:
-        cmd = ["sh"]
+    mode, cmd = _interactive_argv()
     proc = popen_hidden(
         cmd,
         stdin=subprocess.PIPE,
@@ -398,7 +452,7 @@ def start_shell_session() -> dict:
         cwd=str(ensure_shell_workdir()),
     )
     sid = secrets.token_hex(4)
-    _SESSIONS[sid] = _ShellSession(proc)
+    _SESSIONS[sid] = _ShellSession(proc, mode)
     return {"ok": True, "id": sid, "shell": mode}
 
 
@@ -410,10 +464,10 @@ def write_shell_session(session_id: str, command: str) -> dict:
     if reason:
         return {"ok": False, "error": f"Command blocked: {reason}"}
     try:
-        session.write(command)
+        output = session.write(command)
     except Exception as e:
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "id": session_id, "output": session.output()}
+    return {"ok": True, "id": session_id, "output": output, "shell": session.shell}
 
 
 def stop_shell_session(session_id: str) -> dict:

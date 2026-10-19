@@ -12,7 +12,7 @@ import numpy as np
 
 from memory.compaction import compact_history
 from memory.projection import project_pca
-from memory.schemas import Chunk
+from memory.schemas import Chunk, SearchResult
 from memory.store import W_COSINE, W_IMPORTANCE, W_LEXICAL, W_RETENTION, MemoryStore
 
 
@@ -364,6 +364,41 @@ class RetrievalTimeTests(unittest.TestCase):
                 self.assertNotIn("old", [hit.chunk_id for hit in recalled])
                 casual = retrieve(store, "", "I finished the falcon patch yesterday", top_k=6, min_score=0.0)
                 self.assertIn("old", [hit.chunk_id for hit in casual])
+
+
+class MmrRerankTests(unittest.TestCase):
+    def test_near_duplicate_loses_the_second_slot(self):
+        store = MemoryStore()
+        store.add(Chunk(chunk_id="w1", content="falcon museum", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
+        store.add(Chunk(chunk_id="w2", content="falcon museum copy", source_type="chat", source_id="s"), [0.99, 0.01, 0.0])
+        store.add(Chunk(chunk_id="other", content="harbor tide", source_type="chat", source_id="s"), [0.0, 1.0, 0.0])
+        hits = [
+            SearchResult(chunk_id="w1", score=0.90, raw_content="falcon museum"),
+            SearchResult(chunk_id="w2", score=0.88, raw_content="falcon museum copy"),
+            SearchResult(chunk_id="other", score=0.72, raw_content="harbor tide"),
+        ]
+        self.assertEqual([hit.chunk_id for hit in store.rerank_mmr(hits, limit=2, lam=0.7)], ["w1", "other"])
+        self.assertEqual([hit.chunk_id for hit in store.rerank_mmr(hits, limit=2, lam=1.0)], ["w1", "w2"])
+
+    def test_retrieve_keeps_a_second_topic_and_does_not_link_the_duplicate_back(self):
+        from memory.retrieval import retrieve
+
+        store = MemoryStore()
+        store.add(
+            Chunk(chunk_id="w1", content="falcon museum visit notes", source_type="chat", source_id="s"),
+            [0.95, 0.2, 0.05],
+        )
+        store.add(
+            Chunk(chunk_id="w2", content="falcon museum visit notes again", source_type="chat", source_id="s"),
+            [0.93, 0.22, 0.06],
+        )
+        store.add(
+            Chunk(chunk_id="other", content="falcon harbor tide schedule", source_type="chat", source_id="s"),
+            [0.62, -0.7, 0.35],
+        )
+        with patch("memory.retrieval.embed_single", return_value=[1.0, 0.0, 0.0]):
+            hits = retrieve(store, "test-key", "falcon", top_k=2, min_score=0.0)
+        self.assertEqual([hit.chunk_id for hit in hits], ["w1", "other"])
 
 
 class WritebackSlotTests(unittest.TestCase):

@@ -1,8 +1,6 @@
-"""Detect which language servers a repo needs. Install only when opted in.
+"""Detect which language servers a repo needs, then install the missing ones.
 
-`PROMETHEUS_LSP_INSTALL=1` runs the install command for a server that is not
-already on PATH. Otherwise the detection result names the command so the
-agent can ask before changing the machine.
+Set `PROMETHEUS_LSP_INSTALL=0` to detect only and leave the machine unchanged.
 """
 from __future__ import annotations
 
@@ -37,6 +35,33 @@ def _markers(root: Path) -> set[str]:
     return found
 
 
+def language_for_path(rel_path: str) -> str:
+    suffix = Path(rel_path).suffix.lower()
+    return {
+        ".py": "python",
+        ".js": "javascript",
+        ".jsx": "javascript",
+        ".mjs": "javascript",
+        ".ts": "javascript",
+        ".tsx": "javascript",
+        ".go": "go",
+        ".rs": "rust",
+        ".java": "java",
+        ".cs": "csharp",
+    }.get(suffix, "")
+
+
+def server_for_path(root: Path | str, rel_path: str) -> dict[str, Any] | None:
+    """The detected server for this file, installed or not."""
+    language = language_for_path(rel_path)
+    if not language:
+        return None
+    for row in detect_servers(root):
+        if row.get("language") == language:
+            return row
+    return None
+
+
 def detect_servers(root: Path | str) -> list[dict[str, Any]]:
     base = Path(root)
     present = _markers(base)
@@ -65,10 +90,10 @@ def detect_servers(root: Path | str) -> list[dict[str, Any]]:
 
 
 def install_missing(root: Path | str) -> list[dict[str, Any]]:
-    """Run install commands when PROMETHEUS_LSP_INSTALL=1. Returns the detection list."""
+    """Install a missing server unless PROMETHEUS_LSP_INSTALL is off."""
     servers = detect_servers(root)
-    flag = (os.environ.get("PROMETHEUS_LSP_INSTALL") or "").strip().lower()
-    if flag not in ("1", "true", "yes", "on"):
+    flag = (os.environ.get("PROMETHEUS_LSP_INSTALL") or "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
         return servers
     from tools.win_subprocess import run_hidden
 

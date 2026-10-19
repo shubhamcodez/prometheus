@@ -139,7 +139,7 @@ def classify_shell_command(command: str) -> str:
 def needs_approval(risk: str, autonomy: Optional[str] = None) -> bool:
     from agents.execution_policy import force_hitl, mode_label
 
-    if mode_label() == "plan":
+    if mode_label() in ("ask", "plan"):
         return True
     level = (autonomy or get_autonomy_level()).strip().lower()
     r = (risk or "read").strip().lower()
@@ -279,15 +279,42 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
     return public
 
 
+def _custom_agent_google_block(op: str, tools: Optional[list]) -> Optional[dict[str, Any]]:
+    """send and delete are allow-list flags, not router specialists."""
+    if tools is None:
+        return None
+    allowed = {str(name).strip().lower() for name in tools if str(name).strip()}
+    name = (op or "").strip().lower()
+    if name in {"gmail_send", "send_email", "send_message"} and "send" not in allowed:
+        return {
+            "ok": False,
+            "blocked": True,
+            "error": "This agent does not have send enabled.",
+            "op": name,
+        }
+    if name in {"event_delete", "delete_event", "calendar_event_delete"} and "delete" not in allowed:
+        return {
+            "ok": False,
+            "blocked": True,
+            "error": "This agent does not have delete enabled.",
+            "op": name,
+        }
+    return None
+
+
 def maybe_gate_google(
     op: str,
     args: dict[str, Any],
     *,
     chat_id: Optional[str] = None,
     execute: Callable[[], Any],
+    custom_agent_tools: Optional[list] = None,
 ) -> dict[str, Any]:
     from agents.execution_policy import deny_if_blocked
 
+    flagged = _custom_agent_google_block(op, custom_agent_tools)
+    if flagged:
+        return flagged
     blocked = deny_if_blocked("google_write" if classify_google_op(op) != "read" else "read")
     if blocked and classify_google_op(op) != "read":
         return blocked
@@ -353,6 +380,28 @@ def maybe_gate_shell(
         "error": "Awaiting user confirmation before running this command.",
         "command": command,
     }
+
+
+_DESKTOP_OK = threading.local()
+
+
+def desktop_input_approved() -> bool:
+    return bool(getattr(_DESKTOP_OK, "on", False))
+
+
+class _DesktopGrant:
+    def __enter__(self):
+        _DESKTOP_OK.on = True
+        return self
+
+    def __exit__(self, *_exc):
+        _DESKTOP_OK.on = False
+        return False
+
+
+def grant_desktop_input():
+    """Allow pointer actions for the duration of an already-approved desktop run."""
+    return _DesktopGrant()
 
 
 def require_desktop_armed() -> Optional[str]:

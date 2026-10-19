@@ -441,6 +441,15 @@ def run_coding_agent(
         return (resp.choices[0].message.content or "").strip()
 
     raw = call_llm()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, user_msg[:4000], raw or "")
+            if halt:
+                return halt, {}
+        except Exception:
+            pass
     parsed = _parse_code_from_llm(raw)
     if not parsed:
         reply = (
@@ -501,6 +510,15 @@ def run_coding_agent(
                 {"role": "user", "content": fix_msg},
             ]
         )
+        if run_id:
+            try:
+                from agents.run_control import charge_model_call
+
+                halt = charge_model_call(run_id, fix_msg[:4000], raw2 or "")
+                if halt:
+                    return halt, {}
+            except Exception:
+                pass
         parsed2 = _parse_code_from_llm(raw2)
         if parsed2:
             language, code = parsed2

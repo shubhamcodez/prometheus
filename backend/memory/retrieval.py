@@ -1,8 +1,14 @@
 """
-Retrieval: query → embed → hybrid rank → token-budgeted, provenance-tagged prompt block.
+Retrieval: query → embed → hybrid rank → diversity rerank → token-budgeted prompt block.
 
 working_state is folded into the query (task, files, unresolved) so retrieval is
 scoped to the current job, not just the last utterance.
+
+Chat windows overlap (4 turns, stride 2), so pure relevance ranking fills the
+prompt with near-copies of one passage. Maximal marginal relevance
+(Carbonell & Goldstein, SIGIR 1998) reranks that pool: λ·Sim1 − (1−λ)·max Sim2.
+λ=0.7 is their focus setting. λ=1 would leave the hybrid order unchanged.
+Sim2 is cosine of stored embeddings. No model call and no graph.
 """
 from __future__ import annotations
 
@@ -26,6 +32,10 @@ _RECALL = re.compile(
     r"\b(what|when|where|which|who|remember|recall|did i|have i|told you|did we)\b",
     re.IGNORECASE,
 )
+# Carbonell & Goldstein, SIGIR 1998, section 2: λ=1 is pure relevance; 0.7 focuses
+# on the query while a near-duplicate loses to another relevant passage.
+_MMR_LAMBDA = 0.7
+_MMR_POOL = 3
 
 
 def query_time_window(text: str, now: float | None = None) -> tuple[float, float] | None:
@@ -115,21 +125,48 @@ def retrieve(
         query_embedding = embed_single(openai_api_key, query_text) if openai_api_key else []
     except Exception:
         query_embedding = []
+    k = max(1, int(top_k))
     hits = store.search(
         query_embedding,
-        top_k=top_k,
+        top_k=k * _MMR_POOL,
         min_score=min_score,
         source_types=source_types,
         exclude_source_types=["fact"],
         query_text=query_text,
         reinforce=False,
     )
-    if query_embedding and hasattr(store, "expand_links"):
-        hits = list(hits) + store.expand_links(hits, query_embedding, limit=2)
     hits = _prefer_time_window(hits, query_text)
-    if hits and hasattr(store, "reinforce"):
-        store.reinforce([hit.chunk_id for hit in hits])
-    return hits
+    if hasattr(store, "rerank_mmr"):
+        chosen = store.rerank_mmr(hits, limit=k, lam=_MMR_LAMBDA)
+    else:
+        chosen = list(hits)[:k]
+    if query_embedding and hasattr(store, "expand_links"):
+        # A hop may still surface a memory the query rank missed. A near-copy the
+        # rerank already set aside is not pasted back on as a neighbor.
+        rejected = {hit.chunk_id for hit in hits} - {hit.chunk_id for hit in chosen}
+        window = query_time_window(query_text)
+        extra = []
+        for hop in store.expand_links(chosen, query_embedding, limit=2):
+            if hop.chunk_id in rejected:
+                continue
+            if not _hop_in_window(hop, window):
+                continue
+            extra.append(hop)
+        chosen = list(chosen) + extra
+    if chosen and hasattr(store, "reinforce"):
+        store.reinforce([hit.chunk_id for hit in chosen])
+    return chosen
+
+
+def _hop_in_window(hit: SearchResult, window: tuple[float, float] | None) -> bool:
+    if window is None:
+        return True
+    span = _event_span(hit.metadata)
+    if span is None:
+        return True
+    start, end = window
+    lo, hi = span
+    return hi >= start and lo < end
 
 
 def format_retrieved_for_prompt(

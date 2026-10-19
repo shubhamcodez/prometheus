@@ -39,11 +39,33 @@ def _xy(action: dict[str, Any], *keys: str) -> Optional[tuple[int, int]]:
     return int(round(float(x))), int(round(float(y)))
 
 
+_POINTER_ACTS = frozenset(
+    {"click", "double_click", "right_click", "type", "press", "scroll", "hotkey", "drag", "move"}
+)
+
+
+def _pointer_block(act: str) -> Optional[str]:
+    if act not in _POINTER_ACTS:
+        return None
+    from agents.execution_policy import assert_allowed
+    from agents.hitl import desktop_input_approved, needs_approval
+
+    blocked = assert_allowed("desktop")
+    if blocked:
+        return blocked
+    if needs_approval("write") and not desktop_input_approved():
+        return "Awaiting user confirmation before desktop input."
+    return None
+
+
 def execute_action(action: dict[str, Any]) -> Optional[str]:
     """Run one grounded action. Returns a result string or None for done."""
     act = (action.get("action") or "").strip().lower()
     if act in ("done", ""):
         return None
+    held = _pointer_block(act)
+    if held:
+        return held
     if act == "note":
         return str(action.get("text") or action.get("description") or thought_or_empty(action))[:4000]
     if act == "analyze_chess":

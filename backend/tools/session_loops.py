@@ -118,7 +118,7 @@ def _fire(item: dict[str, Any]) -> None:
     if item.get("batch"):
         from tools.product_wave2 import submit_batch
 
-        routed = submit_batch(prompt)
+        routed = submit_batch(prompt, chat_id=str(chat_id))
         try:
             where = routed.get("routed") or "outbox"
             append_chat_log("assistant", f"**Loop** queued for the batch API ({where}).", chat_id)
@@ -126,10 +126,12 @@ def _fire(item: dict[str, Any]) -> None:
             pass
         return
     label = f"/loop {item.get('interval_sec')}s"
-    user_line = f"{label} {prompt}"
+    reason = item.get("reason") or ""
+    direct = reason in {"phone", "a2a", "webhook", "token budget", "ai", "fan", "issue"}
+    user_line = prompt if direct else f"{label} {prompt}"
     try:
         append_chat_log("user", user_line, chat_id)
-        if in_quiet_hours():
+        if in_quiet_hours() and not direct:
             append_chat_log("assistant", "**Loop** skipped (quiet hours).", chat_id)
             return
         from agents.run_control import finish_run, start_run, stop_reason
@@ -154,15 +156,69 @@ def _fire(item: dict[str, Any]) -> None:
                     pass
             append_chat_log("assistant", f"**Loop** {halt}", chat_id)
             return
+        if reason == "fan":
+            from tools.remaining import parse_fan_prompt
+
+            path, task = parse_fan_prompt(prompt)
+            reply = ""
+            child_id = None
+            try:
+                if not path:
+                    reply = "Fan task had no worktree path."
+                else:
+                    from pathlib import Path
+
+                    from agents.run_control import register_child, set_live_status
+                    from agents.swe_loop import run_swe_loop
+
+                    label = Path(path).name or "worktree"
+                    line = task or prompt
+                    set_live_status(rid, line)
+                    child_id = register_child(rid, name=str(path), agent=label, line=f"{line} · {path}")
+                    reply, _meta = run_swe_loop(task or prompt, path, apply_writes=True)
+            except Exception as exc:
+                reply = f"Fan failed: {exc}"
+            finally:
+                try:
+                    from agents.run_control import finish_child
+
+                    finish_child(rid, child_id, "complete" if reply else "error")
+                except Exception:
+                    pass
+                finish_run(rid, "cancelled" if stop_reason(rid) else "complete")
+            try:
+                append_chat_log("assistant", reply or "(no reply)", chat_id)
+            except Exception:
+                pass
+            return
         client = get_llm_client(get_llm_provider())
+        direct_systems = {
+            "phone": "You are Prometheus. The user sent this from their phone to this session. Answer that message.",
+            "a2a": "You are Prometheus. Another agent sent this task. Do it and reply with the result.",
+            "webhook": "You are Prometheus. A webhook woke this session. Handle the event.",
+            "token budget": "You are Prometheus. The token window reset. Continue the same task from where it stopped.",
+            "ai": "You are Prometheus. A file comment woke you. AI! means edit that spot. AI? means answer the question.",
+            "issue": "You are Prometheus. This is the next issue in the queue. Fix that issue, then stop.",
+        }
+        if direct:
+            ask = prompt
+            system = direct_systems[reason]
+        else:
+            ask = f"Loop check-in (short status only; do not start an agent plan):\n{prompt}"
+            system = "You are Prometheus doing a scheduled check-in. Reply in at most 6 lines."
         try:
             reply = client.chat(
                 get_llm_api_key(),
-                f"Loop check-in (short status only; do not start an agent plan):\n{prompt}",
+                ask,
                 None,
                 None,
-                "You are Prometheus doing a scheduled check-in. Reply in at most 6 lines.",
+                system,
             )
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(rid, ask, reply or "")
+            if halt:
+                reply = halt
         finally:
             finish_run(rid, "cancelled" if stop_reason(rid) else "complete")
         extra = ""
@@ -189,8 +245,26 @@ def _fire(item: dict[str, Any]) -> None:
             extra = redact_text(extra, max_len=1400)
         except Exception:
             pass
-        append_chat_log("assistant", f"**Loop**\n\n{reply or '(no reply)'}{extra}", chat_id)
+        append_chat_log(
+            "assistant",
+            (reply or "(no reply)") if direct else f"**Loop**\n\n{reply or '(no reply)'}{extra}",
+            chat_id,
+        )
         item["last_error"] = ""
+        if str(prompt).lstrip().lower().startswith("fix:"):
+            try:
+                from tools.product_asks import finish_started_issue
+
+                finish_started_issue(str(prompt), str(chat_id))
+            except Exception:
+                pass
+        if reason == "a2a" and item.get("task_id"):
+            try:
+                from tools.product_asks import complete_a2a_task
+
+                complete_a2a_task(str(item.get("task_id")), reply or "")
+            except Exception:
+                pass
     except Exception as e:
         item["last_error"] = str(e)[:240]
         try:
@@ -199,9 +273,40 @@ def _fire(item: dict[str, Any]) -> None:
             pass
 
 
+def push_workspace_events(root: str) -> int:
+    """Park a prompt on the current chat when the workspace or an AI comment changes."""
+    from agents.run_control import current_chat_id
+    from tools.product_asks import park_prompt
+    from tools.remaining import wake_ai_comments, watch_workspace
+
+    try:
+        chat_id = current_chat_id() or ""
+    except Exception:
+        chat_id = ""
+    if not chat_id:
+        try:
+            from memory.chat_log import get_current_chat_id
+
+            chat_id = get_current_chat_id() or ""
+        except Exception:
+            chat_id = ""
+    parked = 0
+    for event in watch_workspace(root):
+        park_prompt(chat_id, f"Workspace changed: {event.get('stamp')}", delay_sec=1)
+        parked += 1
+    wake_ai_comments(root, chat_id)
+    return parked
+
+
 def run_due_loops_sync() -> int:
     now = time.time()
     n = 0
+    try:
+        from tools.product_wave2 import collect_ready_batches
+
+        n += len(collect_ready_batches())
+    except Exception:
+        pass
     try:
         from tools.product_asks import take_due_parked
 
@@ -211,6 +316,8 @@ def run_due_loops_sync() -> int:
                     "prompt": parked.get("prompt") or "",
                     "chat_id": parked.get("chat_id") or "",
                     "interval_sec": 0,
+                    "reason": parked.get("reason") or "",
+                    "task_id": parked.get("task_id") or "",
                 }
             )
             n += 1
@@ -218,16 +325,10 @@ def run_due_loops_sync() -> int:
         pass
     try:
         from config import get_workspace_root
-        from tools.remaining import wake_ai_comments, watch_workspace
 
         root = get_workspace_root()
         if root:
-            events = watch_workspace(root)
-            for event in events:
-                from tools.product_asks import park_prompt
-
-                park_prompt("", f"Workspace changed: {event.get('stamp')}", delay_sec=1)
-            wake_ai_comments(root)
+            push_workspace_events(root)
     except Exception:
         pass
     with _LOCK:

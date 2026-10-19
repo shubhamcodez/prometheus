@@ -73,7 +73,7 @@ SKIP_EXTENSIONS = frozenset(
     }
 )
 
-MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_FILE_BYTES = 100_000
 RG_TIMEOUT_SEC = 120.0
 
 
@@ -114,6 +114,8 @@ def search_with_ripgrep(
         "--max-columns",
         "400",
         "--max-columns-preview",
+        "--max-filesize",
+        str(MAX_FILE_BYTES),
     ]
     if ignore_case:
         cmd.append("-i")

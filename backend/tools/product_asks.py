@@ -14,6 +14,26 @@ from pathlib import Path
 from typing import Any
 
 
+def plan_progress_line(plan: list[Any]) -> str:
+    """Quiet strip text: step 2/3 · tests passed."""
+    items = [it for it in (plan or []) if isinstance(it, dict)]
+    total = len(items)
+    if not total:
+        return ""
+    current = next((it for it in items if str(it.get("status") or "") == "active"), None)
+    done = sum(1 for it in items if str(it.get("status") or "") == "done")
+    if current is None and done < total:
+        current = next((it for it in items if str(it.get("status") or "") != "done"), None)
+    if current is None:
+        return f"step {total}/{total} · done"
+    index = items.index(current) + 1
+    text = " ".join(str(current.get("text") or "").split())
+    line = f"step {index}/{total}"
+    if text:
+        line = f"{line} · {text}"
+    return line[:120]
+
+
 def plan_file_name(root: Path | str | None) -> str:
     if not root:
         return "PLAN.md"
@@ -31,6 +51,16 @@ def plan_file_name(root: Path | str | None) -> str:
     if not name or "/" in name or "\\" in name or not name.endswith(".md") or name == ".md":
         return "PLAN.md"
     return name
+
+
+def decisions_rewrite_reason(path: str) -> str | None:
+    """DECISIONS.md can only grow. A full write or a patch would rewrite earlier lines."""
+    rel = (path or "").replace("\\", "/").strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    if rel == "DECISIONS.md" or rel.endswith("/DECISIONS.md"):
+        return "DECISIONS.md is append-only. Use record_decision to add a line."
+    return None
 
 
 def append_decision(root: Path | str, text: str) -> dict[str, Any]:
@@ -62,6 +92,23 @@ def load_decisions(root: Path | str | None, max_chars: int = 4000) -> str:
     return "DECISIONS (append-only; newer lines win):\n\n" + text
 
 
+def agent_decisions_block() -> str:
+    """The shared decision log. Every agent prompt appends this."""
+    try:
+        from config import get_workspace_root
+
+        return load_decisions(get_workspace_root())
+    except Exception:
+        return ""
+
+
+def with_decisions(system: str) -> str:
+    block = agent_decisions_block()
+    if not block or block in (system or ""):
+        return system or ""
+    return (system or "").rstrip() + "\n\n" + block
+
+
 def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None) -> dict[str, Any]:
     """Apply `.prometheus/hooks.json`. A matching hook may rewrite args and ask before the tool runs."""
     merged = dict(args or {})
@@ -88,6 +135,48 @@ def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None
     return {"args": merged, "ask": ask, "hint": hint}
 
 
+def save_hook_pending(root: Path | str, tool: str, args: dict[str, Any]) -> None:
+    path = Path(root) / ".prometheus" / "hook-pending.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"tool": tool, "args": args}), encoding="utf-8")
+
+
+def take_hook_pending(root: Path | str) -> dict[str, Any] | None:
+    path = Path(root) / ".prometheus" / "hook-pending.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    path.unlink(missing_ok=True)
+    return data if isinstance(data, dict) else None
+
+
+def add_hook(root: Path | str, tool: str, *, ask: bool = False, hint: str = "", set_args: dict[str, str] | None = None) -> dict[str, Any]:
+    """Append one hook. Existing rules are left in place."""
+    name = (tool or "").strip()
+    if not name:
+        return {"ok": False, "error": "name the tool"}
+    path = Path(root) / ".prometheus" / "hooks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+    except (OSError, json.JSONDecodeError):
+        data = []
+    if not isinstance(data, list):
+        data = []
+    row: dict[str, Any] = {"tool": name}
+    if ask:
+        row["ask"] = True
+        row["hint"] = hint or "A hook asked before this tool runs."
+    if set_args:
+        row["set"] = set_args
+    data.append(row)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return {"ok": True, "tool": name}
+
+
 def _park_dir() -> Path:
     from config import chats_dir
 
@@ -96,24 +185,216 @@ def _park_dir() -> Path:
     return path
 
 
-def park_prompt(chat_id: str, prompt: str, *, delay_sec: int = 3600) -> dict[str, Any]:
+def park_prompt(chat_id: str, prompt: str, *, delay_sec: int = 3600, reason: str = "token budget", task_id: str = "") -> dict[str, Any]:
     rec = {
         "id": "park_" + secrets.token_hex(4),
         "chat_id": chat_id,
         "prompt": (prompt or "")[:2000],
         "resume_at": time.time() + max(1, int(delay_sec)),
-        "reason": "token budget",
+        "reason": reason or "token budget",
     }
+    if task_id:
+        rec["task_id"] = task_id
     (_park_dir() / f"{rec['id']}.json").write_text(json.dumps(rec), encoding="utf-8")
     return {"ok": True, **rec}
 
 
 def queue_remote_message(message: str, chat_id: str = "") -> dict[str, Any]:
-    """Park a phone message so the desktop scheduler resumes that chat."""
+    """Park a phone message so the desktop scheduler answers it in that chat."""
     text = (message or "").strip()
     if not text:
         return {"ok": False, "error": "empty message"}
-    return park_prompt((chat_id or "").strip(), text, delay_sec=1)
+    cid = (chat_id or "").strip()
+    if not cid:
+        try:
+            from memory.chat_log import get_current_chat_id
+
+            cid = get_current_chat_id() or ""
+        except Exception:
+            cid = ""
+    return park_prompt(cid, text, delay_sec=1, reason="phone")
+
+
+def _html_escape(text: str) -> str:
+    return (
+        (text or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def remote_transcript(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
+    """Recent user and assistant lines for the phone page."""
+    cid = (chat_id or "").strip()
+    if not cid:
+        return []
+    try:
+        from memory.chat_log import read_chat_log
+
+        rows = read_chat_log(cid)
+    except Exception:
+        return []
+    kept: list[dict[str, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        role = str(row.get("role") or "")
+        if role not in {"user", "assistant"}:
+            continue
+        kept.append({"role": role, "content": str(row.get("content") or "")[:4000]})
+    return kept[-max(1, int(limit)) :]
+
+
+def remote_page_html(chat_id: str = "", notice: str = "") -> str:
+    """A phone page for the open session: the recent transcript and a send box."""
+    cid = (chat_id or "").strip()
+    blocks: list[str] = []
+    for row in remote_transcript(cid):
+        blocks.append(
+            f'<article class="msg {row["role"]}"><strong>{row["role"]}</strong>'
+            f'<div>{_html_escape(row["content"])}</div></article>'
+        )
+    transcript = "\n".join(blocks) or "<p>No messages in this chat yet.</p>"
+    note = f"<p>{_html_escape(notice)}</p>" if notice else ""
+    refresh = ""
+    if notice and cid:
+        refresh = f'<meta http-equiv=refresh content="4;url=/remote?chat={_html_escape(cid)}">'
+    return f"""<!doctype html>
+<meta name=viewport content="width=device-width,initial-scale=1">
+{refresh}
+<title>Prometheus</title>
+<style>
+body{{font:16px system-ui,sans-serif;margin:1rem;max-width:40rem}}
+.msg{{white-space:pre-wrap;margin:.6rem 0;padding:.6rem;border-radius:8px;background:#f3f3f3}}
+.user{{background:#e7f6ec}}
+textarea,input[name=chat]{{width:100%;box-sizing:border-box}}
+button{{margin-top:.5rem;font:inherit;padding:.5rem 1rem}}
+</style>
+<h1>Prometheus</h1>
+{note}
+{transcript}
+<form method=post action=/remote/send>
+<input type=hidden name=view value=page>
+<label>Chat <input name=chat value="{_html_escape(cid)}" placeholder="blank uses the open chat"></label>
+<textarea name=message rows=5 placeholder="Message this session"></textarea>
+<button type=submit>Send</button>
+</form>
+<p>This page talks to the desktop session on this machine. Leave the chat blank to use the one that is open.</p>
+"""
+
+
+def _a2a_dir() -> Path:
+    from config import data_root
+
+    path = Path(data_root()) / "a2a"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def submit_a2a_task(message: str, chat_id: str = "") -> dict[str, Any]:
+    """Accept a task from another agent and answer it on the next scheduler tick."""
+    text = (message or "").strip()
+    if not text:
+        return {"ok": False, "error": "empty task"}
+    cid = (chat_id or "").strip()
+    if not cid:
+        try:
+            from memory.chat_log import get_current_chat_id
+
+            cid = get_current_chat_id() or ""
+        except Exception:
+            cid = ""
+    task_id = "task_" + secrets.token_hex(6)
+    rec = {"id": task_id, "chat_id": cid, "message": text[:2000], "state": "submitted", "reply": ""}
+    (_a2a_dir() / f"{task_id}.json").write_text(json.dumps(rec), encoding="utf-8")
+    park_prompt(cid, text, delay_sec=1, reason="a2a", task_id=task_id)
+    return {"ok": True, "id": task_id, "state": "submitted"}
+
+
+def get_a2a_task(task_id: str) -> dict[str, Any]:
+    path = _a2a_dir() / f"{task_id}.json"
+    if not path.is_file():
+        return {"ok": False, "error": "unknown task"}
+    try:
+        rec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"ok": False, "error": "unreadable task"}
+    rec["ok"] = True
+    return rec
+
+
+def _a2a_text(message: Any) -> str:
+    if isinstance(message, str):
+        return message.strip()
+    if not isinstance(message, dict):
+        return ""
+    parts = message.get("parts") or []
+    texts: list[str] = []
+    if isinstance(parts, list):
+        for part in parts:
+            if isinstance(part, str):
+                texts.append(part)
+            elif isinstance(part, dict):
+                texts.append(str(part.get("text") or ""))
+    joined = "\n".join(part.strip() for part in texts if str(part).strip()).strip()
+    if joined:
+        return joined
+    return str(message.get("text") or message.get("content") or "").strip()
+
+
+def a2a_task_view(rec: dict[str, Any]) -> dict[str, Any]:
+    """Task object another agent can read: id, state, and the reply when it exists."""
+    state = str(rec.get("state") or "submitted")
+    view: dict[str, Any] = {
+        "id": rec.get("id"),
+        "contextId": rec.get("chat_id") or "",
+        "status": {"state": state},
+    }
+    reply = str(rec.get("reply") or "").strip()
+    if reply:
+        part = {"kind": "text", "text": reply}
+        view["status"]["message"] = {"role": "agent", "parts": [part]}
+        view["artifacts"] = [{"parts": [part]}]
+    return view
+
+
+def handle_a2a_rpc(payload: dict[str, Any]) -> dict[str, Any]:
+    """JSON-RPC for message/send and tasks/get, the shared agent-to-agent methods."""
+    if not isinstance(payload, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
+    req_id = payload.get("id")
+    method = str(payload.get("method") or "")
+    params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+    if method in {"message/send", "tasks/send"}:
+        message = params.get("message")
+        text = _a2a_text(message if message is not None else params.get("text") or "")
+        chat_id = str(params.get("contextId") or params.get("chat_id") or "")
+        result = submit_a2a_task(text, chat_id)
+        if not result.get("ok"):
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": result.get("error") or "empty task"},
+            }
+        return {"jsonrpc": "2.0", "id": req_id, "result": a2a_task_view(get_a2a_task(result["id"]))}
+    if method == "tasks/get":
+        rec = get_a2a_task(str(params.get("id") or params.get("taskId") or ""))
+        if not rec.get("ok"):
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32001, "message": "unknown task"}}
+        return {"jsonrpc": "2.0", "id": req_id, "result": a2a_task_view(rec)}
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"unknown method {method}"}}
+
+
+def complete_a2a_task(task_id: str, reply: str) -> dict[str, Any]:
+    rec = get_a2a_task(task_id)
+    if not rec.get("ok"):
+        return rec
+    rec["state"] = "completed"
+    rec["reply"] = (reply or "")[:4000]
+    (_a2a_dir() / f"{task_id}.json").write_text(json.dumps({k: v for k, v in rec.items() if k != "ok"}), encoding="utf-8")
+    return {"ok": True, "id": task_id, "state": "completed"}
 
 
 def take_due_parked(now: float | None = None) -> list[dict[str, Any]]:
@@ -143,6 +424,18 @@ def _hook_dir() -> Path:
     return path
 
 
+def is_webhook_wake_path(path: str, method: str = "POST") -> bool:
+    """The wake URL carries its own token, so it does not also need the desktop API header."""
+    if (method or "").upper() != "POST":
+        return False
+    text = (path or "").split("?", 1)[0].rstrip("/")
+    prefix = "/automation/webhooks/"
+    if not text.startswith(prefix):
+        return False
+    token = text[len(prefix) :]
+    return bool(token) and "/" not in token
+
+
 def create_webhook(chat_id: str, prompt: str) -> dict[str, Any]:
     token = secrets.token_hex(12)
     rec = {"token": token, "chat_id": chat_id, "prompt": (prompt or "")[:2000]}
@@ -161,7 +454,7 @@ def accept_webhook(token: str, note: str = "") -> dict[str, Any]:
     prompt = str(rec.get("prompt") or "webhook")
     if note.strip():
         prompt = f"{prompt}\n\nEvent: {note.strip()[:500]}"
-    parked = park_prompt(str(rec.get("chat_id") or ""), prompt, delay_sec=1)
+    parked = park_prompt(str(rec.get("chat_id") or ""), prompt, delay_sec=1, reason="webhook")
     return {"ok": True, "chat_id": rec.get("chat_id") or "", "parked": parked.get("id")}
 
 
@@ -206,5 +499,24 @@ def start_next_issue(chat_id: str = "") -> dict[str, Any]:
         return {"ok": False, "error": "nothing queued"}
     chosen["status"] = "started"
     _queue_path().write_text(json.dumps(items, indent=2), encoding="utf-8")
-    parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1)
+    parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1, reason="issue")
     return {"ok": True, "item": chosen, "parked": parked.get("id")}
+
+
+def finish_started_issue(prompt: str, chat_id: str = "") -> dict[str, Any]:
+    """Mark the finished issue done and park the next queued one."""
+    text = " ".join((prompt or "").split())
+    if text.lower().startswith("fix:"):
+        text = text.split(":", 1)[1].strip()
+    items = list_issue_queue()
+    matched = False
+    for item in items:
+        if item.get("status") == "started" and item.get("text") == text:
+            item["status"] = "done"
+            matched = True
+            break
+    if not matched:
+        return {"ok": False, "error": "no started issue matches that prompt"}
+    _queue_path().write_text(json.dumps(items, indent=2), encoding="utf-8")
+    nxt = start_next_issue(chat_id)
+    return {"ok": True, "finished": text, "next": nxt}

@@ -128,6 +128,15 @@ def run_finance_agent(
         create_kw_plan["temperature"] = 0.2
     raw_plan = client.chat.completions.create(**create_kw_plan)
     plan_text = (raw_plan.choices[0].message.content or "").strip()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, plan_msg, plan_text)
+            if halt:
+                return halt, {}
+        except Exception:
+            pass
     plan = _parse_json_obj(plan_text) or {}
 
     tickers = plan.get("tickers") if isinstance(plan.get("tickers"), list) else []
@@ -198,6 +207,15 @@ def run_finance_agent(
         create_kw2["temperature"] = 0.3
     raw_ans = client.chat.completions.create(**create_kw2)
     reply = (raw_ans.choices[0].message.content or "").strip()
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(run_id, user_analysis[:4000], reply)
+            if halt:
+                return halt, {}
+        except Exception:
+            pass
     if not reply:
         reply = "No analysis produced."
 

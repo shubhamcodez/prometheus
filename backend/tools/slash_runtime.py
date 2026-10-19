@@ -187,10 +187,13 @@ def run_slash(
             if not result.get("ok"):
                 return {"ok": False, "kind": "local", "markdown": result.get("error") or "Handoff failed."}
             verb = "Pushed" if parts[0].lower() == "push" else "Pulled"
-            return {"ok": True, "kind": "local", "markdown": f"{verb} `{branch}` via {parts[1]}."}
+            skipped = result.get("skipped") or []
+            extra_note = f" Left out denied files: {', '.join(skipped)}." if skipped else ""
+            return {"ok": True, "kind": "local", "markdown": f"{verb} `{branch}` via {parts[1]}.{extra_note}"}
         from memory.chat_search import handoff_markdown
 
         return {"ok": True, "kind": "local", "markdown": handoff_markdown(chat_id, extra)}
+    if cmd == "init":
         force = extra.lower() in {"force", "--force", "overwrite"}
         if force:
             out = write_agents_md(force=True, workspace_root=root or None)
@@ -229,6 +232,35 @@ def run_slash(
             "reload": True,
         }
     if cmd == "undo":
+        if extra.lower() in {"prompt", "edit", "prompt apply", "edit apply"}:
+            from memory.chat_log import undo_to_prompt
+
+            if not chat_id:
+                return {"ok": False, "kind": "local", "markdown": "No active chat to undo."}
+            apply = extra.lower().endswith("apply")
+            result = undo_to_prompt(chat_id, apply=apply)
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "undo failed"}
+            files = ", ".join(result.get("files") or result.get("restored") or []) or "no files"
+            skipped = ", ".join(result.get("skipped") or [])
+            if not apply:
+                lines = [
+                    f"Preview: this would restore {files} and put the prompt back in the composer.",
+                    "",
+                    result.get("prompt") or "",
+                ]
+                if skipped:
+                    lines.extend(["", f"Left alone: {skipped}"])
+                lines.extend(["", "Run `/undo prompt apply` to restore those files and edit the prompt."])
+                return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+            restored = ", ".join(result.get("restored") or []) or "no files"
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Restored {restored}. The prompt is back in the composer.",
+                "restore_prompt": result.get("prompt") or "",
+                "reload": True,
+            }
         from agents.run_control import list_checkpoints, restore_checkpoint
 
         cps = list_checkpoints(limit=1)
@@ -261,6 +293,19 @@ def run_slash(
             "reload": True,
             "title": out.get("title"),
         }
+    if cmd == "status":
+        from agents.run_control import current_run_id, get_run, set_live_status
+
+        rid = current_run_id()
+        if not extra:
+            if not rid:
+                return {"ok": True, "kind": "local", "markdown": "No run is active."}
+            live = (get_run(rid) or {}).get("live_status") or "running"
+            return {"ok": True, "kind": "local", "markdown": f"Live status: {live}"}
+        if not rid:
+            return {"ok": False, "kind": "local", "markdown": "No run is active, so the status cannot be shown."}
+        set_live_status(rid, extra)
+        return {"ok": True, "kind": "local", "markdown": f"Live status: {extra}"}
     if cmd == "export":
         from memory.chat_log import export_chat_markdown
 
@@ -310,17 +355,50 @@ def run_slash(
             + usage
         )
         return {"ok": True, "kind": "local", "markdown": md}
+    if cmd == "ask":
+        from config import set_run_mode
+
+        set_run_mode("ask")
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": "Run mode is now **Ask**. Writes stay blocked. New chats open here.",
+            "set_mode": "ask",
+        }
     if cmd == "plan":
         low = extra.lower()
         if low in {"show", "open"}:
+            from pathlib import Path
+
             from config import get_workspace_root
             from tools.artifact_store import read_artifact
             from tools.product_asks import plan_file_name
 
             plan_name = plan_file_name(get_workspace_root())
-            art = read_artifact(plan_name)
-            body = art.get("content") if art.get("ok") else f"_No saved plan yet. The SWE agent writes `{plan_name}` when it calls update_plan._"
+            repo_plan = Path(root) / plan_name if root else None
+            if repo_plan is not None and repo_plan.is_file():
+                body = repo_plan.read_text(encoding="utf-8")
+            else:
+                art = read_artifact(plan_name)
+                body = art.get("content") if art.get("ok") else f"_No saved plan yet. The SWE agent writes `{plan_name}` when it calls update_plan._"
             return {"ok": True, "kind": "local", "markdown": f"# Saved plan\n\n{body}"}
+        if extra.lower().startswith("name "):
+            if not root:
+                return {"ok": False, "kind": "local", "markdown": "Link a workspace before naming the plan file."}
+            from pathlib import Path
+
+            from tools.product_asks import plan_file_name
+
+            wanted = extra[5:].strip()
+            folder = Path(root) / ".prometheus"
+            folder.mkdir(parents=True, exist_ok=True)
+            name_file = folder / "plan-name"
+            name_file.write_text(wanted + "\n", encoding="utf-8")
+            chosen = plan_file_name(root)
+            if chosen != wanted:
+                name_file.unlink(missing_ok=True)
+                return {"ok": False, "kind": "local", "markdown": "Use a single file name ending in .md, such as ROADMAP.md."}
+            return {"ok": True, "kind": "local", "markdown": f"Plans in this repo will be saved as `{chosen}`."}
         from config import set_run_mode
 
         set_run_mode("plan")
@@ -351,22 +429,98 @@ def run_slash(
         return {
             "ok": True,
             "kind": "local",
-            "markdown": "Run mode is now **Architect**. The proposal is saved and writes wait until you switch to Agent.",
+            "markdown": "Run mode is now **Architect**. The proposal is saved and the editor model waits until you run `/editor`.",
             "set_mode": "architect",
         }
+    if cmd == "editor":
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace before starting the editor pass."}
+        from config import get_editor_model, get_llm_provider, set_run_mode
+        from tools.remaining import arm_editor_pass
+
+        model = get_editor_model()
+        architect_model = ""
+        try:
+            from agents.models import get_llm_client
+
+            architect_model = str(getattr(get_llm_client(get_llm_provider()), "CHAT_MODEL", "") or "")
+        except Exception:
+            architect_model = ""
+        if not model:
+            return {
+                "ok": False,
+                "kind": "local",
+                "markdown": "Set `models.editor` or `PROMETHEUS_EDITOR_MODEL` to a model other than the architect model, then run `/editor`.",
+            }
+        if architect_model and model == architect_model:
+            return {
+                "ok": False,
+                "kind": "local",
+                "markdown": f"`{model}` is the architect model. Name a different editor model, then run `/editor`.",
+            }
+        armed = arm_editor_pass(root, model)
+        if not armed.get("ok"):
+            return {"ok": False, "kind": "local", "markdown": armed.get("error") or "The editor pass is not armed."}
+        set_run_mode("agent")
+        note = extra or "Apply the architect proposal."
+        return {
+            "ok": True,
+            "kind": "prompt",
+            "prompt": note,
+            "set_mode": "agent",
+            "markdown": f"Editor model `{model}` will write now. The architect pass has stopped.",
+        }
+    if cmd == "repos":
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace before adding another repo."}
+        from tools.remaining import add_extra_root, extra_roots
+
+        if extra.lower() in {"", "list", "ls"}:
+            rows = extra_roots(root)
+            if not rows:
+                return {
+                    "ok": True,
+                    "kind": "local",
+                    "markdown": "No extra repos. `/repos add api path` links one. Read it as `api:src/main.py`.",
+                }
+            lines = ["# Repos", ""]
+            for name, folder in rows:
+                lines.append(f"- `{name}` · `{folder}`")
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        if extra.lower().startswith("add "):
+            parts = extra[4:].strip().split(None, 1)
+            if len(parts) < 2:
+                return {"ok": False, "kind": "local", "markdown": "Usage: `/repos add name path`."}
+            added = add_extra_root(root, parts[0], parts[1])
+            if not added.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": added.get("error") or "Could not add that repo."}
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Linked `{added.get('name')}`. Read its files as `{added.get('name')}:path`.",
+            }
+        return {"ok": False, "kind": "local", "markdown": "Usage: `/repos` or `/repos add name path`."}
     if cmd == "fan":
         if not root:
             return {"ok": False, "kind": "local", "markdown": "Link a workspace before fanning worktrees."}
-        count = 2
-        if extra.isdigit():
-            count = int(extra)
-        from tools.remaining import fan_git_worktrees
+        from tools.remaining import fan_git_worktrees, fan_prompt, open_fan_panes, parse_fan_args, write_fan_brief
 
+        count, task = parse_fan_args(extra)
         paths = fan_git_worktrees(root, count)
         if not paths:
             return {"ok": False, "kind": "local", "markdown": "No worktrees were created."}
-        lines = [f"Created {len(paths)} isolated worktree(s).", ""]
-        lines.extend(f"- `{path}`" for path in paths)
+        write_fan_brief(paths, task)
+        panes = open_fan_panes(paths, chat_id=chat_id or "", task=task)
+        if task:
+            from tools.product_asks import park_prompt
+
+            for path in paths:
+                park_prompt(chat_id or "", fan_prompt(path, task), delay_sec=1, reason="fan")
+        lines = [f"Created {len(paths)} isolated worktree(s), each in its own pane.", ""]
+        if task:
+            lines.append(f"Task: {task}")
+            lines.append("")
+        lines.extend(f"- `{pane.get('agent')}` · `{pane.get('line')}`" for pane in panes)
         return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
     if cmd == "decision":
         if not root:
@@ -380,6 +534,49 @@ def run_slash(
         if not result.get("ok"):
             return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not append the decision."}
         return {"ok": True, "kind": "local", "markdown": f"Appended: {result.get('entry')}"}
+    if cmd == "hook":
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace before adding a hook."}
+        if extra.lower() == "approve":
+            from agents.swe_tools import dispatch
+            from tools.overlay_workspace import OverlayWorkspace
+            from tools.product_asks import take_hook_pending
+
+            pending = take_hook_pending(root)
+            if not pending:
+                return {"ok": False, "kind": "local", "markdown": "No hooked tool call is waiting."}
+            result = dispatch(
+                OverlayWorkspace(root),
+                str(pending.get("tool") or ""),
+                pending.get("args") if isinstance(pending.get("args"), dict) else {},
+                run_id="hook",
+                plan=[],
+                allow_writes=True,
+                skip_hook_ask=True,
+            )
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "The hooked tool did not run."}
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": f"Ran `{pending.get('tool')}` with the rewritten arguments.",
+            }
+        parts = extra.split(maxsplit=2)
+        if len(parts) < 2 or parts[1].lower() not in {"ask", "set"}:
+            return {"ok": False, "kind": "local", "markdown": "Usage: `/hook write_file ask Confirm the write`."}
+        from tools.product_asks import add_hook
+
+        if parts[1].lower() == "ask":
+            result = add_hook(root, parts[0], ask=True, hint=parts[2] if len(parts) > 2 else "")
+        else:
+            assignment = parts[2] if len(parts) > 2 else ""
+            key, _, value = assignment.partition("=")
+            if not key or not value:
+                return {"ok": False, "kind": "local", "markdown": "Usage: `/hook write_file set reason=reviewed`."}
+            result = add_hook(root, parts[0], set_args={key.strip(): value.strip()})
+        if not result.get("ok"):
+            return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not add the hook."}
+        return {"ok": True, "kind": "local", "markdown": f"Hook added for `{result.get('tool')}`."}
     if cmd in {"loop", "proactive"}:
         from tools.session_loops import list_loops, loops_markdown, parse_interval, start_loop, stop_loops
 
@@ -418,6 +615,22 @@ def run_slash(
     if cmd == "facts":
         from memory.facts import list_facts, revert_last_facts
 
+        if extra.lower() in {"diff", "preview"}:
+            from memory.facts import preview_fact_diff
+
+            preview = preview_fact_diff()
+            rows = preview.get("diff") or []
+            if not rows:
+                return {"ok": True, "kind": "local", "markdown": "No fact change to diff. `/facts revert` restores the last snapshot."}
+            lines = ["# Fact diff", ""]
+            for row in rows:
+                if row.get("op") == "change":
+                    lines.append(f"- change `{row.get('before')}` → `{row.get('text')}`")
+                else:
+                    lines.append(f"- {row.get('op')} `{row.get('text')}`")
+            lines.append("")
+            lines.append("`/facts revert` restores the list from before this change.")
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
         if extra.lower() in {"revert", "undo"}:
             result = revert_last_facts()
             if not result.get("ok"):
@@ -481,7 +694,12 @@ def run_slash(
         result = switch_profile(extra.strip())
         if not result.get("ok"):
             return {"ok": False, "kind": "local", "markdown": result.get("error") or "Unknown profile."}
-        return {"ok": True, "kind": "local", "markdown": f"Switched to **{result.get('profile')}** without restarting."}
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": f"Switched to **{result.get('profile')}** without restarting.",
+            "reload_runtime": True,
+        }
     if cmd == "encrypt":
         from memory.chat_log import _chats_encrypted, set_chat_encryption
 

@@ -261,7 +261,18 @@ def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str,
     except ValueError:
         return {"ok": False, "error": "Path escapes the workspace.", "path": rel}
     if not target.is_file():
-        return {"ok": False, "error": "File not found.", "path": rel}
+        return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "path": rel, "file": rel}
+    if size > 100_000:
+        return {
+            "ok": False,
+            "error": f"File is {size} bytes, over the 100000 byte read cap.",
+            "path": rel,
+            "file": rel,
+        }
     text = target.read_text(encoding="utf-8", errors="replace")
     if rel.endswith(".py"):
         from tools.prometheus_pylsp import find_definition
@@ -269,17 +280,24 @@ def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str,
         hit = find_definition(text, int(line), int(col))
         if not hit:
             return {"ok": False, "error": "No definition at that position.", "path": rel}
-        return {"ok": True, "path": rel, **hit}
-    from tools.lsp_detect import detect_servers
+        return {"ok": True, "path": rel, **hit, "file": rel}
+    from tools.lsp_detect import detect_servers, language_for_path, server_for_path
 
-    servers = [row for row in detect_servers(root) if row.get("installed")]
-    if not servers:
-        return {"ok": False, "error": "No language server is installed for this file.", "path": rel, "servers": detect_servers(root)}
-    cmd = [servers[0]["binary"]]
+    language = language_for_path(rel)
+    servers = detect_servers(root)
+    chosen = server_for_path(root, rel)
+    if not chosen or not chosen.get("installed"):
+        return {
+            "ok": False,
+            "error": "No language server is installed for this file.",
+            "path": rel,
+            "servers": servers,
+        }
+    cmd = [str(chosen["binary"])]
     client = LspClient(cmd, Path(root), timeout_sec=4.0)
     try:
         client.initialize()
-        client.did_open(rel, text, "plaintext")
+        client.did_open(rel, text, language or "plaintext")
         result = client._request(
             "textDocument/definition",
             {
@@ -305,4 +323,5 @@ def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str,
         "path": found_rel,
         "line": int(start.get("line") or 0) + 1,
         "col": int(start.get("character") or 0) + 1,
+        "file": rel,
     }

@@ -487,6 +487,19 @@ export async function runHostShellCommand(command, timeoutSec = 120) {
   })
 }
 
+/** Open one host shell and keep it for later lines. */
+export async function startShellSession() {
+  return request('/shell/session', { method: 'POST', body: '{}' })
+}
+
+/** Write the next line to an open shell session. */
+export async function writeShellSession(sessionId, command) {
+  return request(`/shell/session/${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ command: command || '' }),
+  })
+}
+
 export async function getRuntimeSettings() {
   return request('/settings/runtime')
 }
@@ -912,6 +925,14 @@ export async function restoreCheckpoint(checkpointId) {
 
 export async function listFacts() {
   return request('/memory/facts')
+}
+
+export async function previewFactDiff() {
+  return request('/memory/facts/diff')
+}
+
+export async function revertFacts() {
+  return request('/memory/facts/revert', { method: 'POST', body: '{}' })
 }
 
 export async function addFact(text, key = '') {

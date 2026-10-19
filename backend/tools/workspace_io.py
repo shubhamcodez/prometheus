@@ -337,7 +337,12 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
     data = target.read_bytes()
     if b"\0" in data[:8192]:
         return {"ok": False, "error": "Binary file.", "path": rel_path}
-    return {"ok": True, "path": rel_path, "content": data.decode("utf-8", errors="replace")}
+    return {
+        "ok": True,
+        "path": rel_path,
+        "file": rel_path,
+        "content": data.decode("utf-8", errors="replace"),
+    }
 
 
 def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:

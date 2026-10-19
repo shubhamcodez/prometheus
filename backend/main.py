@@ -114,7 +114,7 @@ from auth.google_oauth import (
 )
 from integrations.gmail_client import fetch_gmail_profile
 from custom_agents.api import router as custom_agents_router
-from custom_agents.context import build_agent_system_prompt, filter_supervisor_plan
+from custom_agents.context import build_agent_system_prompt
 from custom_agents.runtime import remember_note_from_message
 from custom_agents.store import append_memory_note, resolve_agent
 
@@ -248,6 +248,13 @@ async def _require_local_api_token(request: Request, call_next):
 
     allow_query = request.method == "GET" and path.startswith("/auth/google/login")
     if request_has_valid_token(request, allow_query=allow_query):
+        return await call_next(request)
+    peer = request.client.host if request.client else ""
+    if path in {"/remote", "/remote/send"} and peer in {"127.0.0.1", "::1", "localhost"}:
+        return await call_next(request)
+    from tools.product_asks import is_webhook_wake_path
+
+    if is_webhook_wake_path(path, request.method):
         return await call_next(request)
     origin = (request.headers.get("origin") or "").strip()
     headers = {}
@@ -1000,16 +1007,18 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
         asyncio.ensure_future(loop.run_in_executor(None, producer))
         full = []
-        from agents.run_control import add_tokens, estimate_tokens, is_cancelled, spend_ok
+        from agents.run_control import add_tokens, estimate_tokens, is_cancelled
 
         add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
         emitted = 0
         while True:
             if run_id_ and is_cancelled(run_id_):
                 break
-            ok_spend, info = spend_ok(run_id_)
-            if run_id_ and not ok_spend:
-                yield _sse_data({"type": "usage", **info, "capped": True})
+            from agents.run_control import halt_if_over_budget
+
+            capped = halt_if_over_budget(run_id_)
+            if capped:
+                yield _sse_data({"type": "usage", **capped})
                 break
             chunk = await loop.run_in_executor(None, chunk_queue.get)
             if chunk is None:
@@ -1273,14 +1282,22 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             recent_turns=recent_turns,
             thread=thread,
         )
+        from agents.router import apply_supervisor_gates
+
+        resume_agents = None
+        resume_id = (getattr(body, "resume_task_id", None) or "").strip()
+        if resume_id:
+            from agents.tasks import get_task, remaining_plan
+
+            task = get_task(resume_id)
+            if task:
+                resume_agents = remaining_plan(task)
+        decision = apply_supervisor_gates(
+            decision,
+            tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+            resume_agents=resume_agents,
+        )
         agents_plan = decision.get("agents") or []
-        if get_run_mode() == "plan":
-            decision["run_agent"] = False
-            agents_plan = []
-        if custom_profile:
-            agents_plan = filter_supervisor_plan(agents_plan, custom_profile.get("tools") or [])
-            if not agents_plan:
-                decision["run_agent"] = False
         goal = (decision.get("goal") or message).strip()
         is_task = bool(decision.get("run_agent")) and len(agents_plan) > 0
         route_labels = {
@@ -1630,9 +1647,12 @@ async def api_append_chat_log(body: AppendChatLogRequest):
 
 @app.post("/chat/new")
 async def api_new_chat():
-    """Create a new empty chat and set it as current. Returns the new chat_id."""
+    """Create a new empty chat in Ask. Returns the new chat_id."""
+    from config import set_run_mode
+
     chat_id = create_new_chat()
-    return {"chat_id": chat_id}
+    mode = set_run_mode("ask")
+    return {"chat_id": chat_id, "run_mode": mode}
 
 
 @app.get("/chat/list")
@@ -1801,9 +1821,11 @@ async def api_create_webhook(body: WebhookCreateRequest):
 
 
 @app.post("/automation/webhooks/{token}")
-async def api_accept_webhook(token: str, note: str = ""):
+async def api_accept_webhook(token: str, request: Request, note: str = ""):
     from tools.product_asks import accept_webhook
 
+    if not (note or "").strip():
+        note = (await request.body()).decode("utf-8", errors="replace").strip()[:500]
     result = accept_webhook(token, note)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail=result.get("error") or "unknown webhook")
@@ -1833,26 +1855,42 @@ class A2ATaskRequest(BaseModel):
     chat_id: str = ""
 
 
+@app.post("/a2a")
+async def api_a2a_rpc(body: dict):
+    """Shared agent-to-agent methods: message/send and tasks/get."""
+    from tools.product_asks import handle_a2a_rpc
+
+    return handle_a2a_rpc(body)
+
+
 @app.post("/a2a/tasks")
 async def api_a2a_task(body: A2ATaskRequest):
-    """Another agent can hand Prometheus a task. It is parked and wakes on the next scheduler tick."""
-    from tools.product_asks import park_prompt
+    """Another agent can hand Prometheus a task. The reply is stored on the task."""
+    from tools.product_asks import submit_a2a_task
 
     if body.chat_id:
         _require_chat_id(body.chat_id)
-    parked = park_prompt(body.chat_id, body.message, delay_sec=1)
-    return {"ok": True, "id": parked.get("id"), "state": "submitted"}
+    result = submit_a2a_task(body.message, body.chat_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "empty task")
+    return result
+
+
+@app.get("/a2a/tasks/{task_id}")
+async def api_a2a_task_status(task_id: str):
+    from tools.product_asks import get_a2a_task
+
+    result = get_a2a_task(task_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown task")
+    return result
 
 
 @app.get("/remote", response_class=HTMLResponse)
-async def api_remote_page():
-    return """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Prometheus</title>
-<form method=post action=/remote/send>
-<input name=chat placeholder="chat id" style=width:100%>
-<textarea name=message rows=6 style=width:100% placeholder="Message that chat"></textarea>
-<button type=submit>Send</button>
-</form>"""
+async def api_remote_page(chat: str = ""):
+    from tools.product_asks import remote_page_html
+
+    return remote_page_html(chat)
 
 
 class RemoteSendRequest(BaseModel):
@@ -1860,10 +1898,16 @@ class RemoteSendRequest(BaseModel):
 
 
 @app.post("/remote/send")
-async def api_remote_send(message: str = Form(""), chat: str = Form("")):
-    from tools.product_asks import queue_remote_message
+async def api_remote_send(message: str = Form(""), chat: str = Form(""), view: str = Form("")):
+    from tools.product_asks import queue_remote_message, remote_page_html
 
     result = queue_remote_message(message, chat)
+    if view == "page":
+        cid = str(result.get("chat_id") or chat or "")
+        notice = "Sent. Waiting for the desktop session to answer." if result.get("ok") else (
+            result.get("error") or "empty message"
+        )
+        return HTMLResponse(remote_page_html(cid, notice), status_code=200 if result.get("ok") else 400)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "empty message")
     return result
@@ -2321,6 +2365,7 @@ async def api_get_runtime():
         hw = {}
     return {
         "provider": get_llm_provider(),
+        "local_model_id": get_local_model_id() or "",
         "autonomy": get_autonomy_level(),
         "desktop_armed": is_desktop_armed(),
         "packaged": is_packaged(),
@@ -2567,9 +2612,9 @@ async def api_cancel_task(task_id: str):
 
 @app.get("/agent/runs")
 async def api_list_runs(chat_id: Optional[str] = None):
-    from agents.run_control import list_active
+    from agents.run_control import list_active, recent_costs
 
-    return {"runs": list_active(chat_id)}
+    return {"runs": list_active(chat_id), "finished": recent_costs()}
 
 
 @app.post("/agent/runs/{run_id}/stop")
@@ -2619,6 +2664,13 @@ async def api_add_fact(body: FactRequest):
 
     item = add_fact(body.text, key=body.key or "", source="user")
     return {"ok": bool(item), "fact": item}
+
+
+@app.get("/memory/facts/diff")
+async def api_fact_diff():
+    from memory.facts import preview_fact_diff
+
+    return preview_fact_diff()
 
 
 @app.post("/memory/facts/revert")

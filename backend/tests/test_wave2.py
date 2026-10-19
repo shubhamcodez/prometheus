@@ -31,13 +31,18 @@ class Wave2Tests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "app.py").write_text("x = 1\n# rename this AI!\n# why AI?\n", encoding="utf-8")
+            (root / "mid.py").write_text("# AI! rename the helper\n", encoding="utf-8")
+            (root / "big.py").write_text("# AI! hidden\n" + ("x" * 120_000), encoding="utf-8")
             parsed = notebook_text(nb)
             comments = find_ai_comments(root)
         self.assertTrue(parsed["ok"])
         self.assertIn("print(1)", parsed["cells"][0]["source"])
         self.assertIn("1", parsed["cells"][0]["output"])
         kinds = {row["kind"] for row in comments}
+        texts = {row["text"] for row in comments}
         self.assertEqual(kinds, {"edit", "ask"})
+        self.assertIn("# AI! rename the helper", texts)
+        self.assertNotIn("# AI! hidden", texts)
 
     def test_encrypted_chat_roundtrip(self):
         import memory.chat_log as chat_log
@@ -51,10 +56,15 @@ class Wave2Tests(unittest.TestCase):
                 chat_log._CHATS_ROOT = None
                 chat_log._CHATS_ROOT_KEY = None
                 chat_log.append_chat_log("user", "secret plan", "enc1")
+                chat_log.append_chat_log("assistant", "still sealed", "enc1")
                 raw = (chats / "enc1.json").read_text(encoding="utf-8")
                 self.assertNotIn("secret plan", raw)
+                self.assertNotIn("still sealed", raw)
+                self.assertEqual(raw.count("\n"), 0)
+                self.assertNotIn(str(chats / "enc1.json"), chat_log._JSONL_PATHS)
                 loaded = chat_log._load(chats / "enc1.json")
         self.assertEqual(loaded["messages"][0]["content"], "secret plan")
+        self.assertEqual(loaded["messages"][1]["content"], "still sealed")
 
     def test_architect_blocks_writes(self):
         from agents.execution_policy import assert_allowed

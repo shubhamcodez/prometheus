@@ -172,6 +172,25 @@ def is_cancelled(run_id: Optional[str]) -> bool:
         return bool(ev and ev.is_set())
 
 
+def halt_if_over_budget(run_id: Optional[str]) -> Optional[dict[str, Any]]:
+    """When a streaming reply has used the allowance, park a resume and report the cap."""
+    if not run_id:
+        return None
+    ok, info = spend_ok(run_id)
+    if ok:
+        return None
+    stop_reason(run_id)
+    return {**info, "capped": True}
+
+
+def charge_model_call(run_id: Optional[str], prompt: str, reply: str) -> Optional[str]:
+    """Count one model call. Return a halt reason when the allowance is used up."""
+    if not run_id:
+        return None
+    add_tokens(run_id, estimate_tokens(prompt), estimate_tokens(reply))
+    return stop_reason(run_id)
+
+
 def stop_reason(run_id: Optional[str]) -> Optional[str]:
     """User-facing halt reason, or None if the run may continue."""
     if not run_id:
@@ -193,10 +212,26 @@ def _park_budget_once(run_id: str) -> None:
             return
         rec["budget_parked"] = True
         chat_id = str(rec.get("chat_id") or "")
+        task_id = str(rec.get("task_id") or "")
+        live = str(rec.get("live_status") or "")
+    goal = ""
+    if task_id:
+        try:
+            from agents.tasks import get_task
+
+            task = get_task(task_id) or {}
+            goal = str(task.get("goal") or task.get("title") or "").strip()
+        except Exception:
+            goal = ""
+    prompt = "Resume the task that hit the token budget."
+    if goal:
+        prompt += f"\n\nTask: {goal}"
+    if live:
+        prompt += f"\nLast status: {live}"
     try:
         from tools.product_asks import park_prompt
 
-        park_prompt(chat_id, "Resume the task that hit the token budget.", delay_sec=3600)
+        park_prompt(chat_id, prompt, delay_sec=3600, reason="token budget")
     except Exception:
         pass
 
@@ -227,6 +262,14 @@ def set_live_status(run_id: Optional[str], status: str) -> None:
             rec["updated_at"] = time.time()
 
 
+_RECENT_COSTS: list[dict[str, Any]] = []
+
+
+def recent_costs(limit: int = 4) -> list[dict[str, Any]]:
+    with _LOCK:
+        return list(_RECENT_COSTS[-max(1, limit) :])
+
+
 def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict[str, Any]]:
     if not run_id:
         return None
@@ -237,7 +280,31 @@ def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict
         if rec.get("status") == "running":
             rec["status"] = status
         rec["updated_at"] = time.time()
-        return public_run(rec)
+        pub = public_run(rec)
+        if pub.get("status") == "complete" and int(pub.get("tokens_used") or 0) > 0:
+            _RECENT_COSTS.append(
+                {
+                    "run_id": pub.get("run_id"),
+                    "chat_id": pub.get("chat_id") or "",
+                    "task_id": rec.get("task_id") or "",
+                    "usd": pub.get("usd") or 0,
+                    "tokens_used": pub.get("tokens_used") or 0,
+                    "finished_at": pub.get("updated_at"),
+                }
+            )
+            del _RECENT_COSTS[:-8]
+    if pub.get("status") == "complete" and rec.get("task_id"):
+        try:
+            from agents.tasks import update_task
+
+            update_task(
+                str(rec["task_id"]),
+                cost_usd=pub.get("usd") or 0,
+                tokens_used=int(pub.get("tokens_used") or 0),
+            )
+        except Exception:
+            pass
+    return pub
 
 
 def push_steer(run_id: str, note: str) -> Optional[dict[str, Any]]:
@@ -267,10 +334,11 @@ def pop_steer(run_id: Optional[str]) -> str:
         return " ".join(str(n) for n in notes)
 
 
-def register_child(run_id: Optional[str], *, name: str, agent: str) -> Optional[str]:
+def register_child(run_id: Optional[str], *, name: str, agent: str, line: str = "") -> Optional[str]:
     if not run_id:
         return None
     cid = "sub_" + uuid.uuid4().hex[:8]
+    shown = " ".join((line or "").split())[:180]
     with _LOCK:
         rec = _RUNS.get(run_id)
         if not rec:
@@ -280,6 +348,7 @@ def register_child(run_id: Optional[str], *, name: str, agent: str) -> Optional[
                 "id": cid,
                 "name": name,
                 "agent": agent,
+                "line": shown,
                 "status": "running",
                 "started_at": time.time(),
             }

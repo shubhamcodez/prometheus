@@ -1,6 +1,6 @@
 # Prometheus Agent Workflow
 
-End-to-end flow from user message to reply: routing, supervisor, desktop / coding / shell / finance / **google** specialists, **voice** on the open chat, **memory**, run control, and the self-improving harness.
+End-to-end flow from user message to reply: one orchestrator, temporary subagents that read skills, custom agents a person creates, **voice** on the open chat, **memory**, run control, and the self-improving harness.
 
 Data root (`config.data_root()`): `user_data/` in a checkout, `%APPDATA%\Prometheus` when packaged, or `PROMETHEUS_DATA_DIR`. Memory, identity, secrets, chats, harness, and the other runtime files live there. Python packages stay in `backend/`.
 
@@ -14,7 +14,7 @@ Data root (`config.data_root()`): `user_data/` in a checkout, `%APPDATA%\Prometh
 - **POST `/chat/slash`**: local commands (`tools/slash_runtime.py`) that do not start a specialist unless the command returns a prompt.
 - **Voice** (`POST /voice/session`, `/voice/turn`, `/voice/recall`, `/voice/remember`): speech-to-speech on the open chat. It does not call the supervisor or the graph. See §17.
 
-The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`<data>/prometheus-config.yaml`; saved keys stay in `<data>/secrets/llm-keys.json` via `auth/key_store.py`). A checkout `.env` at the repo root is dev-only and is not loaded in a packaged install. A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
+The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`<data>/prometheus-config.yaml`; saved keys stay in `<data>/secrets/llm-keys.json` via `auth/key_store.py`). Defaults are in `backend/MODELS.md`: OpenAI chat `gpt-5.4`, routing `gpt-5.4-mini`, xAI chat and routing `grok-4.7`. A checkout `.env` at the repo root is dev-only and is not loaded in a packaged install. A turn may also carry a **custom agent** id. That profile is a user-created agent. Until `scope_ready`, the turn asks the next scope question and does not start a plan (`custom_agents/dialogue.py`). A ready profile can be told `ask <name> to …`. Subagents the orchestrator launches are temporary and are not these profiles. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
 
 **Run mode** in the composer menu is Ask, Agent, Plan, Architect, or Draft (`frontend/src/ControlPlane.jsx`). The menu loads `GET /settings/runtime` at startup, before the first send. Config default is `ask` (`_DEFAULTS["run_mode"]`, `get_run_mode`). Ask and Plan empty the specialist plan, including a `resume_task_id`, and do not mark that task active. They block shell, workspace writes, Google writes, and desktop input. Agent, Draft, and Architect replace the plan with the leftover task, then the custom-agent allow-list filters it. Architect uses the write gate and does **not** clear the plan; the SWE loop still writes `.prometheus/architect-proposal.md` and does not copy the overlay onto the project. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop GUI control must be Armed, and that is not enough to start a click: Ask, Plan, and Architect refuse first; Draft and gated autonomy wait for approval.
 
@@ -37,8 +37,8 @@ The frontend calls **`sendMessageStream`** → **POST `/chat/send-message/stream
 
 3. **Message present**  
    - **Supervisor** runs once in `main.py` (sync, in a thread), with the last eight turns and the thread summary.  
-   - Returns `run_agent`, an **`agents`** list (`desktop` | `coding` | `shell` | `finance` | `google`), `goal`, `reasoning`, `next_steps`.  
-   - `apply_supervisor_gates` runs here. Ask and Plan clear the list, including a leftover task. Agent, Draft, and Architect replace the list with that leftover task, then a custom agent drops specialists that are not in its tool list.
+   - Returns `run_agent` and an **`agents`** list of subagent steps (`goal`, `skill`, and a tool only when the skill or a safety gate declares one). Cap: `MAX_AGENTS_PER_PLAN = 10`.  
+   - `apply_supervisor_gates` runs here. Ask and Plan clear the list, including a leftover task. Agent, Draft, and Architect replace the list with that leftover task, then a custom agent drops a tool runtime that is not in its tool list. A step with no tool name stays.
 
 4. **If `run_agent` is false or `agents` is empty**  
    - Does **not** enter the graph, so `resume_task_id` is not passed into `graph.ainvoke` on this path. The gates above already ran in `main.py`. `_chat_history_and_system` compacts history, retrieves memory, runs chat tools, and calls `assemble_turn_context`. A linked-project snapshot also appends the `prometheus-file:` fence instruction.  
@@ -67,12 +67,12 @@ Complaints short-circuit the same way. Otherwise the graph runs the supervisor i
 **Graph** (`agents/router.py`):
 
 1. **Start** — attachments and no message → **chat**; otherwise → **supervisor**.
-2. **Supervisor node** — `compute_supervisor_decision(...)`, then `apply_supervisor_gates`. Writes `agents` (up to 5) and the first goal. Starts a run record when a plan will execute. Ask and Plan store an empty plan and do not call `resume_run`. `agents/task_spec.py` builds the task spec.
+2. **Supervisor node** — `compute_supervisor_decision(...)`, then `apply_supervisor_gates`. Writes subagent steps (up to 10) and the first goal. Starts a run record when a plan will execute. Ask and Plan store an empty plan and do not call `resume_run`. `agents/task_spec.py` builds the task spec.
 3. **After supervisor** — empty plan → **chat**; otherwise → **run_agent_plan**.
 4. **Chat node** — used by the non-streaming route and by any graph call that was not given a decision. Compact history, assemble context, run `tools/runner.py`, `client.chat(...)`. Sets **reply** and **route: "chat"**. Retrieval and tools run together. The streaming chat reply calls those same functions from `main.py` and does not enter this node.
-5. **run_agent_plan** — emit the supervisor step, then run each specialist in order. Later steps see truncated earlier replies (last three). Optional web-search augment on the **first** step only. Step numbers are offset by 80 per specialist so they do not collide. A `resume_task_id` replaces the plan with the leftover durable task only in Agent, Draft, and Architect, then the custom-agent allow-list filters that list (`agents/tasks.py`, `apply_supervisor_gates`). Ask and Plan keep the empty plan. After the plan, `agents/control_loop.py` classifies a miss. It does not launch a second plan.
+5. **run_agent_plan** — emit the supervisor step, then run each subagent in order through `agents/skill_subagent.py`. The subagent reads `SKILL.md`. If that skill declares `tools: desktop|coding|shell|finance|google`, that runtime runs with the skill text in the goal. Otherwise the subagent follows the markdown. Later steps see truncated earlier replies (last three). Optional web-search augment on the **first** step only. Step numbers are offset by 80 per step so they do not collide. A `resume_task_id` replaces the plan with the leftover durable task only in Agent, Draft, and Architect, then the custom-agent allow-list filters tool runtimes (`agents/tasks.py`, `apply_supervisor_gates`). Ask and Plan keep the empty plan. After the plan, `agents/control_loop.py` classifies a miss. It does not launch a second plan.
 
-**Reply** is markdown sections (`### Desktop`, `### Coding`, `### Google`, …). **route** is `run_multi_agent` when more than one section ran, otherwise `run_desktop` / `run_coding` / `run_shell` / `run_finance` / `run_google`.
+**Reply** sections are titled `### Subagent · /skill-name`. **route** is `run_multi_agent` when more than one section ran, otherwise the tool runtime's route when one was used.
 
 There is no embedded Playwright agent. On-screen work uses **desktop** (the real screen) or **chat** (links and instructions). Calendar and Gmail use **google**.
 
@@ -81,9 +81,9 @@ There is no embedded Playwright agent. On-screen work uses **desktop** (the real
 ## 5. Supervisor
 
 - **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("supervisor", …)`).
-- **Output:** `run_agent`, **`agents`**, plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 5`.
-- **Heuristics** can force a one-element plan (coding, shell, finance, desktop, google) before the model call. Per-step sanitization reroutes a sub-goal when its text clearly belongs to another specialist (desktop→coding/shell, finance→coding). Calendar or mail text on desktop, coding, or any other non-google step is rewritten to **google** (`_google_reroute_for`).
-- The supervisor only **routes**. The reply comes from **chat** or from the specialists.
+- **Output:** `run_agent`, **`agents`** (each step is `goal` plus `skill`), plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 10`.
+- **Heuristics** can still force a tool before the model call (coding, shell, finance, desktop, google). That tool is stored on the step and mapped to a skill (`desktop-control`, `code-task`, `shell-task`, `market-data`, `google-workspace`). A step that only names a skill is valid. Calendar or mail text is rewritten to the Google skill (`_google_reroute_for`).
+- The orchestrator only **plans**. The reply comes from **chat** or from the subagents. Desktop, coding, shell, finance, and Google remain the tool runtimes a skill can declare.
 
 ---
 
@@ -214,7 +214,15 @@ Linked-project snapshots (`tools/project_repository.py`) and workspace listings 
 
 ## 12. Custom agents
 
-Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines append a profile note (`custom_agents/runtime.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync` and `agents.orchestrator_schedule.run_due`. A user clock on a normal turn (“in 30 minutes, check the build”, “every weekday at 9 run the tests”) is stored in `memory/orchestrator_schedules.json` and replayed through the router. The supervisor model cannot invent that clock. A standing check still runs, then the reply asks whether to schedule it; yes, or a time such as “every morning”, stores the task (default every weekday at 9:00 AM). Another message drops that offer. `orchestrator_fire` keeps the replay from scheduling itself again. Quiet hours hold that row until the window ends. Creating a calendar event stays a live Google turn. `/schedule` lists and cancels.
+Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). These are the agents a person creates. Subagents from the orchestrator are temporary and are not stored here.
+
+A new profile with a short brief has `scope_ready` false. The next turns ask, in order, what it should produce, what it must never do without asking, and whether any of it is on a schedule (`custom_agents/dialogue.py`). “That's enough” marks it ready. A brief that already names the job and a boundary starts ready.
+
+`ask <name> to <task>` runs that other ready agent on its own chat and returns `<name> reports:` to the caller. The peer does not hand the task to a third agent. A peer that is still clarifying its scope is not given the task.
+
+On each of that agent's turns, `custom_agents/memory_log.py` updates standing memory. Open items are what it still remembers to do. Done items are closed when a later message says so. The profile prompt includes that list.
+
+`filter_supervisor_plan` drops a tool runtime that is not in the profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). A skill step with no tool name stays. `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines also go through standing memory (`custom_agents/runtime.py`, `memory_log.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync` and `agents.orchestrator_schedule.run_due`. A user clock on a normal turn (“in 30 minutes, check the build”, “every weekday at 9 run the tests”) is stored in `memory/orchestrator_schedules.json` and replayed through the router. The supervisor model cannot invent that clock. A standing check still runs, then the reply asks whether to schedule it; yes, or a time such as “every morning”, stores the task (default every weekday at 9:00 AM). Another message drops that offer. `orchestrator_fire` keeps the replay from scheduling itself again. Quiet hours hold that row until the window ends. Creating a calendar event stays a live Google turn. `/schedule` lists and cancels.
 
 ---
 

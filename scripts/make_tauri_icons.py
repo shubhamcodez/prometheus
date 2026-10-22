@@ -1,19 +1,38 @@
-"""Generate Tauri PNG/ICO/ICNS icons from frontend/public/Prometheus.jpg."""
+"""Generate Tauri PNG/ICO/ICNS icons from frontend/public/Prometheus.jpg.
+
+The mark is a circle. Corners outside that disc are transparent.
+"""
 from __future__ import annotations
 
 import io
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "frontend" / "public" / "Prometheus.jpg"
 OUT = ROOT / "src-tauri" / "icons"
 
 
+def circle_mask(size: int) -> Image.Image:
+    """Antialiased disc. The ellipse is inset by half a pixel so the edge stays inside the canvas."""
+    scale = 4
+    big = Image.new("L", (size * scale, size * scale), 0)
+    ImageDraw.Draw(big).ellipse((1, 1, size * scale - 2, size * scale - 2), fill=255)
+    return big.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def as_circle(img: Image.Image) -> Image.Image:
+    img = img.convert("RGBA")
+    img.putalpha(circle_mask(img.width))
+    return img
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    img = Image.open(SRC).convert("RGBA")
+    img = as_circle(Image.open(SRC))
+    img.save(ROOT / "frontend" / "public" / "Prometheus.png")
+    img.save(ROOT / "frontend" / "public" / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     for size, name in (
         (32, "32x32.png"),
         (128, "128x128.png"),

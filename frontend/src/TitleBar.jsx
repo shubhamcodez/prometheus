@@ -121,6 +121,9 @@ export function TitleBar({
 
   return (
     <header className="app-titlebar">
+      <span className="app-titlebar__logo" aria-hidden="true">
+        <img src="/prometheus.svg" alt="" />
+      </span>
       <div className="app-titlebar__start">
         {pageTitle ? (
           <span className="app-titlebar__page">{pageTitle}</span>

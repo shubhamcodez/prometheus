@@ -2,11 +2,11 @@
 
 Prometheus is a local desktop assistant. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
 
-This guide is for **version 0.1.0**. You do not need Python, Node, or Rust to use the installer.
+This guide is for **version 0.1.2**. You do not need Python, Node, or Rust to use the installer.
 
 ## Run the installer
 
-1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.0_x64-setup.exe`. Windows ARM is `Prometheus_0.1.0_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.2_x64-setup.exe`. Windows ARM is `Prometheus_0.1.2_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
 2. The installer is for the current Windows user. It does not need administrator rights.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
@@ -38,13 +38,13 @@ Uninstalling the app does not delete that folder. Copy it if you want a backup.
 - **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off unless `PROMETHEUS_ENABLE_SHELL=1` is set in the environment before Prometheus starts. Leave this off unless you want Prometheus to run commands on your PC.
 - **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
 
-## Version 0.1.0
+## Version 0.1.2
 
 | | |
 | --- | --- |
-| Version | 0.1.0 |
+| Version | 0.1.2 |
 | Platform | Windows 64-bit |
-| Installer | `Prometheus_0.1.0_x64-setup.exe` |
+| Installer | `Prometheus_0.1.2_x64-setup.exe` |
 | Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
 
 ## Features
@@ -55,11 +55,12 @@ Uninstalling the app does not delete that folder. Copy it if you want a backup.
 - **Autonomy and spend.** Settings control how much Prometheus may do on its own. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
 - **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects. Short scripts can run as Python or JavaScript.
 - **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check means the run is not finished.
-- **Custom agents.** Build an agent with its own profile, memory, skills, tools, and schedule.
+- **Custom agents.** A person creates one with a job. Until the scope is clear, it asks what to produce, what it must not do without asking, and whether any of it is scheduled. After that, “Ask <name> to …” runs that other agent and brings the report back. Each agent keeps an Open list of what it still remembers to do.
+- **Subagents.** The orchestrator can launch temporary subagents for one goal. Each one reads a `SKILL.md`. They are not saved as custom agents.
 - **Finance.** Ask for a quote, a P/E, or a short comparison. Charts and heavier number work run in a local Python sandbox.
 - **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting still wait for your confirmation.
 - **Desktop help.** Prometheus can walk through on-screen steps. It asks before it clicks or types for you.
-- **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud.
+- **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud. Cloud defaults are OpenAI `gpt-5.4` and xAI `grok-4.7` (`backend/MODELS.md`).
 
 Useful chat commands:
 
@@ -74,6 +75,10 @@ Useful chat commands:
 
 ## Changelog
 
+### 0.1.2
+
+- UI polish: Sage Daylight default, logo reduced to the flame on the dark background.
+
 ### 0.1.0
 
 New capabilities since the first installer. The surface is still changing, so this stays below 1.0.0.
@@ -83,6 +88,8 @@ New capabilities since the first installer. The surface is still changing, so th
 - A coding run can build PowerPoint, Word, and Excel files. A failed layout or formula check keeps the run open.
 - Settings includes a memory map of stored embeddings.
 - Stop, Steer, and Resume stay on the run strip in chat, Activity, and Settings.
+- A custom agent asks until its scope is clear, keeps a standing to-do memory, and can ask another custom agent to do a task and report back.
+- The orchestrator launches temporary subagents that read `SKILL.md`. Chat defaults are OpenAI `gpt-5.4` and xAI `grok-4.7`.
 
 ### 0.0.2
 

@@ -125,8 +125,8 @@
   width: 10px;
   height: 10px;
   margin-bottom: 2px;
-  border-radius: 3px;
-  background: var(--logo-tile-bg) url("/Prometheus.jpg") center / 140% no-repeat;
+  border-radius: 50%;
+  background: var(--logo-tile-bg) url("/prometheus.svg") center / cover no-repeat;
   box-shadow: 0 0 6px var(--logo-glow);
 }
 

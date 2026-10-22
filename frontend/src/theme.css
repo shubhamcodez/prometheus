@@ -9,7 +9,7 @@
  *   obsidian  Obsidian Flame — dark. Green-black, lit by the logo; a glass sidebar, no sheet.
  *   aurora    Aurora — dark and bold. Frosted glass panels over aurora curtains and a gold horizon.
  *
- * Every palette is built from the logo (public/Prometheus.jpg): sage #6FA486, mint core #DBF3E3, gold #CFAE5D,
+ * Every palette is built from the logo (public/prometheus.svg): sage #6FA486, mint core #DBF3E3, gold #CFAE5D,
  * black ground #060807.
  *
  * Component CSS uses the semantic tokens (--bg-*, --text-*, --border*, --accent*, status, code, diff, syntax) and

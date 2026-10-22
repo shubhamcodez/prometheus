@@ -1047,46 +1047,7 @@ const HOME_LEDE = {
   evening: 'What would you like to do tonight?',
 }
 
-const dialPoint = (radius, degrees) => {
-  const a = (degrees * Math.PI) / 180
-  return [+(100 + radius * Math.sin(a)).toFixed(2), +(100 - radius * Math.cos(a)).toFixed(2)]
-}
-
-/** 48 ticks on the hero dial, every sixth one long, like the ring in the logo. */
-const HERO_DIAL_TICKS = Array.from({ length: 48 }, (_, k) => {
-  const major = k % 6 === 0
-  const [x1, y1] = dialPoint(major ? 78 : 82.5, k * 7.5)
-  const [x2, y2] = dialPoint(84.5, k * 7.5)
-  return { major, x1, y1, x2, y2 }
-})
-const HERO_DIAL_SUN = dialPoint(86, 221)
-const HERO_DIAL_ARC = (() => {
-  const [ax, ay] = dialPoint(86, 195)
-  return `M${ax} ${ay} A86 86 0 0 1 ${HERO_DIAL_SUN[0]} ${HERO_DIAL_SUN[1]}`
-})()
-
-function HeroDial() {
-  return (
-    <svg className="chat-hero__dial" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-      <circle className="chat-hero__ring" cx="100" cy="100" r="86" />
-      {HERO_DIAL_TICKS.map((t, k) => (
-        <line
-          key={k}
-          className={t.major ? 'chat-hero__tick chat-hero__tick--major' : 'chat-hero__tick'}
-          x1={t.x1}
-          y1={t.y1}
-          x2={t.x2}
-          y2={t.y2}
-        />
-      ))}
-      <path className="chat-hero__arc" d={HERO_DIAL_ARC} />
-      <circle className="chat-hero__sun-glow" cx={HERO_DIAL_SUN[0]} cy={HERO_DIAL_SUN[1]} r="9" />
-      <circle className="chat-hero__sun" cx={HERO_DIAL_SUN[0]} cy={HERO_DIAL_SUN[1]} r="4" />
-    </svg>
-  )
-}
-
-/** Empty chat, above the composer: the logo on its dial, today's date, and a greeting. */
+/** Empty chat, above the composer: today's date and a greeting. */
 function ChatHome({ name, coding, project }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -1104,12 +1065,6 @@ function ChatHome({ name, coding, project }) {
     : HOME_LEDE[part]
   return (
     <section className="chat-home" aria-labelledby="chat-home-title">
-      <div className="chat-hero" aria-hidden="true">
-        <HeroDial />
-        <span className="chat-hero__tile">
-          <img src="/Prometheus.jpg" alt="" />
-        </span>
-      </div>
       <p className="chat-home__date">
         <ChatGlyph name={dayIcon} />
         <time dateTime={now.toISOString()}>
@@ -4829,9 +4784,6 @@ function App() {
               ) : (
                 <div className="msg-bot-body">
                   <div className="msg-reply-head">
-                    <span className="msg-avatar" aria-hidden="true">
-                      <img src="/Prometheus.jpg" alt="" />
-                    </span>
                     <span className="msg-reply-name">Prometheus</span>
                     {transcriptTools.forReply.has(i) ? (
                       <ReplyToolChips
@@ -4974,9 +4926,6 @@ function App() {
         {(sending || liveReply || streamTimeline.length > 0) && (
           <div className="msg msg-bot msg-streaming">
             <div className="msg-reply-head">
-              <span className={`msg-avatar${sending ? ' msg-avatar--working' : ''}`} aria-hidden="true">
-                <img src="/Prometheus.jpg" alt="" />
-              </span>
               <span className="msg-reply-name">Prometheus</span>
               {sending && !liveReply && streamTimeline.length > 0 ? (
                 <span className="msg-live-chip">

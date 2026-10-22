@@ -267,9 +267,6 @@ export function Sidebar({
         Skip to content
       </button>
       <div className="app-sidebar__head">
-        <span className="app-sidebar__logo" aria-hidden="true">
-          <img src="/Prometheus.jpg" alt="" />
-        </span>
         <span className="app-sidebar__wordmark">Prometheus</span>
         <button
           ref={toggleRef}

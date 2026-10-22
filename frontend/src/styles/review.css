@@ -508,9 +508,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-}
-
-.workspace-file-review__toolbar-end {
   margin-left: auto;
 }
 
@@ -902,17 +899,26 @@
   }
 }
 
+/* The narrowest column keeps two header rows: the file and close, then file navigation beside keep/undo. */
 @container review (max-width: 340px) {
+  .workspace-file-review__header {
+    column-gap: var(--space-1-5);
+  }
+
   .workspace-file-review__file-dir {
     display: none;
   }
 
-  .workspace-file-review__file-actions {
-    flex-basis: 100%;
+  .workspace-file-review__nav {
+    margin-left: calc(-1 * var(--space-1));
   }
 
-  .workspace-file-review__file-actions > .ui-btn {
-    flex: 1 1 0;
+  .workspace-file-review__counter {
+    min-width: 0;
+  }
+
+  .workspace-file-review__file-actions {
+    gap: var(--space-1);
   }
 
   .workspace-file-review__toolbar-end {

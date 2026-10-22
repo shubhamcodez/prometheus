@@ -6,10 +6,10 @@ from typing import Optional
 
 from openai import OpenAI
 
-# Grok 2 IDs (e.g. grok-2-1212) are retired on the API. Use Grok 4.x IDs from https://docs.x.ai/docs/models
-# Override via env: XAI_CHAT_MODEL, XAI_VISION_MODEL (e.g. grok-4-1-fast-reasoning, grok-4.20-0309-non-reasoning)
-_DEFAULT_CHAT = "grok-4-1-fast-non-reasoning"
-_DEFAULT_VISION = "grok-4-1-fast-non-reasoning"  # same family supports text + image → text
+# Grok 2 IDs (e.g. grok-2-1212) are retired on the API. Chat and vision default to Grok 4.7.
+# Override via env: XAI_CHAT_MODEL, XAI_VISION_MODEL (https://docs.x.ai/developers/models).
+_DEFAULT_CHAT = "grok-4.7"
+_DEFAULT_VISION = "grok-4.7"
 
 CHAT_MODEL = (os.environ.get("XAI_CHAT_MODEL") or _DEFAULT_CHAT).strip() or _DEFAULT_CHAT
 VISION_MODEL = (os.environ.get("XAI_VISION_MODEL") or _DEFAULT_VISION).strip() or _DEFAULT_VISION

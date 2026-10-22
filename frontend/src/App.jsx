@@ -102,6 +102,8 @@ import {
 } from './themes'
 import { CreateAgentModal } from './CreateAgentModal'
 import { CustomAgentEditor } from './CustomAgentEditor'
+import { Sidebar } from './Sidebar'
+import { TitleBar } from './TitleBar'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
   buildSnapshotFromDirectoryHandle,
@@ -254,70 +256,143 @@ function formatToolCardResult(raw) {
   }
 }
 
-const ToolMessageCard = memo(function ToolMessageCard({ content }) {
-  const [expanded, setExpanded] = useState(false)
+/** Past-tense chip labels for the tools the backend logs as `tool` messages. */
+const TOOL_CHIPS = {
+  web_search: { icon: 'globe', label: 'Searched the web' },
+  python_sandbox: { icon: 'code', label: 'Ran code' },
+  swe_loop: { icon: 'code', label: 'Worked on the code' },
+  shell: { icon: 'terminal', label: 'Ran commands' },
+  yfinance: { icon: 'trend', label: 'Pulled market data' },
+  google_workspace: { icon: 'calendar', label: 'Used Google Workspace' },
+  weather: { icon: 'sun', label: 'Checked the weather' },
+  github_issue: { icon: 'bug', label: 'Read a GitHub issue' },
+  run_tests: { icon: 'flask', label: 'Ran tests' },
+  read_file: { icon: 'files', label: 'Read a file' },
+}
+
+/** Fields of a logged tool call, or null when the content is not a tool JSON object. */
+function parseToolMessage(content) {
   try {
     const t = typeof content === 'string' ? JSON.parse(content) : content
-    const name = t?.name || 'tool'
-    const input = t?.input ?? ''
-    const result = t?.result ?? ''
+    if (!t || typeof t !== 'object') return null
+    const name = t.name || 'tool'
+    const input = t.input ?? ''
+    const result = t.result ?? ''
     const parsed = typeof result === 'string' ? (() => { try { return JSON.parse(result) } catch { return null } })() : result
     const file =
       (parsed && typeof parsed === 'object' && (parsed.file || parsed.path)) ||
       (input && typeof input === 'object' && (input.path || input.file)) ||
       ''
     const inputText = input === '' || input == null ? '' : typeof input === 'string' ? input : JSON.stringify(input)
-    const label = `${file ? `${name} · ${file}` : name}${inputText ? ` (${inputText})` : ''}`
-    const toolTitle = String(name).replace(/[_-]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase()) || 'Tool'
-    const target = file || inputText
-    const extra = file && typeof input === 'string' && input && input !== file ? input : ''
-    const failed = !!parsed && typeof parsed === 'object' && (parsed.ok === false || !!parsed.error)
-    const formatted = formatToolCardResult(result)
-    const showFull = expanded
+    const title = String(name).replace(/[_-]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase()) || 'Tool'
+    let sources = 0
+    if (name === 'web_search') {
+      sources = Array.isArray(parsed?.results) ? parsed.results.length : (String(result).match(/^\s*URL:\s*\S/gm) || []).length
+    }
+    return {
+      name,
+      input,
+      inputText,
+      result,
+      title,
+      sources,
+      chip: TOOL_CHIPS[name] || { icon: 'tool', label: `Used ${title}` },
+      label: `${file ? `${name} · ${file}` : name}${inputText ? ` (${inputText})` : ''}`,
+      target: file || inputText,
+      extra: file && typeof input === 'string' && input && input !== file ? input : '',
+      failed: !!parsed && typeof parsed === 'object' && (parsed.ok === false || !!parsed.error),
+    }
+  } catch {
+    return null
+  }
+}
 
-    return (
-      <div
-        className={`msg-tool-card${showFull ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}${failed ? ' msg-tool-card--failed' : ''}`}
-      >
-        <div className="msg-tool-title-row">
-          <span className="msg-tool-icon" aria-hidden="true">
-            <ChatGlyph name="tool" />
-          </span>
-          <span className="msg-tool-label msg-tool-label--grow" title={label}>
-            <span className="msg-tool-name">{toolTitle}</span>
-            {target ? <span className="msg-tool-target">{target}</span> : null}
-            {extra ? <span className="msg-tool-extra">{extra}</span> : null}
-          </span>
-          {failed ? <span className="msg-tool-status">Failed</span> : null}
+function ToolDetail({ info, id }) {
+  return (
+    <div className="msg-tool-detail" id={id}>
+      {info.inputText ? (
+        <>
+          <span className="msg-tool-detail__label">Input</span>
+          <pre className="msg-tool-detail__pre">
+            {typeof info.input === 'string' ? info.input : JSON.stringify(info.input, null, 2)}
+          </pre>
+        </>
+      ) : null}
+      <span className="msg-tool-detail__label">Result</span>
+      <pre className="msg-tool-result msg-tool-result--body">{formatToolCardResult(info.result)}</pre>
+    </div>
+  )
+}
+
+/** A tool call with no reply after it (a reply folds its tool calls into header chips). */
+const ToolMessageCard = memo(function ToolMessageCard({ content }) {
+  const [expanded, setExpanded] = useState(false)
+  const info = useMemo(() => parseToolMessage(content), [content])
+  if (!info) return <span className="msg-text">{content}</span>
+  return (
+    <div
+      className={`msg-tool-card${expanded ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}${info.failed ? ' msg-tool-card--failed' : ''}`}
+    >
+      <div className="msg-tool-title-row">
+        <span className="msg-tool-icon" aria-hidden="true">
+          <ChatGlyph name={info.chip.icon} />
+        </span>
+        <span className="msg-tool-label msg-tool-label--grow" title={info.label}>
+          <span className="msg-tool-name">{info.title}</span>
+          {info.target ? <span className="msg-tool-target">{info.target}</span> : null}
+          {info.extra ? <span className="msg-tool-extra">{info.extra}</span> : null}
+        </span>
+        {info.failed ? <span className="msg-tool-status">Failed</span> : null}
+        <button
+          type="button"
+          className="msg-tool-toggle"
+          onClick={() => setExpanded((e) => !e)}
+          aria-expanded={expanded}
+        >
+          <span>{expanded ? 'Hide details' : 'Details'}</span>
+          <ChatGlyph name="chevronDown" className="msg-tool-toggle__chevron" />
+        </button>
+      </div>
+      {expanded ? <ToolDetail info={info} /> : null}
+    </div>
+  )
+})
+
+/** Chips in a reply header for the tool calls just before it; each chip opens that call's input and result. */
+const ReplyToolChips = memo(function ReplyToolChips({ tools, idBase }) {
+  const [open, setOpen] = useState(-1)
+  const shown = open >= 0 ? tools[open] : null
+  return (
+    <>
+      <span className="msg-reply-chips">
+        {tools.map((info, k) => (
           <button
+            key={k}
             type="button"
-            className="msg-tool-toggle"
-            onClick={() => setExpanded((e) => !e)}
-            aria-expanded={showFull}
+            className={`msg-reply-chip${info.failed ? ' msg-reply-chip--failed' : ''}`}
+            title={info.target ? `${info.chip.label}: ${info.target}` : info.chip.label}
+            aria-expanded={open === k}
+            aria-controls={open === k ? `${idBase}-${k}` : undefined}
+            onClick={() => setOpen((cur) => (cur === k ? -1 : k))}
           >
-            <span>{showFull ? 'Hide details' : 'Details'}</span>
-            <ChatGlyph name="chevronDown" className="msg-tool-toggle__chevron" />
-          </button>
-        </div>
-        {showFull ? (
-          <div className="msg-tool-detail">
-            {inputText ? (
+            <ChatGlyph name={info.chip.icon} className="msg-reply-chip__icon" />
+            <span className="msg-reply-chip__label">{info.chip.label}</span>
+            {info.sources ? (
               <>
-                <span className="msg-tool-detail__label">Input</span>
-                <pre className="msg-tool-detail__pre">
-                  {typeof input === 'string' ? input : JSON.stringify(input, null, 2)}
-                </pre>
+                <span className="msg-reply-chip__sep" aria-hidden="true" />
+                <span className="msg-reply-chip__muted">
+                  {info.sources} source{info.sources === 1 ? '' : 's'}
+                </span>
               </>
             ) : null}
-            <span className="msg-tool-detail__label">Result</span>
-            <pre className="msg-tool-result msg-tool-result--body">{formatted}</pre>
-          </div>
-        ) : null}
-      </div>
-    )
-  } catch {
-    return <span className="msg-text">{content}</span>
-  }
+            {info.failed ? <span className="msg-reply-chip__status">Failed</span> : null}
+            <ChatGlyph name="chevronDown" className="msg-reply-chip__chevron" />
+          </button>
+        ))}
+      </span>
+      {shown ? <ToolDetail info={shown} id={`${idBase}-${open}`} /> : null}
+    </>
+  )
 })
 
 /** Copy assistant text without embedding multi‑MB base64 images. */
@@ -328,12 +403,6 @@ function stripChartDataUrlsForCopy(md) {
     '![chart]([image omitted — see above])',
   )
 }
-
-const CHAT_ICON = (
-  <svg className="chat-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  </svg>
-)
 
 const COPY_ICON = (
   <svg
@@ -355,8 +424,8 @@ const COPY_ICON = (
 )
 
 const CLIP_MENU_ICON = (
-  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  <svg className="chat-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
   </svg>
 )
 
@@ -406,20 +475,48 @@ const VOICE_PHASE_LABEL = {
 }
 
 const GLOBE_MENU_ICON = (
-  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+  <svg className="chat-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <circle cx="12" cy="12" r="9" />
     <path d="M3 12h18" />
     <path d="M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18" />
   </svg>
 )
 
-const NAV_NEW_CHAT_ICON = (
-  <svg className="navbar-new-chat__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
-    <path d="M12 6v12M6 12h12" />
-  </svg>
-)
+/** One line under the composer: what the current run mode may do. */
+const COMPOSER_MODE_NOTES = {
+  ask: { icon: 'shield', text: 'Ask mode answers without changing files' },
+  agent: { icon: 'info', text: 'Agent mode can act, within your autonomy setting' },
+  plan: { icon: 'shield', text: 'Plan mode explains and plans, and changes nothing' },
+  architect: { icon: 'info', text: 'Architect mode writes a proposal and stops before editing' },
+  draft: { icon: 'info', text: 'Draft mode asks before it changes files, mail, or the screen' },
+}
 
-/** Sidebar / footer folder mark (stroke, matches other UI icons). */
+const CHOICE_ICONS = [
+  [/\b(e-?mail|mail|inbox|send)\b/i, 'mail'],
+  [/\b(cheap|cheaper|budget|cost|costs|price|prices|money|save)\b/i, 'coins'],
+  [/\b(trip|travel|train|flight|day trip|itinerary|visit)\b/i, 'train'],
+  [/\b(calendar|meeting|schedule|remind|tomorrow|week)\b/i, 'calendar'],
+  [/\b(chart|plot|graph)\b/i, 'barChart'],
+  [/\b(code|fix|bug|test|tests|patch|apply)\b/i, 'code'],
+  [/\b(search|look up|sources|web)\b/i, 'globe'],
+  [/\b(write|draft|rewrite|shorter|longer)\b/i, 'edit'],
+  [/\b(checklist|list|steps)\b/i, 'list'],
+]
+
+/** Icon for a suggested reply chip, picked from its words. */
+function choiceIcon(text) {
+  return CHOICE_ICONS.find(([re]) => re.test(text))?.[1] || 'reply'
+}
+
+/** Message time: just the clock today, the date as well on older messages. */
+function formatMessageTime(ts) {
+  const d = new Date(ts * 1000)
+  const clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (d.toDateString() === new Date().toDateString()) return clock
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${clock}`
+}
+
+/** Explorer folder mark (stroke, matches other UI icons). */
 const REPO_FOLDER_ICON = (
   <svg className="repo-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
@@ -592,6 +689,124 @@ const CHAT_GLYPHS = {
       <path d="M8.5 2h7" />
     </>
   ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </>
+  ),
+  code: (
+    <>
+      <path d="m16 18 6-6-6-6" />
+      <path d="m8 6-6 6 6 6" />
+    </>
+  ),
+  terminal: (
+    <>
+      <path d="m4 17 6-6-6-6" />
+      <path d="M12 19h8" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect width="20" height="16" x="2" y="4" rx="2" />
+      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+    </>
+  ),
+  coins: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M18.09 10.37A6 6 0 1 1 10.34 18" />
+      <path d="M7 6h1v4" />
+      <path d="m16.71 13.88.7.71-2.82 2.82" />
+    </>
+  ),
+  train: (
+    <>
+      <path d="M8 3.1V7a4 4 0 0 0 8 0V3.1" />
+      <path d="m9 15-1-1" />
+      <path d="m15 15 1-1" />
+      <path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z" />
+      <path d="m8 19-2 3" />
+      <path d="m16 19 2 3" />
+    </>
+  ),
+  calendar: (
+    <>
+      <path d="M8 2v4" />
+      <path d="M16 2v4" />
+      <rect width="18" height="18" x="3" y="4" rx="2" />
+      <path d="M3 10h18" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.07 4.93-1.41 1.41" />
+    </>
+  ),
+  sunrise: (
+    <>
+      <path d="M12 2v8" />
+      <path d="m4.93 10.93 1.41 1.41" />
+      <path d="M2 18h2" />
+      <path d="M20 18h2" />
+      <path d="m19.07 10.93-1.41 1.41" />
+      <path d="M22 22H2" />
+      <path d="m8 6 4-4 4 4" />
+      <path d="M16 18a4 4 0 0 0-8 0" />
+    </>
+  ),
+  sunset: (
+    <>
+      <path d="M12 10V2" />
+      <path d="m4.93 10.93 1.41 1.41" />
+      <path d="M2 18h2" />
+      <path d="M20 18h2" />
+      <path d="m19.07 10.93-1.41 1.41" />
+      <path d="M22 22H2" />
+      <path d="m16 6-4 4-4-4" />
+      <path d="M16 18a4 4 0 0 0-8 0" />
+    </>
+  ),
+  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </>
+  ),
+  shield: (
+    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  ),
+  arrowUpRight: (
+    <>
+      <path d="M7 7h10v10" />
+      <path d="M7 17 17 7" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M3 6h18" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </>
+  ),
 }
 
 function ChatGlyph({ name, className }) {
@@ -746,22 +961,34 @@ function MarkdownTable(props) {
 const CHAT_STARTERS = [
   {
     icon: 'compass',
+    tone: 'gold',
+    tag: 'Travel',
     title: 'Plan a weekend trip',
+    desc: 'Slow mornings and a sunset spot each night',
     prompt: 'Plan a relaxed weekend in Lisbon with good food and a sunset spot each evening.',
   },
   {
     icon: 'edit',
+    tone: 'accent',
+    tag: 'Writing',
     title: 'Draft a message',
+    desc: 'A friendly note to get the heating fixed',
     prompt: 'Help me write a friendly note asking my landlord to fix the heating this week.',
   },
   {
     icon: 'trend',
+    tone: 'ink',
+    tag: 'Finance',
     title: 'Check the markets',
+    desc: 'How Apple and Microsoft did this year',
     prompt: 'How have Apple and Microsoft shares done this year? Keep it short.',
   },
   {
     icon: 'barChart',
+    tone: 'mint',
+    tag: 'Chart',
     title: 'Make a quick chart',
+    desc: '$10,000 growing at 7% a year for 30 years',
     prompt: 'Plot how $10,000 grows at 7% a year over 30 years.',
   },
 ]
@@ -769,62 +996,179 @@ const CHAT_STARTERS = [
 const CODING_STARTERS = [
   {
     icon: 'book',
+    tone: 'accent',
+    tag: 'Explore',
     title: 'Explain this project',
+    desc: 'What it does and how the code is laid out',
     prompt: 'Give me a quick tour of this project: what it does and how the code is organized.',
   },
   {
     icon: 'bug',
+    tone: 'ink',
+    tag: 'Fix',
     title: 'Fix a failing test',
+    desc: 'Run the tests and patch the first failure',
     prompt: 'Run the tests, find the first failure, and propose a fix.',
   },
   {
     icon: 'sparkles',
+    tone: 'gold',
+    tag: 'Improve',
     title: 'Suggest an improvement',
+    desc: 'One small, useful change, implemented',
     prompt: 'Suggest one small, useful improvement to this project and implement it.',
   },
   {
     icon: 'flask',
+    tone: 'mint',
+    tag: 'Tests',
     title: 'Write missing tests',
+    desc: 'Cover an important module that has none',
     prompt: 'Find an important module that has no tests and write tests for it.',
   },
 ]
 
-/** Empty chat: greeting, starter prompts (fill the composer), or the setup card when no model is ready. */
-function ChatWelcome({ starters, setup, onPick, onOpenSettings }) {
+/** First name from a remembered "My name is …" fact, or '' when memory has none. */
+function nameFromFacts(facts) {
+  const rows = Array.isArray(facts) ? facts : []
+  for (const f of [...rows.filter((r) => r?.key === 'name'), ...rows]) {
+    const m = String(f?.text || '').match(/\b[Mm]y name(?: is|['’]s)\s+(\p{Lu}[\p{L}\p{M}'’-]{0,30})/u)
+    if (m) return m[1].replace(/['’-]+$/, '')
+  }
+  return ''
+}
+
+const HOME_HELLO = { night: 'Hello', morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' }
+
+const HOME_LEDE = {
+  night: 'What’s on your mind?',
+  morning: 'What would you like to get done this morning?',
+  afternoon: 'What can I help with this afternoon?',
+  evening: 'What would you like to do tonight?',
+}
+
+const dialPoint = (radius, degrees) => {
+  const a = (degrees * Math.PI) / 180
+  return [+(100 + radius * Math.sin(a)).toFixed(2), +(100 - radius * Math.cos(a)).toFixed(2)]
+}
+
+/** 48 ticks on the hero dial, every sixth one long, like the ring in the logo. */
+const HERO_DIAL_TICKS = Array.from({ length: 48 }, (_, k) => {
+  const major = k % 6 === 0
+  const [x1, y1] = dialPoint(major ? 78 : 82.5, k * 7.5)
+  const [x2, y2] = dialPoint(84.5, k * 7.5)
+  return { major, x1, y1, x2, y2 }
+})
+const HERO_DIAL_SUN = dialPoint(86, 221)
+const HERO_DIAL_ARC = (() => {
+  const [ax, ay] = dialPoint(86, 195)
+  return `M${ax} ${ay} A86 86 0 0 1 ${HERO_DIAL_SUN[0]} ${HERO_DIAL_SUN[1]}`
+})()
+
+function HeroDial() {
   return (
-    <section className="chat-welcome" aria-labelledby="chat-welcome-title">
-      <img src="/Prometheus.jpg" alt="" className="chat-welcome__logo" />
-      <h2 id="chat-welcome-title" className="chat-welcome__title">
-        What can I help you with today?
+    <svg className="chat-hero__dial" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+      <circle className="chat-hero__ring" cx="100" cy="100" r="86" />
+      {HERO_DIAL_TICKS.map((t, k) => (
+        <line
+          key={k}
+          className={t.major ? 'chat-hero__tick chat-hero__tick--major' : 'chat-hero__tick'}
+          x1={t.x1}
+          y1={t.y1}
+          x2={t.x2}
+          y2={t.y2}
+        />
+      ))}
+      <path className="chat-hero__arc" d={HERO_DIAL_ARC} />
+      <circle className="chat-hero__sun-glow" cx={HERO_DIAL_SUN[0]} cy={HERO_DIAL_SUN[1]} r="9" />
+      <circle className="chat-hero__sun" cx={HERO_DIAL_SUN[0]} cy={HERO_DIAL_SUN[1]} r="4" />
+    </svg>
+  )
+}
+
+/** Empty chat, above the composer: the logo on its dial, today's date, and a greeting. */
+function ChatHome({ name, coding, project }) {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const hour = now.getHours()
+  const part = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
+  const dayIcon = hour >= 5 && hour < 9 ? 'sunrise' : hour >= 9 && hour < 17 ? 'sun' : hour >= 17 && hour < 20 ? 'sunset' : 'moon'
+  const title = name ? `${HOME_HELLO[part]}, ${name}` : part === 'night' ? 'Hello there' : HOME_HELLO[part]
+  const lede = coding
+    ? project
+      ? `What should we work on in ${project}?`
+      : 'Open a folder to work on a project, or ask a coding question.'
+    : HOME_LEDE[part]
+  return (
+    <section className="chat-home" aria-labelledby="chat-home-title">
+      <div className="chat-hero" aria-hidden="true">
+        <HeroDial />
+        <span className="chat-hero__tile">
+          <img src="/Prometheus.jpg" alt="" />
+        </span>
+      </div>
+      <p className="chat-home__date">
+        <ChatGlyph name={dayIcon} />
+        <time dateTime={now.toISOString()}>
+          {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+          {' · '}
+          {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+        </time>
+      </p>
+      <h2 id="chat-home-title" className="chat-home__title">
+        {title}
       </h2>
-      <p className="chat-welcome__lede">Ask a question, plan your day, write code, or look something up.</p>
+      <p className="chat-home__lede">{lede}</p>
+    </section>
+  )
+}
+
+/** Empty chat, below the composer: starter cards that fill the composer, or the setup card when no model is ready. */
+function ChatHomeCards({ starters, setup, onPick, onOpenSettings }) {
+  return (
+    <div className="chat-home-cards">
       {setup ? (
-        <div className="chat-welcome__setup" role="status">
-          <span className="chat-welcome__setup-icon" aria-hidden="true">
+        <div className="chat-home__setup" role="status">
+          <span className="chat-home__setup-icon" aria-hidden="true">
             <ChatGlyph name="key" />
           </span>
-          <div className="chat-welcome__setup-copy">
-            <p className="chat-welcome__setup-title">{setup.title}</p>
-            <p className="chat-welcome__setup-text">{setup.message}</p>
+          <div className="chat-home__setup-copy">
+            <p className="chat-home__setup-title">{setup.title}</p>
+            <p className="chat-home__setup-text">{setup.message}</p>
           </div>
           <button type="button" className="ui-btn ui-btn--primary" onClick={onOpenSettings}>
             Open Settings
           </button>
         </div>
       ) : (
-        <div className="chat-welcome__starters" role="group" aria-label="Starter prompts">
+        <div className="chat-home-cards__grid" role="group" aria-label="Starter prompts">
           {starters.map((s) => (
-            <button key={s.title} type="button" className="chat-starter" onClick={() => onPick(s.prompt)}>
-              <span className="chat-starter__icon" aria-hidden="true">
-                <ChatGlyph name={s.icon} />
+            <button
+              key={s.title}
+              type="button"
+              className={`chat-starter chat-starter--${s.tone}`}
+              title={s.prompt}
+              onClick={() => onPick(s.prompt)}
+            >
+              <span className="chat-starter__top" aria-hidden="true">
+                <span className="chat-starter__icon">
+                  <ChatGlyph name={s.icon} />
+                </span>
+                <span className="chat-starter__tag">{s.tag}</span>
+                <span className="chat-starter__go">
+                  <ChatGlyph name="arrowUpRight" />
+                </span>
               </span>
               <span className="chat-starter__title">{s.title}</span>
-              <span className="chat-starter__prompt">{s.prompt}</span>
+              <span className="chat-starter__desc">{s.desc}</span>
             </button>
           ))}
         </div>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -1504,7 +1848,6 @@ function App() {
   const fileInputRef = useRef(null)
   const projectFolderInputRef = useRef(null)
   const projectRootHandleRef = useRef(null)
-  const addMenuRef = useRef(null)
   const chatInputRef = useRef(null)
   useEffect(() => {
     const el = chatInputRef.current
@@ -1523,7 +1866,6 @@ function App() {
   const [voicePhase, setVoicePhase] = useState('')
   const [, setVoiceSessionId] = useState('')
   const mentionUiRef = useRef(null)
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [fileMention, setFileMention] = useState(null)
   const [slashMention, setSlashMention] = useState(null)
   const [slashCatalog, setSlashCatalog] = useState([])
@@ -1599,6 +1941,7 @@ function App() {
   const [packagedApp, setPackagedApp] = useState(false)
   const [privacyBusy, setPrivacyBusy] = useState(false)
   const [agents, setAgents] = useState([])
+  const [hiddenAgents, setHiddenAgents] = useState([])
   const [agentEditorId, setAgentEditorId] = useState(null)
   const [createAgentOpen, setCreateAgentOpen] = useState(false)
   const [createAgentBusy, setCreateAgentBusy] = useState(false)
@@ -2025,10 +2368,13 @@ function App() {
 
   const refreshAgents = useCallback(async () => {
     try {
-      const data = await listCustomAgents(false)
-      setAgents(Array.isArray(data?.agents) ? data.agents.filter((a) => !a.hidden) : [])
+      const data = await listCustomAgents(true)
+      const list = Array.isArray(data?.agents) ? data.agents : []
+      setAgents(list.filter((a) => !a.hidden))
+      setHiddenAgents(list.filter((a) => a.hidden))
     } catch {
       setAgents([])
+      setHiddenAgents([])
     }
   }, [])
 
@@ -2804,23 +3150,24 @@ function App() {
     const scroller = messagesEndRef.current?.parentElement
     if (!scroller) return
     scroller.scrollTop = chatWelcomeOpen ? 0 : scroller.scrollHeight
-    chatPinnedRef.current = true
+    chatPinnedRef.current = !chatWelcomeOpen
   }, [messages.length, streamTimeline.length, chatWelcomeOpen, panel, codingModeEnabled])
+
+  useEffect(() => {
+    const scroller = messagesEndRef.current?.parentElement
+    if (!scroller || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => {
+      if (chatPinnedRef.current) scroller.scrollTop = scroller.scrollHeight
+    })
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [panel, codingModeEnabled])
 
   useEffect(() => {
     if (!liveReply || !chatPinnedRef.current) return
     const scroller = messagesEndRef.current?.parentElement
     if (scroller) scroller.scrollTop = scroller.scrollHeight
   }, [liveReply])
-
-  useEffect(() => {
-    if (!addMenuOpen) return
-    const onDown = (e) => {
-      if (addMenuRef.current && !addMenuRef.current.contains(e.target)) setAddMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [addMenuOpen])
 
   useEffect(() => {
     let ws
@@ -2987,7 +3334,6 @@ function App() {
       }
       return next
     })
-    setAddMenuOpen(false)
   }
 
   const persistLocalProject = (label, snapshot, relPaths = []) => {
@@ -4103,6 +4449,23 @@ function App() {
   )
   const displayOffset = shown.start
   const questionOutline = useMemo(() => outlineEntries(messages), [messages])
+  /** Tool calls logged just before a reply become chips in that reply's header instead of separate rows. */
+  const transcriptTools = useMemo(() => {
+    const forReply = new Map()
+    const folded = new Set()
+    displayMessages.forEach((m, i) => {
+      if (m.role === 'user' || m.role === 'tool') return
+      const infos = []
+      for (let j = i - 1; j >= 0 && displayMessages[j].role === 'tool'; j -= 1) {
+        const info = parseToolMessage(displayMessages[j].content)
+        if (!info) break
+        infos.unshift(info)
+        folded.add(j)
+      }
+      if (infos.length) forReply.set(i, infos)
+    })
+    return { forReply, folded }
+  }, [displayMessages])
 
   const toggleQueueHold = () => {
     const next = !queueHeldRef.current
@@ -4284,19 +4647,28 @@ function App() {
             <span className="chat-banner__text">
               <strong className="chat-banner__title workspace-apply-bar__label">
                 {visibleWorkspaceEditsSession.files.length} file
-                {visibleWorkspaceEditsSession.files.length === 1 ? '' : 's'} ready to apply
+                {visibleWorkspaceEditsSession.files.length === 1 ? '' : 's'} ready
+                <span className="chat-banner__more"> to apply</span>
               </strong>
             </span>
             <span className="chat-banner__actions">
               <button
                 type="button"
-                className="ui-btn ui-btn--ghost ui-btn--sm"
+                className="ui-btn ui-btn--ghost ui-btn--sm chat-banner__btn"
+                title={hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}
                 onClick={() => setHideInlineDiffs((on) => !on)}
               >
-                {hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}
+                <ChatGlyph name={hideInlineDiffs ? 'eye' : 'eyeOff'} />
+                <span className="chat-banner__btn-label">{hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}</span>
               </button>
-              <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={discardAllPendingEdits}>
-                Discard
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm chat-banner__btn"
+                title="Discard"
+                onClick={discardAllPendingEdits}
+              >
+                <ChatGlyph name="trash" />
+                <span className="chat-banner__btn-label">Discard</span>
               </button>
               <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={applyAllPendingEdits}>
                 Apply all
@@ -4325,36 +4697,17 @@ function App() {
         ) : null}
       </div>
       <div
-        className="chat-messages"
+        className={`chat-messages${chatWelcomeOpen ? ' chat-messages--home' : ''}`}
         onScroll={(e) => {
           const el = e.currentTarget
           chatPinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
         }}
       >
         {chatWelcomeOpen ? (
-          <ChatWelcome
-            starters={codingModeEnabled ? CODING_STARTERS : CHAT_STARTERS}
-            setup={
-              setupKnown && !modelReady
-                ? {
-                    title:
-                      localSelected && !localInstalled
-                        ? 'Finish setting up your model'
-                        : 'Add a key or a model to start chatting',
-                    message: setupMessage,
-                  }
-                : null
-            }
-            onOpenSettings={() => setPanel('settings')}
-            onPick={(prompt) => {
-              setInput(prompt)
-              requestAnimationFrame(() => {
-                const el = chatInputRef.current
-                if (!el) return
-                el.focus()
-                el.setSelectionRange(prompt.length, prompt.length)
-              })
-            }}
+          <ChatHome
+            name={nameFromFacts(facts)}
+            coding={codingModeEnabled}
+            project={workspaceSnapshot.trim() ? workspaceDisplayLabel() : ''}
           />
         ) : null}
         {questionOutline.length > 1 || transcriptFrom != null || displayMessages.length < messages.length ? (
@@ -4404,10 +4757,15 @@ function App() {
           </nav>
         ) : null}
         {displayMessages.map((msg, i) => {
+          if (msg.role === 'tool' && transcriptTools.folded.has(i)) return null
           const isLatest = displayOffset + i === messages.length - 1
           const msgTime = msg.ts ? (
-            <time className="msg-time" dateTime={new Date(msg.ts * 1000).toISOString()}>
-              {new Date(msg.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <time
+              className="msg-time"
+              dateTime={new Date(msg.ts * 1000).toISOString()}
+              title={new Date(msg.ts * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+            >
+              {formatMessageTime(msg.ts)}
             </time>
           ) : null
           return (
@@ -4470,6 +4828,18 @@ function App() {
                 </>
               ) : (
                 <div className="msg-bot-body">
+                  <div className="msg-reply-head">
+                    <span className="msg-avatar" aria-hidden="true">
+                      <img src="/Prometheus.jpg" alt="" />
+                    </span>
+                    <span className="msg-reply-name">Prometheus</span>
+                    {transcriptTools.forReply.has(i) ? (
+                      <ReplyToolChips
+                        tools={transcriptTools.forReply.get(i)}
+                        idBase={`msg-${displayOffset + i}-tool`}
+                      />
+                    ) : null}
+                  </div>
                   <div className="msg-markdown">
                     <ReactMarkdown
                       remarkPlugins={REMARK_PLUGINS}
@@ -4479,25 +4849,6 @@ function App() {
                       {msg.content}
                     </ReactMarkdown>
                   </div>
-                  {(() => {
-                    const choices = choiceLines(msg.content)
-                    if (!choices.length) return null
-                    return (
-                      <div className="msg-choices" role="group" aria-label="Suggested replies">
-                        {choices.map((choice) => (
-                          <button
-                            key={choice}
-                            type="button"
-                            className="msg-choice"
-                            onClick={() => handleSend({ text: choice })}
-                          >
-                            <ChatGlyph name="reply" />
-                            <span>{choice}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )
-                  })()}
                   <div className="msg-actions msg-bot-actions" role="group" aria-label="Reply actions">
                     <CopyResponseButton text={msg.content} />
                     {(() => {
@@ -4594,8 +4945,27 @@ function App() {
                     >
                       <ChatGlyph name="pin" />
                     </button>
-                    {msgTime}
+                    {msgTime ? <span className="msg-actions__meta">{msgTime}</span> : null}
                   </div>
+                  {(() => {
+                    const choices = choiceLines(msg.content)
+                    if (!choices.length) return null
+                    return (
+                      <div className="msg-choices" role="group" aria-label="Suggested replies">
+                        {choices.map((choice) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            className="msg-choice"
+                            onClick={() => handleSend({ text: choice })}
+                          >
+                            <ChatGlyph name={choiceIcon(choice)} />
+                            <span>{choice}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  })()}
                 </div>
               )}
             </div>
@@ -4603,6 +4973,18 @@ function App() {
         })}
         {(sending || liveReply || streamTimeline.length > 0) && (
           <div className="msg msg-bot msg-streaming">
+            <div className="msg-reply-head">
+              <span className={`msg-avatar${sending ? ' msg-avatar--working' : ''}`} aria-hidden="true">
+                <img src="/Prometheus.jpg" alt="" />
+              </span>
+              <span className="msg-reply-name">Prometheus</span>
+              {sending && !liveReply && streamTimeline.length > 0 ? (
+                <span className="msg-live-chip">
+                  <span className="msg-live-chip__dot" aria-hidden="true" />
+                  Working
+                </span>
+              ) : null}
+            </div>
             {streamTimeline.length > 0 && (
               <div className="stream-timeline" aria-live="polite">
                 {streamTimeline.map((item, i) => (
@@ -4688,7 +5070,7 @@ function App() {
           </div>
         </div>
       ) : null}
-      <div className="chat-input-area">
+      <div className={`chat-input-area${chatWelcomeOpen ? ' chat-input-area--home' : ''}`}>
         {composerNotice ? (
           <div className="chat-composer-notice">
             <svg className="chat-composer-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -4874,12 +5256,20 @@ function App() {
                 voiceLive
                   ? (VOICE_PHASE_LABEL[voicePhase] || 'Listening…')
                   : sending
-                  ? 'Prometheus is working — Enter or Tab queues a follow-up'
-                  : codingModeEnabled && workspaceSnapshot.trim()
-                    ? 'Message Prometheus… Type @ to mention a file'
-                    : webSearchMode
-                      ? 'Message Prometheus… This send also searches the web'
-                      : 'Message Prometheus…'
+                    ? codingModeEnabled
+                      ? 'Enter queues a follow-up'
+                      : 'Prometheus is working. Enter or Tab queues a follow-up'
+                    : codingModeEnabled && workspaceSnapshot.trim()
+                      ? 'Ask, or @ to mention a file'
+                      : webSearchMode
+                        ? codingModeEnabled
+                          ? 'Ask with web search…'
+                          : 'Ask anything. This message also searches the web'
+                        : chatWelcomeOpen
+                          ? codingModeEnabled
+                            ? 'Ask, or / for commands'
+                            : 'Ask anything, or type / for commands'
+                          : 'Ask a follow-up…'
               }
               rows={1}
               value={input}
@@ -4929,6 +5319,16 @@ function App() {
           </div>
           <div className="chat-composer-toolbar">
             <div className="chat-composer-toolbar__start">
+              <button
+                type="button"
+                id="chat-add"
+                className="chat-tool-btn"
+                aria-label="Attach files"
+                title="Attach files"
+                onClick={handleAttach}
+              >
+                {CLIP_MENU_ICON}
+              </button>
               <ModeMenu
                 runMode={runMode}
                 showAllModes={codingModeEnabled}
@@ -4941,64 +5341,17 @@ function App() {
                   }
                 }}
               />
-              <div className="chat-add-wrap" ref={addMenuRef}>
-                <button
-                  type="button"
-                  id="chat-add"
-                  className="chat-add-btn"
-                  aria-label="Attach files or enable web search"
-                  aria-expanded={addMenuOpen}
-                  aria-haspopup="menu"
-                  title="Attach files or turn on web search"
-                  onClick={() => setAddMenuOpen((o) => !o)}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>
-                {addMenuOpen ? (
-                  <div className="chat-add-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="chat-add-menu-item"
-                      onClick={() => {
-                        setAddMenuOpen(false)
-                        handleAttach()
-                      }}
-                    >
-                      {CLIP_MENU_ICON}
-                      <span className="chat-add-menu-label">Attach files</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`chat-add-menu-item${webSearchMode ? ' chat-add-menu-item--active' : ''}`}
-                      aria-pressed={webSearchMode}
-                      onClick={toggleWebSearchMode}
-                    >
-                      {GLOBE_MENU_ICON}
-                      <span className="chat-add-menu-label">Web search</span>
-                      <span className="chat-add-menu-hint">{webSearchMode ? 'On' : 'Off'}</span>
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-              {webSearchMode ? (
-                <button
-                  type="button"
-                  className="chat-web-chip"
-                  aria-label="Web search is on. Turn it off"
-                  title="Turn off web search"
-                  onClick={toggleWebSearchMode}
-                >
-                  {GLOBE_MENU_ICON}
-                  <span className="chat-web-chip__label">Search</span>
-                  <svg className="chat-web-chip__x" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="chat-web-chip"
+                aria-label="Web search"
+                aria-pressed={webSearchMode}
+                title={webSearchMode ? 'Web search is on. Click to turn it off' : 'Search the web with your messages'}
+                onClick={toggleWebSearchMode}
+              >
+                {GLOBE_MENU_ICON}
+                <span className="chat-web-chip__label">Web</span>
+              </button>
               <input type="file" ref={fileInputRef} style={{ display: 'none' }} multiple onChange={onFileChange} />
             </div>
             <div className="chat-composer-toolbar__end">
@@ -5118,279 +5471,178 @@ function App() {
             </div>
           </div>
         </div>
-        <p className="chat-composer-hint">
-          {sending ? (
-            <>
-              <kbd className="ui-kbd">Enter</kbd> or <kbd className="ui-kbd">Tab</kbd> queues a follow-up
-            </>
-          ) : (
-            <>
-              <kbd className="ui-kbd">Enter</kbd> to send
-            </>
-          )}
-          <span className="chat-composer-hint__dot" aria-hidden="true">
-            ·
+        <div className="chat-composer-hint">
+          <span className="chat-composer-hint__mode">
+            <ChatGlyph name={(COMPOSER_MODE_NOTES[runMode] || COMPOSER_MODE_NOTES.ask).icon} />
+            {(COMPOSER_MODE_NOTES[runMode] || COMPOSER_MODE_NOTES.ask).text}
           </span>
-          <kbd className="ui-kbd">Shift</kbd> + <kbd className="ui-kbd">Enter</kbd> for a new line
-        </p>
+          <span className="chat-composer-hint__keys">
+            {sending ? (
+              <>
+                <kbd className="ui-kbd">Enter</kbd> or <kbd className="ui-kbd">Tab</kbd> queues a follow-up
+              </>
+            ) : (
+              <>
+                <kbd className="ui-kbd">Enter</kbd> to send
+                <kbd className="ui-kbd chat-composer-hint__gap">Shift</kbd>
+                <kbd className="ui-kbd">Enter</kbd> new line
+              </>
+            )}
+          </span>
+        </div>
       </div>
+      {chatWelcomeOpen ? (
+        <ChatHomeCards
+          starters={codingModeEnabled ? CODING_STARTERS : CHAT_STARTERS}
+          setup={
+            setupKnown && !modelReady
+              ? {
+                  title:
+                    localSelected && !localInstalled
+                      ? 'Finish setting up your model'
+                      : 'Add a key or a model to start chatting',
+                  message: setupMessage,
+                }
+              : null
+          }
+          onOpenSettings={() => setPanel('settings')}
+          onPick={(prompt) => {
+            setInput(prompt)
+            requestAnimationFrame(() => {
+              const el = chatInputRef.current
+              if (!el) return
+              el.focus()
+              el.setSelectionRange(prompt.length, prompt.length)
+            })
+          }}
+        />
+      ) : null}
     </>
   )
 
+  const deleteChatAfterConfirm = async (chatId) => {
+    if (!chatId || !confirm('Delete this chat?')) return
+    try {
+      await deleteChat(chatId)
+      if (currentChatId === chatId) {
+        setCurrentChatIdState(null)
+        setMessages([])
+      }
+      await refreshChatList()
+    } catch (err) {
+      console.error(err)
+      setAppNotice(err?.message || 'Could not delete chat.')
+    }
+  }
+
+  const runChatCommand = async (command) => {
+    const draft = input
+    await handleSend({ text: command })
+    if (draft) setInput((current) => current || draft)
+  }
+
   return (
     <div className="app">
-      <header className="app-navbar">
-        <div className="navbar-brand">
-          <img src="/Prometheus.jpg" alt="" className="navbar-logo" />
-          <span className="navbar-title">Prometheus</span>
-        </div>
-        <nav className="navbar-nav" aria-label="Main navigation">
-          <div
-            className="navbar-chats-wrap"
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape' || (e.target.type === 'search' && e.target.value)) return
-              e.target.blur()
-            }}
-          >
-            <button
-              type="button"
-              className={`navbar-link${panel === 'chats' ? ' navbar-link--active' : ''}`}
-              onClick={() => setPanel('chats')}
-              aria-current={panel === 'chats' ? 'page' : undefined}
-              aria-haspopup="true"
-            >
-              Chats
-            </button>
-            <div className="navbar-chats-dropdown" role="region" aria-label="Chat history">
-              <div className="navbar-chats-dropdown-inner">
-                <div className="navbar-chats-dropdown-header">Recent chats</div>
-                <div className="navbar-chats-search">
-                  <svg className="navbar-chats-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                    <circle cx="11" cy="11" r="6.5" />
-                    <path d="M20 20l-4.4-4.4" />
-                  </svg>
-                  <input
-                    type="search"
-                    className="ui-input navbar-chats-search__input"
-                    placeholder="Search chats…"
-                    spellCheck={false}
-                    autoComplete="off"
-                    value={chatSearchQ}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      setChatSearchQ(v)
-                      if (chatSearchTimerRef.current) clearTimeout(chatSearchTimerRef.current)
-                      if (!v.trim()) {
-                        setChatSearchHits([])
-                        return
-                      }
-                      chatSearchTimerRef.current = setTimeout(async () => {
-                        try {
-                          const data = await searchChats(v.trim())
-                          setChatSearchHits(Array.isArray(data?.hits) ? data.hits : [])
-                        } catch {
-                          setChatSearchHits([])
-                        }
-                      }, 250)
-                    }}
-                    aria-label="Search chats"
-                  />
-                </div>
-                <div className="navbar-chats-list">
-                  {chatSearchHits.length > 0
-                    ? chatSearchHits.map((chat) => (
-                        <div
-                          key={chat.id}
-                          className={`chat-history-item-wrap navbar-chats-item${currentChatId === chat.id ? ' active' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="chat-history-item"
-                            aria-current={currentChatId === chat.id ? 'true' : undefined}
-                            onClick={() => {
-                              selectChat(chat.id)
-                              setPanel('chats')
-                            }}
-                          >
-                            {CHAT_ICON}
-                            <span className="chat-history-title" title={chat.snippet || chat.title}>
-                              {chat.title}
-                            </span>
-                          </button>
-                        </div>
-                      ))
-                    : null}
-                  {chatSearchQ.trim() && chatSearchHits.length === 0 ? (
-                    <div className="navbar-chats-empty">
-                      <p className="navbar-chats-empty__title">No matching chats</p>
-                      <p className="navbar-chats-empty__hint">Try a different word or a shorter phrase.</p>
-                    </div>
-                  ) : null}
-                  {chatSearchQ.trim() ? null : generalChats.length === 0 ? (
-                    <div className="navbar-chats-empty">
-                      <p className="navbar-chats-empty__title">No chats yet</p>
-                      <p className="navbar-chats-empty__hint">Start one with New chat and it will show up here.</p>
-                    </div>
-                  ) : (
-                    generalChats.map((chat) => (
-                      <div
-                        key={chat.id}
-                        className={`chat-history-item-wrap navbar-chats-item ${currentChatId === chat.id ? 'active' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="chat-history-item"
-                          aria-current={currentChatId === chat.id ? 'true' : undefined}
-                          onClick={() => {
-                            selectChat(chat.id)
-                            setPanel('chats')
-                          }}
-                        >
-                          {chat.parent_id ? (
-                            <svg className="chat-history-icon chat-history-icon--branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                              <path d="M6 3v12" />
-                              <circle cx="18" cy="6" r="3" />
-                              <circle cx="6" cy="18" r="3" />
-                              <path d="M18 9a9 9 0 0 1-9 9" />
-                            </svg>
-                          ) : (
-                            CHAT_ICON
-                          )}
-                          <span className="chat-history-title" title={chat.title}>
-                            {chat.parent_id ? <span className="sr-only">Branch: </span> : null}
-                            {chat.title}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="chat-history-delete"
-                          aria-label="Delete chat"
-                          title="Delete chat"
-                          onClick={async (e) => {
-                            e.stopPropagation()
-                            if (!confirm('Delete this chat?')) return
-                            try {
-                              await deleteChat(chat.id)
-                              if (currentChatId === chat.id) {
-                                setCurrentChatIdState(null)
-                                setMessages([])
-                              }
-                              await refreshChatList()
-                            } catch (err) {
-                              console.error(err)
-                              setAppNotice(err?.message || 'Could not delete chat.')
-                            }
-                          }}
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                            <path d="M7 7l10 10M17 7L7 17" />
-                          </svg>
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`navbar-link${panel === 'activity' ? ' navbar-link--active' : ''}`}
-            onClick={() => setPanel('activity')}
-            aria-current={panel === 'activity' ? 'page' : undefined}
-          >
-            Activity
-          </button>
-          <div
-            className="navbar-chats-wrap"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') e.target.blur()
-            }}
-          >
-            <button type="button" className="navbar-link navbar-link--menu" aria-haspopup="true">
-              Agents
-              <svg className="navbar-link__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M7 10l5 5 5-5" />
-              </svg>
-            </button>
-            <div className="navbar-chats-dropdown" role="region" aria-label="Custom agents">
-              <div className="navbar-chats-dropdown-inner navbar-agents-panel">
-                <div className="navbar-agents-header">
-                  <span className="navbar-chats-dropdown-header">Your agents</span>
-                  <button
-                    type="button"
-                    className="navbar-agents-plus"
-                    aria-label="New agent"
-                    onClick={() => {
-                      setCreateAgentError('')
-                      setCreateAgentOpen(true)
-                    }}
-                  >
-                    {NAV_NEW_CHAT_ICON}
-                    <span>New agent</span>
-                  </button>
-                </div>
-                {agents.length === 0 ? (
-                  <div className="navbar-chats-empty">
-                    <p className="navbar-chats-empty__title">No agents yet</p>
-                    <p className="navbar-chats-empty__hint">Create one for a job you repeat, like a morning briefing.</p>
-                  </div>
-                ) : (
-                  <div className="navbar-chats-list">
-                    {agents.map((agent) => (
-                      <button
-                        key={agent.id}
-                        type="button"
-                        className="chat-history-item navbar-agent-item"
-                        onClick={() => setAgentEditorId(agent.id)}
-                      >
-                        <span className="navbar-agent-emoji" aria-hidden>
-                          {agent.emoji || (agent.name?.trim() || 'A').charAt(0).toUpperCase()}
-                        </span>
-                        <span className="chat-history-title">{agent.name || 'Agent'}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`navbar-link${panel === 'settings' ? ' navbar-link--active' : ''}`}
-            onClick={() => setPanel('settings')}
-            aria-current={panel === 'settings' ? 'page' : undefined}
-          >
-            Settings
-          </button>
-        </nav>
-        <div className="navbar-actions">
-          <button
-            type="button"
-            className="navbar-new-chat"
-            aria-label="New chat"
-            onClick={async () => {
-              try {
-                await stopEverything()
-                const chatId = await createNewChat()
-                setCurrentChatIdState(chatId)
-                setMessages([])
-                await setRunMode('ask')
-                setRunModeState('ask')
-                setPanel('chats')
-                await refreshChatList()
-              } catch (e) {
-                console.error(e)
-              }
-            }}
-          >
-            <span className="navbar-new-chat__badge" aria-hidden>
-              {NAV_NEW_CHAT_ICON}
-            </span>
-            <span className="navbar-new-chat__label">New chat</span>
-          </button>
-        </div>
-      </header>
+      <Sidebar
+        chats={generalChats}
+        currentChatId={currentChatId}
+        panel={panel}
+        liveChatIds={new Set([...activeRuns.map((r) => r.chat_id), sending ? currentChatId : ''].filter(Boolean))}
+        onSelectChat={(chatId) => {
+          if (chatId !== currentChatId) selectChat(chatId)
+          setPanel('chats')
+        }}
+        onDeleteChat={deleteChatAfterConfirm}
+        onNewChat={async () => {
+          try {
+            await stopEverything()
+            const chatId = await createNewChat()
+            setCurrentChatIdState(chatId)
+            setMessages([])
+            await setRunMode('ask')
+            setRunModeState('ask')
+            setPanel('chats')
+            await refreshChatList()
+          } catch (e) {
+            console.error(e)
+          }
+        }}
+        searchQuery={chatSearchQ}
+        searchHits={chatSearchHits}
+        onSearchChange={(v) => {
+          setChatSearchQ(v)
+          if (chatSearchTimerRef.current) clearTimeout(chatSearchTimerRef.current)
+          if (!v.trim()) {
+            setChatSearchHits([])
+            return
+          }
+          chatSearchTimerRef.current = setTimeout(async () => {
+            try {
+              const data = await searchChats(v.trim())
+              setChatSearchHits(Array.isArray(data?.hits) ? data.hits : [])
+            } catch {
+              setChatSearchHits([])
+            }
+          }, 250)
+        }}
+        agents={agents}
+        hiddenAgents={hiddenAgents}
+        activeAgentId={agentEditorId}
+        onOpenAgent={setAgentEditorId}
+        onNewAgent={() => {
+          setCreateAgentError('')
+          setCreateAgentOpen(true)
+        }}
+        bookmarks={bookmarks}
+        onOpenBookmark={(b) => {
+          if (b.chat_id && b.chat_id !== currentChatId) selectChat(b.chat_id)
+          setPanel('chats')
+        }}
+        codingMode={codingModeEnabled}
+        projectLabel={workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : ''}
+        onToggleCoding={() => {
+          if (!codingModeEnabled) setPanel('chats')
+          setCodingModeEnabled(!codingModeEnabled)
+        }}
+        runningCount={activeRuns.length}
+        waitingCount={pendingApprovals.length}
+        onOpenActivity={() => setPanel('activity')}
+        onOpenSettings={() => setPanel('settings')}
+        userName={nameFromFacts(facts)}
+        userDetail="Chats stay on this PC"
+      />
+      <div className="app-main">
+        <TitleBar
+          panel={panel}
+          chatTitle={generalChats.find((c) => c.id === currentChatId)?.title || 'New chat'}
+          canBranchChat={Boolean(currentChatId) && messages.length > 0 && !sending}
+          canRunChatCommands={Boolean(currentChatId) && messages.length > 0 && !sending && attachments.length === 0}
+          canDeleteChat={Boolean(currentChatId)}
+          onBranchChat={() => handleForkFrom(messages.length - 1)}
+          onCompactChat={() => runChatCommand('/compact')}
+          onHandoffChat={() => runChatCommand('/handoff')}
+          onDeleteChat={() => deleteChatAfterConfirm(currentChatId)}
+          modelName={
+            modelProvider === 'local'
+              ? (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)?.name || 'Local model'
+              : modelProvider === 'xai'
+                ? 'Grok'
+                : 'GPT'
+          }
+          modelProvider={modelProvider === 'local' ? 'Local' : modelProvider === 'xai' ? 'xAI' : 'OpenAI'}
+          modelReady={!setupKnown || modelReady}
+          onOpenModel={() => {
+            setPanel('settings')
+            window.setTimeout(() => document.getElementById('settings-model')?.scrollIntoView({ block: 'start' }), 60)
+          }}
+          codingMode={codingModeEnabled}
+          projectLabel={workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : ''}
+          projectPath={workspaceDiskPath}
+          onOpenFolder={() => pickLocalProjectFolder()}
+          openFolderBusy={projectImportBusy}
+          openFolderDisabled={projectImportBusy || sending}
+        />
+        <main className="app-sheet">
       {appNotice ? (
         <div className="app-notice" role="status">
           <svg className="app-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
@@ -5732,33 +5984,6 @@ function App() {
               ) : null}
               <div className="chat-container chat-container--rail">{chatMainInner}</div>
               <ChatTerminalPanel ref={terminalRef} />
-              <footer className="app-context-footer app-context-footer--chat-rail" role="status">
-                <div className="app-context-footer__cluster">
-                  {workspaceSnapshot.trim() ? (
-                    <>
-                      <span className="app-context-footer__badge" title={workspaceDisplayLabel()}>
-                        {REPO_FOLDER_ICON}
-                        <span className="app-context-footer__badge-text">{workspaceDisplayLabel()}</span>
-                      </span>
-                      <span className="app-context-footer__path" title={workspaceDiskPath || 'Browser-built index'}>
-                        {workspaceDiskPath ? 'Linked folder' : 'Local folder (browser index)'}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="app-context-footer__idle">No project linked</span>
-                  )}
-                </div>
-                <div className="app-context-footer__actions">
-                  <button
-                    type="button"
-                    className="app-context-footer__linkish"
-                    onClick={() => pickLocalProjectFolder()}
-                    disabled={projectImportBusy || sending}
-                  >
-                    {projectImportBusy ? 'Reading…' : 'Open folder'}
-                  </button>
-                </div>
-              </footer>
             </div>
           </div>
         ) : (
@@ -5781,7 +6006,7 @@ function App() {
             <div className="main-panel-inner activity-list">
               <div className="activity-page">
                 <header className="activity-header">
-                  <h1 className="activity-title">Activity</h1>
+                  <h1 className="activity-title sr-only">Activity</h1>
                   <p className="activity-subtitle">
                     Follow what Prometheus is working on, answer its approvals, and find replies you pinned.
                   </p>
@@ -5953,6 +6178,7 @@ function App() {
               <div className="settings-page">
                 <nav className="settings-nav" aria-label="Settings sections">
                   <a className="settings-nav__link" href="#settings-appearance">Appearance</a>
+                  <a className="settings-nav__link" href="#settings-coding">Coding</a>
                   <a className="settings-nav__link" href="#settings-model">Model</a>
                   <a className="settings-nav__link" href="#settings-keys">API keys</a>
                   <a className="settings-nav__link" href="#settings-privacy">Privacy & safety</a>
@@ -5973,7 +6199,7 @@ function App() {
                 </nav>
                 <div className="settings-main">
                   <header className="settings-page__header">
-                    <h1 className="settings-page__title">Settings</h1>
+                    <h1 className="settings-page__title sr-only">Settings</h1>
                     <p className="settings-page__subtitle">
                       Choose how Prometheus looks, which model it uses, and what it may do on this computer.
                     </p>
@@ -5987,6 +6213,42 @@ function App() {
                       </p>
                     </div>
                     <ThemePicker value={themeChoice} onChange={setThemeChoice} />
+                  </section>
+                  <section id="settings-coding" className="settings-card ui-card" aria-labelledby="settings-coding-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-coding-title" className="settings-label">Coding</h2>
+                      <p className="settings-description">
+                        Work on a project folder next to the chat, with a file explorer, an editor, and a terminal.
+                      </p>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <span className="settings-row__label" id="settings-coding-label">
+                          Coding mode
+                        </span>
+                        <p className="settings-row__desc" id="settings-coding-desc">
+                          Turn this on to open a project folder. Prometheus can propose edits, and you choose what to
+                          keep.
+                        </p>
+                      </div>
+                      <div className="settings-row__control">
+                        <button
+                          type="button"
+                          role="switch"
+                          className="settings-switch"
+                          aria-checked={codingModeEnabled}
+                          aria-labelledby="settings-coding-label"
+                          aria-describedby="settings-coding-desc"
+                          onClick={() => {
+                            if (!codingModeEnabled) {
+                              setCodingModeEnabled(true)
+                            } else {
+                              setCodingModeEnabled(false)
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
                   </section>
                   <section id="settings-model" className="settings-card ui-card" aria-labelledby="settings-model-title">
                     <div className="settings-card__head">
@@ -6633,7 +6895,7 @@ function App() {
                         close together. Click a dot to read it.
                       </p>
                     </div>
-                    <MemoryMap />
+                    <MemoryMap chats={chats} />
                   </section>
                   <section id="settings-checkpoints" className="settings-card ui-card" aria-labelledby="settings-checkpoints-title">
                     <div className="settings-card__head">
@@ -6689,41 +6951,13 @@ function App() {
                     <summary className="settings-advanced__summary">
                       <h2 className="settings-label">Advanced</h2>
                       <span className="settings-description">
-                        Coding mode, autonomy, spend cap, quiet hours, and where chats are stored.
+                        Autonomy, spend cap, quiet hours, and where chats are stored.
                       </span>
                       <svg className="settings-advanced__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" />
                       </svg>
                     </summary>
                     <div className="settings-advanced__body">
-                      <div className="settings-row">
-                        <div className="settings-row__text">
-                          <span className="settings-row__label" id="settings-coding-label">
-                            Coding mode
-                          </span>
-                          <p className="settings-row__desc" id="settings-coding-desc">
-                            Turn this on to open a project folder. Prometheus can propose edits, and you choose what to
-                            keep.
-                          </p>
-                        </div>
-                        <div className="settings-row__control">
-                          <button
-                            type="button"
-                            role="switch"
-                            className="settings-switch"
-                            aria-checked={codingModeEnabled}
-                            aria-labelledby="settings-coding-label"
-                            aria-describedby="settings-coding-desc"
-                            onClick={() => {
-                              if (!codingModeEnabled) {
-                                setCodingModeEnabled(true)
-                              } else {
-                                setCodingModeEnabled(false)
-                              }
-                            }}
-                          />
-                        </div>
-                      </div>
                       <div className="settings-row">
                         <div className="settings-row__text">
                           <label className="settings-row__label" htmlFor="settings-autonomy">
@@ -6867,43 +7101,6 @@ function App() {
             </div>
           </div>
         ) : null}
-        <footer className="app-context-footer" role="status">
-          <div className="app-context-footer__cluster">
-            {!codingModeEnabled ? (
-              <span className="app-context-footer__idle">
-                <svg className="app-context-footer__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <rect x="5" y="11" width="14" height="10" rx="2" />
-                  <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
-                </svg>
-                Chats stay on this computer.
-              </span>
-            ) : workspaceSnapshot.trim() ? (
-              <>
-                <span className="app-context-footer__badge" title={workspaceDisplayLabel()}>
-                  {REPO_FOLDER_ICON}
-                  <span className="app-context-footer__badge-text">{workspaceDisplayLabel()}</span>
-                </span>
-                <span className="app-context-footer__path" title={workspaceDiskPath || 'Browser-built index'}>
-                  {workspaceDiskPath ? 'Linked folder' : 'Local folder (browser index)'}
-                </span>
-              </>
-            ) : (
-              <span className="app-context-footer__idle">No project linked</span>
-            )}
-          </div>
-          <div className="app-context-footer__actions">
-            {codingModeEnabled ? (
-              <button
-                type="button"
-                className="app-context-footer__linkish"
-                onClick={() => pickLocalProjectFolder()}
-                disabled={projectImportBusy || sending}
-              >
-                {projectImportBusy ? 'Reading…' : 'Open folder'}
-              </button>
-            ) : null}
-          </div>
-        </footer>
         </div>
         )}
         {agentEditorId ? (
@@ -6917,6 +7114,8 @@ function App() {
             }}
           />
         ) : null}
+      </div>
+        </main>
       </div>
       <CreateAgentModal
         open={createAgentOpen}

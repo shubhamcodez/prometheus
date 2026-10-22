@@ -11,14 +11,14 @@
   padding: var(--space-8) var(--space-6) var(--space-12);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .activity-header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2);
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-1);
 }
 
 .activity-title {
@@ -32,12 +32,13 @@
 
 .activity-subtitle {
   font-size: var(--text-md);
+  line-height: var(--leading-snug);
   color: var(--text-secondary);
 }
 
 .activity-section {
   min-width: 0;
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .activity-section__head {
@@ -240,8 +241,8 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3);
+  border: 1px dashed var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-surface-2);
 }
 
 .activity-empty__icon {
@@ -251,9 +252,8 @@
   justify-content: center;
   width: 36px;
   height: 36px;
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  background: var(--bg-surface-2);
   color: var(--text-muted);
 }
 
@@ -270,7 +270,7 @@
 .activity-empty__title {
   margin: 0;
   font-size: var(--text-md);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   color: var(--text-primary);
 }
 
@@ -278,7 +278,7 @@
   margin: var(--space-0-5) 0 0;
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .activity-empty__action {

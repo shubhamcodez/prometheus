@@ -2,10 +2,6 @@
 
 /* ── Layout: explorer | workbench | chat rail ── */
 
-.app-body--coding-chats {
-  align-items: stretch;
-}
-
 /* The workbench and the rail join the app-body row so all three panes share the squeeze in narrow windows. */
 .main-column.main-column--coding-ide {
   display: contents;
@@ -51,6 +47,13 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--bg-surface);
+}
+
+/* The sidebar rail and the sheet margins take about 80px, so the workbench gives some back in the narrowest windows. */
+@media (max-width: 1000px) {
+  .coding-workbench {
+    min-width: 320px;
+  }
 }
 
 /* ── Resizers ── */
@@ -950,22 +953,6 @@
   max-height: 100%;
 }
 
-.chat-file-preview__code {
-  margin: 0;
-  padding: var(--space-2-5) var(--space-3) var(--space-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  color: var(--code-text);
-  background: transparent;
-}
-
-.chat-file-preview__code code {
-  white-space: pre;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-
 /* ── Terminal ── */
 
 .chat-terminal {
@@ -1265,14 +1252,6 @@
   color: var(--text-secondary);
 }
 
-.chat-container--rail {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .chat-container--rail .chat-messages {
   padding-top: var(--space-4);
   padding-bottom: var(--space-3);
@@ -1328,11 +1307,6 @@
 
   .chat-terminal__bar {
     height: 28px;
-  }
-
-  .app-context-footer--chat-rail {
-    min-height: 28px;
-    padding-block: var(--space-0-5);
   }
 }
 

@@ -519,7 +519,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                       />
                       <Toggle
                         label="Hide from the Agents menu"
-                        help="You won’t be able to open it from the menu. Its routines keep running."
+                        help="It moves to the Hidden group at the bottom of the Agents menu. Its routines keep running."
                         checked={!!agent.hidden}
                         onChange={(e) => saveProfile({ hidden: e.target.checked })}
                       />

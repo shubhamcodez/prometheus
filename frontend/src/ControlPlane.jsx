@@ -118,21 +118,21 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
   if (!expanded) {
     return (
       <div className="mode-menu mode-menu--quiet">
-        <span className="mode-menu__current" title={`${current.label}: ${current.hint}`}>
-          {current.icon}
-          <span>Ask</span>
-        </span>
         <button
           type="button"
-          className="mode-menu__more"
-          aria-label="More run modes"
-          title="More run modes"
+          className="mode-menu__trigger mode-menu__more"
+          aria-haspopup="listbox"
+          aria-expanded={false}
+          aria-label={`Run mode: ${current.label}. More run modes`}
+          title={`${current.label}: ${current.hint}`}
           onClick={() => {
             setRevealed(true)
+            setOpen(true)
             requestAnimationFrame(() => triggerRef.current?.focus())
           }}
         >
-          More
+          {current.icon}
+          <span className="mode-menu__label">{current.label}</span>
           {ICON_CHEVRON}
         </button>
       </div>

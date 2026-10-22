@@ -24,6 +24,13 @@ function dotStyle(kind) {
   return { '--dot': KIND_COLOR[kind] || 'var(--text-muted)' }
 }
 
+/** Where a memory came from: its chat's title when the chat list has it, else the id. */
+function sourceLabel(point, chats) {
+  if (!point.chat_id) return point.source_id || point.id
+  const title = chats.find((c) => c.id === point.chat_id)?.title
+  return title ? `From “${title}”` : `Chat ${point.chat_id}`
+}
+
 function Icon({ children }) {
   return (
     <svg
@@ -78,7 +85,7 @@ function MapMessage({ tone, title, children }) {
   )
 }
 
-export function MemoryMap() {
+export function MemoryMap({ chats = [] }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState(null)
@@ -236,8 +243,10 @@ export function MemoryMap() {
               </div>
               <p className="memory-map-detail__text">{active.text || active.label}</p>
               <p className="memory-map-meta">
-                {active.chat_id ? `Chat ${active.chat_id}` : active.source_id || active.id}
-                {active.created_at ? ` · ${new Date(Number(active.created_at) * 1000).toLocaleString()}` : ''}
+                {sourceLabel(active, chats)}
+                {active.created_at
+                  ? ` · ${new Date(Number(active.created_at) * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+                  : ''}
               </p>
             </>
           ) : (

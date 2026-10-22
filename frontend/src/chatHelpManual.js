@@ -4,7 +4,7 @@ export const CHAT_HELP_MANUAL_MARKDOWN = `
 
 Talk in the box. An empty box shows a waveform: click it to start a spoken conversation. Use headphones so the microphone does not hear the reply. The microphone button only types what you say. It does not send.
 
-New chats open in **Ask**, which answers without changing files. **More**, next to the box, shows other ways to work. **Settings** is where you add a key, download a model, encrypt chats, and connect Google.
+New chats open in **Ask**, which answers without changing files. **More**, in the toolbar at the bottom of the box, shows other ways to work. **Settings** is where you add a key, download a model, encrypt chats, and connect Google.
 
 Say \`remember …\` to store a fact for later.
 

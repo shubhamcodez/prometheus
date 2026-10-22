@@ -1,18 +1,37 @@
+/* Settings → Appearance: one card per theme, each with a miniature of the app painted by that theme's tokens. */
+
 .theme-picker {
+  container-type: inline-size;
+}
+
+.theme-picker__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
+}
+
+@container (max-width: 600px) {
+  .theme-picker__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 300px) {
+  .theme-picker__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .theme-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2-5);
-  padding: var(--space-1-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  min-width: 0;
+  padding: var(--space-1-5) var(--space-1-5) 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   font: inherit;
   text-align: left;
@@ -20,6 +39,7 @@
   transition:
     border-color var(--dur-base) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
     transform var(--dur-base) var(--ease-out);
 }
 
@@ -31,176 +51,240 @@
 
 .theme-card:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--focus-ring), var(--shadow-sm);
 }
 
 .theme-card--selected,
 .theme-card--selected:hover {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm);
+  background: light-dark(var(--bg-surface), color-mix(in srgb, var(--accent-soft) 70%, var(--bg-surface)));
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent),
+    0 10px 36px -14px var(--accent-glow);
 }
 
 .theme-card--selected:focus-visible {
-  box-shadow: 0 0 0 1px var(--accent), var(--focus-ring);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--focus-ring);
 }
 
+/* ── Preview ── */
 .theme-card__preview {
   position: relative;
   display: block;
-  height: 92px;
+  height: 104px;
   overflow: hidden;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-app);
+  border-radius: calc(var(--radius-xl) - var(--space-1-5));
+  background: var(--preview-backdrop);
+}
+
+.theme-card__preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  pointer-events: none;
 }
 
 .theme-card__half {
   position: absolute;
   inset: 0;
   display: block;
-  background: var(--bg-app);
+  background: var(--preview-backdrop);
 }
 
 .theme-card__half--second {
-  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+  clip-path: polygon(60% 0, 100% 0, 100% 100%, 40% 100%);
 }
 
 .theme-mini {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-app);
+  display: block;
 }
 
-.theme-mini__nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 18px;
-  padding: 0 7px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.theme-mini__brand {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent-gradient);
-}
-
-.theme-mini__tabs {
-  display: flex;
-  gap: 3px;
-}
-
-.theme-mini__tab {
-  width: 14px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--border);
-}
-
-.theme-mini__tab--on {
-  background: var(--accent-soft-border);
-}
-
-.theme-mini__body {
-  position: relative;
-  flex: 1;
+.theme-mini__side {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 9px;
+  width: 28%;
+  padding: 6px 5px;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 7px;
+  background: var(--sidebar-bg);
+}
+
+.theme-mini__logo {
+  width: 10px;
+  height: 10px;
+  margin-bottom: 2px;
+  border-radius: 3px;
+  background: var(--logo-tile-bg) url("/Prometheus.jpg") center / 140% no-repeat;
+  box-shadow: 0 0 6px var(--logo-glow);
+}
+
+.theme-mini__row {
+  display: block;
+  width: 84%;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sidebar-muted) 42%, transparent);
+}
+
+.theme-mini__row--active {
+  width: 100%;
+  height: 8px;
+  margin: -2px 0;
+  border-radius: 3px;
+  background: var(--sidebar-item-active);
+  box-shadow: var(--sidebar-item-active-shadow);
+}
+
+.theme-mini__row--w70 {
+  width: 70%;
+}
+
+.theme-mini__row--w58 {
+  width: 58%;
+}
+
+.theme-mini__row--w76 {
+  width: 76%;
+}
+
+.theme-mini__row--w50 {
+  width: 50%;
+}
+
+.theme-mini__sheet {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  bottom: 6px;
+  left: calc(28% + 12px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border: 1px solid var(--sheet-border);
+  border-radius: 8px;
+  background: var(--sheet-bg);
+  box-shadow: var(--shadow-xs);
 }
 
 .theme-mini__bubble {
   align-self: flex-end;
   width: 46%;
-  height: 11px;
-  border-radius: 6px 6px 2px 6px;
-  background: var(--bubble-user-bg);
+  height: 9px;
+  margin-bottom: 2px;
   border: 1px solid var(--bubble-user-border);
+  border-radius: 5px 5px 2px 5px;
+  background: var(--bubble-user-bg);
+}
+
+.theme-mini__title {
+  display: block;
+  width: 56%;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 72%, transparent);
 }
 
 .theme-mini__line {
-  width: 72%;
-  height: 5px;
+  display: block;
+  width: 94%;
+  height: 3px;
   border-radius: var(--radius-pill);
-  background: var(--text-secondary);
-  opacity: 0.45;
+  background: color-mix(in srgb, var(--text-body) 26%, transparent);
 }
 
-.theme-mini__line--short {
-  width: 48%;
+.theme-mini__line--w82 {
+  width: 82%;
+}
+
+.theme-mini__line--w64 {
+  width: 64%;
 }
 
 .theme-mini__composer {
-  position: absolute;
-  left: 9px;
-  right: 9px;
-  bottom: 7px;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 3px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  position: relative;
+  display: block;
+  height: 14px;
+  margin-top: auto;
+  border: 1px solid var(--composer-border);
+  border-radius: 5px;
+  background: var(--composer-bg);
 }
 
 .theme-mini__send {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent-gradient);
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--send-bg);
 }
 
+/* ── Name, tagline, and the selected check ── */
 .theme-card__meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 0 var(--space-1) var(--space-1);
+  gap: 3px;
+  padding: var(--space-2-5) var(--space-1-5) var(--space-3);
 }
 
 .theme-card__name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
+  overflow: hidden;
+  color: var(--text-primary);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
-  color: var(--text-primary);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-card__tagline {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
 }
 
 .theme-card__badge {
-  padding: 1px 6px;
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 6px;
+  border: 1px solid var(--accent-soft-border);
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-text);
   font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
-}
-
-.theme-card__tagline {
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
-  color: var(--text-secondary);
+  line-height: 15px;
+  vertical-align: 1px;
 }
 
 .theme-card__check {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: var(--space-3);
+  right: var(--space-3);
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--accent-solid);
   color: var(--on-accent);
-  box-shadow: var(--shadow-sm);
+  box-shadow:
+    0 0 0 2px var(--bg-surface),
+    0 2px 6px -1px var(--accent-glow);
 }
 
 .theme-card__check svg {

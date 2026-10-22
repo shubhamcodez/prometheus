@@ -1,16 +1,25 @@
-# LLM models (OpenAI)
+# LLM models
 
-- **Default (reasoning):** `gpt-5.4` for chat, stream, classify, vision (desktop), and all agent LLM calls when `<data>/prometheus-config.yaml` has `llm_provider: openai` (`user_data/prometheus-config.yaml` in a checkout).
-- **Override:** set in the repo-root `.env` (dev checkouts) or the environment:
-  - `OPENAI_CHAT_MODEL` — e.g. `gpt-5-mini`, `o4-mini`, `gpt-4o`
-  - `OPENAI_VISION_MODEL` — vision / screenshot steps (defaults to same as chat if unset)
+Checked against the provider docs on 21 Oct 2026.
 
-GPT-5 / o-series models use `max_completion_tokens` on Chat Completions; the code maps limits automatically. `o1` / `o3` / `o4` models skip custom `temperature` where required.
+## OpenAI
 
-If `gpt-5.4` is unavailable for your org, set e.g. `OPENAI_CHAT_MODEL=o4-mini` and `OPENAI_VISION_MODEL=o4-mini`.
+- **Chat, stream, vision, and agent calls:** `gpt-5.4` (`agents/models/openai_client.py`). Stable snapshot: `gpt-5.4-2026-03-05`.
+- **Supervisor routing:** `gpt-5.4-mini` (`models.routing_openai` in config, else `OPENAI_ROUTING_MODEL`).
+- **Override:** `OPENAI_CHAT_MODEL` and `OPENAI_VISION_MODEL`.
 
-xAI uses `XAI_CHAT_MODEL` / `XAI_VISION_MODEL` in `agents/models/xai_client.py`.
+GPT-5 and o-series models use `max_completion_tokens` on Chat Completions. `o1`, `o3`, and `o4` skip a custom `temperature`.
 
-Host **shell** agent: enable with `PROMETHEUS_ENABLE_SHELL=1`; see `backend/SHELL.md`.
+## xAI
 
-**Finance** agent uses **yfinance** (install: `pip install yfinance` / `poetry add yfinance`). The **coding** agent sandbox also allows **matplotlib**, **numpy**, **pandas**, and **yfinance** for plots and quantitative analysis (`poetry add matplotlib numpy pandas` or `pip install …`). Data is informational, not financial advice.
+- **Chat and vision:** `grok-4.7` (`agents/models/xai_client.py`). Text and image in, text out, 500k context.
+- **Supervisor routing:** `grok-4.7` (`models.routing_xai`, else `XAI_ROUTING_MODEL`).
+- **Override:** `XAI_CHAT_MODEL` and `XAI_VISION_MODEL`.
+
+`grok-4-1-fast-non-reasoning` is no longer the default.
+
+## Local
+
+A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. One `llama-server` process, context 4096, no `--parallel` flag yet. See `agents/hardware.py` for the RAM and GPU probe.
+
+Host **shell** stays off in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. **Finance** uses yfinance. The coding sandbox also allows matplotlib, numpy, pandas, and yfinance. Market data is informational, not financial advice.

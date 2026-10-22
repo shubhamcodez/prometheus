@@ -6,17 +6,21 @@
   padding: 0;
 }
 
+/* clip, not hidden: a hidden box can still be scrolled by focus or scrollIntoView, which shifts the whole app. */
 .app {
   height: 100vh;
   width: 100%;
-  overflow: hidden;
+  overflow: clip;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
   font-family: var(--font-sans);
   font-size: var(--text-md);
   line-height: var(--leading-normal);
-  background: var(--bg-app);
+  background: var(--app-backdrop, var(--bg-app));
   color: var(--text-primary);
-  display: flex;
-  flex-direction: column;
 }
 
 .sr-only {
@@ -244,10 +248,12 @@ select.ui-input {
 
 /* ── Surfaces ── */
 .ui-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: var(--card-bg, var(--bg-surface));
+  border: 1px solid var(--card-border, var(--border-subtle));
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xs);
+  -webkit-backdrop-filter: var(--card-blur, none);
+  backdrop-filter: var(--card-blur, none);
 }
 
 .ui-chip {
@@ -309,15 +315,18 @@ select.ui-input {
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-1-5);
   line-height: 1;
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
+  border: 1px solid var(--border-subtle);
+  border-bottom-color: var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
   font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -5,24 +5,21 @@
  */
 
 export const THEME_STORAGE_KEY = 'prometheus-theme'
-export const DEFAULT_THEME_ID = 'dawn'
+export const DEFAULT_THEME_ID = 'sage'
 export const SYSTEM_THEME_ID = 'system'
 
 export const THEMES = [
-  { id: 'dawn', name: 'Dawn', scheme: 'light', tagline: 'Warm and bright, like first light.' },
-  { id: 'daylight', name: 'Daylight', scheme: 'light', tagline: 'Crisp, clean, and calm.' },
-  { id: 'olympus', name: 'Olympus', scheme: 'light', tagline: 'Marble white with a touch of gold.' },
-  { id: 'ember', name: 'Ember', scheme: 'dark', tagline: 'A warm glow for late nights.' },
-  { id: 'midnight', name: 'Midnight', scheme: 'dark', tagline: 'Deep indigo under the stars.' },
-  { id: 'graphite', name: 'Graphite', scheme: 'dark', tagline: 'Quiet, neutral, and focused.' },
+  { id: 'sage', name: 'Sage Daylight', scheme: 'light', tagline: 'Bright, airy, and calm.' },
+  { id: 'obsidian', name: 'Obsidian Flame', scheme: 'dark', tagline: 'Green-black, lit by the flame.' },
+  { id: 'aurora', name: 'Aurora', scheme: 'dark', tagline: 'Frosted glass under the northern lights.' },
 ]
 
 export const SYSTEM_THEME = {
   id: SYSTEM_THEME_ID,
   name: 'Match system',
-  tagline: 'Dawn by day, Ember at night.',
-  light: 'dawn',
-  dark: 'ember',
+  tagline: 'Sage by day, Obsidian at night.',
+  light: 'sage',
+  dark: 'obsidian',
 }
 
 const THEME_IDS = new Set(THEMES.map((t) => t.id))
@@ -39,7 +36,7 @@ export function systemPrefersDark() {
   }
 }
 
-/** Concrete theme id for a stored choice ("system" becomes Dawn or Ember). */
+/** Concrete theme id for a stored choice ("system" becomes Sage or Obsidian; unknown ids become the default). */
 export function resolveThemeId(choice, prefersDark = systemPrefersDark()) {
   if (choice === SYSTEM_THEME_ID) return prefersDark ? SYSTEM_THEME.dark : SYSTEM_THEME.light
   return THEME_IDS.has(choice) ? choice : DEFAULT_THEME_ID
@@ -50,6 +47,7 @@ export function themeScheme(themeId) {
   return THEMES.find((t) => t.id === themeId)?.scheme || 'light'
 }
 
+/** The stored choice, or the default when nothing (or a retired theme id) is stored. */
 export function readStoredThemeChoice() {
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY)

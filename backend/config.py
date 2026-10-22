@@ -198,8 +198,8 @@ _DEFAULTS: dict[str, Any] = {
         "default_root": None,
     },
     "models": {
-        "routing_openai": "gpt-5-mini",
-        "routing_xai": "grok-4-1-fast-non-reasoning",
+        "routing_openai": "gpt-5.4-mini",
+        "routing_xai": "grok-4.7",
         "local_model_id": None,
     },
     "autonomy": "gated",
@@ -523,11 +523,11 @@ def get_routing_model(provider: str) -> str:
     p = (provider or "").strip().lower()
     if p == "xai":
         env = (os.environ.get("XAI_ROUTING_MODEL") or "").strip()
-        return env or str(models.get("routing_xai") or "grok-4-1-fast-non-reasoning")
+        return env or str(models.get("routing_xai") or "grok-4.7")
     if p == "local":
         return str(models.get("local_model_id") or "local")
     env = (os.environ.get("OPENAI_ROUTING_MODEL") or "").strip()
-    return env or str(models.get("routing_openai") or "gpt-5-mini")
+    return env or str(models.get("routing_openai") or "gpt-5.4-mini")
 
 
 _AUTONOMY_LEVELS = ("recommend", "draft", "low_risk_auto", "gated", "limited_auto")

@@ -1,20 +1,5 @@
 /* Custom agents: editor drawer (overlays .app-body from the right) and the create-agent dialog. */
 
-/*
- * The Agents menu can hang past the window edge, and .app / .app-body are overflow: hidden, which
- * still lets focus and scroll-into-view scroll them sideways. clip makes them unscrollable while
- * the editor or dialog is open, and drops any offset already applied.
- */
-.app:has(.app-body--agent-edit),
-.app:has(.agent-modal-overlay) {
-  overflow: clip;
-}
-
-.app-body--agent-edit {
-  position: relative;
-  overflow: clip;
-}
-
 /* ───────────────────────────── Drawer ───────────────────────────── */
 
 .agent-drawer {
@@ -244,7 +229,7 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 32px;
-  padding: var(--space-1-5) var(--space-3-5, 14px);
+  padding: var(--space-1-5) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--bg-tooltip);
   color: var(--text-tooltip);
@@ -794,7 +779,7 @@
   width: 36px;
   height: 36px;
   margin-bottom: var(--space-1);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: var(--bg-surface-2);
   color: var(--text-muted);
 }

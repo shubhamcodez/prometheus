@@ -6,8 +6,7 @@ from typing import Any, Optional
 
 from openai import OpenAI
 
-# Default to a reasoning-capable model (see https://developers.openai.com/docs/guides/reasoning).
-# Override: OPENAI_CHAT_MODEL, OPENAI_VISION_MODEL (e.g. gpt-5-mini, o4-mini, gpt-4o).
+# Default to gpt-5.4 (snapshot gpt-5.4-2026-03-05). Override: OPENAI_CHAT_MODEL, OPENAI_VISION_MODEL.
 _DEFAULT_CHAT = "gpt-5.4"
 _DEFAULT_VISION = "gpt-5.4"
 

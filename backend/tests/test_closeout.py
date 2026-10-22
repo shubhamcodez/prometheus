@@ -51,6 +51,56 @@ class CloseoutTests(unittest.TestCase):
             self.assertIn(".env", result["skipped"])
             self.assertFalse((root / ".env").exists())
 
+    def test_handoff_skips_a_large_file_without_reading_it(self):
+        from tools import remaining
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            if self.name == "big.py":
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app.py").write_text("print(1)\n", encoding="utf-8")
+            (root / "big.py").write_text("KEEP\n" + ("A" * 80) + "SECRET-TAIL\n", encoding="utf-8")
+            (root / "bin.dat").write_bytes(b"hello\x00SECRET-TAIL")
+            with patch.object(remaining, "_HANDOFF_MAX", 40), patch.object(Path, "open", wrapped):
+                packed = remaining.export_handoff(root, ["app.py", "big.py", "bin.dat"])
+        self.assertEqual(packed["files"].get("app.py"), "print(1)\n")
+        self.assertNotIn("big.py", packed["files"])
+        self.assertIn("big.py", packed["skipped"])
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(packed))
+        self.assertIn("bin.dat", packed["skipped"])
+
+    def test_git_keeps_status_and_drops_a_long_stderr_head(self):
+        import subprocess
+        import sys
+
+        from tools import remaining
+
+        script = (
+            "import sys\n"
+            "sys.stdout.write(' M .env\\n')\n"
+            "sys.stderr.write('SECRET-HEAD' + ('A' * 400) + 'KEEP-TAIL')\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", script],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        result = remaining._collect_git(proc, 40)
+        self.assertIn(".env", result.stdout)
+        self.assertIn("KEEP-TAIL", result.stderr)
+        self.assertNotIn("SECRET-HEAD", result.stderr)
+        self.assertIn("[truncated]", result.stderr)
+        self.assertLessEqual(len(result.stderr), 80)
+
     def test_push_and_pull_a_handoff_branch(self):
         import shutil
         import subprocess
@@ -109,6 +159,35 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(fresh[0]["kind"], "ask")
         self.assertTrue(any("second" in item.get("prompt", "") for item in due))
         self.assertEqual(due[0]["reason"], "ai")
+
+    def test_ai_comment_memory_keeps_the_newest_folders(self):
+        from tools import remaining
+
+        remaining._AI_SEEN.clear()
+        remaining._AI_READY.clear()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                roots = []
+                for i in range(remaining._AI_ROOT_MAX + 1):
+                    root = Path(td) / f"repo-{i}"
+                    root.mkdir()
+                    (root / "app.py").write_text("# keep AI!\n", encoding="utf-8")
+                    self.assertEqual(remaining.wake_ai_comments(root, "chat"), [])
+                    roots.append(root)
+                self.assertEqual(len(remaining._AI_SEEN), remaining._AI_ROOT_MAX)
+                self.assertNotIn(str(roots[0]), remaining._AI_SEEN)
+                self.assertNotIn(str(roots[0]), remaining._AI_READY)
+                again = remaining.wake_ai_comments(roots[-1], "chat")
+                self.assertEqual(again, [])
+                long_root = Path(td) / "long"
+                long_root.mkdir()
+                (long_root / "app.py").write_text("# " + ("A" * 250) + " AI!\n", encoding="utf-8")
+                self.assertEqual(remaining.wake_ai_comments(long_root, "chat"), [])
+                (long_root / "app.py").write_text("# " + ("A" * 220) + "B" + ("A" * 29) + " AI!\n", encoding="utf-8")
+                self.assertEqual(remaining.wake_ai_comments(long_root, "chat"), [])
+        finally:
+            remaining._AI_SEEN.clear()
+            remaining._AI_READY.clear()
 
     def test_ai_comment_is_handled_as_the_comment(self):
         from tools.session_loops import _fire
@@ -263,6 +342,70 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(seen, ["https://api.anthropic.com/v1/messages/batches/msgbatch_1/results"])
         self.assertEqual(done[0]["text"], "shipped the notes")
         self.assertIn("shipped the notes", logged.call_args.args[1])
+
+    def test_a_long_batch_queue_keeps_the_newest(self):
+        from tools.product_wave2 import _remember_batch, collect_ready_batches
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "pending.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("config.data_root", return_value=root),
+                patch("tools.product_wave2._BATCH_PENDING_MAX", 2),
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "key"}, clear=False),
+            ):
+                _remember_batch("old", "c", "SECRET-TAIL")
+                _remember_batch("mid", "c", "middle")
+                _remember_batch("new", "c", "KEEP")
+                path = root / "batch-outbox" / "pending.json"
+                saved = path.read_text(encoding="utf-8")
+                waiting = collect_ready_batches(getter=lambda batch_id: {"processing_status": "in_progress"})
+                kept = path.read_text(encoding="utf-8")
+                path.write_text('[{"id":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}]', encoding="utf-8")
+                before = path.read_bytes()
+                with (
+                    patch("tools.product_wave2._BATCH_PENDING_FILE_MAX", 40),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    skipped = collect_ready_batches(getter=lambda batch_id: (_ for _ in ()).throw(AssertionError("loaded")))
+                    _remember_batch("later", "c", "KEEP")
+                after = path.read_bytes()
+        self.assertIn("KEEP", saved)
+        self.assertNotIn("SECRET-TAIL", saved)
+        self.assertNotIn("old", saved)
+        self.assertEqual(waiting, [])
+        self.assertIn("mid", kept)
+        self.assertIn("new", kept)
+        self.assertNotIn("old", kept)
+        self.assertEqual(skipped, [])
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+
+    def test_a_long_batch_result_stops_before_the_tail(self):
+        import json
+
+        from tools import product_wave2
+
+        lines = [
+            json.dumps({"result": {"message": {"content": [{"type": "text", "text": "KEEP"}]}}}),
+        ]
+        for _ in range(4):
+            lines.append(json.dumps({"result": {"message": {"content": [{"type": "text", "text": "x" * 40}]}}}))
+        lines.append(json.dumps({"result": {"message": {"content": [{"type": "text", "text": "SECRET-TAIL"}]}}}))
+        with patch.object(product_wave2, "_BATCH_TEXT_MAX", 30):
+            text = product_wave2._text_from_batch_results("\n".join(lines))
+        self.assertIn("KEEP", text)
+        self.assertNotIn("SECRET-TAIL", text)
+        self.assertIn("[truncated]", text)
+        self.assertLessEqual(len(text), 30)
 
     def test_windows_shell_skips_the_wsl_bash_stub(self):
         from tools.shell_runner import _resolve_shell_mode
@@ -1098,6 +1241,44 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn(("add", "pytest"), ops)
         self.assertIn("use FastAPI", shown.get("markdown") or "")
 
+    def test_fact_preview_uses_the_last_revision_only(self):
+        import json
+
+        from memory.facts import preview_fact_diff, revert_last_facts
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "memory-revisions.jsonl"
+            older = json.dumps({"before": [{"id": "0", "text": "OLD-PREFIX", "key": ""}]}) + "\n"
+            latest = json.dumps({"before": [{"id": "9", "text": "LATEST", "key": ""}]}) + "\n"
+            path.write_text(older * 40 + latest, encoding="utf-8")
+            reads = {"n": 0}
+            original = Path.read_text
+
+            def wrapped(self, *args, **kwargs):
+                if self == path:
+                    reads["n"] += 1
+                return original(self, *args, **kwargs)
+
+            with (
+                patch("memory.facts._revision_path", return_value=path),
+                patch("memory.facts.list_facts", return_value=[]),
+                patch.object(Path, "read_text", wrapped),
+            ):
+                out = preview_fact_diff()
+            self.assertEqual(reads["n"], 0)
+            texts = [row.get("text") for row in out.get("diff") or []]
+            self.assertIn("LATEST", texts)
+            self.assertNotIn("OLD-PREFIX", texts)
+            with (
+                patch("memory.facts._revision_path", return_value=path),
+                patch("memory.facts.list_facts", return_value=[]),
+                patch("memory.facts._store", return_value=type("S", (), {"delete": lambda *a, **k: True, "add_fact": lambda *a, **k: {}})()),
+            ):
+                revert_last_facts()
+            kept = path.read_text(encoding="utf-8")
+            self.assertIn("OLD-PREFIX", kept)
+            self.assertNotIn("LATEST", kept)
+
     def test_revert_restores_a_changed_fact(self):
         import json
 
@@ -1383,6 +1564,34 @@ class CloseoutTests(unittest.TestCase):
             self.assertEqual(plan_file_name(td), "ROADMAP.md")
         self.assertIn("ROADMAP.md", good.get("markdown") or "")
 
+    def test_plan_show_stops_before_the_tail(self):
+        from tools import slash_runtime
+
+        with tempfile.TemporaryDirectory() as td:
+            plan = Path(td) / "PLAN.md"
+            plan.write_text("KEEP\n" + ("A" * 200) + "SECRET-TAIL", encoding="utf-8")
+            with patch("config.get_workspace_root", return_value=td), patch.object(slash_runtime, "_PLAN_SHOW_MAX", 40):
+                shown = slash_runtime.run_slash("plan", "show", chat_id="c1")
+        text = shown.get("markdown") or ""
+        self.assertIn("KEEP", text)
+        self.assertIn("[truncated]", text)
+        self.assertNotIn("SECRET-TAIL", text)
+        self.assertLess(len(text), 80)
+
+    def test_artifact_read_stops_before_the_tail(self):
+        from tools.artifact_store import read_artifact, write_artifact
+
+        with tempfile.TemporaryDirectory() as td:
+            with patch("tools.artifact_store.data_root", return_value=Path(td)):
+                saved = write_artifact("notes.md", "KEEP\n" + ("A" * 200) + "SECRET-TAIL", run_id="run1")
+                self.assertTrue(saved.get("ok"), saved)
+                shown = read_artifact("notes.md", run_id="run1", max_chars=40)
+        self.assertTrue(shown.get("ok"), shown)
+        self.assertTrue(shown.get("truncated"))
+        self.assertIn("KEEP", shown.get("content") or "")
+        self.assertNotIn("SECRET-TAIL", shown.get("content") or "")
+        self.assertLessEqual(len(shown.get("content") or ""), 40)
+
     def test_status_command_sets_the_live_pane(self):
         from agents.run_control import get_run, set_current_ids, start_run
         from tools.slash_runtime import run_slash
@@ -1630,6 +1839,34 @@ class CloseoutTests(unittest.TestCase):
             self.assertFalse((root / ".prometheus" / "architect-proposal.md").exists())
             self.assertTrue((root / ".prometheus" / "architect-proposal.applied.md").exists())
 
+    def test_a_large_architect_proposal_is_not_loaded(self):
+        from tools.remaining import take_architect_proposal
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "architect-proposal.md" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dest = root / ".prometheus"
+            dest.mkdir()
+            (dest / "architect-proposal.md").write_text(
+                "# Architect proposal\nKEEP\n" + ("A" * 80) + "SECRET-TAIL\n",
+                encoding="utf-8",
+            )
+            with patch("tools.remaining._PROPOSAL_MAX", 40), patch.object(Path, "open", wrapped):
+                text = take_architect_proposal(root)
+            self.assertEqual(text, "")
+            self.assertEqual(reads, [])
+            self.assertNotIn("SECRET-TAIL", text)
+            self.assertFalse((dest / "architect-proposal.md").exists())
+            self.assertTrue((dest / "architect-proposal.applied.md").exists())
+
     def test_editor_stays_paused_until_the_user_releases_it(self):
         from tools.remaining import take_editor_pass
         from tools.slash_runtime import run_slash
@@ -1664,6 +1901,46 @@ class CloseoutTests(unittest.TestCase):
             self.assertIn("add a login", passed.get("text") or "")
             self.assertEqual(take_editor_pass(root), {})
             self.assertFalse((dest / "architect-proposal.md").exists())
+
+    def test_a_huge_editor_pass_is_not_loaded(self):
+        from tools.remaining import arm_editor_pass, take_editor_pass
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "editor-armed" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dest = root / ".prometheus"
+            dest.mkdir()
+            proposal = dest / "architect-proposal.md"
+            proposal.write_text("# Architect proposal\nKEEP\n", encoding="utf-8")
+            armed = dest / "editor-armed"
+            armed.write_text("KEEP" + ("A" * 80) + "SECRET-TAIL\n", encoding="utf-8")
+            before = armed.read_bytes()
+            with patch("tools.remaining._EDITOR_MODEL_MAX", 40):
+                with patch.object(Path, "open", wrapped):
+                    passed = take_editor_pass(root)
+                after = armed.read_bytes()
+                self.assertEqual(passed, {})
+                self.assertEqual(reads, [])
+                self.assertEqual(after, before)
+                self.assertTrue(proposal.is_file())
+                saved = arm_editor_pass(root, "KEEP" + ("A" * 80) + "SECRET-TAIL")
+                stored = armed.read_text(encoding="utf-8")
+                released = take_editor_pass(root)
+        self.assertTrue(saved["ok"])
+        self.assertIn("KEEP", stored)
+        self.assertNotIn("SECRET-TAIL", stored)
+        self.assertLessEqual(len(stored.strip()), 40)
+        self.assertEqual(released.get("model"), stored.strip())
+        self.assertIn("KEEP", released.get("text") or "")
+        self.assertNotIn("SECRET-TAIL", str(passed) + stored + str(released.get("model")))
 
     def test_editor_pass_can_use_a_different_model(self):
         from agents.swe_loop import _llm_json

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -12,40 +13,99 @@ from typing import Any, Optional
 from config import chats_dir, data_root, in_quiet_hours
 
 _LOCK = threading.Lock()
+_LOOP_CACHE: tuple[str, int, int, list[dict[str, Any]]] | None = None
+_LOOP_MAX = 1_000_000
 _INTERVAL_RE = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h)?$", re.IGNORECASE)
 _DEFAULT_PROMPT = "Brief maintenance check: anything blocked, waiting, or failed? Two sentences."
 
 
 def _path() -> Path:
-    d = data_root() / "memory"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / "session_loops.json"
+    return data_root() / "memory" / "session_loops.json"
+
+
+def _dest_path() -> Path:
+    return _path()
+
+
+def _loop_path() -> Optional[Path]:
+    dest = _dest_path()
+    try:
+        dest.stat()
+        return dest
+    except OSError:
+        pass
+    legacy = Path(chats_dir()) / "session_loops.json"
+    try:
+        legacy.stat()
+    except OSError:
+        return None
+    return legacy
+
+
+def _copy_loops(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [dict(row) for row in items if isinstance(row, dict)]
 
 
 def _load() -> list[dict[str, Any]]:
-    path = _path()
-    if not path.exists():
-        legacy = Path(chats_dir()) / "session_loops.json"
-        if legacy.exists():
-            path = legacy
-        else:
-            return []
+    global _LOOP_CACHE
+    path = _loop_path()
+    if path is None:
+        dest_key = os.path.normcase(str(_dest_path()))
+        if _LOOP_CACHE is not None and _LOOP_CACHE[0] == dest_key:
+            _LOOP_CACHE = None
+        return []
+    key = os.path.normcase(str(path))
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return data
-        if isinstance(data, dict) and isinstance(data.get("loops"), list):
-            return data["loops"]
+        st = path.stat()
+    except OSError:
+        return []
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if (
+        _LOOP_CACHE is not None
+        and _LOOP_CACHE[0] == key
+        and _LOOP_CACHE[1] == stamp[0]
+        and _LOOP_CACHE[2] == stamp[1]
+    ):
+        return _copy_loops(_LOOP_CACHE[3])
+    if st.st_size > _LOOP_MAX:
+        return []
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_LOOP_MAX)
+            more = handle.read(1)
+        if more:
+            return []
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
-        pass
-    return []
+        return []
+    if isinstance(data, list):
+        items = _copy_loops(data)
+    elif isinstance(data, dict) and isinstance(data.get("loops"), list):
+        items = _copy_loops(data["loops"])
+    else:
+        items = []
+    _LOOP_CACHE = (key, stamp[0], stamp[1], items)
+    return _copy_loops(items)
 
 
 def _save(items: list[dict[str, Any]]) -> None:
-    path = _path()
+    global _LOOP_CACHE
+    path = _dest_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    try:
+        st = path.stat()
+    except OSError:
+        _LOOP_CACHE = None
+        return
+    _LOOP_CACHE = (
+        os.path.normcase(str(path)),
+        int(st.st_mtime_ns),
+        int(st.st_size),
+        _copy_loops(items),
+    )
 
 
 def parse_interval(token: str) -> Optional[int]:

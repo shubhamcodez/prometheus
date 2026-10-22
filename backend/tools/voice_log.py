@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,14 @@ _AUDIO_TYPES = frozenset(
 )
 _MAX_LINE = 16_000
 _MAX_ENTRIES = 500
+_SUMMARY_TAIL = 25
+_SUMMARY_MARKS = 40
+_SUMMARY_AUDIO = 20
+_SUMMARY_LINE_MAX = 20_000
+_SUMMARY_KINDS = frozenset(
+    {"start", "token.ok", "mic.ok", "env", "ws.open", "ws.close", "server.token", "stop", "error"}
+)
+_SUMMARY_AUDIO_KINDS = frozenset({"audio.out.first", "audio.out", "audio.in"})
 
 
 def voice_log_enabled() -> bool:
@@ -117,37 +126,57 @@ def summarize_voice_log(session_id: str) -> str:
     path = voice_log_dir() / f"{session_id}.ndjson"
     if not path.is_file():
         return f"no log for {session_id}"
-    rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    kinds = ("start", "token.ok", "mic.ok", "env", "ws.open", "ws.close", "server.token", "stop", "error")
-    lines = [f"{path} ({len(rows)} lines)"]
-    for row in rows:
-        if row.get("kind") in kinds:
-            stamp = row.get("t", row.get("ts", ""))
-            lines.append(
-                f"{stamp}ms {row.get('kind')} {row.get('type') or ''} {row.get('message') or ''}".rstrip()
-            )
+    marks: deque[str] = deque(maxlen=_SUMMARY_MARKS)
+    audio: deque[str] = deque(maxlen=_SUMMARY_AUDIO)
+    tail: deque[dict] = deque(maxlen=_SUMMARY_TAIL)
     counts: dict[str, int] = {}
-    for row in rows:
-        if row.get("kind") == "server" and row.get("type"):
-            counts[row["type"]] = counts.get(row["type"], 0) + 1
+    total = 0
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            while True:
+                line = handle.readline(_SUMMARY_LINE_MAX)
+                if not line:
+                    break
+                if len(line) >= _SUMMARY_LINE_MAX and not line.endswith(("\n", "\r")):
+                    while True:
+                        extra = handle.readline(_SUMMARY_LINE_MAX)
+                        if not extra or len(extra) < _SUMMARY_LINE_MAX or extra.endswith(("\n", "\r")):
+                            break
+                    continue
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                total += 1
+                tail.append(row)
+                kind = row.get("kind")
+                if kind in _SUMMARY_KINDS:
+                    stamp = row.get("t", row.get("ts", ""))
+                    marks.append(
+                        f"{stamp}ms {kind} {row.get('type') or ''} {row.get('message') or ''}".rstrip()
+                    )
+                elif kind == "server" and row.get("type"):
+                    name = str(row["type"])
+                    counts[name] = counts.get(name, 0) + 1
+                elif kind in _SUMMARY_AUDIO_KINDS:
+                    audio.append(json.dumps(row, ensure_ascii=False))
+    except OSError:
+        return f"no log for {session_id}"
+    lines = [f"{path} ({total} lines)"]
+    lines.extend(marks)
     if counts:
         lines.append("server events:")
         for name, n in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
             lines.append(f"  {n} {name}")
-    for row in rows:
-        if row.get("kind") in ("audio.out.first", "audio.out", "audio.in"):
-            lines.append(json.dumps(row, ensure_ascii=False))
-    if rows:
+    lines.extend(audio)
+    if tail:
         lines.append("last 25:")
-        for row in rows[-25:]:
+        for row in tail:
             lines.append(json.dumps(row, ensure_ascii=False))
     return "\n".join(lines)
 

@@ -11,9 +11,13 @@ def notebook_text(path: Path | str) -> dict[str, Any]:
     """Read a Jupyter notebook, including cell outputs, as text the agent can use."""
     target = Path(path)
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
+        data = _load_notebook(target)
+    except _NotebookTooLarge:
+        return {"ok": False, "error": "The notebook is too large."}
     except (OSError, json.JSONDecodeError) as e:
         return {"ok": False, "error": str(e)}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "The notebook is not a JSON object."}
     cells_out: list[dict[str, Any]] = []
     for i, cell in enumerate(data.get("cells") or []):
         if not isinstance(cell, dict):
@@ -58,9 +62,17 @@ def edit_notebook_cell(path: Path | str, index: int, source: str) -> dict[str, A
     """Replace one cell's source and keep its saved outputs for context."""
     target = Path(path)
     try:
+        size = target.stat().st_size
+    except OSError as e:
+        return {"ok": False, "error": str(e)}
+    if size > _NOTEBOOK_FILE_MAX:
+        return {"ok": False, "error": "The notebook is too large."}
+    try:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         return {"ok": False, "error": str(e)}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "The notebook is not a JSON object."}
     cells = data.get("cells") or []
     if index < 0 or index >= len(cells) or not isinstance(cells[index], dict):
         return {"ok": False, "error": "cell index out of range"}
@@ -68,6 +80,92 @@ def edit_notebook_cell(path: Path | str, index: int, source: str) -> dict[str, A
     data["cells"] = cells
     target.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return {"ok": True, "path": str(target), "index": index}
+
+
+_NOTEBOOK_FILE_MAX = 32_000_000
+_NOTEBOOK_FULL_MAX = 512_000
+_NOTEBOOK_STRING_MAX = 8_000
+_NOTEBOOK_REDUCED_MAX = 1_000_000
+
+
+class _NotebookTooLarge(Exception):
+    pass
+
+
+def _load_notebook(target: Path) -> Any:
+    """Read a notebook without holding image payloads that the text view drops."""
+    try:
+        size = target.stat().st_size
+    except OSError:
+        size = 0
+    if size > _NOTEBOOK_FILE_MAX:
+        raise _NotebookTooLarge()
+    if size <= _NOTEBOOK_FULL_MAX:
+        return json.loads(target.read_text(encoding="utf-8"))
+    return json.loads(_notebook_without_long_strings(target))
+
+
+def _notebook_without_long_strings(path: Path) -> str:
+    """Copy the notebook JSON and replace any string longer than the cap with empty."""
+    pieces: list[str] = []
+    used = 0
+
+    def push(fragment: str) -> None:
+        nonlocal used
+        used += len(fragment)
+        if used > _NOTEBOOK_REDUCED_MAX:
+            raise _NotebookTooLarge()
+        pieces.append(fragment)
+
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        in_string = False
+        escape = False
+        buf: list[str] = []
+        string_len = 0
+        skipping = False
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            for ch in chunk:
+                if skipping:
+                    if escape:
+                        escape = False
+                        continue
+                    if ch == "\\":
+                        escape = True
+                        continue
+                    if ch == '"':
+                        skipping = False
+                        push('""')
+                    continue
+                if in_string:
+                    buf.append(ch)
+                    if ch == '"' and not escape:
+                        push("".join(buf))
+                        buf.clear()
+                        in_string = False
+                        string_len = 0
+                        escape = False
+                        continue
+                    escape = ch == "\\" and not escape
+                    string_len += 1
+                    if string_len > _NOTEBOOK_STRING_MAX:
+                        skipping = True
+                        in_string = False
+                        buf.clear()
+                        string_len = 0
+                    continue
+                if ch == '"':
+                    in_string = True
+                    buf = ['"']
+                    string_len = 0
+                    escape = False
+                    continue
+                push(ch)
+        if in_string and buf and string_len <= _NOTEBOOK_STRING_MAX:
+            push("".join(buf))
+    return "".join(pieces)
 
 
 _AI_COMMENT = re.compile(r"(?P<text>.*?)(?:\s)(?P<mark>AI!|AI\?)\s*$")
@@ -84,6 +182,31 @@ def _ai_comment_kind(stripped: str) -> str | None:
     return None
 
 
+_AI_FILE_MAX = 100_000
+_AI_LINE_MAX = 8_192
+
+
+def _scan_ai_lines(path: Path, rel: str, found: list[dict[str, Any]], limit: int) -> None:
+    """Read comment lines until the cap. The rest of a huge line is discarded."""
+    number = 0
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        while len(found) < limit:
+            line = handle.readline(_AI_LINE_MAX)
+            if not line:
+                break
+            if len(line) >= _AI_LINE_MAX and not line.endswith(("\n", "\r")):
+                while True:
+                    extra = handle.readline(_AI_LINE_MAX)
+                    if not extra or len(extra) < _AI_LINE_MAX or extra.endswith(("\n", "\r")):
+                        break
+            number += 1
+            stripped = line.strip()
+            kind = _ai_comment_kind(stripped)
+            if not kind:
+                continue
+            found.append({"path": rel, "line": number, "kind": kind, "text": stripped})
+
+
 def find_ai_comments(root: Path | str, *, limit: int = 40) -> list[dict[str, Any]]:
     """Comment lines that contain AI! (edit) or AI? (ask). Huge files are skipped."""
     base = Path(root)
@@ -98,26 +221,12 @@ def find_ai_comments(root: Path | str, *, limit: int = 40) -> list[dict[str, Any
         if any(part in {".git", "node_modules", "dist", "target"} for part in path.parts):
             continue
         try:
-            if path.stat().st_size > 100_000:
+            if path.stat().st_size > _AI_FILE_MAX:
                 continue
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            rel = str(path.relative_to(base)).replace("\\", "/")
+            _scan_ai_lines(path, rel, found, limit)
         except OSError:
             continue
-        for n, line in enumerate(lines, start=1):
-            stripped = line.strip()
-            kind = _ai_comment_kind(stripped)
-            if not kind:
-                continue
-            found.append(
-                {
-                    "path": str(path.relative_to(base)).replace("\\", "/"),
-                    "line": n,
-                    "kind": kind,
-                    "text": stripped,
-                }
-            )
-            if len(found) >= limit:
-                break
     return found
 
 
@@ -242,22 +351,53 @@ def _pending_batches_path():
     return data_root() / "batch-outbox" / "pending.json"
 
 
+_BATCH_PENDING_MAX = 20
+_BATCH_PENDING_FILE_MAX = 256_000
+
+
+def _load_pending_batches() -> list[Any] | None:
+    """Load the queue. A file over the cap is left unread and is not replaced."""
+    path = _pending_batches_path()
+    if not path.is_file():
+        return []
+    try:
+        if path.stat().st_size > _BATCH_PENDING_FILE_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_BATCH_PENDING_FILE_MAX)
+            if handle.read(1):
+                return None
+        rows = json.loads(text)
+    except (OSError, json.JSONDecodeError):
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def _trim_batches(rows: list[Any]) -> list[Any]:
+    if len(rows) > _BATCH_PENDING_MAX:
+        return rows[-_BATCH_PENDING_MAX :]
+    return rows
+
+
 def _remember_batch(batch_id: str, chat_id: str, prompt: str) -> None:
     path = _pending_batches_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-    except (OSError, json.JSONDecodeError):
-        rows = []
-    if not isinstance(rows, list):
-        rows = []
+    rows = _load_pending_batches()
+    if rows is None:
+        return
     rows.append({"id": batch_id, "chat_id": chat_id, "prompt": (prompt or "")[:500]})
-    path.write_text(json.dumps(rows), encoding="utf-8")
+    path.write_text(json.dumps(_trim_batches(rows)), encoding="utf-8")
+
+
+_BATCH_TEXT_MAX = 50_000
+_BATCH_DOWNLOAD_MAX = 2_000_000
 
 
 def _text_from_batch_results(raw: str) -> str:
     """Read the assistant text from an Anthropic batch results JSONL body."""
     parts: list[str] = []
+    used = 0
+    stopped = False
     for line in (raw or "").splitlines():
         line = line.strip()
         if not line:
@@ -271,20 +411,32 @@ def _text_from_batch_results(raw: str) -> str:
         result = row.get("result") if isinstance(row.get("result"), dict) else {}
         message = result.get("message") if isinstance(result.get("message"), dict) else {}
         content = message.get("content")
+        piece = ""
         if isinstance(content, str) and content.strip():
-            parts.append(content.strip())
+            piece = content.strip()
+        elif isinstance(content, list):
+            bits = [
+                str(block.get("text") or "").strip()
+                for block in content
+                if isinstance(block, dict) and str(block.get("text") or "").strip()
+            ]
+            piece = "\n".join(bits)
+        if not piece:
+            error = result.get("error") if isinstance(result.get("error"), dict) else {}
+            piece = str(error.get("message") or "").strip()
+        if not piece:
             continue
-        if isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and str(block.get("text") or "").strip():
-                    parts.append(str(block["text"]).strip())
-            if parts:
-                continue
-        error = result.get("error") if isinstance(result.get("error"), dict) else {}
-        msg = str(error.get("message") or "").strip()
-        if msg:
-            parts.append(msg)
-    return "\n".join(parts).strip()
+        parts.append(piece)
+        used += len(piece)
+        if used >= _BATCH_TEXT_MAX:
+            stopped = True
+            break
+    text = "\n".join(parts).strip()
+    if not stopped and len(text) <= _BATCH_TEXT_MAX:
+        return text
+    marker = "\n…[truncated]"
+    keep = max(0, _BATCH_TEXT_MAX - len(marker))
+    return text[:keep].rstrip() + marker
 
 
 def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, Any]]:
@@ -292,12 +444,10 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
     import os
 
     path = _pending_batches_path()
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-    except (OSError, json.JSONDecodeError):
+    rows = _load_pending_batches()
+    if not rows:
         return []
-    if not isinstance(rows, list) or not rows:
-        return []
+    rows = _trim_batches(rows)
     key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
     if not key:
         return []
@@ -317,8 +467,21 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
         if results_getter is None:
 
             def results_getter(url: str) -> str:
-                response = httpx.get(url, headers=headers, timeout=60)
-                return getattr(response, "text", "") or ""
+                with httpx.stream("GET", url, headers=headers, timeout=60) as response:
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in response.iter_bytes():
+                        if not chunk:
+                            continue
+                        room = _BATCH_DOWNLOAD_MAX - total
+                        if room <= 0:
+                            break
+                        piece = chunk[:room]
+                        chunks.append(piece)
+                        total += len(piece)
+                        if total >= _BATCH_DOWNLOAD_MAX:
+                            break
+                return b"".join(chunks).decode("utf-8", errors="replace")
 
     from memory.chat_log import append_chat_log
 
@@ -351,5 +514,5 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
             pass
         done.append({**row, "text": text})
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(kept), encoding="utf-8")
+    path.write_text(json.dumps(_trim_batches(kept)), encoding="utf-8")
     return done

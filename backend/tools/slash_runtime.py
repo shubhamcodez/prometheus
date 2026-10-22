@@ -1,6 +1,7 @@
 """Local slash commands that do not start an agent turn."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from typing import Any, Optional
 
 from tools.agents_init import draft_agents_md, write_agents_md
@@ -8,7 +9,22 @@ from tools.doctor import doctor_markdown
 from tools.git_history import git_diff, git_status, is_git_repo
 from tools.slash_commands import catalog, resolve_named
 
-_CHAT_SHELL: dict[str, str] = {}
+_CHAT_SHELL: OrderedDict[str, str] = OrderedDict()
+_CHAT_SHELL_MAX = 8
+
+
+def _remember_chat_shell(chat_id: str, session_id: str) -> None:
+    """Keep a few chat shells. The oldest chat's process is stopped."""
+    from tools.shell_runner import stop_shell_session
+
+    _CHAT_SHELL.pop(chat_id, None)
+    _CHAT_SHELL[chat_id] = session_id
+    while len(_CHAT_SHELL) > _CHAT_SHELL_MAX:
+        old_chat, old_id = next(iter(_CHAT_SHELL.items()))
+        if old_chat == chat_id:
+            break
+        _CHAT_SHELL.pop(old_chat, None)
+        stop_shell_session(old_id)
 
 
 def _usage_markdown() -> str:
@@ -119,6 +135,9 @@ def _catalog_markdown(workspace_root: Optional[str]) -> str:
     if not cmds and not skills:
         lines.append("None in this workspace. Add `SKILL.md` under `.agents/skills/` or a `.md` under `.agents/commands/`.")
     return "\n".join(lines)
+
+
+_PLAN_SHOW_MAX = 20_000
 
 
 def run_slash(
@@ -377,10 +396,16 @@ def run_slash(
             plan_name = plan_file_name(get_workspace_root())
             repo_plan = Path(root) / plan_name if root else None
             if repo_plan is not None and repo_plan.is_file():
-                body = repo_plan.read_text(encoding="utf-8")
+                with repo_plan.open("r", encoding="utf-8", errors="replace") as handle:
+                    body = handle.read(_PLAN_SHOW_MAX)
+                    more = handle.read(1)
+                if more:
+                    body += "\n…[truncated]"
             else:
                 art = read_artifact(plan_name)
                 body = art.get("content") if art.get("ok") else f"_No saved plan yet. The SWE agent writes `{plan_name}` when it calls update_plan._"
+            if isinstance(body, str) and len(body) > _PLAN_SHOW_MAX:
+                body = body[:_PLAN_SHOW_MAX] + "\n…[truncated]"
             return {"ok": True, "kind": "local", "markdown": f"# Saved plan\n\n{body}"}
         if extra.lower().startswith("name "):
             if not root:
@@ -813,20 +838,31 @@ def run_slash(
 
         if not chat_id:
             return {"ok": False, "kind": "local", "markdown": "No active chat for a shell session."}
+
+        def open_shell() -> tuple[str, dict]:
+            started = start_shell_session()
+            if not started.get("ok"):
+                return "", started
+            _remember_chat_shell(chat_id, started["id"])
+            return str(started["id"]), started
+
         if extra.lower() in {"", "start"}:
-            started = start_shell_session()
-            if not started.get("ok"):
+            session_id, started = open_shell()
+            if not session_id:
                 return {"ok": False, "kind": "local", "markdown": started.get("error") or "Could not start a shell."}
-            _CHAT_SHELL[chat_id] = started["id"]
             return {"ok": True, "kind": "local", "markdown": f"Shell session `{started['id']}` is open ({started.get('shell')})."}
-        session_id = _CHAT_SHELL.get(chat_id)
+        session_id = _CHAT_SHELL.get(chat_id) or ""
         if not session_id:
-            started = start_shell_session()
-            if not started.get("ok"):
+            session_id, started = open_shell()
+            if not session_id:
                 return {"ok": False, "kind": "local", "markdown": started.get("error") or "Could not start a shell."}
-            session_id = started["id"]
-            _CHAT_SHELL[chat_id] = session_id
         written = write_shell_session(session_id, extra)
+        if not written.get("ok") and "unknown shell session" in str(written.get("error") or ""):
+            _CHAT_SHELL.pop(chat_id, None)
+            session_id, started = open_shell()
+            if not session_id:
+                return {"ok": False, "kind": "local", "markdown": started.get("error") or "Could not start a shell."}
+            written = write_shell_session(session_id, extra)
         if not written.get("ok"):
             return {"ok": False, "kind": "local", "markdown": written.get("error") or "The shell rejected that line."}
         output = (written.get("output") or "").strip() or "(no output yet)"

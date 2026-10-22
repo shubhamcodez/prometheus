@@ -16,9 +16,42 @@ COMMAND_DIRS = (
     ".claude/commands",
 )
 
+_CMD_FILE_MAX = 16_000
+
+
+def _read_command(path: Path) -> str | None:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(_CMD_FILE_MAX)
+    except OSError:
+        return None
+
 _NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9:_-]{0,48}$")
-_CMD_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_CMD_CACHE: dict[tuple[str, int], tuple[float, list[dict[str, Any]]]] = {}
 _CMD_TTL = 8.0
+_CMD_MAX = 8
+
+
+def _load_commands(root: str, max_commands: int, now: float) -> list[dict[str, Any]] | None:
+    key = (root, max_commands)
+    hit = _CMD_CACHE.get(key)
+    if hit is None:
+        return None
+    if now - hit[0] >= _CMD_TTL:
+        _CMD_CACHE.pop(key, None)
+        return None
+    return [dict(item) for item in hit[1]]
+
+
+def _store_commands(root: str, max_commands: int, now: float, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for key, item in list(_CMD_CACHE.items()):
+        if now - item[0] >= _CMD_TTL:
+            _CMD_CACHE.pop(key, None)
+    _CMD_CACHE[(root, max_commands)] = (now, found)
+    while len(_CMD_CACHE) > _CMD_MAX:
+        oldest = min(_CMD_CACHE, key=lambda item: _CMD_CACHE[item][0])
+        _CMD_CACHE.pop(oldest, None)
+    return [dict(item) for item in found]
 
 
 def discover_commands(workspace_root: Optional[str] = None, max_commands: int = 40) -> list[dict[str, Any]]:
@@ -26,9 +59,9 @@ def discover_commands(workspace_root: Optional[str] = None, max_commands: int = 
     if not raw:
         return []
     now = time.monotonic()
-    hit = _CMD_CACHE.get(raw)
-    if hit and now - hit[0] < _CMD_TTL:
-        return hit[1]
+    cached = _load_commands(raw, max_commands, now)
+    if cached is not None:
+        return cached
     root = Path(raw)
     if not root.is_dir():
         return []
@@ -41,9 +74,8 @@ def discover_commands(workspace_root: Optional[str] = None, max_commands: int = 
         for path in base.rglob("*.md"):
             if path.name.upper() == "SKILL.MD":
                 continue
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            text = _read_command(path)
+            if text is None:
                 continue
             meta, body = _parse_frontmatter(text)
             name = (meta.get("name") or path.stem).strip()
@@ -65,10 +97,8 @@ def discover_commands(workspace_root: Optional[str] = None, max_commands: int = 
                 }
             )
             if len(found) >= max_commands:
-                _CMD_CACHE[raw] = (now, found)
-                return found
-    _CMD_CACHE[raw] = (now, found)
-    return found
+                return _store_commands(raw, max_commands, now, found)
+    return _store_commands(raw, max_commands, now, found)
 
 
 def expand_command(body: str, args: str) -> str:

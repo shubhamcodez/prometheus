@@ -4,21 +4,41 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
+
+_EXTRA_ROOTS_MAX = 64_000
+_EXTRA_ROOTS_LIMIT = 32
+
+
+def _extra_root_lines(path: Path) -> list[str] | None:
+    """Root lines, or None when the file is too large to use a partial list."""
+    try:
+        if not path.is_file():
+            return []
+        if path.stat().st_size > _EXTRA_ROOTS_MAX:
+            return None
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read(_EXTRA_ROOTS_MAX)
+            more = handle.read(1)
+    except OSError:
+        return []
+    if more:
+        return None
+    return text.splitlines()[:_EXTRA_ROOTS_LIMIT]
 
 
 def extra_roots(primary: Path | str | None) -> list[tuple[str, Path]]:
     """Lines in `.prometheus/extra-roots` are `name=absolute path`."""
     if not primary:
         return []
-    path = Path(primary) / ".prometheus" / "extra-roots"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
+    lines = _extra_root_lines(Path(primary) / ".prometheus" / "extra-roots")
+    if not lines:
         return []
     out: list[tuple[str, Path]] = []
-    for line in text.splitlines():
+    for line in lines:
         raw = line.strip()
         if not raw or raw.startswith("#") or "=" not in raw:
             continue
@@ -52,17 +72,27 @@ def add_extra_root(primary: Path | str, name: str, folder: Path | str) -> dict[s
         return {"ok": False, "error": "That folder is not a directory."}
     path = Path(primary) / ".prometheus" / "extra-roots"
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
+    lines = _extra_root_lines(path)
+    if lines is None:
+        return {"ok": False, "error": "The extra-roots file is too large."}
     kept = [line for line in lines if not line.strip().startswith(f"{label}=")]
     kept.append(f"{label}={dest}")
     path.write_text("\n".join(kept) + "\n", encoding="utf-8")
     return {"ok": True, "name": label, "path": str(dest)}
 
 
-_HUNKS: dict[str, list[dict[str, Any]]] = {}
+_HUNKS: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
+_HUNK_MAX = 8
+
+
+def _remember_hunks(key: str, hunks: list[dict[str, Any]]) -> None:
+    _HUNKS[key] = hunks
+    _HUNKS.move_to_end(key)
+    while len(_HUNKS) > _HUNK_MAX:
+        oldest = next(iter(_HUNKS))
+        if oldest == key:
+            break
+        _HUNKS.pop(oldest, None)
 
 
 def stage_hunks(path: str, diff: str) -> list[dict[str, Any]]:
@@ -80,7 +110,7 @@ def stage_hunks(path: str, diff: str) -> list[dict[str, Any]]:
             current.append(line)
     if current:
         hunks.append({"id": str(len(hunks) + 1), "text": "\n".join(current), "approved": False})
-    _HUNKS[path.replace("\\", "/")] = hunks
+    _remember_hunks(path.replace("\\", "/"), hunks)
     return hunks
 
 
@@ -101,7 +131,7 @@ def begin_patch_approval(path: str, old: str, new: str) -> dict[str, Any]:
 
     key = path.replace("\\", "/")
     rows = _HUNKS.get(key) or []
-    same = bool(rows) and all(row.get("old") == old and row.get("new") == new for row in rows)
+    same = bool(rows) and rows[0].get("old") == old and rows[0].get("new") == new
     if same:
         blocked = hunk_block_reason(key)
         if blocked:
@@ -123,9 +153,9 @@ def begin_patch_approval(path: str, old: str, new: str) -> dict[str, Any]:
         )
     )
     hunks = stage_hunks(key, diff or f"@@\n-{old}\n+{new}\n")
-    for row in hunks:
-        row["old"] = old
-        row["new"] = new
+    if hunks:
+        hunks[0]["old"] = old
+        hunks[0]["new"] = new
     return {
         "action": "ask",
         "error": hunk_block_reason(key),
@@ -151,6 +181,24 @@ def list_open_hunks() -> list[dict[str, str]]:
     return open_rows
 
 
+_PROFILE_MAX = 256_000
+
+
+def _read_profile_text(path: Path) -> str | None:
+    """Config text, or None when the file is too large to copy."""
+    try:
+        if path.stat().st_size > _PROFILE_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PROFILE_MAX)
+            more = handle.read(1)
+    except OSError:
+        return None
+    if more:
+        return None
+    return text
+
+
 def save_profile(name: str) -> dict[str, Any]:
     from config import _invalidate_config_cache, data_root
     from config import _config_yaml_path
@@ -163,7 +211,10 @@ def save_profile(name: str) -> dict[str, Any]:
     src = _config_yaml_path()
     dest = dest_dir / f"{safe}.yaml"
     if src.is_file():
-        dest.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        text = _read_profile_text(src)
+        if text is None:
+            return {"ok": False, "error": "The settings file is too large to save as a profile."}
+        dest.write_text(text, encoding="utf-8")
     else:
         dest.write_text("run_mode: ask\n", encoding="utf-8")
     _invalidate_config_cache()
@@ -179,7 +230,10 @@ def switch_profile(name: str) -> dict[str, Any]:
         return {"ok": False, "error": "unknown profile"}
     dest = _config_yaml_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    text = _read_profile_text(src)
+    if text is None:
+        return {"ok": False, "error": "That profile is too large to restore."}
+    dest.write_text(text, encoding="utf-8")
     _invalidate_config_cache()
     return {"ok": True, "profile": safe}
 
@@ -266,6 +320,8 @@ def fan_git_worktrees(root: Path | str, count: int) -> list[str]:
     """Add detached git worktrees when this folder is a repository."""
     import subprocess
 
+    from tools.win_subprocess import popen_hidden
+
     base = Path(root)
     slots = max(1, min(8, int(count)))
     if not (base / ".git").exists() or shutil.which("git") is None:
@@ -276,26 +332,32 @@ def fan_git_worktrees(root: Path | str, count: int) -> list[str]:
         if dest.exists():
             made.append(str(dest))
             continue
-        proc = subprocess.run(
-            ["git", "worktree", "add", "--detach", str(dest), "HEAD"],
-            cwd=base,
-            capture_output=True,
-            text=True,
-        )
-        if proc.returncode == 0:
+        try:
+            proc = popen_hidden(
+                ["git", "worktree", "add", "--detach", str(dest), "HEAD"],
+                cwd=base,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            code = proc.wait()
+        except OSError:
+            continue
+        if code == 0:
             made.append(str(dest))
     return made
 
 
-_STAMPS: dict[str, dict[str, str]] = {}
+_STAMPS: OrderedDict[str, dict[str, str]] = OrderedDict()
+_STAMP_MAX = 4
 _EVENTS: list[dict[str, str]] = []
 _WATCH_SKIP = {".git", "node_modules", "dist", ".prometheus", "__pycache__"}
 
 
 def _workspace_snapshot(base: Path) -> dict[str, str]:
     """Relative path to mtime and size. Denied files are not read or reported."""
-    from tools.agentignore import path_denied
+    from tools.agentignore import path_denied, rules_for
 
+    ignore_rules = rules_for(base)
     current: dict[str, str] = {}
     if not base.is_dir():
         return current
@@ -315,7 +377,7 @@ def _workspace_snapshot(base: Path) -> dict[str, str]:
                 if not entry.is_file(follow_symlinks=False):
                     continue
                 rel = Path(entry.path).relative_to(base).as_posix()
-                if path_denied(rel, root=base):
+                if path_denied(rel, ignore_rules):
                     continue
                 st = entry.stat(follow_symlinks=False)
                 current[rel] = f"{st.st_mtime_ns}:{st.st_size}"
@@ -331,6 +393,9 @@ def watch_workspace(root: Path | str) -> list[dict[str, str]]:
     current = _workspace_snapshot(base)
     previous = _STAMPS.get(key)
     _STAMPS[key] = current
+    _STAMPS.move_to_end(key)
+    while len(_STAMPS) > _STAMP_MAX:
+        _STAMPS.popitem(last=False)
     if previous is None:
         return []
     changed = [rel for rel, sig in current.items() if previous.get(rel) != sig]
@@ -354,34 +419,161 @@ def drain_events() -> list[dict[str, str]]:
 
 
 _MCP: dict[str, set[str]] = {}
-_AI_SEEN: dict[str, set[tuple[str, int, str]]] = {}
+_MCP_LOADED = False
+_MCP_FILE_MAX = 256_000
+_MCP_SERVER_MAX = 64
+_MCP_TOOL_MAX = 80
+_MCP_NAME_MAX = 80
+_AI_SEEN: OrderedDict[str, set[tuple[str, int, str]]] = OrderedDict()
 _AI_READY: set[str] = set()
+_AI_ROOT_MAX = 4
+_AI_SEEN_MAX = 80
+
+
+def _ai_seen(base: str) -> set[tuple[str, int, str]]:
+    seen = _AI_SEEN.get(base)
+    if seen is None:
+        seen = set()
+        _AI_SEEN[base] = seen
+    else:
+        _AI_SEEN.move_to_end(base)
+    while len(_AI_SEEN) > _AI_ROOT_MAX:
+        old, _rows = _AI_SEEN.popitem(last=False)
+        _AI_READY.discard(old)
+    return seen
+
+
+def _plugin_approvals_path() -> Path | None:
+    try:
+        from plugins.store import plugins_root
+
+        return plugins_root() / "approvals.json"
+    except Exception:
+        return None
+
+
+def _load_plugin_approvals() -> None:
+    global _MCP_LOADED
+    if _MCP_LOADED:
+        return
+    _MCP_LOADED = True
+    path = _plugin_approvals_path()
+    if path is None or not path.is_file():
+        return
+    try:
+        if path.stat().st_size > _MCP_FILE_MAX:
+            return
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_MCP_FILE_MAX)
+            if handle.read(1):
+                return
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(data, dict):
+        return
+    loaded = 0
+    for server, tools in data.items():
+        if loaded >= _MCP_SERVER_MAX:
+            break
+        key = str(server).strip()
+        if not key.startswith("plg_") or not isinstance(tools, list):
+            continue
+        names: set[str] = set()
+        for name in tools:
+            if len(names) >= _MCP_TOOL_MAX:
+                break
+            text_name = str(name).strip()[:_MCP_NAME_MAX]
+            if text_name:
+                names.add(text_name)
+        if names:
+            _MCP[key] = names
+            loaded += 1
+
+
+def _save_plugin_approvals() -> None:
+    path = _plugin_approvals_path()
+    if path is None:
+        return
+    try:
+        if path.is_file() and path.stat().st_size > _MCP_FILE_MAX:
+            return
+    except OSError:
+        return
+    payload = {
+        server: sorted(names)
+        for server, names in _MCP.items()
+        if server.startswith("plg_") and names
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    tmp.replace(path)
 
 
 def approve_mcp_tool(server: str, tool: str) -> dict[str, Any]:
     key = (server or "").strip()
-    name = (tool or "").strip()
+    name = (tool or "").strip()[:_MCP_NAME_MAX]
     if not key or not name:
         return {"ok": False, "error": "server and tool are required"}
+    _load_plugin_approvals()
+    held = _MCP.get(key)
+    if held is not None and name not in held and len(held) >= _MCP_TOOL_MAX:
+        return {"ok": False, "error": "Too many MCP tools are approved for that server."}
+    if key not in _MCP and len(_MCP) >= _MCP_SERVER_MAX:
+        return {"ok": False, "error": "Too many MCP servers are approved."}
     _MCP.setdefault(key, set()).add(name)
+    if key.startswith("plg_"):
+        _save_plugin_approvals()
     return {"ok": True, "server": key, "tool": name}
 
 
 def mcp_block_reason(server: str, tool: str) -> str | None:
+    _load_plugin_approvals()
     key = (server or "").strip()
-    name = (tool or "").strip()
+    name = (tool or "").strip()[:_MCP_NAME_MAX]
     if name in _MCP.get(key, set()):
         return None
     return f"Approve MCP tool {key}/{name} before calling it."
 
 
+def approved_mcp_tools(server: str) -> list[str]:
+    _load_plugin_approvals()
+    key = (server or "").strip()
+    return sorted(name for name in _MCP.get(key, set()) if name)
+
+
+def forget_mcp_server(server: str) -> None:
+    """Drop a personal plugin's saved tool approvals when that plugin is removed."""
+    _load_plugin_approvals()
+    key = (server or "").strip()
+    if not key:
+        return
+    _MCP.pop(key, None)
+    if key.startswith("plg_"):
+        _save_plugin_approvals()
+
+
 def _mcp_servers(root: Path | str) -> dict[str, Any]:
     path = Path(root) / ".prometheus" / "mcp.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if not path.is_file() or path.stat().st_size > _MCP_FILE_MAX:
+            return {}
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_MCP_FILE_MAX)
+            if handle.read(1):
+                return {}
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+_MCP_BODY_MAX = 2_000_000
 
 
 def _post_mcp(url: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -394,7 +586,10 @@ def _post_mcp(url: str, payload: dict[str, Any]) -> dict[str, Any]:
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
-        body = resp.read().decode("utf-8", errors="replace")
+        raw = resp.read(_MCP_BODY_MAX + 1)
+    if len(raw) > _MCP_BODY_MAX:
+        raise RuntimeError("The MCP server sent a response that is too large.")
+    body = raw.decode("utf-8", errors="replace")
     parsed = json.loads(body) if body else {}
     return parsed if isinstance(parsed, dict) else {"raw": body}
 
@@ -431,22 +626,48 @@ def call_mcp_tool(root: Path | str, server: str, tool: str, arguments: dict[str,
     return {"ok": True, "server": server, "tool": tool, "result": result}
 
 
+_PROPOSAL_MAX = 200_000
+
+
 def take_architect_proposal(root: Path | str) -> str:
     """Read the architect proposal once, then move it aside so the next run does not apply it again."""
     path = Path(root) / ".prometheus" / "architect-proposal.md"
     if not path.is_file():
         return ""
-    text = path.read_text(encoding="utf-8", errors="replace")
     applied = path.with_name("architect-proposal.applied.md")
-    path.replace(applied)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return ""
+    if size > _PROPOSAL_MAX:
+        try:
+            path.replace(applied)
+        except OSError:
+            return ""
+        return ""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read(_PROPOSAL_MAX)
+            more = handle.read(1)
+    except OSError:
+        return ""
+    try:
+        path.replace(applied)
+    except OSError:
+        return ""
+    if more:
+        return ""
     return text.strip()
+
+
+_EDITOR_MODEL_MAX = 200
 
 
 def arm_editor_pass(root: Path | str, model: str) -> dict[str, Any]:
     """Let the next agent run edit. Until this is called, the proposal stays paused."""
     folder = Path(root) / ".prometheus"
     path = folder / "architect-proposal.md"
-    chosen = (model or "").strip()
+    chosen = (model or "").strip()[:_EDITOR_MODEL_MAX]
     if not chosen:
         return {"ok": False, "error": "Name an editor model first."}
     if not path.is_file():
@@ -462,7 +683,15 @@ def take_editor_pass(root: Path | str) -> dict[str, str]:
     armed = folder / "editor-armed"
     if not armed.is_file():
         return {}
-    model = armed.read_text(encoding="utf-8", errors="replace").strip()
+    try:
+        if armed.stat().st_size > _EDITOR_MODEL_MAX + 2:
+            return {}
+        with armed.open("r", encoding="utf-8", errors="replace") as handle:
+            model = handle.read(_EDITOR_MODEL_MAX + 2).strip()
+    except OSError:
+        return {}
+    if not model:
+        return {}
     armed.unlink(missing_ok=True)
     text = take_architect_proposal(root)
     if not text:
@@ -472,8 +701,9 @@ def take_editor_pass(root: Path | str) -> dict[str, str]:
 
 def _handoff_denied(base: Path, porcelain: str) -> list[str]:
     """Paths in a git status that the deny list must not send to a cloud agent."""
-    from tools.agentignore import path_denied
+    from tools.agentignore import path_denied, rules_for
 
+    ignore_rules = rules_for(base)
     denied: list[str] = []
     for line in porcelain.splitlines():
         if len(line) < 4:
@@ -484,39 +714,85 @@ def _handoff_denied(base: Path, porcelain: str) -> list[str]:
         if len(path) >= 2 and path[0] == path[-1] == '"':
             path = path[1:-1]
         path = path.replace("\\", "/")
-        if path and path_denied(path, root=base):
+        if path and path_denied(path, ignore_rules):
             denied.append(path)
     return denied
 
 
+_HANDOFF_MAX = 1_000_000
+_DECISIONS_SCAN = 1_000_000
+
+
+def _decisions_text(target: Path) -> str:
+    """The decisions file, or its newest bytes when it is larger than the scan cap."""
+    try:
+        size = target.stat().st_size
+    except OSError:
+        return ""
+    if size <= 0:
+        return ""
+    try:
+        with target.open("rb") as handle:
+            if size > _DECISIONS_SCAN:
+                handle.seek(size - _DECISIONS_SCAN)
+            data = handle.read(_DECISIONS_SCAN)
+    except OSError:
+        return ""
+    text = data.decode("utf-8", errors="replace")
+    if size > _DECISIONS_SCAN:
+        cut = text.find("\n")
+        if cut >= 0:
+            text = text[cut + 1 :]
+    return text
+
+
 def export_handoff(root: Path | str, rel_paths: list[str]) -> dict[str, Any]:
     """Pack file contents so a cloud agent can work, then send them back."""
-    from tools.agentignore import deny_reason
+    from tools.agentignore import deny_reason, rules_for
 
     base = Path(root)
+    ignore_rules = rules_for(base)
     files: dict[str, str] = {}
     skipped: list[str] = []
     for rel in rel_paths:
         rel_s = str(rel).replace("\\", "/").lstrip("/")
-        if deny_reason(rel_s, root=base):
+        if deny_reason(rel_s, root=base, rules=ignore_rules):
             skipped.append(rel_s)
             continue
         path = base / rel_s
-        if path.is_file():
+        if not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            skipped.append(rel_s)
+            continue
+        if size > _HANDOFF_MAX:
+            skipped.append(rel_s)
+            continue
+        try:
+            with path.open("rb") as handle:
+                head = handle.read(8192)
+            if b"\x00" in head:
+                skipped.append(rel_s)
+                continue
             files[rel_s] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            skipped.append(rel_s)
     return {"ok": True, "files": files, "skipped": skipped}
 
 
 def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
     """Write a cloud agent's returned files. Denied paths are skipped."""
-    from tools.agentignore import deny_reason
+    from tools.agentignore import deny_reason, rules_for
 
     base = Path(root)
+    ignore_rules = rules_for(base)
     written: list[str] = []
     skipped: list[str] = []
     for rel, text in files.items():
         rel_s = str(rel).replace("\\", "/").lstrip("/")
-        if deny_reason(rel_s, root=base):
+        if deny_reason(rel_s, root=base, rules=ignore_rules):
             skipped.append(rel_s)
             continue
         target = (base / rel_s).resolve()
@@ -526,7 +802,7 @@ def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
             skipped.append(rel_s)
             continue
         if rel_s == "DECISIONS.md" or rel_s.endswith("/DECISIONS.md"):
-            existing = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+            existing = _decisions_text(target) if target.is_file() else ""
             extra = [line for line in str(text).splitlines() if line and line not in existing]
             if not extra:
                 skipped.append(rel_s)
@@ -544,16 +820,98 @@ def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
     return {"ok": True, "written": written, "skipped": skipped}
 
 
-def _git(root: Path, *args: str):
-    import os
+_GIT_ERR_MAX = 8_000
+
+
+def _read_all(stream, sink: list[str]) -> None:
+    if stream is None:
+        return
+    chunks: list[str] = []
+    try:
+        while True:
+            block = stream.read(65536)
+            if not block:
+                break
+            chunks.append(block)
+    except Exception:
+        pass
+    sink.append("".join(chunks))
+
+
+def _read_err_tail(stream, limit: int, sink: list[str], flag: dict[str, bool]) -> None:
+    """Keep the end of stderr. Git puts the failure on the last lines."""
+    if stream is None:
+        return
+    chunks: list[str] = []
+    total = 0
+    try:
+        while True:
+            block = stream.read(8192)
+            if not block:
+                break
+            chunks.append(block)
+            total += len(block)
+            while total > limit + 8192 and len(chunks) > 1:
+                total -= len(chunks[0])
+                del chunks[0]
+                flag["hit"] = True
+        text = "".join(chunks)
+        if len(text) > limit:
+            flag["hit"] = True
+            text = text[-limit:]
+        sink.append(text)
+    except Exception:
+        sink.append("")
+
+
+def _collect_git(proc, err_limit: int):
     import subprocess
+
+    out: list[str] = []
+    err: list[str] = []
+    flag = {"hit": False}
+    threads = [
+        threading.Thread(target=_read_all, args=(proc.stdout, out), daemon=True),
+        threading.Thread(target=_read_err_tail, args=(proc.stderr, err_limit, err, flag), daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    code = proc.wait()
+    for stream in (proc.stdout, proc.stderr, proc.stdin):
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+    stderr = err[0] if err else ""
+    if flag["hit"]:
+        stderr = "…[truncated]…\n" + stderr
+    return subprocess.CompletedProcess(proc.args, code, out[0] if out else "", stderr)
+
+
+def _git(root: Path, *args: str):
+    import subprocess
+
+    from tools.win_subprocess import popen_hidden
 
     env = os.environ.copy()
     env.setdefault("GIT_AUTHOR_NAME", "Prometheus")
     env.setdefault("GIT_AUTHOR_EMAIL", "prometheus@localhost")
     env.setdefault("GIT_COMMITTER_NAME", "Prometheus")
     env.setdefault("GIT_COMMITTER_EMAIL", "prometheus@localhost")
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, env=env)
+    proc = popen_hidden(
+        ["git", *args],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    return _collect_git(proc, _GIT_ERR_MAX)
 
 
 def push_handoff_branch(root: Path | str, remote: str, branch: str = "prometheus/handoff") -> dict[str, Any]:
@@ -609,13 +967,22 @@ def wake_ai_comments(root: Path | str, chat_id: str = "") -> list[dict[str, Any]
 
     base = str(Path(root))
     comments = find_ai_comments(root)
-    seen = _AI_SEEN.setdefault(base, set())
+    seen = _ai_seen(base)
     fresh = []
+    current: set[tuple[str, int, str]] = set()
     for row in comments:
-        key = (row["path"], int(row["line"]), row["text"])
+        key = (row["path"], int(row["line"]), str(row["text"])[:200])
+        current.add(key)
         if key not in seen:
             fresh.append(row)
         seen.add(key)
+    if len(seen) > _AI_SEEN_MAX:
+        for key in list(seen):
+            if key in current:
+                continue
+            seen.discard(key)
+            if len(seen) <= _AI_SEEN_MAX:
+                break
     if base not in _AI_READY:
         _AI_READY.add(base)
         return []

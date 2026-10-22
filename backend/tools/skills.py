@@ -1,15 +1,15 @@
 """Portable workspace skills: AGENTS.md-style SKILL.md playbooks loaded on demand."""
 from __future__ import annotations
 
+import os
 import re
-import time
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
 from config import get_workspace_root
 
-_SKILL_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-_SKILL_TTL = 8.0
+_SKILL_CACHE: dict[str, tuple[tuple, list[dict[str, Any]]]] = {}
 
 SKILL_DIRS = (
     ".agents/skills",
@@ -19,6 +19,16 @@ SKILL_DIRS = (
     "skills",
 )
 
+_SKILL_FILE_MAX = 16_000
+
+
+def _read_skill_text(path: Path) -> str | None:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(_SKILL_FILE_MAX)
+    except OSError:
+        return None
+
 _FRONT = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 
@@ -26,7 +36,7 @@ def _declared_tool(meta: dict[str, str]) -> str:
     raw = (meta.get("tools") or meta.get("tool") or "").replace("|", ",")
     for part in raw.split(","):
         name = part.strip().lower()
-        if name in {"desktop", "coding", "shell", "finance", "google"}:
+        if name in {"desktop", "coding", "shell", "finance", "google", "browser", "mcp"}:
             return name
     return ""
 
@@ -45,27 +55,134 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return meta, body.strip()
 
 
+def _app_skill_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / ".agents" / "skills"
+
+
+_APP_LOCK = threading.Lock()
+_APP_CACHE: tuple[str, tuple[int, int], list[dict[str, Any]]] | None = None
+
+
+def _skill_stamp(root: Path) -> tuple[int, int]:
+    if not root.is_dir():
+        return (0, 0)
+    mix = 0
+    count = 0
+    try:
+        paths = root.glob("*/SKILL.md")
+    except OSError:
+        return (0, 0)
+    for path in paths:
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        count += 1
+        mix ^= hash((path.parent.name, int(st.st_mtime_ns), int(st.st_size)))
+    return (count, mix)
+
+
+def _app_skill_records() -> list[dict[str, Any]]:
+    """Shipped playbooks. Bodies stay cached until a SKILL.md changes."""
+    global _APP_CACHE
+    base = _app_skill_dir()
+    cache_key = os.path.normcase(str(base))
+    stamp = _skill_stamp(base)
+    with _APP_LOCK:
+        if _APP_CACHE is not None and _APP_CACHE[0] == cache_key and _APP_CACHE[1] == stamp:
+            return [dict(item) for item in _APP_CACHE[2]]
+    records: list[dict[str, Any]] = []
+    if base.is_dir():
+        for path in sorted(base.glob("*/SKILL.md")):
+            text = _read_skill_text(path)
+            if text is None:
+                continue
+            meta, body = _parse_frontmatter(text)
+            name = meta.get("name") or path.parent.name
+            records.append(
+                {
+                    "name": name,
+                    "description": meta.get("description") or (body.splitlines()[0] if body else name),
+                    "path": f".agents/skills/{path.parent.name}/SKILL.md",
+                    "body": body,
+                    "tool": _declared_tool(meta),
+                }
+            )
+    with _APP_LOCK:
+        _APP_CACHE = (cache_key, stamp, records)
+    return [dict(item) for item in records]
+
+
+def _merge_app_skills(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Skills shipped with Prometheus, when the linked workspace does not already have that name."""
+    seen = {str(item.get("name") or "").lower() for item in found}
+    for skill in _app_skill_records():
+        name = str(skill.get("name") or "")
+        key = name.lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        found.append(skill)
+    return found
+
+
+def _workspace_skill_stamp(root: Path) -> tuple[int, int]:
+    mix = 0
+    count = 0
+    for rel in SKILL_DIRS:
+        base = root / rel
+        if not base.is_dir():
+            continue
+        try:
+            paths = base.rglob("SKILL.md")
+        except OSError:
+            continue
+        for path in paths:
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            count += 1
+            rel_key = str(path.relative_to(root)).replace("\\", "/").lower()
+            mix ^= hash((rel_key, int(st.st_mtime_ns), int(st.st_size)))
+    return (count, mix)
+
+
+def _catalog_stamp(root: Path) -> tuple:
+    """Workspace, shipped, and harness playbooks. Any changed file misses the cache."""
+    app = _skill_stamp(_app_skill_dir())
+    try:
+        from harness.store import _skill_tree_stamp, active_root
+
+        harness = _skill_tree_stamp(active_root() / "skills")
+    except Exception:
+        harness = (0, 0)
+    return (_workspace_skill_stamp(root), app, harness)
+
+
 def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) -> list[dict[str, Any]]:
     raw = (workspace_root or get_workspace_root() or "").strip()
     if not raw:
         try:
             from harness.store import harness_skill_records
 
-            return list(harness_skill_records())
+            return _merge_app_skills(list(harness_skill_records()))
         except Exception:
-            return []
-    now = time.monotonic()
-    hit = _SKILL_CACHE.get(raw)
-    if hit and now - hit[0] < _SKILL_TTL:
-        return hit[1]
+            return _merge_app_skills([])
     root = Path(raw)
+    if root.is_dir():
+        cache_key = f"{os.path.normcase(str(root))}|{int(max_skills)}"
+        stamp = _catalog_stamp(root)
+        hit = _SKILL_CACHE.get(cache_key)
+        if hit is not None and hit[0] == stamp:
+            return [dict(item) for item in hit[1]]
     if not root.is_dir():
         try:
             from harness.store import harness_skill_records
 
-            return list(harness_skill_records())
+            return _merge_app_skills(list(harness_skill_records()))
         except Exception:
-            return []
+            return _merge_app_skills([])
     found: list[dict[str, Any]] = []
     seen: set[str] = set()
     for rel in SKILL_DIRS:
@@ -73,9 +190,8 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
         if not base.is_dir():
             continue
         for path in base.rglob("SKILL.md"):
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            text = _read_skill_text(path)
+            if text is None:
                 continue
             meta, body = _parse_frontmatter(text)
             name = meta.get("name") or path.parent.name
@@ -94,8 +210,9 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
                 }
             )
             if len(found) >= max_skills:
-                _SKILL_CACHE[raw] = (now, found)
-                return found
+                break
+        if len(found) >= max_skills:
+            break
     try:
         from harness.store import harness_skill_records
 
@@ -107,8 +224,17 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
             found.append(skill)
     except Exception:
         pass
-    _SKILL_CACHE[raw] = (now, found)
-    return found
+    found = _merge_app_skills(found)
+    plugin = next((item for item in found if str(item.get("name") or "").lower() == "plugin-task"), None)
+    if plugin and len(found) > max_skills:
+        rest = [item for item in found if item is not plugin]
+        found = [plugin, *rest[: max_skills - 1]]
+    elif len(found) > max_skills:
+        found = found[:max_skills]
+    _SKILL_CACHE[cache_key] = (stamp, found)
+    while len(_SKILL_CACHE) > 8:
+        _SKILL_CACHE.pop(next(iter(_SKILL_CACHE)))
+    return [dict(item) for item in found]
 
 
 def catalog_text(skills: list[dict[str, Any]]) -> str:

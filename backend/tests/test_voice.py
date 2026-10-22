@@ -139,6 +139,57 @@ class VoiceLogTests(unittest.TestCase):
         rows = [json.loads(line) for line in text.splitlines() if line.strip()]
         self.assertEqual(rows[0]["type"], "response.output_audio.delta")
 
+    def test_summary_keeps_the_tail_and_skips_a_huge_line(self):
+        from tools.voice_log import summarize_voice_log
+
+        seen = {"max": 0}
+        real_open = Path.open
+
+        class _Cap:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def readline(self, limit=-1):
+                data = self.raw.readline(limit)
+                seen["max"] = max(seen["max"], len(data))
+                return data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.raw.close()
+                return False
+
+        def wrapped(self, *args, **kwargs):
+            raw = real_open(self, *args, **kwargs)
+            if self.suffix == ".ndjson":
+                return _Cap(raw)
+            return raw
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "abc12345.ndjson"
+            path.write_text(
+                '{"kind":"start","message":"hello"}\n'
+                + '{"kind":"error","message":"'
+                + ("A" * 80)
+                + 'SECRET-TAIL"}\n'
+                + "".join(f'{{"kind":"stop","message":"{i}"}}\n' for i in range(30))
+                + '{"kind":"stop","message":"KEEP"}\n',
+                encoding="utf-8",
+            )
+            with (
+                patch("tools.voice_log.voice_log_dir", return_value=Path(td)),
+                patch("tools.voice_log._SUMMARY_LINE_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                text = summarize_voice_log("abc12345")
+        self.assertIn("hello", text)
+        self.assertIn("KEEP", text)
+        self.assertNotIn("SECRET-TAIL", text)
+        self.assertIn("(32 lines)", text)
+        self.assertLessEqual(seen["max"], 40)
+
     def test_bad_session_id_is_400(self):
         with patch("tools.voice_log.voice_log_enabled", return_value=True):
             self.assertEqual(accept_voice_log("../x", []), 400)

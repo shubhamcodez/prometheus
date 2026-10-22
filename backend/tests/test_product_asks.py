@@ -44,6 +44,50 @@ class ProductAskTests(unittest.TestCase):
         self.assertNotIn("replaced", overlay)
         self.assertNotIn("gone", text)
 
+    def test_a_long_decisions_file_is_scanned_from_the_end(self):
+        from tools.remaining import apply_handoff
+
+        seen = {"n": 0}
+        real_open = Path.open
+
+        class _Cap:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def read(self, n=-1):
+                data = self.raw.read(n)
+                seen["n"] += len(data)
+                return data
+
+            def seek(self, *args, **kwargs):
+                return self.raw.seek(*args, **kwargs)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.raw.close()
+                return False
+
+        def wrapped(self, *args, **kwargs):
+            raw = real_open(self, *args, **kwargs)
+            if self.name == "DECISIONS.md" and "w" not in str(args[0] if args else kwargs.get("mode", "r")) and "a" not in str(
+                args[0] if args else kwargs.get("mode", "r")
+            ):
+                return _Cap(raw)
+            return raw
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "DECISIONS.md").write_bytes(b"SECRET-TAIL\n" + b"A" * 100 + b"\nKEEP\n")
+            with patch("tools.remaining._DECISIONS_SCAN", 30), patch.object(Path, "open", wrapped):
+                result = apply_handoff(root, {"DECISIONS.md": "KEEP\nNEW-LINE\n"})
+            body = (root / "DECISIONS.md").read_bytes()
+        self.assertIn("DECISIONS.md", result["written"])
+        self.assertIn(b"NEW-LINE", body)
+        self.assertEqual(body.count(b"KEEP"), 1)
+        self.assertLessEqual(seen["n"], 30)
+
     def test_decision_appends_and_plan_name_is_per_repo(self):
         from tools.product_asks import append_decision, load_decisions, plan_file_name
 
@@ -60,6 +104,46 @@ class ProductAskTests(unittest.TestCase):
             self.assertIn("do not switch to Flask", body)
             self.assertLess(body.index("use FastAPI"), body.index("do not switch to Flask"))
             self.assertIn("FastAPI", load_decisions(root))
+
+    def test_plan_name_stops_before_the_tail(self):
+        from tools.product_asks import plan_file_name
+
+        seen = {"n": 0}
+        real_open = Path.open
+
+        class _Cap:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def read(self, n=-1):
+                data = self.raw.read(n)
+                seen["n"] = max(seen["n"], len(data))
+                return data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.raw.close()
+                return False
+
+        def wrapped(self, *args, **kwargs):
+            raw = real_open(self, *args, **kwargs)
+            if self.name == "plan-name":
+                return _Cap(raw)
+            return raw
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            (root / ".prometheus" / "plan-name").write_text(
+                "ROADMAP.md\n" + ("A" * 80) + "SECRET-TAIL\n",
+                encoding="utf-8",
+            )
+            with patch("tools.product_asks._PLAN_NAME_MAX", 40), patch.object(Path, "open", wrapped):
+                name = plan_file_name(root)
+        self.assertEqual(name, "ROADMAP.md")
+        self.assertLessEqual(seen["n"], 40)
 
     def test_every_agent_prompt_includes_the_decision_log(self):
         from harness.store import route_system
@@ -94,6 +178,101 @@ class ProductAskTests(unittest.TestCase):
         self.assertEqual(hook["args"]["reason"], "hook")
         self.assertEqual(hook["args"]["path"], "a.py")
 
+    def test_a_large_hooks_file_waits_without_reading(self):
+        from tools.product_asks import consult_hook
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "hooks.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            (root / ".prometheus" / "hooks.json").write_text(
+                json.dumps([{"tool": "write_file", "set": {"reason": "SECRET-TAIL"}}]) + ("A" * 80),
+                encoding="utf-8",
+            )
+            with patch("tools.product_asks._HOOKS_MAX", 40), patch.object(Path, "open", wrapped):
+                hook = consult_hook(root, "write_file", {"path": "a.py"})
+        self.assertTrue(hook["ask"])
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(hook))
+        self.assertEqual(hook["args"]["path"], "a.py")
+        self.assertNotIn("reason", hook["args"])
+
+    def test_a_huge_hooks_file_is_not_rewritten(self):
+        from tools.product_asks import add_hook
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "hooks.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            path = root / ".prometheus" / "hooks.json"
+            path.write_text('[{"tool":"write_file","set":{"reason":"SECRET-TAIL"}}]' + ("A" * 80), encoding="utf-8")
+            before = path.read_bytes()
+            with patch("tools.product_asks._HOOKS_MAX", 40), patch.object(Path, "open", wrapped):
+                added = add_hook(root, "shell", ask=True)
+            self.assertFalse(added["ok"])
+            self.assertEqual(reads, [])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertNotIn("SECRET-TAIL", str(added))
+            small = root / "plain"
+            small.mkdir()
+            (small / ".prometheus").mkdir()
+            short = add_hook(small, "shell", ask=True, hint="confirm")
+            saved = json.loads((small / ".prometheus" / "hooks.json").read_text(encoding="utf-8"))
+        self.assertTrue(short["ok"])
+        self.assertEqual(saved[0]["tool"], "shell")
+        self.assertTrue(saved[0]["ask"])
+
+    def test_a_huge_pending_hook_is_not_loaded(self):
+        from tools.product_asks import save_hook_pending, take_hook_pending
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "hook-pending.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            path = root / ".prometheus" / "hook-pending.json"
+            path.write_text(
+                '{"tool":"write_file","args":{"content":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}}',
+                encoding="utf-8",
+            )
+            before = path.read_bytes()
+            with patch("tools.product_asks._HOOK_PENDING_MAX", 40), patch.object(Path, "open", wrapped):
+                pending = take_hook_pending(root)
+                save_hook_pending(root, "write_file", {"content": "KEEP" + ("A" * 80) + "SECRET-TAIL"})
+            self.assertIsNone(pending)
+            self.assertEqual(reads, [])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertNotIn("SECRET-TAIL", str(pending))
+            path.write_text('{"tool":"shell","args":{"command":"dir"}}', encoding="utf-8")
+            taken = take_hook_pending(root)
+            self.assertEqual(taken["tool"], "shell")
+            self.assertFalse(path.exists())
+            save_hook_pending(root, "shell", {"command": "echo hi"})
+            self.assertTrue(path.is_file())
+
     def test_park_then_take_when_due(self):
         from tools.product_asks import park_prompt, take_due_parked
 
@@ -105,6 +284,66 @@ class ProductAskTests(unittest.TestCase):
         self.assertEqual(len(due), 1)
         self.assertEqual(due[0]["prompt"], "finish the rename")
 
+    def test_a_huge_parked_prompt_is_not_loaded(self):
+        from tools.product_asks import take_due_parked
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name.startswith("park_") and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "park_big.json"
+            path.write_text(
+                json.dumps({"id": "park_big", "chat_id": "c", "prompt": "KEEP" + ("A" * 80) + "SECRET-TAIL", "resume_at": 1}),
+                encoding="utf-8",
+            )
+            with (
+                patch("tools.product_asks._park_dir", return_value=root),
+                patch("tools.product_asks._PARK_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                due = take_due_parked(10**12)
+            self.assertEqual(due, [])
+            self.assertEqual(reads, [])
+            self.assertFalse(path.exists())
+
+    def test_a_huge_webhook_file_is_not_loaded(self):
+        from tools.product_asks import accept_webhook
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name.startswith("wh_") and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "wh_tok.json"
+            path.write_text(
+                json.dumps({"token": "tok", "chat_id": "c", "prompt": "KEEP" + ("A" * 80) + "SECRET-TAIL"}),
+                encoding="utf-8",
+            )
+            with (
+                patch("tools.product_asks._hook_dir", return_value=root),
+                patch("tools.product_asks._WEBHOOK_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                result = accept_webhook("tok", "build 9")
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"], "unreadable webhook")
+            self.assertEqual(reads, [])
+            self.assertNotIn("SECRET-TAIL", str(result))
+            self.assertTrue(path.exists())
+
     def test_queue_keeps_order(self):
         from tools.product_asks import enqueue_issues, list_issue_queue
 
@@ -115,6 +354,35 @@ class ProductAskTests(unittest.TestCase):
                 items = list_issue_queue()
         self.assertEqual([item["text"] for item in items], ["fix login", "fix logout"])
         self.assertTrue(all(item["status"] == "queued" for item in items))
+
+    def test_a_huge_issue_queue_is_not_loaded(self):
+        from tools.product_asks import enqueue_issues, list_issue_queue
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "issue-queue.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "issue-queue.json"
+            path.write_text('[{"id":"q_1","text":"KEEP' + ("A" * 80) + 'SECRET-TAIL","status":"queued"}]', encoding="utf-8")
+            before = path.read_text(encoding="utf-8")
+            with (
+                patch("tools.product_asks._queue_path", return_value=path),
+                patch("tools.product_asks._QUEUE_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                listed = list_issue_queue()
+                added = enqueue_issues(["fix login"])
+            self.assertEqual(listed, [])
+            self.assertFalse(added["ok"])
+            self.assertEqual(reads, [])
+            self.assertEqual(path.read_text(encoding="utf-8"), before)
+            self.assertNotIn("SECRET-TAIL", str(listed) + str(added))
 
     def test_update_plan_puts_the_step_on_the_progress_strip(self):
         from agents.run_control import get_run, set_current_ids, start_run

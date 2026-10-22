@@ -202,5 +202,46 @@ class ImproveKeepTests(unittest.TestCase):
                     os.environ["PROMETHEUS_DATA_DIR"] = previous
 
 
+class HarnessReadTests(unittest.TestCase):
+    def test_a_long_guardrail_file_stops_before_the_tail(self):
+        from harness.store import _TEXT_CACHE, always_on_suffix
+
+        _TEXT_CACHE.clear()
+        seen = {"n": 0}
+        real_open = Path.open
+
+        class _Cap:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def read(self, n=-1):
+                data = self.raw.read(n)
+                seen["n"] = max(seen["n"], len(data))
+                return data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.raw.close()
+                return False
+
+        def wrapped(self, *args, **kwargs):
+            raw = real_open(self, *args, **kwargs)
+            if self.name == "guardrails.md":
+                return _Cap(raw)
+            return raw
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "guardrails.md").write_text("KEEP\n" + ("A" * 200) + "SECRET-TAIL\n", encoding="utf-8")
+            with patch("harness.store._HARNESS_TEXT_MAX", 40), patch.object(Path, "open", wrapped):
+                text = always_on_suffix(root)
+        _TEXT_CACHE.clear()
+        self.assertIn("KEEP", text)
+        self.assertNotIn("SECRET-TAIL", text)
+        self.assertLessEqual(seen["n"], 40)
+
+
 if __name__ == "__main__":
     unittest.main()

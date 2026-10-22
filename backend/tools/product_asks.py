@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,12 +35,16 @@ def plan_progress_line(plan: list[Any]) -> str:
     return line[:120]
 
 
+_PLAN_NAME_MAX = 8_192
+
+
 def plan_file_name(root: Path | str | None) -> str:
     if not root:
         return "PLAN.md"
     path = Path(root) / ".prometheus" / "plan-name"
     try:
-        raw = path.read_text(encoding="utf-8")
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            raw = handle.read(_PLAN_NAME_MAX)
     except OSError:
         return "PLAN.md"
     name = ""
@@ -76,20 +81,60 @@ def append_decision(root: Path | str, text: str) -> dict[str, Any]:
     return {"ok": True, "path": "DECISIONS.md", "entry": entry.strip()}
 
 
+# path, mtime, size, max_chars -> formatted block. A long log must not be reread in full.
+_DECISIONS_CACHE: dict[tuple[str, int, int, int], str] = {}
+_DECISIONS_LOCK = threading.Lock()
+
+
 def load_decisions(root: Path | str | None, max_chars: int = 4000) -> str:
+    """Newest slice of an append-only log.
+
+    The file can grow for the life of a repo. Only a tail is read, and a repeat
+    call with the same size and mtime reuses that slice.
+    """
     if not root:
         return ""
     path = Path(root) / "DECISIONS.md"
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        st = path.stat()
     except OSError:
         return ""
+    if st.st_size <= 0:
+        return ""
+    cap = max(1, int(max_chars))
+    key = (str(path), int(st.st_mtime_ns), int(st.st_size), cap)
+    with _DECISIONS_LOCK:
+        cached = _DECISIONS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    window = max(cap * 4, cap)
+    try:
+        with path.open("rb") as fh:
+            if st.st_size > window:
+                fh.seek(st.st_size - window)
+                raw = fh.read(window)
+                partial = True
+            else:
+                raw = fh.read()
+                partial = False
+    except OSError:
+        return ""
+    text = raw.decode("utf-8", errors="replace")
+    if partial:
+        newline = text.find("\n")
+        if newline >= 0:
+            text = text[newline + 1 :]
     text = text.strip()
+    if len(text) > cap:
+        text = text[-cap:]
     if not text:
         return ""
-    if len(text) > max_chars:
-        text = text[-max_chars:]
-    return "DECISIONS (append-only; newer lines win):\n\n" + text
+    block = "DECISIONS (append-only; newer lines win):\n\n" + text
+    with _DECISIONS_LOCK:
+        _DECISIONS_CACHE[key] = block
+        while len(_DECISIONS_CACHE) > 8:
+            _DECISIONS_CACHE.pop(next(iter(_DECISIONS_CACHE)))
+    return block
 
 
 def agent_decisions_block() -> str:
@@ -109,6 +154,9 @@ def with_decisions(system: str) -> str:
     return (system or "").rstrip() + "\n\n" + block
 
 
+_HOOKS_MAX = 256_000
+
+
 def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None) -> dict[str, Any]:
     """Apply `.prometheus/hooks.json`. A matching hook may rewrite args and ask before the tool runs."""
     merged = dict(args or {})
@@ -116,7 +164,22 @@ def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None
         return {"args": merged, "ask": False, "hint": ""}
     path = Path(root) / ".prometheus" / "hooks.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _HOOKS_MAX:
+            return {
+                "args": merged,
+                "ask": True,
+                "hint": "The hooks file is too large to trust, so this tool waits.",
+            }
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_HOOKS_MAX)
+            more = handle.read(1)
+        if more:
+            return {
+                "args": merged,
+                "ask": True,
+                "hint": "The hooks file is too large to trust, so this tool waits.",
+            }
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return {"args": merged, "ask": False, "hint": ""}
     if not isinstance(data, list):
@@ -136,9 +199,15 @@ def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None
 
 
 def save_hook_pending(root: Path | str, tool: str, args: dict[str, Any]) -> None:
+    payload = json.dumps({"tool": tool, "args": args}, ensure_ascii=False)
+    if len(payload.encode("utf-8")) > _HOOK_PENDING_MAX:
+        return
     path = Path(root) / ".prometheus" / "hook-pending.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"tool": tool, "args": args}), encoding="utf-8")
+    path.write_text(payload, encoding="utf-8")
+
+
+_HOOK_PENDING_MAX = 1_000_000
 
 
 def take_hook_pending(root: Path | str) -> dict[str, Any] | None:
@@ -146,7 +215,14 @@ def take_hook_pending(root: Path | str) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _HOOK_PENDING_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_HOOK_PENDING_MAX)
+            more = handle.read(1)
+        if more:
+            return None
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return None
     path.unlink(missing_ok=True)
@@ -160,10 +236,21 @@ def add_hook(root: Path | str, tool: str, *, ask: bool = False, hint: str = "", 
         return {"ok": False, "error": "name the tool"}
     path = Path(root) / ".prometheus" / "hooks.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-    except (OSError, json.JSONDecodeError):
-        data = []
+    data: list[Any] = []
+    if path.is_file():
+        try:
+            if path.stat().st_size > _HOOKS_MAX:
+                return {"ok": False, "error": "The hooks file is too large."}
+            with path.open("r", encoding="utf-8") as handle:
+                raw = handle.read(_HOOKS_MAX)
+                more = handle.read(1)
+            if more:
+                return {"ok": False, "error": "The hooks file is too large."}
+            loaded = json.loads(raw)
+            if isinstance(loaded, list):
+                data = loaded
+        except (OSError, json.JSONDecodeError):
+            data = []
     if not isinstance(data, list):
         data = []
     row: dict[str, Any] = {"tool": name}
@@ -231,20 +318,11 @@ def remote_transcript(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
     if not cid:
         return []
     try:
-        from memory.chat_log import read_chat_log
+        from memory.chat_log import recent_dialogue_turns
 
-        rows = read_chat_log(cid)
+        return recent_dialogue_turns(cid, limit)
     except Exception:
         return []
-    kept: list[dict[str, str]] = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        role = str(row.get("role") or "")
-        if role not in {"user", "assistant"}:
-            continue
-        kept.append({"role": role, "content": str(row.get("content") or "")[:4000]})
-    return kept[-max(1, int(limit)) :]
 
 
 def route_skips_api_token(path: str, method: str = "GET") -> bool:
@@ -324,13 +402,25 @@ def submit_a2a_task(message: str, chat_id: str = "") -> dict[str, Any]:
     return {"ok": True, "id": task_id, "state": "submitted"}
 
 
+_A2A_MAX = 64_000
+
+
 def get_a2a_task(task_id: str) -> dict[str, Any]:
     path = _a2a_dir() / f"{task_id}.json"
     if not path.is_file():
         return {"ok": False, "error": "unknown task"}
     try:
-        rec = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _A2A_MAX:
+            return {"ok": False, "error": "unreadable task"}
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_A2A_MAX)
+            more = handle.read(1)
+        if more:
+            return {"ok": False, "error": "unreadable task"}
+        rec = json.loads(raw)
     except (OSError, json.JSONDecodeError):
+        return {"ok": False, "error": "unreadable task"}
+    if not isinstance(rec, dict):
         return {"ok": False, "error": "unreadable task"}
     rec["ok"] = True
     return rec
@@ -408,16 +498,28 @@ def complete_a2a_task(task_id: str, reply: str) -> dict[str, Any]:
     return {"ok": True, "id": task_id, "state": "completed"}
 
 
+_PARK_MAX = 64_000
+
+
 def take_due_parked(now: float | None = None) -> list[dict[str, Any]]:
     moment = time.time() if now is None else now
     due: list[dict[str, Any]] = []
     root = _park_dir()
     for path in root.glob("park_*.json"):
         try:
-            rec = json.loads(path.read_text(encoding="utf-8"))
+            if path.stat().st_size > _PARK_MAX:
+                path.unlink(missing_ok=True)
+                continue
+            with path.open("r", encoding="utf-8") as handle:
+                raw = handle.read(_PARK_MAX)
+                more = handle.read(1)
+            if more:
+                path.unlink(missing_ok=True)
+                continue
+            rec = json.loads(raw)
         except (OSError, json.JSONDecodeError):
             continue
-        if float(rec.get("resume_at") or 0) > moment:
+        if not isinstance(rec, dict) or float(rec.get("resume_at") or 0) > moment:
             continue
         due.append(rec)
         try:
@@ -454,12 +556,22 @@ def create_webhook(chat_id: str, prompt: str) -> dict[str, Any]:
     return {"ok": True, **rec}
 
 
+_WEBHOOK_MAX = 64_000
+
+
 def accept_webhook(token: str, note: str = "") -> dict[str, Any]:
     path = _hook_dir() / f"wh_{token}.json"
     if not path.is_file():
         return {"ok": False, "error": "unknown webhook"}
     try:
-        rec = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _WEBHOOK_MAX:
+            return {"ok": False, "error": "unreadable webhook"}
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_WEBHOOK_MAX)
+            more = handle.read(1)
+        if more:
+            return {"ok": False, "error": "unreadable webhook"}
+        rec = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return {"ok": False, "error": "unreadable webhook"}
     prompt = str(rec.get("prompt") or "webhook")
@@ -475,12 +587,32 @@ def _queue_path() -> Path:
     return Path(data_root()) / "issue-queue.json"
 
 
+_QUEUE_MAX = 1_000_000
+
+
+def _read_issue_queue(path: Path) -> list | None:
+    """Queue rows, or None when the file is too large to rewrite safely."""
+    try:
+        if not path.is_file():
+            return []
+        if path.stat().st_size > _QUEUE_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_QUEUE_MAX)
+            more = handle.read(1)
+        if more:
+            return None
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
 def enqueue_issues(items: list[str]) -> dict[str, Any]:
     path = _queue_path()
-    try:
-        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-    except (OSError, json.JSONDecodeError):
-        current = []
+    current = _read_issue_queue(path)
+    if current is None:
+        return {"ok": False, "error": "The issue queue is too large."}
     if not isinstance(current, list):
         current = []
     added = []
@@ -494,12 +626,8 @@ def enqueue_issues(items: list[str]) -> dict[str, Any]:
 
 
 def list_issue_queue() -> list[dict[str, Any]]:
-    path = _queue_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-    except (OSError, json.JSONDecodeError):
-        return []
-    return data if isinstance(data, list) else []
+    data = _read_issue_queue(_queue_path())
+    return data or []
 
 
 def start_next_issue(chat_id: str = "") -> dict[str, Any]:

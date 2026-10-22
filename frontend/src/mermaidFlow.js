@@ -101,9 +101,6 @@ export function parseMermaidFlow(src) {
     return null
   }
   const parsed = { dir: dir === 'TD' ? 'TB' : dir, nodes: [...nodes.values()], edges }
-  // #region agent log
-  fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff2cb7'},body:JSON.stringify({sessionId:'ff2cb7',location:'mermaidFlow.js:parseMermaidFlow',message:'parsed mermaid',data:{dir:parsed.dir,nodeCount:parsed.nodes.length,edgeCount:parsed.edges.length,inlineCount:inline.length},timestamp:Date.now(),hypothesisId:'D'})}).catch(()=>{})
-  // #endregion
   cacheSet(parseCache, cacheKey, parsed)
   return parsed
 }
@@ -122,9 +119,6 @@ function mermaidUnsupportedSvg(src) {
 export function mermaidFlowSvg(src) {
   const cacheKey = String(src ?? '')
   if (svgCache.has(cacheKey)) {
-    // #region agent log
-    fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1e8c6b'},body:JSON.stringify({sessionId:'1e8c6b',location:'mermaidFlow.js:mermaidFlowSvg',message:'svg cache hit',data:{keyLen:cacheKey.length,cacheSize:svgCache.size},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
-    // #endregion
     return svgCache.get(cacheKey)
   }
   const g = parseMermaidFlow(src)

@@ -314,6 +314,118 @@
   box-shadow: var(--focus-ring);
 }
 
+.chat-plugins {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chat-plugins__pop {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  z-index: var(--z-dropdown);
+  width: 280px;
+  max-width: calc(100vw - var(--space-8));
+  padding: var(--space-1-5);
+  border: 1px solid var(--glass-border, var(--border));
+  border-radius: 16px;
+  background: var(--glass-bg, var(--bg-surface));
+  box-shadow: var(--shadow-lg);
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+}
+
+.chat-plugins__head {
+  padding: var(--space-1-5) var(--space-2) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+.chat-plugins__item,
+.chat-plugins__open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-plugins__item:hover,
+.chat-plugins__open:hover {
+  background: var(--bg-hover);
+}
+
+.chat-plugins__item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.chat-plugins__item.is-on {
+  background: var(--accent-soft);
+}
+
+.chat-plugins__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-plugins__name,
+.chat-plugins__hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-plugins__hint,
+.chat-plugins__empty {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.chat-plugins__empty {
+  margin: 0;
+  padding: var(--space-2);
+}
+
+.chat-plugins__mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: var(--weight-semibold);
+}
+
+.chat-plugins__check {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--accent-strong);
+}
+
+.chat-plugins__open {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-weight: var(--weight-semibold);
+}
+
 .chat-dictate-btn {
   touch-action: none;
   user-select: none;
@@ -548,11 +660,12 @@
 
 /* Home: the composer sits just above the starter cards with little room over it, so its lists drop down over the
    cards, and so does the run mode menu in the rail and in a short window. The area lifts above the cards meanwhile. */
-.chat-input-area--home:has(.chat-file-mention, .mode-menu__pop) {
+.chat-input-area--home:has(.chat-file-mention, .mode-menu__pop, .chat-plugins__pop) {
   z-index: 1;
 }
 
 .chat-input-area--home .chat-file-mention,
+.chat-input-area--home .chat-plugins__pop,
 .chat-container--rail .chat-input-area--home .mode-menu__pop {
   --pop-shift: -4px;
   top: calc(100% + var(--space-2));
@@ -566,7 +679,8 @@
     position: static;
   }
 
-  .chat-input-area--home .mode-menu__pop {
+  .chat-input-area--home .mode-menu__pop,
+  .chat-input-area--home .chat-plugins__pop {
     --pop-shift: -4px;
     top: calc(100% + var(--space-2));
     bottom: auto;
@@ -1034,7 +1148,7 @@
   padding-inline: var(--space-2);
 }
 
-/* The narrowest rail: Web becomes an icon so send never wraps. */
+/* The narrowest rail: Plugins becomes an icon so send never wraps. */
 @container composer-toolbar (max-width: 290px) {
   .chat-web-chip__label {
     display: none;

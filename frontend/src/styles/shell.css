@@ -783,10 +783,26 @@
   box-shadow: 0 0 0 2px var(--bg-surface);
 }
 
+.app-sidebar__corner {
+  display: none;
+}
+
 .app-sidebar--collapsed .app-sidebar__foot {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2-5) 0 0;
+}
+
+.app-sidebar--collapsed .app-sidebar__corner {
+  display: block;
+  max-width: 46px;
+  overflow: hidden;
+  color: var(--sb-muted);
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Coding mode in narrower windows: the open sidebar floats over the workspace, and its grid track stays as wide

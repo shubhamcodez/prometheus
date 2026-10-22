@@ -70,9 +70,6 @@ export function extractWorkspaceFileEdits(text) {
       continue
     }
     if (rel) byPath.set(rel, bodyParts.join(''))
-    // #region agent log
-    fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff2cb7'},body:JSON.stringify({sessionId:'ff2cb7',location:'workspaceFileEdits.js:extract',message:'client extract fence',data:{path:rel,closed,edits:byPath.size},timestamp:Date.now(),hypothesisId:'F'})}).catch(()=>{})
-    // #endregion
   }
   const clean = out.join('').replace(/\n{3,}/g, '\n\n').trim()
   const edits = [...byPath.entries()].map(([path, content]) => ({ path, content }))

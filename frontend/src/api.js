@@ -584,6 +584,24 @@ export async function linkWorkspace(path) {
   })
 }
 
+export async function listFolderGrants() {
+  return request('/folders/grants')
+}
+
+export async function addFolderGrant(path, mode = 'read') {
+  return request('/folders/grants', {
+    method: 'POST',
+    body: JSON.stringify({ path, mode }),
+  })
+}
+
+export async function removeFolderGrant(path) {
+  return request('/folders/grants/remove', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  })
+}
+
 export async function unlinkWorkspace() {
   return request('/workspace/unlink', { method: 'POST' })
 }
@@ -1036,6 +1054,13 @@ export function deletePlugin(pluginId) {
 
 export function listPluginTools(pluginId) {
   return request(`/plugins/${encodeURIComponent(pluginId)}/tools`, { method: 'POST' })
+}
+
+export function approvePluginTool(pluginId, tool) {
+  return request('/mcp/approve', {
+    method: 'POST',
+    body: JSON.stringify({ server: pluginId, tool }),
+  })
 }
 
 export async function uploadPluginArchive(file) {

@@ -498,8 +498,15 @@ export function Sidebar({
         </span>
         <span className="app-sidebar__who">
           <span className="app-sidebar__name">{userName || 'You'}</span>
-          <span className="app-sidebar__detail">{userDetail}</span>
+          <span className="app-sidebar__detail" title={userDetail}>
+            {userDetail}
+          </span>
         </span>
+        {(userDetail || '').includes('°') ? (
+          <span className="app-sidebar__corner" title={userDetail}>
+            {(userDetail || '').split(' · ').pop()}
+          </span>
+        ) : null}
         <button
           type="button"
           className="app-sidebar__icon-btn app-sidebar__settings"

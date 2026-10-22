@@ -4,6 +4,7 @@ import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
 import { ChatGlyph, Icon } from './icons'
+import { appendTimeline, attachTimelineShot, rememberPendingShot } from './timelineMemory'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
   listChats,
@@ -85,6 +86,8 @@ import {
   deleteFact,
   getIdentity,
   saveIdentity,
+  listPlugins,
+  updatePlugin,
   getLocalModels,
   getLocalModelJob,
   downloadLocalModel,
@@ -108,6 +111,7 @@ import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
 import { TitleBar } from './TitleBar'
+import FolderGrants from './FolderGrants'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
   buildSnapshotFromDirectoryHandle,
@@ -271,6 +275,7 @@ const TOOL_CHIPS = {
   google_workspace: { icon: 'calendar', label: 'Used Google Workspace' },
   weather: { icon: 'sun', label: 'Checked the weather' },
   github_issue: { icon: 'bug', label: 'Read a GitHub issue' },
+  mcp_call: { icon: 'plugins', label: 'Used a plugin' },
   run_tests: { icon: 'flask', label: 'Ran tests' },
   read_file: { icon: 'files', label: 'Read a file' },
 }
@@ -454,6 +459,131 @@ const VOICE_PHASE_LABEL = {
 const GLOBE_MENU_ICON = (
   <Icon name="globe" className="chat-tool-icon" />
 )
+
+/** Composer menu: web search, then the plugins installed on this computer. */
+function ComposerPluginsMenu({ webOn, onToggleWeb, onOpenPlugins, onNotice }) {
+  const [open, setOpen] = useState(false)
+  const [plugins, setPlugins] = useState([])
+  const wrapRef = useRef(null)
+  const triggerRef = useRef(null)
+
+  useEffect(() => {
+    let cancel = false
+    listPlugins()
+      .then((data) => {
+        if (!cancel) setPlugins(Array.isArray(data?.plugins) ? data.plugins : [])
+      })
+      .catch(() => {})
+    return () => {
+      cancel = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return undefined
+    let cancel = false
+    listPlugins()
+      .then((data) => {
+        if (!cancel) setPlugins(Array.isArray(data?.plugins) ? data.plugins : [])
+      })
+      .catch((err) => {
+        if (!cancel) onNotice?.(err?.message || 'Could not load plugins.')
+      })
+    const onDoc = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => {
+      cancel = true
+      document.removeEventListener('mousedown', onDoc)
+    }
+  }, [open, onNotice])
+
+  const togglePlugin = async (row) => {
+    const next = !row.enabled
+    setPlugins((list) => list.map((item) => (item.id === row.id ? { ...item, enabled: next } : item)))
+    try {
+      await updatePlugin(row.id, { enabled: next })
+    } catch (err) {
+      setPlugins((list) => list.map((item) => (item.id === row.id ? { ...item, enabled: row.enabled } : item)))
+      onNotice?.(err?.message || 'Could not update that plugin.')
+    }
+  }
+
+  const anyOn = webOn || plugins.some((row) => row.enabled)
+
+  return (
+    <div className="chat-plugins" ref={wrapRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="chat-web-chip"
+        aria-label="Plugins"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-pressed={anyOn}
+        title="Web search and installed plugins"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name="plugins" className="chat-tool-icon" />
+        <span className="chat-web-chip__label">Plugins</span>
+      </button>
+      {open ? (
+        <div className="chat-plugins__pop" role="menu" aria-label="Plugins">
+          <div className="chat-plugins__head">Plugins</div>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={webOn}
+            className={`chat-plugins__item${webOn ? ' is-on' : ''}`}
+            onClick={onToggleWeb}
+          >
+            {GLOBE_MENU_ICON}
+            <span className="chat-plugins__text">
+              <span className="chat-plugins__name">Web search</span>
+              <span className="chat-plugins__hint">Search the web with your messages</span>
+            </span>
+            {webOn ? <Icon name="check" className="chat-plugins__check" /> : null}
+          </button>
+          {plugins.length === 0 ? (
+            <p className="chat-plugins__empty">No other plugins installed yet.</p>
+          ) : (
+            plugins.map((row) => {
+              const ready = Boolean(row.url || row.command)
+              const hint = ready
+                ? row.description || 'Installed on this computer'
+                : 'Add an MCP address on the Plugins page before turning this on'
+              return (
+              <button
+                key={row.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={!!row.enabled}
+                className={`chat-plugins__item${row.enabled ? ' is-on' : ''}`}
+                title={hint}
+                disabled={!ready && !row.enabled}
+                onClick={() => togglePlugin(row)}
+              >
+                <span className="chat-plugins__mark" aria-hidden="true">
+                  {(row.name || '?').trim().charAt(0).toUpperCase() || '?'}
+                </span>
+                <span className="chat-plugins__text">
+                  <span className="chat-plugins__name">{row.name || 'Plugin'}</span>
+                  <span className="chat-plugins__hint">{hint}</span>
+                </span>
+                {row.enabled ? <Icon name="check" className="chat-plugins__check" /> : null}
+              </button>
+              )
+            })
+          )}
+          <button type="button" className="chat-plugins__open" onClick={() => { setOpen(false); onOpenPlugins?.() }}>
+            Open Plugins
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 /** One line under the composer: what the current run mode may do. */
 const COMPOSER_MODE_NOTES = {
@@ -717,6 +847,14 @@ function prefersFahrenheit() {
   return lang === 'en-us' || lang === 'en-lr' || lang === 'en-mm'
 }
 
+/** Bottom-left readout: "Seattle · 48°F". */
+function cornerWeather(weather, place) {
+  const where = (weather?.place || place || '').trim()
+  if (!where) return ''
+  if (!weather || weather.loading || !weather.ok || weather.temperature == null) return where
+  return `${where} · ${weather.temperature}${weather.unit || '°'}`
+}
+
 /** One short line under the date: "Partly cloudy, 54°F in Seattle". */
 function homeWeatherLine(weather, place) {
   if (!place) return ''
@@ -732,34 +870,18 @@ function homeWeatherLine(weather, place) {
 }
 
 /** Empty chat, above the composer: today's date, local weather, and a greeting. */
-function ChatHome({ name, coding, project, location, locationKnown, onSaveLocation }) {
+function ChatHome({ name, coding, project, location, locationKnown, weather, onSaveLocation }) {
   const [now, setNow] = useState(() => new Date())
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [locationError, setLocationError] = useState('')
-  const [weather, setWeather] = useState(null)
   const place = (location || '').trim()
   const askLocation = locationKnown && (!place || editing)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000)
     return () => window.clearInterval(timer)
   }, [])
-  useEffect(() => {
-    if (!place || editing) return undefined
-    let cancelled = false
-    setWeather({ loading: true, place })
-    getWeather(place, prefersFahrenheit() ? 'fahrenheit' : 'celsius')
-      .then((data) => {
-        if (!cancelled) setWeather(data?.brief || { ok: false, place })
-      })
-      .catch(() => {
-        if (!cancelled) setWeather({ ok: false, place })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [place, editing])
   const hour = now.getHours()
   const part = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
   const dayIcon = hour >= 5 && hour < 9 ? 'sunrise' : hour >= 9 && hour < 17 ? 'sun' : hour >= 17 && hour < 20 ? 'sunset' : 'moon'
@@ -1746,6 +1868,7 @@ function App() {
   const [facts, setFacts] = useState([])
   const [homeLocation, setHomeLocation] = useState('')
   const [homeLocationKnown, setHomeLocationKnown] = useState(false)
+  const [homeWeather, setHomeWeather] = useState(null)
   const homeLocationSaveRef = useRef(0)
   const [factDiff, setFactDiff] = useState([])
   const [factDraft, setFactDraft] = useState('')
@@ -2505,6 +2628,26 @@ function App() {
   }, [refreshControlPlane, refreshMemoryExtras])
 
   useEffect(() => {
+    const place = homeLocation.trim()
+    if (!place) {
+      setHomeWeather(null)
+      return undefined
+    }
+    let cancelled = false
+    setHomeWeather({ loading: true, place })
+    getWeather(place, prefersFahrenheit() ? 'fahrenheit' : 'celsius')
+      .then((data) => {
+        if (!cancelled) setHomeWeather(data?.brief || { ok: false, place })
+      })
+      .catch(() => {
+        if (!cancelled) setHomeWeather({ ok: false, place })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [homeLocation])
+
+  useEffect(() => {
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       refreshControlPlane()
@@ -2760,9 +2903,6 @@ function App() {
     const label = workspaceLocalLabel.trim()
     if (!label) return
     const peek = await peekWorkspaceUndo(label)
-    // #region agent log
-    fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff2cb7'},body:JSON.stringify({sessionId:'ff2cb7',location:'App.jsx:applyWorkspaceUndo',message:'undo peek',data:{label,deltaCount:peek?.deltas?.length||0,canUndo:workspaceUndoUi.canUndo},timestamp:Date.now(),hypothesisId:'B'})}).catch(()=>{})
-    // #endregion
     if (!peek?.deltas?.length) return
     const results = new Map()
     for (const d of peek.deltas) {
@@ -2818,9 +2958,6 @@ function App() {
     }
     workspaceUndoStatus(label).then((s) => {
       if (!cancelled) setWorkspaceUndoUi(s)
-      // #region agent log
-      fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff2cb7'},body:JSON.stringify({sessionId:'ff2cb7',location:'App.jsx:workspaceUndoStatus',message:'undo ui status',data:{label,canUndo:!!s?.canUndo,canRedo:!!s?.canRedo},timestamp:Date.now(),hypothesisId:'B'})}).catch(()=>{})
-      // #endregion
     })
     return () => {
       cancelled = true
@@ -3017,17 +3154,13 @@ function App() {
             if (p.run_id && lastRunIdRef.current && p.run_id !== lastRunIdRef.current) return
             const step = p.step
             if (!lastRunIdRef.current && p.screenshot) {
-              screenshotPendingRef.current[step] = p.screenshot
+              rememberPendingShot(screenshotPendingRef.current, step, p.screenshot)
               return
             }
             setStreamTimeline((prev) => {
               const i = prev.findIndex((x) => x.kind === 'step' && x.step === step)
-              if (i >= 0) {
-                const next = [...prev]
-                next[i] = { ...next[i], screenshot: p.screenshot }
-                return next
-              }
-              screenshotPendingRef.current[step] = p.screenshot
+              if (i >= 0) return attachTimelineShot(prev, i, p.screenshot)
+              rememberPendingShot(screenshotPendingRef.current, step, p.screenshot)
               return prev
             })
           } catch {
@@ -3241,9 +3374,6 @@ function App() {
     const tick = async () => {
       if (cancelled || workspaceClearedRef.current) return
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      // #region agent log
-      fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1e8c6b'},body:JSON.stringify({sessionId:'1e8c6b',location:'App.jsx:workspaceTick',message:'workspace poll',data:{hidden:false},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{})
-      // #endregion
       try {
         const st = await workspaceTreeStamp()
         if (!cancelled && st?.ok && st.stamp && st.stamp !== workspaceTreeStampRef.current) {
@@ -3965,9 +4095,8 @@ function App() {
             },
             onStatus: (d) => {
               if (d.phase === 'done') return
-              setStreamTimeline((prev) => [
-                ...prev.slice(-79),
-                {
+              setStreamTimeline((prev) =>
+                appendTimeline(prev, {
                   kind: 'status',
                   phase: d.phase,
                   message: d.message || d.phase,
@@ -3976,8 +4105,8 @@ function App() {
                     d.reasoning ||
                     (d.goal && d.phase === 'supervisor_done' ? `Goal: ${d.goal}` : '') ||
                     '',
-                },
-              ])
+                }),
+              )
             },
             onAgentStep: (d) => {
               if (d.action === 'update_plan') {
@@ -3997,7 +4126,7 @@ function App() {
                 delete screenshotPendingRef.current[d.step]
               }
               const screenshot = d.screenshot || pending || row.screenshot || null
-              setStreamTimeline((prev) => [...prev.slice(-79), { ...row, screenshot }])
+              setStreamTimeline((prev) => appendTimeline(prev, { ...row, screenshot }))
             },
         })
         reply = streamResult?.reply ?? streamResult ?? ''
@@ -4081,9 +4210,6 @@ function App() {
       await pushWorkspaceCommitBatch(label, deltas)
       setWorkspaceUndoTick((t) => t + 1)
     }
-    // #region agent log
-    fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff2cb7'},body:JSON.stringify({sessionId:'ff2cb7',location:'App.jsx:applyAllPendingEdits',message:'apply-all batch undo',data:{fileCount:files.length,deltaCount:deltas.length},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{})
-    // #endregion
     setPendingWorkspaceEdits(null)
     setWorkspaceReviewHiddenPaths(new Set())
   }, [visibleWorkspaceEditsSession, saveProjectFile, workspaceLocalLabel, resolveWorkspaceFileBase])
@@ -4555,6 +4681,7 @@ function App() {
             project={workspaceSnapshot.trim() ? workspaceDisplayLabel() : ''}
             location={homeLocation}
             locationKnown={homeLocationKnown}
+            weather={homeWeather}
             onSaveLocation={saveHomeLocation}
           />
         ) : null}
@@ -5187,17 +5314,12 @@ function App() {
                   }
                 }}
               />
-              <button
-                type="button"
-                className="chat-web-chip"
-                aria-label="Web search"
-                aria-pressed={webSearchMode}
-                title={webSearchMode ? 'Web search is on. Click to turn it off' : 'Search the web with your messages'}
-                onClick={toggleWebSearchMode}
-              >
-                {GLOBE_MENU_ICON}
-                <span className="chat-web-chip__label">Web</span>
-              </button>
+              <ComposerPluginsMenu
+                webOn={webSearchMode}
+                onToggleWeb={toggleWebSearchMode}
+                onOpenPlugins={() => setPanel('plugins')}
+                onNotice={setComposerNotice}
+              />
               <input type="file" ref={fileInputRef} style={{ display: 'none' }} multiple onChange={onFileChange} />
             </div>
             <div className="chat-composer-toolbar__end">
@@ -5469,7 +5591,7 @@ function App() {
         onOpenPlugins={() => setPanel('plugins')}
         onOpenSettings={() => setPanel('settings')}
         userName={nameFromFacts(facts)}
-        userDetail="Chats stay on this PC"
+        userDetail={cornerWeather(homeWeather, homeLocation) || 'Chats stay on this PC'}
       />
       <div className="app-main">
         <TitleBar
@@ -6433,6 +6555,7 @@ function App() {
                         />
                       </div>
                     </div>
+                    <FolderGrants />
                   </section>
                   <section id="settings-google" className="settings-card ui-card" aria-labelledby="settings-google-title">
                     <div className="settings-card__head">

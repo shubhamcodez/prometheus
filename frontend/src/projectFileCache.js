@@ -141,9 +141,6 @@ export async function getPreviewFileText(rootLabel, relPath) {
   const cacheKey = makeKey(label, rel)
   if (TEXT_LRU.has(cacheKey)) {
     const hit = lruTouchText(cacheKey)
-    // #region agent log
-    fetch('http://127.0.0.1:7379/ingest/d4a6c664-f167-437c-bb75-f8687c530271',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1e8c6b'},body:JSON.stringify({sessionId:'1e8c6b',location:'projectFileCache.js:getPreviewFileText',message:'text LRU hit',data:{rel,lruSize:TEXT_LRU.size},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
-    // #endregion
     return hit
   }
   let db

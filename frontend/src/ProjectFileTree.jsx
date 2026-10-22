@@ -1,4 +1,5 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { Icon } from './icons'
 
 function buildTree(rootLabel, fileRelPaths) {
   const root = { name: rootLabel, path: '', kind: 'dir', children: [] }
@@ -59,89 +60,16 @@ function buildTree(rootLabel, fileRelPaths) {
   return root
 }
 
-const SVG = {
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.75,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-  focusable: 'false',
-}
-
-const FILE_OUTLINE = (
-  <>
-    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-    <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-  </>
-)
-
-const CODE_MARKS = (
-  <>
-    <path d="m10 12.5-2 2 2 2" />
-    <path d="m14 16.5 2-2-2-2" />
-  </>
-)
-
-const FILE_ICON_PATHS = {
-  code: (
-    <>
-      {FILE_OUTLINE}
-      {CODE_MARKS}
-    </>
-  ),
-  markup: (
-    <>
-      {FILE_OUTLINE}
-      {CODE_MARKS}
-    </>
-  ),
-  json: (
-    <>
-      {FILE_OUTLINE}
-      <path d="M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1" />
-      <path d="M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1" />
-    </>
-  ),
-  doc: (
-    <>
-      {FILE_OUTLINE}
-      <path d="M8 13h8" />
-      <path d="M8 17h5" />
-    </>
-  ),
-  config: (
-    <>
-      {FILE_OUTLINE}
-      <path d="M8 13h8" />
-      <path d="M10 12v2" />
-      <path d="M8 17h8" />
-      <path d="M14 16v2" />
-    </>
-  ),
-  image: (
-    <>
-      {FILE_OUTLINE}
-      <circle cx="10" cy="12.5" r="1.5" />
-      <path d="m20 17-1.3-1.3a2.4 2.4 0 0 0-3.4 0L9 22" />
-    </>
-  ),
-  git: (
-    <>
-      <path d="M6 3v12" />
-      <circle cx="18" cy="6" r="3" />
-      <circle cx="6" cy="18" r="3" />
-      <path d="M18 9a9 9 0 0 1-9 9" />
-    </>
-  ),
-  docker: (
-    <>
-      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-      <path d="m3.3 7 8.7 5 8.7-5" />
-      <path d="M12 22V12" />
-    </>
-  ),
-  file: FILE_OUTLINE,
+const FILE_ICON_NAMES = {
+  code: 'fileCode',
+  markup: 'fileHtml',
+  json: 'fileCode',
+  doc: 'fileText',
+  config: 'file',
+  image: 'fileImage',
+  git: 'branch',
+  docker: 'cube',
+  file: 'file',
 }
 
 function fileKind(name) {
@@ -164,7 +92,7 @@ function FileIcon({ name }) {
   const kind = fileKind(name)
   return (
     <span className={`file-icon file-icon--${kind}`} aria-hidden>
-      <svg {...SVG}>{FILE_ICON_PATHS[kind]}</svg>
+      <Icon name={FILE_ICON_NAMES[kind]} size={16} />
     </span>
   )
 }
@@ -172,13 +100,7 @@ function FileIcon({ name }) {
 function FolderIcon({ open }) {
   return (
     <span className={`file-icon file-icon--folder${open ? ' is-open' : ''}`} aria-hidden>
-      <svg {...SVG}>
-        {open ? (
-          <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-        ) : (
-          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-        )}
-      </svg>
+      <Icon name={open ? 'folderOpen' : 'folder'} size={16} />
     </span>
   )
 }
@@ -186,9 +108,7 @@ function FolderIcon({ open }) {
 function Chevron() {
   return (
     <span className="repo-file-tree__chev" aria-hidden>
-      <svg {...SVG} strokeWidth={2}>
-        <path d="m9 18 6-6-6-6" />
-      </svg>
+      <Icon name="chevronRight" size={12} />
     </span>
   )
 }

@@ -1,82 +1,19 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { finishedCostRows } from './taskCosts'
+import { Icon } from './icons'
 
-const ICON_ASK = (
-  <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-  </svg>
-)
-
-const ICON_AGENT = (
-  <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" />
-  </svg>
-)
-
-const ICON_PLAN = (
-  <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="m3 7 2 2 4-4" />
-    <path d="m3 17 2 2 4-4" />
-    <path d="M13 6h8" />
-    <path d="M13 12h8" />
-    <path d="M13 18h8" />
-  </svg>
-)
-
-const ICON_ARCHITECT = (
-  <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <circle cx="12" cy="5" r="2" />
-    <path d="m12.99 6.74 1.93 3.44" />
-    <path d="M19.14 12a10 10 0 0 1-14.28 0" />
-    <path d="m21 21-2.16-3.84" />
-    <path d="m3 21 8.02-14.26" />
-  </svg>
-)
-
-const ICON_DRAFT = (
-  <svg className="mode-menu__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M12 20h9" />
-    <path d="M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z" />
-  </svg>
-)
-
-const ICON_CHECK = (
-  <svg className="mode-menu__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M20 6 9 17l-5-5" />
-  </svg>
-)
-
-const ICON_CHEVRON = (
-  <svg className="mode-menu__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="m6 9 6 6 6-6" />
-  </svg>
-)
-
-const ICON_STEER = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="m15 10 5 5-5 5" />
-    <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-  </svg>
-)
-
-const ICON_STOP = (
-  <svg viewBox="0 0 24 24" aria-hidden>
-    <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" />
-  </svg>
-)
-
-const ICON_RESUME = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" />
-  </svg>
-)
+const ICON_CHECK = <Icon name="check" className="mode-menu__check" />
+const ICON_CHEVRON = <Icon name="chevronDown" className="mode-menu__chevron" size={14} />
+const ICON_STEER = <Icon name="reply" size={14} />
+const ICON_STOP = <Icon name="stop" size={14} />
+const ICON_RESUME = <Icon name="play" size={14} />
 
 const MODES = [
-  { id: 'ask', label: 'Ask', hint: 'Answers without changing files. New chats open here', icon: ICON_ASK },
-  { id: 'agent', label: 'Agent', hint: 'Follows the autonomy setting in Settings', icon: ICON_AGENT },
-  { id: 'plan', label: 'Plan', hint: 'Looks and explains, and does not change anything', icon: ICON_PLAN },
-  { id: 'architect', label: 'Architect', hint: 'Writes a proposal and stops before editing the project', icon: ICON_ARCHITECT },
-  { id: 'draft', label: 'Draft', hint: 'Asks before it changes files, mail, or the screen', icon: ICON_DRAFT },
+  { id: 'ask', label: 'Ask', hint: 'Answers without changing files. New chats open here', icon: 'ask' },
+  { id: 'agent', label: 'Agent', hint: 'Follows the autonomy setting in Settings', icon: 'agent' },
+  { id: 'plan', label: 'Plan', hint: 'Looks and explains, and does not change anything', icon: 'plan' },
+  { id: 'architect', label: 'Architect', hint: 'Writes a proposal and stops before editing the project', icon: 'architect' },
+  { id: 'draft', label: 'Draft', hint: 'Asks before it changes files, mail, or the screen', icon: 'draft' },
 ]
 
 export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
@@ -131,7 +68,7 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
             requestAnimationFrame(() => triggerRef.current?.focus())
           }}
         >
-          {current.icon}
+          <Icon name={current.icon} className="mode-menu__icon" />
           <span className="mode-menu__label">{current.label}</span>
           {ICON_CHEVRON}
         </button>
@@ -151,7 +88,7 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
         title={`${current.label}: ${current.hint}`}
         onClick={() => setOpen((v) => !v)}
       >
-        {current.icon}
+        <Icon name={current.icon} className="mode-menu__icon" />
         <span className="mode-menu__label">{current.label}</span>
         {ICON_CHEVRON}
       </button>
@@ -175,7 +112,9 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
                     setOpen(false)
                   }}
                 >
-                  <span className="mode-menu__item-icon">{m.icon}</span>
+                  <span className="mode-menu__item-icon">
+                    <Icon name={m.icon} className="mode-menu__icon" />
+                  </span>
                   <span className="mode-menu__item-text">
                     <span className="mode-menu__item-label">{m.label}</span>
                     <span className="mode-menu__hint">{m.hint}</span>

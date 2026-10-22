@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { countPatchLines, getOrBuildPatch, useLoadedWorkspaceFiles } from './workspaceReviewData'
+import { Icon } from './icons'
 
 const MINI_PREVIEW_LINES = 3
 
@@ -38,24 +39,7 @@ function splitPath(path) {
 }
 
 function FileIcon() {
-  return (
-    <svg
-      className="coding-edit-card__icon"
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M9.25 2.25H4.5a1.25 1.25 0 0 0-1.25 1.25v9a1.25 1.25 0 0 0 1.25 1.25h7a1.25 1.25 0 0 0 1.25-1.25V5.75Z" />
-      <path d="M9.25 2.25v3.5h3.5" />
-    </svg>
-  )
+  return <Icon name="file" className="coding-edit-card__icon" />
 }
 
 function statsLabel(row) {

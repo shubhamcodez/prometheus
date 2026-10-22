@@ -1,5 +1,10 @@
 /* Shell: sidebar, title bar, the sheet that frames every page, the app notice, and the delete-chat toast. */
 
+.shell-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
 /* ── Sidebar ── */
 .app-sidebar {
   --sb-text: var(--sidebar-text, var(--text-secondary));
@@ -1363,7 +1368,7 @@
 }
 
 .chat-delete-toast__confirm.ui-btn--danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger-solid) 86%, #000);
+  background: var(--danger-solid-hover);
   border-color: transparent;
   color: var(--on-danger);
 }

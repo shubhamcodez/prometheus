@@ -1,7 +1,7 @@
 /** Default profile shape (must match `backend/memory/user_profile_io.py`). */
 export const EMPTY_USER_PROFILE = {
   identity: { name: null, pronouns: null, languages: null },
-  demographics: { age_range: null, gender: null, timezone: null },
+  demographics: { age_range: null, gender: null, timezone: null, location: null },
   personality: {
     communication: null,
     learning_style: null,
@@ -24,6 +24,11 @@ export const INTRODUCE_STEPS = [
     key: ['identity', 'name'],
     prompt:
       '**How should I address you?**\n\nYour name or what you like to be called. Say **skip** to leave blank.',
+  },
+  {
+    key: ['demographics', 'location'],
+    prompt:
+      '**Where are you?**\n\nA city or region. The start of a chat uses this for the weather. **skip** if you prefer not to say.',
   },
   {
     key: ['identity', 'pronouns'],
@@ -112,6 +117,28 @@ export function setUserProfileField(obj, path, value) {
     o = o[k]
   }
   o[path[path.length - 1]] = value
+}
+
+/** Profile body the API accepts, with `location` set. Drops keys outside the saved shape. */
+export function profileWithLocation(profile, location) {
+  const base = structuredClone(EMPTY_USER_PROFILE)
+  const src = profile && typeof profile === 'object' ? profile : {}
+  for (const section of Object.keys(base)) {
+    if (section === 'appendix_notes') continue
+    const block = src[section]
+    const dest = base[section]
+    if (!block || typeof block !== 'object' || Array.isArray(block)) continue
+    if (!dest || typeof dest !== 'object') continue
+    for (const key of Object.keys(dest)) {
+      if (Object.prototype.hasOwnProperty.call(block, key)) dest[key] = block[key]
+    }
+  }
+  if (Array.isArray(src.appendix_notes)) {
+    base.appendix_notes = src.appendix_notes.map((n) => String(n)).filter((n) => n.trim())
+  }
+  const place = String(location || '').trim()
+  base.demographics.location = place || null
+  return base
 }
 
 export function formatIntroduceWelcome(total) {

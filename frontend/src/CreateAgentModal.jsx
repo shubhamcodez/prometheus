@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Icon } from './icons'
 
 const EXAMPLES = [
   {
@@ -102,10 +103,7 @@ function CreateAgentDialog({ busy, error, onClose, onSubmit }) {
       >
         <div className="agent-modal__head">
           <span className="agent-modal__badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.9L12 18.5l-1.8-5.8-5.7-1.9L10.2 9 12 3.5Z" />
-              <path d="M19 16v4M17 18h4" />
-            </svg>
+            <Icon name="sparkles" size={20} />
           </span>
           <div className="agent-modal__titles">
             <h2 className="agent-modal__title" id={titleId}>
@@ -160,17 +158,12 @@ function CreateAgentDialog({ busy, error, onClose, onSubmit }) {
             </div>
             {error ? (
               <p className="agent-modal__error" id={errorId} role="alert">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8.5" />
-                  <path d="M12 8v4.5M12 16h.01" />
-                </svg>
+                <Icon name="warning" />
                 <span>{error}</span>
               </p>
             ) : null}
             <p className="agent-modal__note">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 3.5 5 6.5v5c0 4.3 2.9 7.9 7 9 4.1-1.1 7-4.7 7-9v-5l-7-3Z" />
-              </svg>
+              <Icon name="shield" size={14} />
               It stays on this computer, and still asks before sending mail, deleting, or clicking the screen.
             </p>
           </div>

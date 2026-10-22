@@ -407,6 +407,16 @@ def call_mcp_tool(root: Path | str, server: str, tool: str, arguments: dict[str,
     spec = _mcp_servers(root).get((server or "").strip())
     url = str((spec or {}).get("url") or "").strip() if isinstance(spec, dict) else ""
     if not url:
+        from plugins.store import enabled_mcp_target
+
+        target = enabled_mcp_target(server)
+        if target:
+            from plugins.mcp_client import call_tool
+
+            try:
+                return call_tool(target, tool, arguments or {})
+            except Exception as exc:
+                return {"ok": False, "error": str(exc), "server": server, "tool": tool}
         return {"ok": False, "error": f"No URL configured for MCP server {server}. Add it to .prometheus/mcp.json."}
     payload = {
         "jsonrpc": "2.0",

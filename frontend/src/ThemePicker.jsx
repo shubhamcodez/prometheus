@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { DEFAULT_THEME_ID, SYSTEM_THEME, THEMES } from './themes'
+import { Icon } from './icons'
 import './styles/theme-picker.css'
 
 const CHOICES = [...THEMES, SYSTEM_THEME]
@@ -95,9 +96,7 @@ export function ThemePicker({ value, onChange }) {
               </span>
               {selected ? (
                 <span className="theme-card__check" aria-hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" />
-                  </svg>
+                  <Icon name="check" size={12} />
                 </span>
               ) : null}
             </button>

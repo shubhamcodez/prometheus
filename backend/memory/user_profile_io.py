@@ -33,7 +33,7 @@ def _profile_path() -> Path:
 
 _DEFAULT: dict = {
     "identity": {"name": None, "pronouns": None, "languages": None},
-    "demographics": {"age_range": None, "gender": None, "timezone": None},
+    "demographics": {"age_range": None, "gender": None, "timezone": None, "location": None},
     "personality": {
         "communication": None,
         "learning_style": None,

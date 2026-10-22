@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react'
 import { mermaidFlowSvg } from './mermaidFlow'
+import { ChatGlyph } from './icons'
 
 function unwrapFence(raw) {
   const text = String(raw ?? '')
@@ -35,25 +36,6 @@ export function isPreviewLanguage(lang) {
   )
 }
 
-const PREVIEW_ICON = (
-  <svg
-    className="chat-glyph"
-    viewBox="0 0 24 24"
-    width="16"
-    height="16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-)
-
 function LivePreview({ language, children, className }) {
   const [tab, setTab] = useState('preview')
   const source = unwrapFence(children)
@@ -65,7 +47,7 @@ function LivePreview({ language, children, className }) {
     <div className={`live-preview ${className || ''}`}>
       <div className="live-preview-bar">
         <span className="live-preview-label">
-          {PREVIEW_ICON}
+          <ChatGlyph name="eye" />
           {label} preview
         </span>
         <div className="live-preview-tabs" role="group" aria-label={`${label} preview view`}>

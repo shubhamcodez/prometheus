@@ -60,14 +60,16 @@ def _geocode(location: str) -> Optional[tuple[float, float, str]]:
     return (float(lat), float(lon), str(name))
 
 
-def _fetch_weather_json(lat: float, lon: float) -> Optional[dict]:
+def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> Optional[dict]:
     """Get current weather for lat/lon from Open-Meteo JSON API (no library required)."""
-    params = urllib.parse.urlencode({
+    params = {
         "latitude": lat,
         "longitude": lon,
         "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
-    })
-    url = f"{FORECAST_URL}?{params}"
+    }
+    if fahrenheit:
+        params["temperature_unit"] = "fahrenheit"
+    url = f"{FORECAST_URL}?{urllib.parse.urlencode(params)}"
     try:
         with urllib.request.urlopen(url, timeout=10) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -75,24 +77,27 @@ def _fetch_weather_json(lat: float, lon: float) -> Optional[dict]:
         return None
 
 
-def get_weather(location: str) -> str:
+def weather_lookup(location: str, *, fahrenheit: bool = False) -> dict:
     """
-    Get current weather for a location (city name or place).
-    Uses Open-Meteo JSON API; no API key required.
-    Returns a short human-readable string or an error message.
+    Current conditions for a city or place.
+
+    `result` is the sentence the chat tool already returns.
+    `brief` is the short home-screen line: summary, rounded temperature, place.
     """
     loc = _geocode(location)
     if not loc:
-        return f"Could not find location: {location!r}. Try a city name or place."
+        message = f"Could not find location: {location!r}. Try a city name or place."
+        return {"result": message, "brief": {"ok": False, "error": message}}
     lat, lon, name = loc
 
-    data = _fetch_weather_json(lat, lon)
+    data = _fetch_weather_json(lat, lon, fahrenheit=fahrenheit)
     if not data:
-        return f"Weather unavailable for {name}."
+        message = f"Weather unavailable for {name}."
+        return {"result": message, "brief": {"ok": False, "place": name, "error": message}}
 
     current = data.get("current") or {}
     temp = current.get("temperature_2m")
-    unit = (data.get("current_units") or {}).get("temperature_2m", "°C")
+    unit = (data.get("current_units") or {}).get("temperature_2m", "°F" if fahrenheit else "°C")
     humidity = current.get("relative_humidity_2m")
     code = current.get("weather_code", 0)
     wind = current.get("wind_speed_10m")
@@ -106,7 +111,26 @@ def get_weather(location: str) -> str:
         parts.append(f", humidity {humidity}%")
     if wind is not None:
         parts.append(f", wind {wind} {wind_unit}")
-    return "".join(parts).strip()
+    rounded = None if temp is None else int(round(float(temp)))
+    return {
+        "result": "".join(parts).strip(),
+        "brief": {
+            "ok": True,
+            "place": name,
+            "summary": desc,
+            "temperature": rounded,
+            "unit": unit,
+        },
+    }
+
+
+def get_weather(location: str) -> str:
+    """
+    Get current weather for a location (city name or place).
+    Uses Open-Meteo JSON API; no API key required.
+    Returns a short human-readable string or an error message.
+    """
+    return weather_lookup(location)["result"]
 
 
 def _is_weather_or_temperature_query(message: str) -> bool:

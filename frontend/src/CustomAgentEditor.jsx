@@ -1,4 +1,5 @@
 import { cloneElement, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Icon } from './icons'
 import {
   deleteCustomAgent,
   deleteCustomAgentKnowledge,
@@ -103,92 +104,18 @@ function toolLabel(name) {
   return text ? text[0].toUpperCase() + text.slice(1) : 'Tool'
 }
 
-function Icon({ children }) {
-  return (
-    <svg
-      className="agent-icon"
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  )
-}
-
-const IconClose = () => (
-  <Icon>
-    <path d="M18 6 6 18M6 6l12 12" />
-  </Icon>
-)
-const IconTrash = () => (
-  <Icon>
-    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
-  </Icon>
-)
-const IconPencil = () => (
-  <Icon>
-    <path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4Z" />
-    <path d="m13.5 6.5 4 4" />
-  </Icon>
-)
-const IconPlay = () => (
-  <Icon>
-    <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
-  </Icon>
-)
-const IconUpload = () => (
-  <Icon>
-    <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
-  </Icon>
-)
-const IconFile = () => (
-  <Icon>
-    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
-    <path d="M14 3v5h5M9 13h6M9 17h4" />
-  </Icon>
-)
-const IconSpark = () => (
-  <Icon>
-    <path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.9L12 18.5l-1.8-5.8-5.7-1.9L10.2 9 12 3.5Z" />
-    <path d="M19 16v4M17 18h4" />
-  </Icon>
-)
-const IconClock = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 7.5V12l3 2" />
-  </Icon>
-)
-const IconCheck = () => (
-  <Icon>
-    <path d="m5 12.5 4.5 4.5L19 7.5" />
-  </Icon>
-)
-const IconAlert = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 8v4.5M12 16h.01" />
-  </Icon>
-)
-const IconCopy = () => (
-  <Icon>
-    <rect x="8" y="8" width="12" height="12" rx="2" />
-    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
-  </Icon>
-)
-const IconShield = () => (
-  <Icon>
-    <path d="M12 3.5 5 6.5v5c0 4.3 2.9 7.9 7 9 4.1-1.1 7-4.7 7-9v-5l-7-3Z" />
-  </Icon>
-)
+const IconClose = () => <Icon name="x" className="agent-icon" />
+const IconTrash = () => <Icon name="trash" className="agent-icon" />
+const IconPencil = () => <Icon name="edit" className="agent-icon" />
+const IconPlay = () => <Icon name="play" className="agent-icon" />
+const IconUpload = () => <Icon name="upload" className="agent-icon" />
+const IconFile = () => <Icon name="file" className="agent-icon" />
+const IconSpark = () => <Icon name="sparkles" className="agent-icon" />
+const IconClock = () => <Icon name="clock" className="agent-icon" />
+const IconCheck = () => <Icon name="check" className="agent-icon" />
+const IconAlert = () => <Icon name="warning" className="agent-icon" />
+const IconCopy = () => <Icon name="copy" className="agent-icon" />
+const IconShield = () => <Icon name="shield" className="agent-icon" />
 
 function Field({ label, help, className = '', children }) {
   const id = useId()

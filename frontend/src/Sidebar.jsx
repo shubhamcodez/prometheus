@@ -89,6 +89,7 @@ export function Sidebar({
   runningCount,
   waitingCount,
   onOpenActivity,
+  onOpenPlugins,
   onOpenSettings,
   userName,
   userDetail,
@@ -410,6 +411,16 @@ export function Sidebar({
               <span className="app-sidebar__badge-text">{activityNote}</span>
             </span>
           ) : null}
+        </button>
+        <button
+          type="button"
+          className="app-sidebar__item"
+          aria-current={panel === 'plugins' ? 'page' : undefined}
+          title={collapsed ? 'Plugins' : undefined}
+          onClick={onOpenPlugins}
+        >
+          <ShellIcon name="plugins" />
+          <span className="app-sidebar__label">Plugins</span>
         </button>
       </nav>
 

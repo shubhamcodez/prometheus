@@ -6,6 +6,10 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
+        "template": "windows/installer.nsi",
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
+        "headerImage": "windows/header.bmp",
         "installMode": "currentUser",
         "displayLanguageSelector": false,
         "installerHooks": "./windows/installer-hooks.nsh"

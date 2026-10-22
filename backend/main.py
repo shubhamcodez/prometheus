@@ -91,7 +91,8 @@ from observability.eval_runner import run_evals_for_all_models, pass_at_k
 from observability.evals import load_eval_cases, load_eval_runs
 from observability.optimize import run_optimization_step, get_latest_optimization_stats
 from observability.human_eval import run_human_eval_benchmark
-from tools import get_weather, try_weather_tool
+from tools import try_weather_tool
+from tools.weather import weather_lookup
 from tools.code_exec import run_sandboxed_code
 from tools.sandbox_markdown import redact_sandbox_result_dict
 from tools.file_grep import grep_files
@@ -2237,6 +2238,135 @@ async def api_approve_mcp(body: McpApproveRequest):
     return approve_mcp_tool(body.server, body.tool)
 
 
+class PluginWriteRequest(BaseModel):
+    name: str = ""
+    description: str = ""
+    transport: str = "http"
+    url: str = ""
+    command: str = ""
+    args: list[str] = []
+    token: str = ""
+    enabled: bool | None = None
+    visibility: str = "personal"
+
+
+class PluginCallRequest(BaseModel):
+    tool: str
+    arguments: dict = {}
+
+
+def _plugin_error(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc) or "Could not save that plugin.")
+
+
+@app.get("/plugins")
+async def api_list_plugins():
+    from plugins.catalog import load_catalog
+    from plugins.store import list_plugins
+
+    return {"catalog": load_catalog(), "plugins": list_plugins(), "store_open": False}
+
+
+@app.post("/plugins")
+async def api_create_plugin(body: PluginWriteRequest):
+    from plugins.store import create_plugin
+
+    try:
+        return create_plugin(body.model_dump())
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.post("/plugins/mcp")
+async def api_add_mcp(body: PluginWriteRequest):
+    from plugins.store import add_mcp_server
+
+    try:
+        return add_mcp_server(
+            body.name,
+            body.url,
+            command=body.command,
+            args=body.args,
+            token=body.token,
+            description=body.description,
+        )
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.post("/plugins/archive")
+async def api_upload_plugin_archive(file: UploadFile = File(...)):
+    from plugins.store import install_archive
+
+    blob = await file.read()
+    try:
+        return install_archive(blob)
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.post("/plugins/catalog/{connector_id}/install")
+async def api_install_catalog_connector(connector_id: str):
+    from plugins.store import install_catalog_connector
+
+    try:
+        return install_catalog_connector(connector_id)
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.post("/plugins/{plugin_id}/publish")
+async def api_publish_plugin(plugin_id: str):
+    from plugins.store import publish_to_store
+
+    try:
+        return publish_to_store(plugin_id)
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.patch("/plugins/{plugin_id}")
+async def api_update_plugin(plugin_id: str, body: PluginWriteRequest):
+    from plugins.store import update_plugin
+
+    fields = body.model_dump(exclude_unset=True)
+    try:
+        return update_plugin(plugin_id, fields)
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.delete("/plugins/{plugin_id}")
+async def api_delete_plugin(plugin_id: str):
+    from plugins.store import delete_plugin
+
+    try:
+        return delete_plugin(plugin_id)
+    except ValueError as exc:
+        raise _plugin_error(exc) from exc
+
+
+@app.post("/plugins/{plugin_id}/tools")
+async def api_plugin_tools(plugin_id: str):
+    from plugins.mcp_client import list_tools
+    from plugins.store import enabled_mcp_target
+
+    target = enabled_mcp_target(plugin_id)
+    if not target:
+        raise HTTPException(status_code=400, detail="Enable the plugin before checking its tools.")
+    try:
+        return list_tools(target)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc) or "The MCP server did not answer.") from exc
+
+
+@app.post("/plugins/{plugin_id}/call")
+async def api_plugin_call(plugin_id: str, body: PluginCallRequest):
+    from tools.remaining import call_mcp_tool
+
+    return call_mcp_tool(".", plugin_id, body.tool, body.arguments)
+
+
 class HandoffApplyRequest(BaseModel):
     files: dict[str, str]
 
@@ -2443,6 +2573,7 @@ class UserDemographics(BaseModel):
     age_range: str | None = None
     gender: str | None = None
     timezone: str | None = None
+    location: str | None = None
 
 
 class UserPersonality(BaseModel):
@@ -3312,10 +3443,14 @@ async def websocket_agent_steps(ws: WebSocket):
 
 # --- Tools ---
 @app.get("/tools/weather")
-async def api_tools_weather(location: str = Query(..., description="City or place name")):
+async def api_tools_weather(
+    location: str = Query(..., description="City or place name"),
+    unit: str = Query("celsius", description="celsius or fahrenheit"),
+):
     """Get current weather for a location (Open-Meteo, no API key)."""
-    result = await asyncio.to_thread(get_weather, location)
-    return {"location": location, "result": result}
+    fahrenheit = unit.strip().lower() in {"f", "fahrenheit"}
+    report = await asyncio.to_thread(weather_lookup, location, fahrenheit=fahrenheit)
+    return {"location": location, "result": report["result"], "brief": report["brief"]}
 
 
 @app.get("/tools/grep")

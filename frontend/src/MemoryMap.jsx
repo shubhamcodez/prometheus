@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getMemoryMap } from './api'
+import { Icon } from './icons'
 
 const KIND_COLOR = {
   episodic: 'var(--chart-1)',
@@ -31,22 +32,6 @@ function sourceLabel(point, chats) {
   return title ? `From “${title}”` : `Chat ${point.chat_id}`
 }
 
-function Icon({ children }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {children}
-    </svg>
-  )
-}
-
 function PlotGrid() {
   return (
     <g className="memory-map-grid" aria-hidden="true">
@@ -66,18 +51,7 @@ function MapMessage({ tone, title, children }) {
   return (
     <div className={`memory-map-state memory-map-state--${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
       <span className="memory-map-state__icon">
-        {tone === 'error' ? (
-          <Icon>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7.5v5M12 16h.01" />
-          </Icon>
-        ) : (
-          <Icon>
-            <circle cx="6.5" cy="15.5" r="2" />
-            <circle cx="12" cy="7.5" r="2" />
-            <circle cx="17.5" cy="14.5" r="2" />
-          </Icon>
-        )}
+        {tone === 'error' ? <Icon name="warning" size={20} /> : <Icon name="graph" size={20} />}
       </span>
       <p className="memory-map-state__title">{title}</p>
       {children ? <p className="memory-map-state__text">{children}</p> : null}

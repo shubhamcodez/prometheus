@@ -483,6 +483,16 @@ export async function getUserProfile() {
   return request('/memory/user-profile', { method: 'GET' });
 }
 
+/**
+ * Current conditions for a city. `brief` is the short home-screen summary.
+ * @param {string} location
+ * @param {'celsius'|'fahrenheit'} [unit]
+ */
+export async function getWeather(location, unit = 'celsius') {
+  const q = new URLSearchParams({ location: location || '', unit })
+  return request(`/tools/weather?${q}`)
+}
+
 /** @param {object} profile — full profile object */
 export async function saveUserProfile(profile) {
   return request('/memory/user-profile', {
@@ -989,4 +999,57 @@ export async function saveIdentity(payload) {
     method: 'PUT',
     body: JSON.stringify(payload || {}),
   })
+}
+
+export function listPlugins() {
+  return request('/plugins')
+}
+
+export function createPlugin(body) {
+  return request('/plugins', {
+    method: 'POST',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export function addPluginMcp(body) {
+  return request('/plugins/mcp', {
+    method: 'POST',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export function installCatalogConnector(connectorId) {
+  return request(`/plugins/catalog/${encodeURIComponent(connectorId)}/install`, { method: 'POST' })
+}
+
+export function updatePlugin(pluginId, body) {
+  return request(`/plugins/${encodeURIComponent(pluginId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export function deletePlugin(pluginId) {
+  return request(`/plugins/${encodeURIComponent(pluginId)}`, { method: 'DELETE' })
+}
+
+export function listPluginTools(pluginId) {
+  return request(`/plugins/${encodeURIComponent(pluginId)}/tools`, { method: 'POST' })
+}
+
+export async function uploadPluginArchive(file) {
+  const data = new FormData()
+  data.append('file', file)
+  const res = await fetch(`${getApiBase()}/plugins/archive`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders(),
+    body: data,
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(messageFromHttpBody(text, res.status))
+  }
+  return res.json()
 }

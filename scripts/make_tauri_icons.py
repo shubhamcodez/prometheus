@@ -7,7 +7,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "frontend" / "public" / "Prometheus.jpg"
@@ -43,7 +43,32 @@ def main() -> None:
     ico_sizes = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     img.save(OUT / "icon.ico", sizes=ico_sizes)
     write_icns(img, OUT / "icon.icns")
+    write_installer_bitmaps(img)
     print(f"Wrote icons in {OUT}")
+
+
+def write_installer_bitmaps(img: Image.Image) -> None:
+    """NSIS welcome sidebar (164x314) and header (150x57)."""
+    dest = ROOT / "src-tauri" / "windows"
+    dest.mkdir(parents=True, exist_ok=True)
+    panel = (6, 8, 7)
+    ink = (219, 243, 227)
+    sidebar = Image.new("RGB", (164, 314), panel)
+    mark = img.resize((112, 112), Image.Resampling.LANCZOS)
+    sidebar.paste(mark, ((164 - 112) // 2, 72), mark)
+    draw = ImageDraw.Draw(sidebar)
+    font_path = Path(r"C:\Windows\Fonts\segoeui.ttf")
+    font = ImageFont.truetype(str(font_path), 18) if font_path.is_file() else ImageFont.load_default()
+    label = "Prometheus"
+    box = draw.textbbox((0, 0), label, font=font)
+    draw.text(((164 - (box[2] - box[0])) / 2, 200), label, font=font, fill=ink)
+    sidebar.save(dest / "sidebar.bmp", "BMP")
+
+    header = Image.new("RGB", (150, 57), (255, 255, 255))
+    small = img.resize((44, 44), Image.Resampling.LANCZOS)
+    header.paste(small, (150 - 44 - 8, (57 - 44) // 2), small)
+    header.save(dest / "header.bmp", "BMP")
+    print(f"Wrote installer images in {dest}")
 
 
 def write_icns(img: Image.Image, path: Path) -> None:

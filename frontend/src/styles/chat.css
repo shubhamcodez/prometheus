@@ -263,7 +263,6 @@
 .swe-todo-strip__item.is-done .swe-todo-strip__mark .chat-glyph {
   width: 11px;
   height: 11px;
-  stroke-width: 2.5;
 }
 
 .swe-todo-strip__item.is-active .swe-todo-strip__mark {
@@ -1952,6 +1951,67 @@
   color: var(--accent-2);
 }
 
+.chat-home__next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(36rem, 100%);
+  margin-top: var(--space-2);
+}
+
+.chat-home__weather {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.chat-home__location-edit {
+  margin-left: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.chat-home__location-edit:hover {
+  color: var(--text-secondary);
+}
+
+.chat-home__location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.chat-home__location-label {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.chat-home__location .ui-input {
+  width: 11rem;
+  height: var(--control-h-sm);
+  font-size: var(--text-sm);
+}
+
+.chat-home__location-error {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .chat-home__title {
   margin: var(--space-3) 0 0;
   padding: 0 var(--space-2);
@@ -1972,10 +2032,10 @@
 
 .chat-home__lede {
   max-width: 34rem;
-  margin: var(--space-2) 0 0;
-  color: var(--text-secondary);
-  font-size: var(--text-lg);
-  line-height: 1.5;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
 .chat-home-cards {
@@ -2275,8 +2335,8 @@
   }
 
   .chat-home__lede {
-    margin-top: var(--space-1);
-    font-size: var(--text-base);
+    margin-top: 0;
+    font-size: 12px;
   }
 
   .chat-home-cards {
@@ -2331,9 +2391,21 @@
   letter-spacing: -0.02em;
 }
 
-.chat-container--rail .chat-home__lede {
+.chat-container--rail .chat-home__next {
   margin-top: var(--space-1);
-  font-size: var(--text-sm);
+}
+
+.chat-container--rail .chat-home__location {
+  flex-direction: column;
+}
+
+.chat-container--rail .chat-home__location .ui-input {
+  width: min(11rem, 100%);
+}
+
+.chat-container--rail .chat-home__lede {
+  margin-top: 0;
+  font-size: 12px;
 }
 
 .chat-container--rail .chat-home-cards {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { applyPatch, diffWordsWithSpace } from 'diff'
 import { getOrBuildPatch, useLoadedWorkspaceFiles } from './workspaceReviewData'
+import { Icon } from './icons'
 
 const EMPTY_SET = new Set()
 
@@ -135,92 +136,33 @@ function renderLineCode(row) {
   )
 }
 
-function Icon({ className, children }) {
-  return (
-    <svg
-      className={className}
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  )
-}
-
 function FileIcon({ className }) {
-  return (
-    <Icon className={className}>
-      <path d="M9.25 2.25H4.5a1.25 1.25 0 0 0-1.25 1.25v9a1.25 1.25 0 0 0 1.25 1.25h7a1.25 1.25 0 0 0 1.25-1.25V5.75Z" />
-      <path d="M9.25 2.25v3.5h3.5" />
-    </Icon>
-  )
+  return <Icon name="file" className={className} />
 }
 
 function ChevronIcon({ dir }) {
-  const d = {
-    left: 'M10 3.5 5.5 8l4.5 4.5',
-    right: 'M6 3.5 10.5 8 6 12.5',
-    up: 'M3.5 10 8 5.5l4.5 4.5',
-    down: 'M3.5 6 8 10.5 12.5 6',
-  }[dir]
-  return (
-    <Icon>
-      <path d={d} />
-    </Icon>
-  )
+  const name = { left: 'chevronLeft', right: 'chevronRight', up: 'chevronUp', down: 'chevronDown' }[dir]
+  return <Icon name={name} />
 }
 
 function CloseIcon() {
-  return (
-    <Icon>
-      <path d="M4 4l8 8M12 4l-8 8" />
-    </Icon>
-  )
+  return <Icon name="x" />
 }
 
 function CheckIcon() {
-  return (
-    <Icon>
-      <path d="M3.25 8.5 6.5 11.75l6.25-7" />
-    </Icon>
-  )
+  return <Icon name="check" />
 }
 
 function UndoIcon() {
-  return (
-    <Icon>
-      <path d="M5.75 3.75 3 6.5l2.75 2.75" />
-      <path d="M3.25 6.5h6a3.5 3.5 0 0 1 0 7H7.5" />
-    </Icon>
-  )
+  return <Icon name="undo" />
 }
 
 function OpenIcon() {
-  return (
-    <Icon>
-      <path d="M9.5 2.75h3.75V6.5" />
-      <path d="M13.25 2.75 7.75 8.25" />
-      <path d="M11.75 9.25v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
-    </Icon>
-  )
+  return <Icon name="open" />
 }
 
 function AlertIcon() {
-  return (
-    <Icon className="workspace-file-review__error-icon">
-      <circle cx="8" cy="8" r="5.75" />
-      <path d="M8 5.25v3.25" />
-      <path d="M8 10.75h.01" />
-    </Icon>
-  )
+  return <Icon name="warning" className="workspace-file-review__error-icon" />
 }
 
 function Keys({ keys, className = '' }) {

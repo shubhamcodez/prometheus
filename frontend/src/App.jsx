@@ -3,6 +3,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
+import { ChatGlyph, Icon } from './icons'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
   listChats,
@@ -31,6 +32,7 @@ import {
   runWorkspaceFile,
   getUserProfile,
   saveUserProfile,
+  getWeather,
   getRuntimeSettings,
   setAutonomyLevel,
   setDesktopArmed,
@@ -104,6 +106,7 @@ import {
 import { CreateAgentModal } from './CreateAgentModal'
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
+import { PluginsPage } from './Plugins'
 import { TitleBar } from './TitleBar'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
@@ -149,6 +152,7 @@ import {
   INTRODUCE_STEP_COUNT,
   normalizeProfileAnswer,
   setUserProfileField,
+  profileWithLocation,
   formatIntroduceWelcome,
   formatIntroduceQuestion,
 } from './userProfileIntroduce'
@@ -406,55 +410,27 @@ function stripChartDataUrlsForCopy(md) {
 }
 
 const COPY_ICON = (
-  <svg
-    className="chat-glyph msg-copy-icon"
-    viewBox="0 0 24 24"
-    width="16"
-    height="16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <rect x="9" y="9" width="12" height="12" rx="2.5" />
-    <path d="M15 9V5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15H9" />
-  </svg>
+  <Icon name="copy" className="chat-glyph msg-copy-icon" />
 )
 
 const CLIP_MENU_ICON = (
-  <svg className="chat-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
-  </svg>
+  <Icon name="paperclip" className="chat-tool-icon" />
 )
 
 const MIC_ICON = (
-  <svg className="chat-dictate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <rect x="9" y="2.5" width="6" height="12" rx="3" />
-    <path d="M18.5 11a6.5 6.5 0 0 1-13 0" />
-    <path d="M12 17.5V21" />
-  </svg>
+  <Icon name="mic" className="chat-dictate-icon" />
 )
 
 const WAVEFORM_ICON = (
-  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-    <path d="M3.5 10.5v3M7.75 7v10M12 3.5v17M16.25 7.5v9M20.5 10.5v3" />
-  </svg>
+  <Icon name="waveform" className="chat-primary-icon" />
 )
 
 const SEND_ARROW_ICON = (
-  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M12 19V5" />
-    <path d="m5.5 11.5 6.5-6.5 6.5 6.5" />
-  </svg>
+  <Icon name="send" className="chat-primary-icon" />
 )
 
 const STOP_SQUARE_ICON = (
-  <svg className="chat-primary-icon" viewBox="0 0 24 24" aria-hidden>
-    <rect x="7" y="7" width="10" height="10" rx="2.25" fill="currentColor" />
-  </svg>
+  <Icon name="stop" className="chat-primary-icon" />
 )
 
 function VoiceBars({ phase }) {
@@ -476,11 +452,7 @@ const VOICE_PHASE_LABEL = {
 }
 
 const GLOBE_MENU_ICON = (
-  <svg className="chat-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M3 12h18" />
-    <path d="M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18" />
-  </svg>
+  <Icon name="globe" className="chat-tool-icon" />
 )
 
 /** One line under the composer: what the current run mode may do. */
@@ -517,318 +489,10 @@ function formatMessageTime(ts) {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${clock}`
 }
 
-/** Explorer folder mark (stroke, matches other UI icons). */
+/** Explorer folder mark. */
 const REPO_FOLDER_ICON = (
-  <svg className="repo-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-  </svg>
+  <Icon name="folder" className="repo-folder-icon" />
 )
-
-/** 16px stroke icons for the chat transcript (Lucide-style paths, currentColor). */
-const CHAT_GLYPHS = {
-  check: <path d="M20 6 9 17l-5-5" />,
-  thumbUp: (
-    <>
-      <path d="M7 10v12" />
-      <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
-    </>
-  ),
-  thumbDown: (
-    <>
-      <path d="M17 14V2" />
-      <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
-    </>
-  ),
-  fork: (
-    <>
-      <circle cx="12" cy="18" r="2.5" />
-      <circle cx="6" cy="6" r="2.5" />
-      <circle cx="18" cy="6" r="2.5" />
-      <path d="M18 8.5v1.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8.5" />
-      <path d="M12 12v3.5" />
-    </>
-  ),
-  rewind: (
-    <>
-      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-      <path d="M3 3v5h5" />
-    </>
-  ),
-  pin: (
-    <>
-      <path d="M12 17v5" />
-      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-    </>
-  ),
-  edit: (
-    <>
-      <path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" />
-      <path d="m15 5 4 4" />
-    </>
-  ),
-  tool: (
-    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-  ),
-  chevronDown: <path d="m6 9 6 6 6-6" />,
-  chevronRight: <path d="m9 18 6-6-6-6" />,
-  target: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="5" />
-      <circle cx="12" cy="12" r="1" />
-    </>
-  ),
-  branch: (
-    <>
-      <path d="M6 3v12" />
-      <circle cx="18" cy="6" r="3" />
-      <circle cx="6" cy="18" r="3" />
-      <path d="M18 9a9 9 0 0 1-9 9" />
-    </>
-  ),
-  plan: (
-    <>
-      <path d="m3 17 2 2 4-4" />
-      <path d="m3 7 2 2 4-4" />
-      <path d="M13 6h8" />
-      <path d="M13 12h8" />
-      <path d="M13 18h8" />
-    </>
-  ),
-  files: (
-    <>
-      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-      <path d="M9 15h6" />
-      <path d="M12 12v6" />
-    </>
-  ),
-  key: (
-    <>
-      <path d="M2.59 17.41A2 2 0 0 0 2 18.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.42-.59l.81-.81a6.5 6.5 0 1 0-4-4z" />
-      <circle cx="16.5" cy="7.5" r="1" />
-    </>
-  ),
-  list: (
-    <>
-      <path d="M8 6h13" />
-      <path d="M8 12h13" />
-      <path d="M8 18h13" />
-      <path d="M3 6h.01" />
-      <path d="M3 12h.01" />
-      <path d="M3 18h.01" />
-    </>
-  ),
-  arrowDown: (
-    <>
-      <path d="M12 5v14" />
-      <path d="m19 12-7 7-7-7" />
-    </>
-  ),
-  reply: (
-    <>
-      <path d="m15 10 5 5-5 5" />
-      <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-    </>
-  ),
-  eyeOff: (
-    <>
-      <path d="M10.73 5.08a10.74 10.74 0 0 1 11.21 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.45 2.49" />
-      <path d="M14.08 14.16a3 3 0 0 1-4.24-4.24" />
-      <path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14" />
-      <path d="m2 2 20 20" />
-    </>
-  ),
-  compass: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m16.24 7.76-1.8 5.41a2 2 0 0 1-1.27 1.27l-5.41 1.8 1.8-5.41a2 2 0 0 1 1.27-1.27z" />
-    </>
-  ),
-  trend: (
-    <>
-      <path d="M16 7h6v6" />
-      <path d="m22 7-8.5 8.5-5-5L2 17" />
-    </>
-  ),
-  barChart: (
-    <>
-      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
-      <path d="M18 17V9" />
-      <path d="M13 17V5" />
-      <path d="M8 17v-3" />
-    </>
-  ),
-  book: (
-    <>
-      <path d="M12 7v14" />
-      <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-    </>
-  ),
-  bug: (
-    <>
-      <path d="m8 2 1.88 1.88" />
-      <path d="M14.12 3.88 16 2" />
-      <path d="M9 7.13v-1a3 3 0 1 1 6 0v1" />
-      <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
-      <path d="M12 20v-9" />
-      <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
-      <path d="M6 13H2" />
-      <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
-      <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
-      <path d="M22 13h-4" />
-      <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
-    </>
-  ),
-  sparkles: (
-    <path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z" />
-  ),
-  flask: (
-    <>
-      <path d="M14 2v6a2 2 0 0 0 .25.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.76-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
-      <path d="M6.45 15h11.1" />
-      <path d="M8.5 2h7" />
-    </>
-  ),
-  globe: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-      <path d="M2 12h20" />
-    </>
-  ),
-  code: (
-    <>
-      <path d="m16 18 6-6-6-6" />
-      <path d="m8 6-6 6 6 6" />
-    </>
-  ),
-  terminal: (
-    <>
-      <path d="m4 17 6-6-6-6" />
-      <path d="M12 19h8" />
-    </>
-  ),
-  mail: (
-    <>
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </>
-  ),
-  coins: (
-    <>
-      <circle cx="8" cy="8" r="6" />
-      <path d="M18.09 10.37A6 6 0 1 1 10.34 18" />
-      <path d="M7 6h1v4" />
-      <path d="m16.71 13.88.7.71-2.82 2.82" />
-    </>
-  ),
-  train: (
-    <>
-      <path d="M8 3.1V7a4 4 0 0 0 8 0V3.1" />
-      <path d="m9 15-1-1" />
-      <path d="m15 15 1-1" />
-      <path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z" />
-      <path d="m8 19-2 3" />
-      <path d="m16 19 2 3" />
-    </>
-  ),
-  calendar: (
-    <>
-      <path d="M8 2v4" />
-      <path d="M16 2v4" />
-      <rect width="18" height="18" x="3" y="4" rx="2" />
-      <path d="M3 10h18" />
-    </>
-  ),
-  sun: (
-    <>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="m4.93 4.93 1.41 1.41" />
-      <path d="m17.66 17.66 1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="m6.34 17.66-1.41 1.41" />
-      <path d="m19.07 4.93-1.41 1.41" />
-    </>
-  ),
-  sunrise: (
-    <>
-      <path d="M12 2v8" />
-      <path d="m4.93 10.93 1.41 1.41" />
-      <path d="M2 18h2" />
-      <path d="M20 18h2" />
-      <path d="m19.07 10.93-1.41 1.41" />
-      <path d="M22 22H2" />
-      <path d="m8 6 4-4 4 4" />
-      <path d="M16 18a4 4 0 0 0-8 0" />
-    </>
-  ),
-  sunset: (
-    <>
-      <path d="M12 10V2" />
-      <path d="m4.93 10.93 1.41 1.41" />
-      <path d="M2 18h2" />
-      <path d="M20 18h2" />
-      <path d="m19.07 10.93-1.41 1.41" />
-      <path d="M22 22H2" />
-      <path d="m16 6-4 4-4-4" />
-      <path d="M16 18a4 4 0 0 0-8 0" />
-    </>
-  ),
-  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
-  info: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
-    </>
-  ),
-  shield: (
-    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-  ),
-  arrowUpRight: (
-    <>
-      <path d="M7 7h10v10" />
-      <path d="M7 17 17 7" />
-    </>
-  ),
-  eye: (
-    <>
-      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
-  trash: (
-    <>
-      <path d="M3 6h18" />
-      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-    </>
-  ),
-}
-
-function ChatGlyph({ name, className }) {
-  return (
-    <svg
-      className={className ? `chat-glyph ${className}` : 'chat-glyph'}
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {CHAT_GLYPHS[name]}
-    </svg>
-  )
-}
 
 async function copyTextToClipboard(text) {
   try {
@@ -1048,13 +712,54 @@ const HOME_LEDE = {
   evening: 'What would you like to do tonight?',
 }
 
-/** Empty chat, above the composer: today's date and a greeting. */
-function ChatHome({ name, coding, project }) {
+function prefersFahrenheit() {
+  const lang = (navigator.language || '').toLowerCase()
+  return lang === 'en-us' || lang === 'en-lr' || lang === 'en-mm'
+}
+
+/** One short line under the date: "Partly cloudy, 54°F in Seattle". */
+function homeWeatherLine(weather, place) {
+  if (!place) return ''
+  if (!weather || weather.loading) return `Checking the weather in ${place}…`
+  if (!weather.ok) return `Weather unavailable in ${weather.place || place}`
+  const summary = weather.summary
+    ? weather.summary.charAt(0).toUpperCase() + weather.summary.slice(1)
+    : ''
+  const temp = weather.temperature == null ? '' : `${weather.temperature}${weather.unit || '°'}`
+  const where = weather.place || place
+  const conditions = [summary, temp].filter(Boolean).join(', ')
+  return conditions ? `${conditions} in ${where}` : where
+}
+
+/** Empty chat, above the composer: today's date, local weather, and a greeting. */
+function ChatHome({ name, coding, project, location, locationKnown, onSaveLocation }) {
   const [now, setNow] = useState(() => new Date())
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [locationError, setLocationError] = useState('')
+  const [weather, setWeather] = useState(null)
+  const place = (location || '').trim()
+  const askLocation = locationKnown && (!place || editing)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000)
     return () => window.clearInterval(timer)
   }, [])
+  useEffect(() => {
+    if (!place || editing) return undefined
+    let cancelled = false
+    setWeather({ loading: true, place })
+    getWeather(place, prefersFahrenheit() ? 'fahrenheit' : 'celsius')
+      .then((data) => {
+        if (!cancelled) setWeather(data?.brief || { ok: false, place })
+      })
+      .catch(() => {
+        if (!cancelled) setWeather({ ok: false, place })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [place, editing])
   const hour = now.getHours()
   const part = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
   const dayIcon = hour >= 5 && hour < 9 ? 'sunrise' : hour >= 9 && hour < 17 ? 'sun' : hour >= 17 && hour < 20 ? 'sunset' : 'moon'
@@ -1064,6 +769,25 @@ function ChatHome({ name, coding, project }) {
       ? `What should we work on in ${project}?`
       : 'Open a folder to work on a project, or ask a coding question.'
     : HOME_LEDE[part]
+  const submitLocation = async (event) => {
+    event.preventDefault()
+    const next = draft.trim()
+    if (!next) {
+      setLocationError('Enter a city or region.')
+      return
+    }
+    setSaving(true)
+    setLocationError('')
+    try {
+      await onSaveLocation(next)
+      setEditing(false)
+      setDraft('')
+    } catch (err) {
+      setLocationError(err?.message || 'Could not save that place.')
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <section className="chat-home" aria-labelledby="chat-home-title">
       <p className="chat-home__date">
@@ -1074,10 +798,65 @@ function ChatHome({ name, coding, project }) {
           {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
         </time>
       </p>
+      <div className="chat-home__next">
+        {!locationKnown ? null : askLocation ? (
+          <form className="chat-home__location" onSubmit={submitLocation}>
+            <label className="chat-home__location-label" htmlFor="chat-home-location">
+              Where are you?
+            </label>
+            <input
+              id="chat-home-location"
+              className="ui-input"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="City or region"
+              maxLength={80}
+              autoComplete="address-level2"
+              disabled={saving}
+            />
+            <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            {place ? (
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm"
+                disabled={saving}
+                onClick={() => {
+                  setEditing(false)
+                  setLocationError('')
+                }}
+              >
+                Cancel
+              </button>
+            ) : null}
+            {locationError ? (
+              <p className="chat-home__location-error" role="alert">
+                {locationError}
+              </p>
+            ) : null}
+          </form>
+        ) : (
+          <p className="chat-home__weather">
+            <span>{homeWeatherLine(weather, place)}</span>
+            <button
+              type="button"
+              className="chat-home__location-edit"
+              onClick={() => {
+                setDraft(place)
+                setLocationError('')
+                setEditing(true)
+              }}
+            >
+              Change
+            </button>
+          </p>
+        )}
+        <p className="chat-home__lede">{lede}</p>
+      </div>
       <h2 id="chat-home-title" className="chat-home__title">
         {title}
       </h2>
-      <p className="chat-home__lede">{lede}</p>
     </section>
   )
 }
@@ -1366,11 +1145,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
   const showActions = showEditor && (onSave || canRun)
   const flashTone = /exit (?!0\))|cache/i.test(saveFlash || '') ? 'warning' : 'success'
   const hintIcon = (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
-    </svg>
+    <Icon name="info" />
   )
 
   return (
@@ -1391,10 +1166,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
             aria-label="Close file"
             title="Close file"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            <Icon name="x" />
           </button>
         </div>
         {showActions ? (
@@ -1418,9 +1190,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
                 disabled={saving || running}
                 title={`Run ${runtimeLabel} File (F5)`}
               >
-                <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden>
-                  <path d="M7 4.5v15l12.5-7.5z" />
-                </svg>
+                <Icon name="play" weight="fill" />
                 {running ? 'Running…' : 'Run'}
               </button>
             ) : null}
@@ -1433,9 +1203,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
           {crumbs.map((part, i) => (
             <span key={`${i}-${part}`} className="chat-file-preview__crumb">
               {i > 0 ? (
-                <svg className="chat-file-preview__crumb-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
+                <Icon name="chevronRight" className="chat-file-preview__crumb-sep" />
               ) : null}
               <span className="chat-file-preview__crumb-text">{part}</span>
             </span>
@@ -1483,11 +1251,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
       ) : null}
       {error ? (
         <div className="chat-file-preview__state chat-file-preview__error" role="alert">
-          <svg className="chat-file-preview__state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8v4" />
-            <path d="M12 16h.01" />
-          </svg>
+          <Icon name="warning" className="chat-file-preview__state-icon" />
           <span className="chat-file-preview__state-title">Couldn’t open this file</span>
           <span className="chat-file-preview__state-text">{error}</span>
         </div>
@@ -1553,6 +1317,7 @@ function readInitialPanel() {
   const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
   if (path === '/settings' || path.endsWith('/settings')) return 'settings'
   if (path === '/activity' || path.endsWith('/activity')) return 'activity'
+  if (path === '/plugins' || path.endsWith('/plugins')) return 'plugins'
   return 'chats'
 }
 
@@ -1680,9 +1445,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
           aria-expanded="false"
         >
           <span className="chat-terminal__chev" aria-hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m18 15-6-6-6 6" />
-            </svg>
+            <Icon name="chevronUp" />
           </span>
           <span className="chat-terminal__label">Terminal</span>
           {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
@@ -1705,9 +1468,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
           aria-label="Collapse terminal panel"
           title="Collapse terminal"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icon name="chevronDown" />
         </button>
         <span className="chat-terminal__title">Terminal</span>
         <span className="chat-terminal__meta">{shellSummary}</span>
@@ -1733,9 +1494,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
       </div>
       <div className="chat-terminal__input-row">
         <span className="chat-terminal__prompt" aria-hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m9 18 6-6-6-6" />
-          </svg>
+          <Icon name="chevronRight" />
         </span>
         <input
           type="text"
@@ -1768,7 +1527,10 @@ function ChatDeleteToast({ title, busy, error, onCancel, onConfirm }) {
   const titleId = useId()
   const detailId = useId()
   const errorId = useId()
-  onCancelRef.current = onCancel
+
+  useEffect(() => {
+    onCancelRef.current = onCancel
+  })
 
   useEffect(() => {
     const opener = document.activeElement
@@ -1982,6 +1744,9 @@ function App() {
   const [liveUsage, setLiveUsage] = useState(null)
   const [checkpoints, setCheckpoints] = useState([])
   const [facts, setFacts] = useState([])
+  const [homeLocation, setHomeLocation] = useState('')
+  const [homeLocationKnown, setHomeLocationKnown] = useState(false)
+  const homeLocationSaveRef = useRef(0)
   const [factDiff, setFactDiff] = useState([])
   const [factDraft, setFactDraft] = useState('')
   const [identity, setIdentity] = useState({ soul: '', user: '', memory: '' })
@@ -2724,6 +2489,15 @@ function App() {
       if (cancelled) return
       refreshControlPlane()
       refreshMemoryExtras()
+      const locationStamp = homeLocationSaveRef.current
+      try {
+        const profile = await getUserProfile()
+        if (cancelled || locationStamp !== homeLocationSaveRef.current) return
+        setHomeLocation(String(profile?.demographics?.location || '').trim())
+        setHomeLocationKnown(true)
+      } catch {
+        if (!cancelled && locationStamp === homeLocationSaveRef.current) setHomeLocationKnown(true)
+      }
     })()
     return () => {
       cancelled = true
@@ -3188,8 +2962,10 @@ function App() {
       current === '/' ||
       current === '/settings' ||
       current === '/activity' ||
+      current === '/plugins' ||
       current.endsWith('/settings') ||
-      current.endsWith('/activity')
+      current.endsWith('/activity') ||
+      current.endsWith('/plugins')
     if (!known) return
     const desired = panel === 'chats' ? '/' : `/${panel}`
     if (current === desired) return
@@ -3690,6 +3466,9 @@ function App() {
     if (nextIdx >= total) {
       try {
         await saveUserProfile(profile)
+        homeLocationSaveRef.current += 1
+        setHomeLocation(String(profile?.demographics?.location || '').trim())
+        setHomeLocationKnown(true)
         const jsonBlock = JSON.stringify(profile, null, 2)
         const doneMsg = `**Profile saved.** I'll use these answers in later chats.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nSend \`/introduce\` again anytime to update them.`
         appendMessage(doneMsg, false)
@@ -3724,6 +3503,17 @@ function App() {
     }
     refreshChatList()
   }
+
+  const saveHomeLocation = useCallback(async (raw) => {
+    const loc = String(raw || '').trim().slice(0, 80)
+    if (!loc) throw new Error('Enter a city or region.')
+    homeLocationSaveRef.current += 1
+    const profile = await getUserProfile()
+    const next = profileWithLocation(profile, loc)
+    await saveUserProfile(next)
+    setHomeLocation(loc)
+    setHomeLocationKnown(true)
+  }, [])
 
   const cloudReady = !!(keysStatus.openai_set || keysStatus.xai_set)
   const localSelected = modelProvider === 'local' && !!localModelId
@@ -4583,10 +4373,7 @@ function App() {
             {pendingApprovals.map((p) => (
               <div key={p.id} className="hitl-card">
                 <span className="hitl-card__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
+                  <Icon name="shieldCheck" />
                 </span>
                 <div className="hitl-card__body">
                   <div className="hitl-card__head">Needs your approval</div>
@@ -4766,6 +4553,9 @@ function App() {
             name={nameFromFacts(facts)}
             coding={codingModeEnabled}
             project={workspaceSnapshot.trim() ? workspaceDisplayLabel() : ''}
+            location={homeLocation}
+            locationKnown={homeLocationKnown}
+            onSaveLocation={saveHomeLocation}
           />
         ) : null}
         {questionOutline.length > 1 || transcriptFrom != null || displayMessages.length < messages.length ? (
@@ -4848,10 +4638,7 @@ function App() {
                                   className="msg-file-chip"
                                   title={String(msg.content || '').trim() || name}
                                 >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-                                    <path d="M14 3v5h5" />
-                                  </svg>
+                                  <Icon name="file" />
                                   <span>{name}</span>
                                 </span>
                               ))}
@@ -5150,11 +4937,7 @@ function App() {
       <div className={`chat-input-area${chatWelcomeOpen ? ' chat-input-area--home' : ''}`}>
         {composerNotice ? (
           <div className="chat-composer-notice">
-            <svg className="chat-composer-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7.5V13" />
-              <path d="M12 16.5h.01" />
-            </svg>
+            <Icon name="warning" className="chat-composer-notice__icon" />
             <p className="chat-composer-notice__text" role="status">
               {composerNotice}
             </p>
@@ -5165,19 +4948,14 @@ function App() {
               title="Dismiss"
               onClick={() => setComposerNotice('')}
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
+              <Icon name="x" />
             </button>
           </div>
         ) : null}
         {messageQueue.length > 0 ? (
           <div className="message-queue" role="group" aria-label="Queued follow-ups">
             <div className="message-queue__head">
-              <svg className="message-queue__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M3 6h13M3 12h9M3 18h9" />
-                <path d="m16 15 3 3-3 3" />
-              </svg>
+              <Icon name="queue" className="message-queue__icon" />
               <span className="message-queue__label">
                 <strong>
                   {queueHeld ? 'Held' : 'Queued'} ({messageQueue.length})
@@ -5205,9 +4983,7 @@ function App() {
                     {t.slice(0, 80)}
                     {t.length > 80 ? '…' : ''}
                   </span>
-                  <svg className="message-queue__x" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
+                  <Icon name="x" className="message-queue__x" />
                 </button>
               ))}
             </div>
@@ -5218,10 +4994,7 @@ function App() {
             <div className="chat-attachments">
               {attachments.map((f, i) => (
                 <span key={i} className="chat-attachment">
-                  <svg className="chat-attachment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-                    <path d="M14 3v5h5" />
-                  </svg>
+                  <Icon name="file" className="chat-attachment-icon" />
                   <span className="chat-attachment-name" title={f.name}>
                     {f.name}
                   </span>
@@ -5232,9 +5005,7 @@ function App() {
                     title="Remove"
                     onClick={() => removeAttachment(i)}
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                      <path d="M18 6 6 18M6 6l12 12" />
-                    </svg>
+                    <Icon name="x" />
                   </button>
                 </span>
               ))}
@@ -5310,9 +5081,7 @@ function App() {
                         >
                           {picked ? (
                             <span className="chat-file-mention-check" aria-hidden>
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M20 6 9 17l-5-5" />
-                              </svg>
+                              <Icon name="check" />
                             </span>
                           ) : (
                             <span className="chat-file-mention-check-spacer" aria-hidden />
@@ -5697,6 +5466,7 @@ function App() {
         runningCount={activeRuns.length}
         waitingCount={pendingApprovals.length}
         onOpenActivity={() => setPanel('activity')}
+        onOpenPlugins={() => setPanel('plugins')}
         onOpenSettings={() => setPanel('settings')}
         userName={nameFromFacts(facts)}
         userDetail="Chats stay on this PC"
@@ -5747,11 +5517,7 @@ function App() {
       ) : null}
       {appNotice ? (
         <div className="app-notice" role="status">
-          <svg className="app-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 11v5.5" />
-            <circle cx="12" cy="7.75" r="1.1" fill="currentColor" stroke="none" />
-          </svg>
+          <Icon name="info" className="app-notice__icon" />
           <p>{appNotice}</p>
           <button
             type="button"
@@ -5760,9 +5526,7 @@ function App() {
             title="Dismiss"
             onClick={() => setAppNotice('')}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-              <path d="M7 7l10 10M17 7L7 17" />
-            </svg>
+            <Icon name="x" />
           </button>
         </div>
       ) : null}
@@ -5789,11 +5553,7 @@ function App() {
             {!(workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length) ? (
               <div className="explorer-empty">
                 <span className="explorer-empty__icon" aria-hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 10v6" />
-                    <path d="M9 13h6" />
-                    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-                  </svg>
+                  <Icon name="folderPlus" />
                 </span>
                 <h2 className="explorer-empty__title">Open a project</h2>
                 <p className="explorer-empty__text">
@@ -5834,11 +5594,7 @@ function App() {
                       disabled={!latestRestorableCheckpoint}
                       onClick={() => latestRestorableCheckpoint && restoreCheckpointById(latestRestorableCheckpoint.id)}
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                        <path d="M3 3v5h5" />
-                        <path d="M12 7v5l4 2" />
-                      </svg>
+                      <Icon name="restore" />
                     </button>
                     <button
                       type="button"
@@ -5848,10 +5604,7 @@ function App() {
                       disabled={!workspaceUndoUi.canUndo}
                       onClick={() => applyWorkspaceUndo()}
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="M9 14 4 9l5-5" />
-                        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-                      </svg>
+                      <Icon name="undo" />
                     </button>
                     <button
                       type="button"
@@ -5861,10 +5614,7 @@ function App() {
                       disabled={!workspaceUndoUi.canRedo}
                       onClick={() => applyWorkspaceRedo()}
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="m15 14 5-5-5-5" />
-                        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
-                      </svg>
+                      <Icon name="redo" />
                     </button>
                     <span className="explorer-project__toolbar-gap" aria-hidden />
                     <button
@@ -5875,9 +5625,7 @@ function App() {
                       onClick={() => pickLocalProjectFolder()}
                       disabled={projectImportBusy}
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-                      </svg>
+                      <Icon name="folderOpen" />
                     </button>
                     <button
                       type="button"
@@ -5886,10 +5634,7 @@ function App() {
                       aria-label="Remove project"
                       onClick={clearProjectContext}
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="M18 6 6 18" />
-                        <path d="m6 6 12 12" />
-                      </svg>
+                      <Icon name="x" />
                     </button>
                   </div>
                 </div>
@@ -5973,11 +5718,7 @@ function App() {
                 <div className="coding-workbench-empty">
                   <div className="coding-workbench-empty__inner">
                     <span className="coding-workbench-empty__icon" aria-hidden>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m18 16 4-4-4-4" />
-                        <path d="m6 8-4 4 4 4" />
-                        <path d="m14.5 4-5 16" />
-                      </svg>
+                      <Icon name="code" />
                     </span>
                     <h2 className="coding-workbench-empty__title">Coding workspace</h2>
                     <p className="coding-workbench-empty__text">
@@ -5986,10 +5727,7 @@ function App() {
                     <ul className="coding-workbench-empty__steps">
                       <li className="coding-workbench-empty__step">
                         <span className="coding-workbench-empty__step-icon" aria-hidden>
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-                            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-                          </svg>
+                          <Icon name="file" />
                         </span>
                         <span>
                           <span className="coding-workbench-empty__step-title">
@@ -6006,9 +5744,7 @@ function App() {
                       </li>
                       <li className="coding-workbench-empty__step">
                         <span className="coding-workbench-empty__step-icon" aria-hidden>
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                          </svg>
+                          <Icon name="chat" />
                         </span>
                         <span>
                           <span className="coding-workbench-empty__step-title">Ask Prometheus for a change</span>
@@ -6060,11 +5796,7 @@ function App() {
             >
               <header className="chat-rail-header">
                 <span className="chat-rail-header__icon" aria-hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m18 16 4-4-4-4" />
-                    <path d="m6 8-4 4 4 4" />
-                    <path d="m14.5 4-5 16" />
-                  </svg>
+                  <Icon name="code" />
                 </span>
                 <div className="chat-rail-header__titles">
                   <span className="chat-rail-header__kicker">Coding mode</span>
@@ -6125,9 +5857,7 @@ function App() {
                   {runControlBlock || (
                     <div className="activity-empty">
                       <span className="activity-empty__icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-                        </svg>
+                        <Icon name="activity" />
                       </span>
                       <div className="activity-empty__body">
                         <p className="activity-empty__title">Nothing running right now</p>
@@ -6177,9 +5907,7 @@ function App() {
                               aria-label="Remove from queue"
                               onClick={() => removeQueuedMessage(i)}
                             >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                                <path d="M18 6 6 18M6 6l12 12" />
-                              </svg>
+                              <Icon name="x" />
                             </button>
                           </li>
                         ))}
@@ -6188,10 +5916,7 @@ function App() {
                   ) : (
                     <div className="activity-empty">
                       <span className="activity-empty__icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M16 6H3M11 12H3M16 18H3" />
-                          <path d="M18 9v6M21 12h-6" />
-                        </svg>
+                        <Icon name="listPlus" />
                       </span>
                       <div className="activity-empty__body">
                         <p className="activity-empty__title">No queued messages</p>
@@ -6212,10 +5937,7 @@ function App() {
                   {bookmarks.length === 0 ? (
                     <div className="activity-empty">
                       <span className="activity-empty__icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M12 17v5" />
-                          <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-                        </svg>
+                        <Icon name="pin" />
                       </span>
                       <div className="activity-empty__body">
                         <p className="activity-empty__title">No pinned replies yet</p>
@@ -6237,18 +5959,13 @@ function App() {
                               }}
                             >
                               <span className="activity-pin__icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M12 17v5" />
-                                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-                                </svg>
+                                <Icon name="pin" />
                               </span>
                               <span className="activity-pin__text">
                                 <span className="activity-pin__title">{b.title || 'Pin'}</span>
                                 {fromChat ? <span className="activity-pin__meta">{fromChat}</span> : null}
                               </span>
-                              <svg className="activity-pin__go" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                                <path d="m9 18 6-6-6-6" />
-                              </svg>
+                              <Icon name="chevronRight" className="activity-pin__go" />
                             </button>
                             <button
                               type="button"
@@ -6260,9 +5977,7 @@ function App() {
                                 refreshBookmarks()
                               }}
                             >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-                                <path d="M18 6 6 18M6 6l12 12" />
-                              </svg>
+                              <Icon name="x" />
                             </button>
                           </li>
                         )
@@ -6271,6 +5986,13 @@ function App() {
                   )}
                 </section>
               </div>
+            </div>
+          </div>
+        ) : null}
+        {panel === 'plugins' ? (
+          <div className="main-panel main-panel--plugins">
+            <div className="main-panel-inner">
+              <PluginsPage />
             </div>
           </div>
         ) : null}
@@ -6467,9 +6189,7 @@ function App() {
                                 }
                               }}
                             >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />
-                              </svg>
+                              <Icon name="download" />
                               Download
                             </button>
                           </div>
@@ -6516,9 +6236,7 @@ function App() {
                           </label>
                           <span className={`ui-chip${keysStatus.openai_set ? ' ui-chip--success' : ''}`}>
                             {keysStatus.openai_set ? (
-                              <svg className="settings-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M5 12.5l4.5 4.5L19 7.5" />
-                              </svg>
+                              <Icon name="check" className="settings-chip-icon" />
                             ) : null}
                             {keysStatus.openai_set ? 'Saved' : 'Not set'}
                           </span>
@@ -6546,9 +6264,7 @@ function App() {
                           </label>
                           <span className={`ui-chip${keysStatus.xai_set ? ' ui-chip--success' : ''}`}>
                             {keysStatus.xai_set ? (
-                              <svg className="settings-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M5 12.5l4.5 4.5L19 7.5" />
-                              </svg>
+                              <Icon name="check" className="settings-chip-icon" />
                             ) : null}
                             {keysStatus.xai_set ? 'Saved' : 'Not set'}
                           </span>
@@ -6729,10 +6445,7 @@ function App() {
                     </div>
                     <div className="settings-account">
                       <span className="settings-account__icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-                          <path d="M3.5 10h17M8 3v4M16 3v4" />
-                        </svg>
+                        <Icon name="calendar" />
                       </span>
                       <div className="settings-account__body">
                         {googleAuth.connected ? (
@@ -6971,9 +6684,7 @@ function App() {
                                 title="Remove fact"
                                 onClick={async () => { await deleteFact(f.id); refreshMemoryExtras() }}
                               >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
-                                </svg>
+                                <Icon name="trash" />
                               </button>
                             </li>
                           ))}
@@ -7029,10 +6740,7 @@ function App() {
                                   aria-label={`Restore checkpoint: ${c.summary || c.id}`}
                                   onClick={() => restoreCheckpointById(c.id)}
                                 >
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M4 12a8 8 0 1 0 2.4-5.7" />
-                                    <path d="M4 4.5v4h4" />
-                                  </svg>
+                                  <Icon name="restore" />
                                   Restore
                                 </button>
                               ) : null}
@@ -7055,9 +6763,7 @@ function App() {
                       <span className="settings-description">
                         Autonomy, spend cap, quiet hours, and where chats are stored.
                       </span>
-                      <svg className="settings-advanced__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
+                      <Icon name="chevronDown" className="settings-advanced__chevron" />
                     </summary>
                     <div className="settings-advanced__body">
                       <div className="settings-row">

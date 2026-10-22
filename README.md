@@ -11,7 +11,7 @@ This guide is for **version 0.1.3**. You do not need Python, Node, or Rust to us
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
 
-Close Prometheus before you install an update. Setup stops the app so it can replace its files. If a file is still locked, restart Windows and run the installer again.
+If Prometheus is already installed, setup updates that copy in the same folder. It does not add a second app. Close Prometheus before you install an update. Setup stops the app so it can replace its files. If a file is still locked, restart Windows and run the installer again.
 
 ### First launch
 
@@ -69,6 +69,7 @@ Useful chat commands:
 ### 0.1.3
 
 - A Word, PowerPoint, Excel, or PDF attachment is read as the document’s text. A pasted file path shows as a file in the chat.
+- Installing a newer setup replaces the Prometheus already on this PC. It does not add a second copy.
 
 ### 0.1.2
 

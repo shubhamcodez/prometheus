@@ -4,9 +4,15 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from tools.tool_cache import TtlCache, cache_key
+
 _MAX_SNIPPET = 320
 _DEFAULT_RESULTS = 10
 _MAX_RESULTS_CAP = 12
+# 10 minutes, matching the AgentSysBench tool-result cache window.
+_SEARCH_TTL_SEC = 600.0
+_SEARCH_CACHE_MAX = 64
+_SEARCH_CACHE = TtlCache(ttl_sec=_SEARCH_TTL_SEC, max_entries=_SEARCH_CACHE_MAX)
 
 _EXTRACT_PATTERNS = [
     re.compile(r"(?is)^\s*search\s+(?:the\s+)?web\s+for\s+(.+)$"),
@@ -42,17 +48,8 @@ def _effective_max_results(requested: int) -> int:
     return max(1, min(n, _MAX_RESULTS_CAP))
 
 
-def search_web(query: str, max_results: int = _DEFAULT_RESULTS) -> str:
-    """
-    Run a text web search; return a plain-text block for the model (titles, URLs, snippets).
-    Typically the top 5–10 results (default 10, max 12 unless env overrides default).
-    """
-    q = (query or "").strip()
-    if not q:
-        return "Empty search query."
-
-    n_results = _effective_max_results(max_results)
-
+def _fetch_hits(query: str, n_results: int) -> list | str:
+    """Live search. A string return is an error and must not be cached."""
     try:
         from ddgs import DDGS
     except ImportError:
@@ -69,19 +66,18 @@ def search_web(query: str, max_results: int = _DEFAULT_RESULTS) -> str:
 
         def _search() -> list:
             ddgs = DDGS()
-            return list(ddgs.text(q, max_results=n_results))
+            return list(ddgs.text(query, max_results=n_results))
 
         with ThreadPoolExecutor(max_workers=1) as pool:
-            hits = pool.submit(_search).result(timeout=15)
+            return pool.submit(_search).result(timeout=15)
     except FuturesTimeout:
-        return f"Web search timed out for: {q!r}"
+        return f"Web search timed out for: {query!r}"
     except Exception as e:
         return f"Web search failed: {e}"
 
-    if not hits:
-        return f"No web results found for: {q!r}"
 
-    lines: list[str] = [f"Query: {q}\n"]
+def _format_hits(query: str, hits: list) -> str:
+    lines: list[str] = [f"Query: {query}\n"]
     for i, r in enumerate(hits, 1):
         title = (r.get("title") or "").strip()
         href = (r.get("href") or r.get("url") or "").strip()
@@ -92,12 +88,75 @@ def search_web(query: str, max_results: int = _DEFAULT_RESULTS) -> str:
     return "\n\n".join(lines)
 
 
+def search_web(query: str, max_results: int = _DEFAULT_RESULTS) -> str:
+    """
+    Run a text web search; return a plain-text block for the model (titles, URLs, snippets).
+    Typically the top 5–10 results (default 10, max 12 unless env overrides default).
+
+    A repeated query inside the TTL reuses the previous block. Timeouts, import
+    errors, and empty result sets are not cached.
+    """
+    q = (query or "").strip()
+    if not q:
+        return "Empty search query."
+
+    n_results = _effective_max_results(max_results)
+    key = cache_key(q, str(n_results))
+    cached = _SEARCH_CACHE.get(key)
+    if isinstance(cached, str) and cached:
+        return cached
+
+    fetched = _fetch_hits(q, n_results)
+    if isinstance(fetched, str):
+        return fetched
+    hits = list(fetched or [])
+    if not hits:
+        return f"No web results found for: {q!r}"
+
+    text = _format_hits(q, hits)
+    from observability.redact import redact_for_model
+
+    text = redact_for_model(text, 20000)
+    _SEARCH_CACHE.put(key, text)
+    return text
+
+
+def _research_is_useful(text: str) -> bool:
+    body = (text or "").strip()
+    if not body or "http" not in body:
+        return False
+    return not body.startswith(("No pages found", "No readable passages"))
+
+
+def web_search_text(query: str) -> str:
+    """
+    Web search for a chat turn.
+
+    Reads the pages behind the result list and returns the passages that match
+    the query. If those pages cannot be read, the snippet list is used instead.
+    The tool name stays web_search.
+    """
+    q = (query or "").strip()
+    if not q:
+        return "Empty search query."
+    researched = ""
+    try:
+        from tools.web_research import research_query
+
+        researched = research_query(q)
+    except Exception:
+        researched = ""
+    if _research_is_useful(researched):
+        return researched.strip()
+    return search_web(q)
+
+
 def web_search_tool_block(query: str) -> tuple[str, dict]:
     """System prompt block + tool_used dict for logging/UI."""
-    text = search_web(query)
+    text = web_search_text(query)
     block = (
-        "WEB SEARCH RESULTS (top snippets from the live web for this query; use these facts, "
-        "cite URLs when relevant, do not invent sources):\n"
+        "WEB SEARCH RESULTS (passages read from the result pages when they could be fetched; "
+        "otherwise titles and snippets. Cite the URLs. Do not invent sources):\n"
         + text
     )
     tool_used = {"name": "web_search", "input": query.strip(), "result": text[:20000]}
@@ -116,7 +175,7 @@ def augment_goal_with_web_search(state: dict) -> tuple[str, Optional[dict]]:
         wq = try_extract_web_search_query(msg) or ""
     if not wq:
         return goal, None
-    text = search_web(wq)
+    text = web_search_text(wq)
     block = (
         "WEB SEARCH RESULTS (ground your work in these; cite URLs when relevant):\n"
         f"{text}\n\n---\n\nTASK / USER REQUEST:\n"

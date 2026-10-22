@@ -5,11 +5,17 @@ import json
 import re
 import urllib.parse
 import urllib.request
-from typing import Optional
+from typing import Any, Optional
+
+from tools.tool_cache import TtlCache, cache_key
 
 # Geocoding and forecast APIs (no key required)
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+# Places do not move. Forecasts do. Failures stay uncached so the next call retries.
+_GEO_CACHE = TtlCache(ttl_sec=6 * 3600, max_entries=128)
+_FORECAST_CACHE = TtlCache(ttl_sec=600, max_entries=128)
 
 # WMO weather codes (subset for readable summary)
 WEATHER_DESCRIPTIONS = {
@@ -36,16 +42,30 @@ WEATHER_DESCRIPTIONS = {
     99: "thunderstorm with heavy hail",
 }
 
+_WEATHER_BODY_MAX = 100_000
+
+
+def _read_json(resp: Any) -> Any:
+    raw = resp.read(_WEATHER_BODY_MAX + 1)
+    if len(raw) > _WEATHER_BODY_MAX:
+        raise ValueError("weather response is too large")
+    return json.loads(raw.decode("utf-8"))
+
+
 def _geocode(location: str) -> Optional[tuple[float, float, str]]:
     """Resolve location string to (lat, lon, display_name). Returns None if not found."""
     location = (location or "").strip()
     if not location:
         return None
+    key = cache_key(location)
+    cached = _GEO_CACHE.get(key)
+    if isinstance(cached, tuple) and len(cached) == 3:
+        return cached
     params = urllib.parse.urlencode({"name": location, "count": 1})
     url = f"{GEOCODE_URL}?{params}"
     try:
         with urllib.request.urlopen(url, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            data = _read_json(resp)
     except Exception:
         return None
     results = data.get("results") or []
@@ -57,7 +77,9 @@ def _geocode(location: str) -> Optional[tuple[float, float, str]]:
     name = r.get("name") or location
     if lat is None or lon is None:
         return None
-    return (float(lat), float(lon), str(name))
+    found = (float(lat), float(lon), str(name))
+    _GEO_CACHE.put(key, found)
+    return found
 
 
 def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> Optional[dict]:
@@ -69,12 +91,19 @@ def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> 
     }
     if fahrenheit:
         params["temperature_unit"] = "fahrenheit"
+    key = cache_key(f"{float(lat):.4f}", f"{float(lon):.4f}", "f" if fahrenheit else "c")
+    cached = _FORECAST_CACHE.get(key)
+    if isinstance(cached, dict):
+        return cached
     url = f"{FORECAST_URL}?{urllib.parse.urlencode(params)}"
     try:
         with urllib.request.urlopen(url, timeout=10) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            payload = _read_json(resp)
     except Exception:
         return None
+    if isinstance(payload, dict):
+        _FORECAST_CACHE.put(key, payload)
+    return payload
 
 
 def weather_lookup(location: str, *, fahrenheit: bool = False) -> dict:

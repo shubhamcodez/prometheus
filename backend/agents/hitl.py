@@ -192,7 +192,7 @@ def enqueue_approval(
         "id": approval_id,
         "kind": kind,
         "summary": (summary or "")[:800],
-        "args": args,
+        "args": copy.deepcopy(args) if isinstance(args, dict) else {},
         "chat_id": chat_id or "",
         "status": "pending",
         "created_at": time.time(),

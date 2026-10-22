@@ -301,16 +301,18 @@ class ApprovalPathTests(unittest.TestCase):
                 with patch("agents.hitl.data_root", return_value=root):
                     self.assertEqual(hitl.list_pending(), [])
                     self.assertFalse((root / "memory").exists())
+                    args = {"command": "dir"}
                     saved = hitl.enqueue_approval(
                         kind="shell",
                         summary="run dir",
-                        args={"command": "dir"},
+                        args=args,
                         chat_id=None,
                     )
                     self.assertTrue(saved.get("id"))
                     self.assertTrue((root / "memory" / "pending_approvals.json").is_file())
                     listed = hitl.list_pending()
                     self.assertEqual(listed[0]["summary"], "run dir")
+                    args["command"] = "CHANGED"
                     listed[0]["args"]["command"] = "CHANGED"
                     saved["args"]["command"] = "CHANGED"
                     again = hitl.list_pending()

@@ -901,11 +901,15 @@ class MemoryStore:
             return out
 
     def _result(self, chunk: Chunk, score: float) -> SearchResult:
+        meta = dict(chunk.metadata or {})
+        links = meta.get("links")
+        if isinstance(links, list):
+            meta["links"] = list(links)
         return SearchResult(
             chunk_id=chunk.chunk_id,
             score=round(float(score), 4),
             summary=chunk.summary,
-            metadata=dict(chunk.metadata or {}),
+            metadata=meta,
             raw_content=chunk.content,
             source_type=chunk.source_type,
             source_id=chunk.source_id,

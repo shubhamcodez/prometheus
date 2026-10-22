@@ -471,6 +471,7 @@ pub fn branded_python(source: &Path, stamp_path: &Path) -> io::Result<PathBuf> {
         }
         return Err(err);
     }
+    eprintln!("[prometheus] API host {}", dest.display());
     if let Err(err) = write_stamp(stamp_path, source, &dest) {
         eprintln!("[prometheus] could not remember the branded host: {err}");
     }
@@ -510,6 +511,45 @@ mod tests {
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
         assert!(bytes.windows(needle.len()).any(|window| window == needle));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn branded_python_still_runs() {
+        let Some(python) = CommandPython::locate() else {
+            return;
+        };
+        let Some(home) = python.parent() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("prometheus-brand-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("Prometheus.exe");
+        fs::copy(&python, &dest).unwrap();
+        for entry in fs::read_dir(home).unwrap().flatten() {
+            let name = entry.file_name();
+            let lower = name.to_string_lossy().to_ascii_lowercase();
+            if lower.ends_with(".dll")
+                && (lower.starts_with("python") || lower.starts_with("vcruntime"))
+            {
+                fs::copy(entry.path(), dir.join(name)).unwrap();
+            }
+        }
+        brand_exe(&dest).unwrap();
+        let output = std::process::Command::new(&dest)
+            .args(["-c", "import sys; print(sys.version.split()[0])"])
+            .env("PYTHONHOME", home)
+            .output()
+            .expect("branded python");
+        assert!(
+            output.status.success(),
+            "stdout={}\nstderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let version = String::from_utf8_lossy(&output.stdout);
+        assert!(version.trim().starts_with("3."), "{version}");
         let _ = fs::remove_dir_all(&dir);
     }
 

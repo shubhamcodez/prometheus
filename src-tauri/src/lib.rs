@@ -282,8 +282,9 @@ pub fn run() {
             api_token
         ])
         .setup(|app| {
+            #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
-                match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+                match tauri::image::Image::from_app_icon_resource(256) {
                     Ok(icon) => {
                         if let Err(err) = window.set_icon(icon) {
                             eprintln!("[prometheus] window icon: {err}");

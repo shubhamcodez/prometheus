@@ -22,15 +22,6 @@ Close Prometheus before you install an update. Setup stops the app so it can rep
 
 Without a key, chat cannot reach a cloud model. You can also download a suggested local model from Settings if you want replies to stay on this machine.
 
-### Where your data lives
-
-| What | Where |
-| --- | --- |
-| The app | `%LOCALAPPDATA%\Prometheus\` |
-| Chats, keys, and agent state | `%APPDATA%\Prometheus\` |
-
-Uninstalling the app does not delete that folder. Copy it if you want a backup.
-
 ### If something looks wrong
 
 - **SmartScreen or antivirus warning.** Unsigned builds and the bundled assistant runtime are often flagged. You can continue if you trust the file you downloaded.

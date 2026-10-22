@@ -7,6 +7,7 @@ The caller has already checked that this tool was approved.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import urllib.error
@@ -42,11 +43,18 @@ def _rpc(target: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
         raise RuntimeError(str(exc) or "The MCP server did not answer.") from exc
 
 
+def _plain_token(token: str) -> str:
+    text = (token or "").strip()
+    if text.lower().startswith("bearer "):
+        return text[7:].strip()
+    return text
+
+
 def _http(target: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
     url = str(target.get("url") or "").strip()
     if not url:
         raise RuntimeError("This plugin has no MCP address yet.")
-    token = str(target.get("token") or "")
+    token = _plain_token(str(target.get("token") or ""))
     headers = target.get("headers") if isinstance(target.get("headers"), dict) else {}
     session = ""
     try:
@@ -101,11 +109,14 @@ def _post(
     )
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw_bytes = resp.read(_FRAME_MAX + 1)
+            if len(raw_bytes) > _FRAME_MAX:
+                raise RuntimeError("The MCP process sent a frame that is too large.")
+            raw = raw_bytes.decode("utf-8", errors="replace")
             ctype = resp.headers.get("Content-Type") or ""
             found = resp.headers.get("Mcp-Session-Id") or session
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        detail = exc.read(301).decode("utf-8", errors="replace")[:300]
         raise RuntimeError(detail or f"MCP server returned {exc.code}.") from exc
     if "text/event-stream" in ctype:
         return _sse_json(raw), found
@@ -157,11 +168,16 @@ def _stdio(target: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
     if not command:
         raise RuntimeError("This plugin has no command.")
     args = [str(item) for item in (target.get("args") or [])]
+    env = os.environ.copy()
+    token = _plain_token(str(target.get("token") or ""))
+    if token:
+        env["MCP_AUTH_TOKEN"] = token
     proc = subprocess.Popen(
         [command, *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        env=env,
     )
     assert proc.stdin and proc.stdout
     try:
@@ -192,6 +208,10 @@ def _write(proc: subprocess.Popen[bytes], payload: dict[str, Any]) -> None:
     proc.stdin.flush()
 
 
+_HEADER_MAX = 8_192
+_FRAME_MAX = 2_000_000
+
+
 def _read(proc: subprocess.Popen[bytes]) -> dict[str, Any]:
     box: dict[str, Any] = {}
 
@@ -200,17 +220,24 @@ def _read(proc: subprocess.Popen[bytes]) -> dict[str, Any]:
             assert proc.stdout
             headers: dict[bytes, bytes] = {}
             while True:
-                line = proc.stdout.readline()
+                line = proc.stdout.readline(_HEADER_MAX)
                 if not line:
                     raise RuntimeError("The MCP process closed its output.")
+                if len(line) >= _HEADER_MAX and not line.endswith(b"\n"):
+                    raise RuntimeError("The MCP process sent a header that is too long.")
                 if line in (b"\r\n", b"\n"):
                     break
                 if b":" in line:
                     key, value = line.split(b":", 1)
                     headers[key.strip().lower()] = value.strip()
-            length = int(headers.get(b"content-length") or b"0")
-            if length <= 0 or length > 2_000_000:
+            try:
+                length = int(headers.get(b"content-length") or b"0")
+            except ValueError:
+                length = -1
+            if length <= 0:
                 raise RuntimeError("The MCP process sent an empty frame.")
+            if length > _FRAME_MAX:
+                raise RuntimeError("The MCP process sent a frame that is too large.")
             parsed = json.loads(proc.stdout.read(length).decode("utf-8"))
             box["body"] = parsed if isinstance(parsed, dict) else {}
         except Exception as exc:

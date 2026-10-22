@@ -6,6 +6,7 @@ to a store is a later step and is refused for now.
 """
 from __future__ import annotations
 
+import copy
 import io
 import json
 import os
@@ -22,16 +23,18 @@ from config import data_root
 
 _LOCK = threading.Lock()
 _ID = re.compile(r"^plg_[a-f0-9]{32}$")
+_PLUGIN_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+_PUBLIC_CACHE: dict[str, tuple[tuple[int, int], tuple[int, int], dict[str, Any]]] = {}
 _NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 _COMMAND = re.compile(r"^[A-Za-z0-9._+:/\\ -]+$")
 _MAX_ARCHIVE = 2_000_000
+_PLUGIN_FILE_MAX = 256_000
+_SECRET_MAX = 64_000
 _STORE_LATER = "Publishing to the plugin store is not open yet. This plugin stays on this computer."
 
 
 def plugins_root() -> Path:
-    root = data_root() / "plugins"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return data_root() / "plugins"
 
 
 def _now() -> str:
@@ -123,21 +126,56 @@ def _blank(plugin_id: str, name: str, *, origin: str) -> dict[str, Any]:
     }
 
 
+def _stamp(path: Path) -> tuple[int, int]:
+    try:
+        st = path.stat()
+    except OSError:
+        return (0, 0)
+    return (int(st.st_mtime_ns), int(st.st_size))
+
+
+def _invalidate_plugin(plugin_id: str) -> None:
+    _PLUGIN_CACHE.pop(os.path.normcase(str(plugins_root() / plugin_id / "plugin.json")), None)
+    _PUBLIC_CACHE.pop(plugin_id, None)
+
+
 def _read(plugin_id: str) -> dict[str, Any] | None:
     path = plugins_root() / plugin_id / "plugin.json"
-    if not path.is_file():
+    key = os.path.normcase(str(path))
+    try:
+        st = path.stat()
+    except OSError:
+        _PLUGIN_CACHE.pop(key, None)
+        return None
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    hit = _PLUGIN_CACHE.get(key)
+    if hit is not None and hit[0] == stamp[0] and hit[1] == stamp[1]:
+        return copy.deepcopy(hit[2])
+    if st.st_size > _PLUGIN_FILE_MAX:
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PLUGIN_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            return None
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return None
-    return data if isinstance(data, dict) and data.get("id") == plugin_id else None
+    if not isinstance(data, dict) or data.get("id") != plugin_id:
+        return None
+    _PLUGIN_CACHE.pop(key, None)
+    _PLUGIN_CACHE[key] = (stamp[0], stamp[1], copy.deepcopy(data))
+    while len(_PLUGIN_CACHE) > 32:
+        _PLUGIN_CACHE.pop(next(iter(_PLUGIN_CACHE)))
+    return copy.deepcopy(data)
 
 
 def _write(plugin: dict[str, Any]) -> dict[str, Any]:
     plugin["visibility"] = "personal"
     plugin["updated_at"] = _now()
     _atomic_write(_path(plugin["id"]), json.dumps(plugin, ensure_ascii=False, indent=2) + "\n")
+    _invalidate_plugin(str(plugin["id"]))
     return plugin
 
 
@@ -157,11 +195,13 @@ def _save_secret(plugin_id: str, token: str, headers: dict[str, Any] | None) -> 
         secret = _secret_path(plugin_id)
         if secret.is_file():
             secret.unlink()
+        _invalidate_plugin(plugin_id)
         return False
     _atomic_write(
         _secret_path(plugin_id),
         json.dumps(seal_json({"token": token, "headers": clean_headers}), ensure_ascii=False) + "\n",
     )
+    _invalidate_plugin(plugin_id)
     return True
 
 
@@ -170,15 +210,25 @@ def _load_secret(plugin_id: str) -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        sealed = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _SECRET_MAX:
+            return {}
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_SECRET_MAX)
+            more = handle.read(1)
+        if more:
+            return {}
+        sealed = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return {}
     opened = open_json(sealed)
     return opened if isinstance(opened, dict) else {}
 
 
-def public_view(plugin: dict[str, Any]) -> dict[str, Any]:
-    secret = _secret_path(plugin["id"]).is_file()
+def public_view(plugin: dict[str, Any], *, has_secret: bool | None = None) -> dict[str, Any]:
+    if has_secret is None:
+        secret = _secret_path(plugin["id"]).is_file()
+    else:
+        secret = has_secret
     return {
         "id": plugin["id"],
         "name": plugin.get("name") or "Plugin",
@@ -195,20 +245,51 @@ def public_view(plugin: dict[str, Any]) -> dict[str, Any]:
         "auth": plugin.get("auth") or "none",
         "enabled": bool(plugin.get("enabled")),
         "has_secret": secret,
+        "tools": [str(name) for name in (plugin.get("tools") or []) if str(name).strip()][:80],
         "created_at": plugin.get("created_at") or "",
         "updated_at": plugin.get("updated_at") or "",
     }
 
 
+def _copy_public(view: dict[str, Any]) -> dict[str, Any]:
+    out = dict(view)
+    for key in ("surfaces", "args", "tools"):
+        value = out.get(key)
+        if isinstance(value, list):
+            out[key] = list(value)
+    return out
+
+
+def _cached_public(plugin_id: str) -> dict[str, Any] | None:
+    root = plugins_root()
+    plugin_stamp = _stamp(root / plugin_id / "plugin.json")
+    secret_stamp = _stamp(root / plugin_id / "secret.json")
+    hit = _PUBLIC_CACHE.get(plugin_id)
+    if hit is not None and hit[0] == plugin_stamp and hit[1] == secret_stamp:
+        return _copy_public(hit[2])
+    plugin = _read(plugin_id)
+    if not plugin:
+        _PUBLIC_CACHE.pop(plugin_id, None)
+        return None
+    view = public_view(plugin, has_secret=secret_stamp != (0, 0))
+    _PUBLIC_CACHE[plugin_id] = (plugin_stamp, secret_stamp, view)
+    return _copy_public(view)
+
+
 def list_plugins() -> list[dict[str, Any]]:
     with _LOCK:
+        root = plugins_root()
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            return []
         found: list[dict[str, Any]] = []
-        for child in plugins_root().iterdir():
+        for child in children:
             if not child.is_dir() or not _ID.match(child.name):
                 continue
-            plugin = _read(child.name)
+            plugin = _cached_public(child.name)
             if plugin:
-                found.append(public_view(plugin))
+                found.append(plugin)
         found.sort(key=lambda row: (row["name"] or "").lower())
         return found
 
@@ -286,16 +367,18 @@ def update_plugin(plugin_id: str, fields: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Unknown plugin.")
         _apply_fields(plugin, fields)
         if "enabled" in fields:
-            plugin["enabled"] = bool(fields.get("enabled"))
+            turning_on = bool(fields.get("enabled"))
+            if turning_on and not (str(plugin.get("url") or "").strip() or str(plugin.get("command") or "").strip()):
+                raise ValueError("Add an MCP address or a command before turning this plugin on.")
+            plugin["enabled"] = turning_on
         if str(fields.get("token") or "").strip():
             plugin["auth"] = "bearer"
         _write(plugin)
         if "token" in fields or "headers" in fields:
-            _save_secret(
-                plugin_id,
-                str(fields.get("token") or ""),
-                fields.get("headers") if isinstance(fields.get("headers"), dict) else None,
-            )
+            existing = _load_secret(plugin_id)
+            token = str(fields.get("token") if "token" in fields else existing.get("token") or "")
+            headers = fields.get("headers") if isinstance(fields.get("headers"), dict) else existing.get("headers")
+            _save_secret(plugin_id, token, headers if isinstance(headers, dict) else None)
         saved = _read(plugin_id)
         return public_view(saved or plugin)
 
@@ -309,7 +392,14 @@ def delete_plugin(plugin_id: str) -> dict[str, Any]:
             if child.is_file():
                 child.unlink()
         folder.rmdir()
-        return {"ok": True, "id": plugin_id}
+        _invalidate_plugin(plugin_id)
+    try:
+        from tools.remaining import forget_mcp_server
+
+        forget_mcp_server(plugin_id)
+    except Exception:
+        pass
+    return {"ok": True, "id": plugin_id}
 
 
 def install_archive(blob: bytes) -> dict[str, Any]:
@@ -366,7 +456,11 @@ def install_catalog_connector(connector_id: str) -> dict[str, Any]:
     if row.get("installable") is False:
         raise ValueError("That entry is a built-in tool, not an MCP server to add.")
     with _LOCK:
-        for child in plugins_root().iterdir():
+        try:
+            children = list(plugins_root().iterdir())
+        except OSError:
+            children = []
+        for child in children:
             if not child.is_dir():
                 continue
             existing = _read(child.name)
@@ -391,6 +485,15 @@ def install_catalog_connector(connector_id: str) -> dict[str, Any]:
         saved["catalog_id"] = row["id"]
         saved["publisher"] = row["publisher"] or saved["publisher"]
         saved["surfaces"] = list(row["surfaces"])
+        listed = []
+        for name in row.get("tools") or []:
+            text = str(name).strip()
+            if text and text not in listed:
+                listed.append(text[:80])
+            if len(listed) >= 80:
+                break
+        if listed:
+            saved["tools"] = listed
         _write(saved)
         return public_view(saved)
 
@@ -400,6 +503,41 @@ def publish_to_store(plugin_id: str) -> dict[str, Any]:
     if not _read(plugin_id) and not get_plugin(plugin_id):
         raise ValueError("Unknown plugin.")
     raise ValueError(_STORE_LATER)
+
+
+def plugin_prompt() -> str:
+    """Enabled personal plugins, for the coding agent. Secrets stay out."""
+    try:
+        rows = [row for row in list_plugins() if row.get("enabled")]
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    lines = [
+        "Personal plugins on this computer. Call mcp_call with server set to the id. "
+        "Each tool must be approved first. A plugin with no address cannot be called yet."
+    ]
+    for row in rows:
+        tools = ", ".join(row.get("tools") or []) or "tools not listed yet"
+        where = row.get("url") or row.get("command") or "no address"
+        lines.append(f"- {row['id']} ({row['name']}): {tools}. {where}")
+    return "\n".join(lines)
+
+
+def remember_tools(plugin_id: str, names: list[str]) -> None:
+    cleaned = []
+    for name in names or []:
+        text = str(name).strip()
+        if text and text not in cleaned:
+            cleaned.append(text[:80])
+        if len(cleaned) >= 80:
+            break
+    with _LOCK:
+        plugin = _read(plugin_id)
+        if not plugin:
+            return
+        plugin["tools"] = cleaned
+        _write(plugin)
 
 
 def enabled_mcp_target(server: str) -> dict[str, Any] | None:

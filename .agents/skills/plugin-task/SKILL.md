@@ -1,0 +1,7 @@
+---
+name: plugin-task
+description: Call an enabled personal plugin over MCP. Use when the user wants a connector such as GitHub, Gmail, or a custom MCP server.
+tools: mcp
+---
+
+Use the enabled plugin named in the goal. Call one of its listed tools. Do not invent a server address. If the tool is not approved yet, the reply includes the approval command.

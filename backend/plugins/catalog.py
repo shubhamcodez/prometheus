@@ -14,9 +14,19 @@ def catalog_path() -> Path:
     return Path(__file__).resolve().parent / "catalog.json"
 
 
+_CATALOG_MAX = 1_000_000
+
+
 def load_catalog() -> list[dict[str, Any]]:
+    path = catalog_path()
     try:
-        data = json.loads(catalog_path().read_text(encoding="utf-8"))
+        if not path.is_file() or path.stat().st_size > _CATALOG_MAX:
+            return []
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_CATALOG_MAX)
+            if handle.read(1):
+                return []
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return []
     rows = data.get("connectors") if isinstance(data, dict) else None
@@ -46,6 +56,7 @@ def load_catalog() -> list[dict[str, Any]]:
                 "auth": str(row.get("auth") or "none").strip() or "none",
                 "source": str(row.get("source") or "").strip(),
                 "note": str(row.get("note") or "").strip(),
+                "tools": _args(row.get("tools"))[:80],
                 "installable": row.get("installable") is not False,
             }
         )

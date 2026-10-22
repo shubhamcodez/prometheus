@@ -5,6 +5,7 @@ import {
   deletePlugin,
   installCatalogConnector,
   listPluginTools,
+  approvePluginTool,
   listPlugins,
   updatePlugin,
   uploadPluginArchive,
@@ -24,6 +25,62 @@ function PluginMark({ name }) {
     <span className="plugin-mark" aria-hidden="true">
       {letter}
     </span>
+  )
+}
+
+function TokenField({ name, disabled, onSave }) {
+  const [value, setValue] = useState('')
+  return (
+    <form
+      className="plugin-address"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const token = value.trim()
+        if (!token) return
+        onSave(token)
+        setValue('')
+      }}
+    >
+      <input
+        className="ui-input"
+        type="password"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Bearer token, or MCP_AUTH_TOKEN for a local command"
+        aria-label={`Token for ${name}`}
+        autoComplete="off"
+        disabled={disabled}
+      />
+      <button type="submit" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={disabled || !value.trim()}>
+        Save
+      </button>
+    </form>
+  )
+}
+
+function AddressField({ name, url, disabled, onSave }) {
+  const [value, setValue] = useState(url || '')
+  return (
+    <form
+      className="plugin-address"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (value.trim() !== (url || '')) onSave(value.trim())
+      }}
+    >
+      <input
+        className="ui-input"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="MCP address"
+        aria-label={`MCP address for ${name}`}
+        disabled={disabled}
+        spellCheck={false}
+      />
+      <button type="submit" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={disabled || value.trim() === (url || '')}>
+        Save
+      </button>
+    </form>
   )
 }
 
@@ -95,7 +152,7 @@ function PluginForm({ mode, busy, onCancel, onSubmit }) {
         type="password"
         value={token}
         onChange={(e) => setToken(e.target.value)}
-        placeholder="Token, if the server asks for one"
+        placeholder="Bearer token, or MCP_AUTH_TOKEN for a local command"
         aria-label="Token"
         autoComplete="off"
       />
@@ -119,8 +176,8 @@ export function PluginsPage() {
   const [form, setForm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [toolsFor, setToolsFor] = useState('')
-  const [toolNames, setToolNames] = useState([])
+  const [query, setQuery] = useState('')
+  const [surface, setSurface] = useState('all')
   const fileRef = useRef(null)
   const menuRef = useRef(null)
 
@@ -157,6 +214,13 @@ export function PluginsPage() {
   }, [menuOpen])
 
   const installed = new Map(plugins.filter((row) => row.catalog_id).map((row) => [row.catalog_id, row]))
+  const needle = query.trim().toLowerCase()
+  const visibleCatalog = catalog.filter((row) => {
+    if (surface !== 'all' && !(row.surfaces || []).includes(surface)) return false
+    if (!needle) return true
+    const hay = `${row.name} ${row.description} ${row.category} ${row.publisher}`.toLowerCase()
+    return hay.includes(needle)
+  })
 
   const run = async (action) => {
     setBusy(true)
@@ -185,8 +249,9 @@ export function PluginsPage() {
         <div className="plugins-header__text">
           <h1 className="plugins-title">Plugins</h1>
           <p className="plugins-subtitle">
-            Connectors from ChatGPT, Claude, and Grok, plus MCP servers you add yourself. A plugin you create or
-            upload stays on this computer.
+            Connectors from the ChatGPT, Claude, and Grok pages that publish a name, plus MCP servers you add
+            yourself. Those directories are larger than this list. A plugin you create or upload stays on this
+            computer. Publishing to a store is not open yet.
           </p>
         </div>
         <div className="plugins-menu" ref={menuRef}>
@@ -262,61 +327,13 @@ export function PluginsPage() {
       ) : null}
       {form ? <PluginForm mode={form} busy={busy} onCancel={() => setForm('')} onSubmit={saveForm} /> : null}
 
-      <section className="plugins-section" aria-labelledby="plugins-catalog-title">
-        <h2 id="plugins-catalog-title" className="plugins-section__title">
-          Connectors
-        </h2>
-        {catalog.length === 0 ? (
-          <p className="plugins-empty">
-            The directory of ChatGPT, Claude, and Grok connectors is not loaded yet. You can still add your own MCP
-            server.
-          </p>
-        ) : (
-          <div className="plugins-grid">
-            {catalog.map((row) => {
-              const owned = installed.get(row.id)
-              return (
-                <article key={row.id} className="plugin-row">
-                  <PluginMark name={row.name} />
-                  <div className="plugin-row__text">
-                    <span className="plugin-row__name">{row.name}</span>
-                    <span className="plugin-row__desc">{row.description || 'MCP connector'}</span>
-                    {row.surfaces?.length ? <span className="plugin-row__meta">{surfaceLabel(row.surfaces)}</span> : null}
-                  </div>
-                  <div className="plugin-row__actions">
-                    {owned ? (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn--ghost ui-btn--sm"
-                        disabled={busy}
-                        onClick={() => run(() => updatePlugin(owned.id, { enabled: !owned.enabled }))}
-                      >
-                        {owned.enabled ? 'On' : 'Off'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-                        aria-label={`Add ${row.name}`}
-                        title={`Add ${row.name}`}
-                        disabled={busy}
-                        onClick={() => run(() => installCatalogConnector(row.id))}
-                      >
-                        <Icon name="plus" />
-                      </button>
-                    )}
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
       <section className="plugins-section" aria-labelledby="plugins-yours-title">
         <h2 id="plugins-yours-title" className="plugins-section__title">
           On this computer
         </h2>
+        <p className="plugins-empty">
+          Agent and Draft can call an enabled plugin after you approve the tool. Ask, Plan, and Architect do not.
+        </p>
         {plugins.length === 0 ? (
           <p className="plugins-empty">Nothing saved here yet. Create one, upload a zip with plugin.json, or add an MCP server.</p>
         ) : (
@@ -330,33 +347,67 @@ export function PluginsPage() {
                   <span className="plugin-row__meta">
                     {row.enabled ? 'On' : 'Off'}
                     {row.has_secret ? ' · token saved' : ''}
-                    {' · personal'}
+                    {row.catalog_id
+                      ? ` · from ${catalog.find((item) => item.id === row.catalog_id)?.name || 'the directory'}`
+                      : ' · personal'}
                   </span>
-                  {toolsFor === row.id && toolNames.length ? (
-                    <span className="plugin-tools">{toolNames.join(', ')}</span>
+                  {(row.tools || []).length ? (
+                    <span className="plugin-row__meta">Select a tool to approve it. Only an approved tool can run.</span>
+                  ) : null}
+                  {row.transport !== 'stdio' ? (
+                    <AddressField
+                      key={`${row.id}:${row.url}`}
+                      name={row.name}
+                      url={row.url}
+                      disabled={busy}
+                      onSave={(url) => run(() => updatePlugin(row.id, { url }))}
+                    />
+                  ) : null}
+                  <TokenField
+                    name={row.name}
+                    disabled={busy}
+                    onSave={(token) => run(() => updatePlugin(row.id, { token }))}
+                  />
+                  {(row.tools || []).length ? (
+                    <span className="plugin-tools">
+                      {row.tools.map((name) => {
+                        const approved = (row.approved || []).includes(name)
+                        return approved ? (
+                          <span key={name} className="plugin-tool plugin-tool--on">
+                            {name}
+                          </span>
+                        ) : (
+                          <button
+                            key={name}
+                            type="button"
+                            className="plugin-tool"
+                            disabled={busy}
+                            title={`Approve ${name}`}
+                            onClick={() => run(() => approvePluginTool(row.id, name))}
+                          >
+                            {name}
+                          </button>
+                        )
+                      })}
+                    </span>
                   ) : null}
                 </div>
                 <div className="plugin-row__actions">
                   <button
                     type="button"
                     className="ui-btn ui-btn--ghost ui-btn--sm"
-                    disabled={busy}
+                    disabled={busy || (!row.enabled && !row.url && !row.command)}
+                    title={row.url || row.command || row.enabled ? undefined : 'Add an MCP address or a command first'}
                     onClick={() => run(() => updatePlugin(row.id, { enabled: !row.enabled }))}
                   >
                     {row.enabled ? 'Disable' : 'Enable'}
                   </button>
-                  {row.enabled ? (
+                  {row.enabled && (row.url || row.command) ? (
                     <button
                       type="button"
                       className="ui-btn ui-btn--ghost ui-btn--sm"
                       disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          const data = await listPluginTools(row.id)
-                          setToolsFor(row.id)
-                          setToolNames(Array.isArray(data?.tools) ? data.tools : [])
-                        })
-                      }
+                      onClick={() => run(() => listPluginTools(row.id))}
                     >
                       Tools
                     </button>
@@ -377,6 +428,97 @@ export function PluginsPage() {
           </div>
         )}
       </section>
+      <section className="plugins-section" aria-labelledby="plugins-catalog-title">
+        <div className="plugins-section__head">
+          <h2 id="plugins-catalog-title" className="plugins-section__title">
+            Connectors
+            <span className="plugins-section__count">
+              {visibleCatalog.length}
+              {visibleCatalog.length === catalog.length ? '' : ` of ${catalog.length}`}
+              {' · '}
+              {catalog.filter((item) => item.url).length} with an address
+            </span>
+          </h2>
+          <div className="plugins-filters" role="group" aria-label="Which assistant lists the connector">
+            {[
+              ['all', 'All'],
+              ['chatgpt', 'ChatGPT'],
+              ['claude', 'Claude'],
+              ['grok', 'Grok'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`ui-btn ui-btn--ghost ui-btn--sm${surface === id ? ' is-on' : ''}`}
+                aria-pressed={surface === id}
+                onClick={() => setSurface(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <input
+          className="ui-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search connectors"
+          aria-label="Search connectors"
+        />
+        {visibleCatalog.length === 0 ? (
+          <p className="plugins-empty">No connector matches that filter.</p>
+        ) : (
+          <div className="plugins-grid">
+            {visibleCatalog.map((row) => {
+              const owned = installed.get(row.id)
+              return (
+                <article key={row.id} className="plugin-row">
+                  <PluginMark name={row.name} />
+                  <div className="plugin-row__text">
+                    <span className="plugin-row__name">{row.name}</span>
+                    <span className="plugin-row__desc">{row.description || row.note || 'Listed without a sentence on the source page.'}</span>
+                    <span className="plugin-row__meta">
+                      {surfaceLabel(row.surfaces)}
+                      {row.url ? '' : row.installable === false ? ' · built in' : ' · no public address'}
+                      {(row.tools || []).length ? ` · ${row.tools.length} tools listed` : ''}
+                    </span>
+                    {typeof row.source === 'string' && /^https?:\/\//.test(row.source) ? (
+                      <a className="plugin-row__source" href={row.source} target="_blank" rel="noreferrer">
+                        Source
+                      </a>
+                    ) : null}
+                  </div>
+                  <div className="plugin-row__actions">
+                    {row.installable === false ? null : owned ? (
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ghost ui-btn--sm"
+                        disabled={busy || (!owned.enabled && !owned.url && !owned.command)}
+                        title={owned.url || owned.command || owned.enabled ? undefined : 'Add an MCP address on this plugin first'}
+                        onClick={() => run(() => updatePlugin(owned.id, { enabled: !owned.enabled }))}
+                      >
+                        {owned.enabled ? 'On' : 'Off'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                        aria-label={`Add ${row.name}`}
+                        title={row.url ? `Add ${row.name}` : `Add ${row.name}. You will need its MCP address.`}
+                        disabled={busy}
+                        onClick={() => run(() => installCatalogConnector(row.id))}
+                      >
+                        <Icon name="plus" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
     </div>
   )
 }

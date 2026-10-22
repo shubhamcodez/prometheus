@@ -52,13 +52,15 @@ def read_artifact(name: str, *, run_id: Optional[str] = None, max_chars: int = 8
     path = artifacts_root(run_id) / safe
     if not path.is_file():
         return {"ok": False, "error": f"artifact not found: {safe}"}
-    text = path.read_text(encoding="utf-8", errors="replace")
-    truncated = len(text) > max_chars
+    cap = max(1, int(max_chars))
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        content = handle.read(cap)
+        more = handle.read(1)
     return {
         "ok": True,
         "uri": f"artifact://{run_id or '_'}/{safe}",
-        "content": text[:max_chars],
-        "truncated": truncated,
+        "content": content,
+        "truncated": bool(more),
     }
 
 

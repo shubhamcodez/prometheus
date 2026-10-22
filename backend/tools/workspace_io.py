@@ -65,6 +65,39 @@ def _clear_ws_caches() -> None:
     _LAST_STAMP = None
 
 
+def _is_absolute_request(rel_path: str) -> bool:
+    raw = (rel_path or "").strip()
+    if not raw:
+        return False
+    try:
+        return Path(raw).expanduser().is_absolute()
+    except OSError:
+        return False
+
+
+def _read_granted(rel_path: str, max_bytes: int) -> dict[str, Any]:
+    """An absolute path is read only when it sits inside a folder the person granted."""
+    from tools.folder_grants import read_granted_file
+
+    got = read_granted_file(rel_path)
+    if not got.get("ok"):
+        return {"ok": False, "error": got.get("error") or "That path is not inside a folder you have granted.", "path": rel_path}
+    text = str(got.get("text") or "")
+    size = len(text.encode("utf-8"))
+    if size > max_bytes:
+        return {
+            "ok": False,
+            "error": (
+                f"File is {size} bytes, over the {max_bytes} byte read cap. "
+                "Do not read it whole. Grep for the section, or read a line range."
+            ),
+            "path": got.get("path") or rel_path,
+            "bytes": size,
+        }
+    shown = str(got.get("path") or rel_path)
+    return {"ok": True, "path": shown, "file": shown, "content": text}
+
+
 def resolve_under_root(rel_path: str, root: Optional[Path] = None) -> Path:
     base = root or _root()
     rel = (rel_path or "").replace("\\", "/").strip().lstrip("/")
@@ -193,7 +226,7 @@ def list_rel_paths(max_files: int = 4000) -> list[str]:
     global _PATHS_CACHE
     now = time.monotonic()
     if _PATHS_CACHE and now - _PATHS_CACHE[0] < _CACHE_TTL:
-        return _PATHS_CACHE[1]
+        return list(_PATHS_CACHE[1])
     root = _root()
     out: list[str] = []
     for rel, files in _iter_files(root, skip_hidden=True):
@@ -201,9 +234,9 @@ def list_rel_paths(max_files: int = 4000) -> list[str]:
             out.append(f"{rel}/{fn}" if rel else fn)
             if len(out) >= max_files:
                 _PATHS_CACHE = (now, out)
-                return out
+                return list(out)
     _PATHS_CACHE = (now, out)
-    return out
+    return list(out)
 
 
 def list_tree_paths(max_files: int = 8000, *, include_hidden: bool = True) -> list[str]:
@@ -211,7 +244,7 @@ def list_tree_paths(max_files: int = 8000, *, include_hidden: bool = True) -> li
     global _TREE_CACHE
     now = time.monotonic()
     if include_hidden and _TREE_CACHE and now - _TREE_CACHE[0] < _CACHE_TTL:
-        return _TREE_CACHE[1]
+        return list(_TREE_CACHE[1])
     root = _root()
     out: list[str] = []
     files = 0
@@ -224,70 +257,77 @@ def list_tree_paths(max_files: int = 8000, *, include_hidden: bool = True) -> li
             if files >= max_files:
                 if include_hidden:
                     _TREE_CACHE = (now, out)
-                return out
+                return list(out)
     if include_hidden:
         _TREE_CACHE = (now, out)
-    return out
+    return list(out)
 
 
 def tree_stamp(max_files: int = 8000) -> dict[str, Any]:
-    """Cheap fingerprint so the explorer can poll without downloading the full tree."""
+    """Cheap fingerprint so the explorer can poll without downloading the full tree.
+
+    Directory listing supplies each file's time. A second stat per file is not
+    required, and skipped folders such as node_modules are not entered.
+    """
     global _PATHS_CACHE, _TREE_CACHE, _LAST_STAMP
-    t0 = time.perf_counter()
     root = _root()
     root_s = os.path.normcase(str(root))
     count = 0
     latest = 0
     mix = 0
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIR_NAMES]
+    stack = [str(root)]
+    while stack and count < max_files:
+        dirpath = stack.pop()
+        try:
+            entries = list(os.scandir(dirpath))
+        except OSError:
+            continue
         if os.path.normcase(dirpath) == root_s:
             rel = ""
         else:
             rel = os.path.relpath(dirpath, root).replace("\\", "/")
-        if rel:
             mix ^= hash(rel + "/")
             count += 1
             if count >= max_files:
                 break
-        for fn in filenames:
-            rp = f"{rel}/{fn}" if rel else fn
+        child_dirs: list[str] = []
+        for ent in entries:
+            name = ent.name
             try:
-                m = os.stat(os.path.join(dirpath, fn)).st_mtime_ns
+                is_dir = ent.is_dir(follow_symlinks=False)
             except OSError:
-                m = 0
-            if m > latest:
-                latest = m
-            mix ^= hash((rp, m))
+                continue
+            if is_dir:
+                if name in _SKIP_DIR_NAMES:
+                    continue
+                child_dirs.append(ent.path)
+                continue
+            rp = f"{rel}/{name}" if rel else name
+            try:
+                modified = ent.stat(follow_symlinks=False).st_mtime_ns
+            except OSError:
+                modified = 0
+            if modified > latest:
+                latest = modified
+            mix ^= hash((rp, modified))
             count += 1
             if count >= max_files:
                 break
-        if count >= max_files:
-            break
+        for child in reversed(child_dirs):
+            stack.append(child)
     result = {"ok": True, "stamp": f"{count}:{latest}:{mix}", "count": count}
     if _LAST_STAMP != result["stamp"]:
         _PATHS_CACHE = None
         _TREE_CACHE = None
         _LAST_STAMP = result["stamp"]
-    # #region agent log
-    try:
-        from _perf_log import perf_log
-
-        perf_log(
-            "workspace_io.py:tree_stamp",
-            "tree_stamp",
-            {"count": count, "ms": round((time.perf_counter() - t0) * 1000, 2), "cache": False},
-            "E",
-        )
-    except Exception:
-        pass
-    # #endregion
     return result
 
 
 def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
     from tools.agentignore import deny_reason
 
+    if _is_absolute_request(rel_path):
+        return _read_granted(rel_path, max_bytes)
     try:
         target = resolve_under_root(rel_path)
         root = _root()
@@ -334,9 +374,14 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
                 "cells": len(parsed.get("cells") or []),
             }
         return {"ok": True, "path": rel_path, "content": content, "file": rel_path}
-    data = target.read_bytes()
-    if b"\0" in data[:8192]:
-        return {"ok": False, "error": "Binary file.", "path": rel_path}
+    try:
+        with target.open("rb") as handle:
+            head = handle.read(8192)
+            if b"\0" in head:
+                return {"ok": False, "error": "Binary file.", "path": rel_path}
+            data = head if size <= len(head) else head + handle.read(max_bytes - len(head))
+    except OSError as e:
+        return {"ok": False, "error": str(e), "path": rel_path}
     return {
         "ok": True,
         "path": rel_path,
@@ -347,6 +392,14 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
 
 def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
     """Write without policy/checkpoint (used to restore a checkpoint)."""
+    text = content if isinstance(content, str) else str(content or "")
+    if _is_absolute_request(rel_path):
+        from tools.folder_grants import write_granted_file
+
+        got = write_granted_file(rel_path, text)
+        if not got.get("ok"):
+            return {"ok": False, "error": got.get("error") or "That path is not inside a folder you have granted.", "path": rel_path}
+        return {"ok": True, "path": got.get("path") or rel_path}
     try:
         target = resolve_under_root(rel_path)
     except ValueError as e:
@@ -357,31 +410,28 @@ def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
         return {"ok": False, "error": str(e), "path": rel_path}
     text = content if isinstance(content, str) else str(content or "")
     target.write_text(text, encoding="utf-8")
-    # #region agent log
-    try:
-        import json
-        import time
-        from pathlib import Path as _P
-
-        _p = _P(__file__).resolve().parents[2] / "debug-ff2cb7.log"
-        with _p.open("a", encoding="utf-8") as _f:
-            _f.write(
-                json.dumps(
-                    {
-                        "sessionId": "ff2cb7",
-                        "timestamp": int(time.time() * 1000),
-                        "location": "workspace_io.py:write_file_raw",
-                        "message": "wrote nested path",
-                        "hypothesisId": "E",
-                        "data": {"path": rel_path, "parent_exists": target.parent.exists()},
-                    }
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
     return {"ok": True, "path": rel_path}
+
+
+_WRITE_SNAPSHOT_MAX = 1_000_000
+
+
+def _before_for_checkpoint(target: Path) -> tuple[str | None, bool]:
+    """Load the previous text for undo. Large and binary files are not read."""
+    try:
+        size = target.stat().st_size
+    except OSError:
+        return "", False
+    if size > _WRITE_SNAPSHOT_MAX:
+        return None, True
+    try:
+        with target.open("rb") as handle:
+            head = handle.read(8192)
+        if b"\x00" in head:
+            return None, True
+        return target.read_text(encoding="utf-8"), False
+    except OSError:
+        return "", False
 
 
 def write_file(rel_path: str, content: str) -> dict[str, Any]:
@@ -391,6 +441,28 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
     blocked = deny_if_blocked("workspace_write")
     if blocked:
         return {**blocked, "path": rel_path}
+    text = content if isinstance(content, str) else str(content or "")
+    if _is_absolute_request(rel_path):
+        from tools.folder_grants import read_granted_file, write_granted_file
+
+        before = ""
+        existing = read_granted_file(rel_path)
+        if existing.get("ok"):
+            before = str(existing.get("text") or "")
+        got = write_granted_file(rel_path, text)
+        if not got.get("ok"):
+            return {"ok": False, "error": got.get("error") or "That path is not inside a folder you have granted.", "path": rel_path}
+        shown = str(got.get("path") or rel_path)
+        try:
+            record_checkpoint(
+                None,
+                kind="workspace_write",
+                summary=f"write {shown}",
+                payload={"path": shown, "before": before, "after": text},
+            )
+        except Exception:
+            pass
+        return {"ok": True, "path": shown}
     try:
         target = resolve_under_root(rel_path)
     except ValueError as e:
@@ -400,18 +472,21 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
     except OSError as e:
         return {"ok": False, "error": str(e), "path": rel_path}
     text = content if isinstance(content, str) else str(content or "")
-    before = ""
+    before: str | None = ""
+    skipped = False
     if target.is_file():
-        try:
-            before = target.read_text(encoding="utf-8")
-        except OSError:
-            before = ""
+        before, skipped = _before_for_checkpoint(target)
+    payload: dict[str, Any] = {"path": rel_path, "before": None if skipped else before}
+    if skipped:
+        payload["skipped"] = True
+    elif len(text.encode("utf-8")) <= _WRITE_SNAPSHOT_MAX:
+        payload["after"] = text
     try:
         record_checkpoint(
             None,
             kind="workspace_write",
             summary=f"write {rel_path}",
-            payload={"path": rel_path, "before": before, "after": text},
+            payload=payload,
         )
     except Exception:
         pass

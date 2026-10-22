@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -126,65 +127,106 @@ def search_with_ripgrep(
     try:
         ignore_file = root / ".agentignore"
         if ignore_file.is_file():
-            for line in ignore_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                rule = line.strip()
-                if not rule or rule.startswith("#") or rule.startswith("!"):
-                    continue
-                glob = rule if "/" in rule else f"**/{rule}"
-                cmd.extend(["--glob", f"!{glob}"])
+            from tools.agentignore import _IGNORE_LINE_MAX, _IGNORE_MAX
+
+            if ignore_file.stat().st_size > _IGNORE_MAX:
+                return [], False, False
+            rule_count = 0
+            with ignore_file.open("r", encoding="utf-8", errors="replace") as handle:
+                while True:
+                    line = handle.readline(_IGNORE_LINE_MAX + 1)
+                    if not line:
+                        break
+                    if len(line) > _IGNORE_LINE_MAX and not line.endswith(("\n", "\r")):
+                        return [], False, False
+                    rule = line.strip()
+                    if not rule or rule.startswith("#") or rule.startswith("!"):
+                        continue
+                    rule_count += 1
+                    if rule_count > 200:
+                        return [], False, False
+                    glob = rule if "/" in rule else f"**/{rule}"
+                    cmd.extend(["--glob", f"!{glob}"])
     except OSError:
         pass
     cmd.append(pattern)
     cmd.append(str(root))
 
     try:
-        from tools.win_subprocess import run_hidden
+        from tools.win_subprocess import popen_hidden
 
-        proc = run_hidden(
+        proc = popen_hidden(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=RG_TIMEOUT_SEC,
             shell=False,
         )
-    except subprocess.TimeoutExpired:
-        return [], True, True
     except OSError:
-        return [], False, False
-
-    if proc.returncode not in (0, 1):
         return [], False, False
 
     matches: list[dict[str, Any]] = []
     truncated = False
-    for raw in proc.stdout.splitlines():
-        if len(matches) >= max_results:
-            truncated = True
-            break
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            obj = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if obj.get("type") != "match":
-            continue
-        data = obj.get("data") or {}
-        path_obj = data.get("path") or {}
-        path_text = path_obj.get("text")
-        if not path_text:
-            continue
-        line_no = data.get("line_number")
-        lines_obj = data.get("lines") or {}
-        snippet = (lines_obj.get("text") or "").rstrip("\n\r")
-        if line_no is None:
-            continue
-        matches.append({"path": path_text, "line": int(line_no), "snippet": snippet})
+    deadline = time.monotonic() + RG_TIMEOUT_SEC
+    try:
+        stream = proc.stdout
+        if stream is None:
+            return [], False, False
+        while True:
+            if len(matches) >= max_results:
+                truncated = True
+                break
+            if time.monotonic() >= deadline:
+                truncated = True
+                break
+            line = stream.readline(8192)
+            if not line:
+                break
+            if len(line) >= 8192 and not line.endswith("\n"):
+                truncated = True
+                while True:
+                    more = stream.readline(8192)
+                    if not more or more.endswith("\n"):
+                        break
+                continue
+            raw = line.strip()
+            if not raw:
+                continue
+            try:
+                obj = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("type") != "match":
+                continue
+            data = obj.get("data") or {}
+            path_obj = data.get("path") or {}
+            path_text = path_obj.get("text")
+            if not path_text:
+                continue
+            line_no = data.get("line_number")
+            lines_obj = data.get("lines") or {}
+            snippet = (lines_obj.get("text") or "").rstrip("\n\r")
+            if line_no is None:
+                continue
+            matches.append({"path": path_text, "line": int(line_no), "snippet": snippet})
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
 
-    # Normalize to absolute paths when ripgrep emits relative paths
+    if not matches and not truncated and proc.returncode not in (0, 1):
+        return [], False, False
+
     abs_matches: list[dict[str, Any]] = []
     for m in matches:
         p = Path(m["path"])
@@ -212,9 +254,10 @@ def search_python_scan(
         needle = pattern.lower() if ignore_case else pattern
         if ignore_case and pattern.isascii():
             needle_b = needle.encode("ascii")
+            finder = re.compile(re.escape(needle_b), re.IGNORECASE).search
 
-            def file_has(data: bytes, _needle: bytes = needle_b) -> bool:
-                return _needle in data.lower()
+            def file_has(data: bytes, _finder=finder) -> bool:
+                return _finder(data) is not None
 
         elif not ignore_case:
             needle_b = pattern.encode("utf-8")
@@ -239,43 +282,56 @@ def search_python_scan(
 
     matches: list[dict[str, Any]] = []
     truncated = False
+    from tools.agentignore import path_denied, rules_for
 
-    for dirpath, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False):
-        dirnames[:] = [d for d in dirnames if d not in IGNORE_DIR_NAMES]
-        for name in filenames:
+    ignore_rules = rules_for(root)
+    stack = [str(root)]
+
+    while stack and not truncated:
+        dirpath = stack.pop()
+        try:
+            entries = list(os.scandir(dirpath))
+        except OSError:
+            continue
+        child_dirs: list[str] = []
+        for ent in entries:
             if len(matches) >= max_results:
                 truncated = True
                 break
-            fp = Path(dirpath) / name
+            name = ent.name
             try:
-                if not fp.is_file():
+                if ent.is_symlink():
                     continue
+                if ent.is_dir(follow_symlinks=False):
+                    if name not in IGNORE_DIR_NAMES:
+                        child_dirs.append(ent.path)
+                    continue
+                if not ent.is_file(follow_symlinks=False):
+                    continue
+                st = ent.stat(follow_symlinks=False)
             except OSError:
                 continue
-            suf = fp.suffix.lower()
+            suf = Path(name).suffix.lower()
             if name.lower() in {".env", ".env.local", ".env.production"} or suf in {".pem", ".key", ".p12"}:
                 continue
+            fp = Path(ent.path)
+            rel_posix = os.path.relpath(ent.path, root).replace("\\", "/")
             try:
-                from tools.agentignore import path_denied
-
-                rel_posix = fp.resolve().relative_to(root.resolve()).as_posix()
-                if path_denied(rel_posix, root=root):
+                if path_denied(rel_posix, ignore_rules):
                     continue
             except Exception:
-                pass
-            if suf in SKIP_EXTENSIONS:
                 continue
-            try:
-                st = fp.stat()
-            except OSError:
+            if suf in SKIP_EXTENSIONS:
                 continue
             if st.st_size > MAX_FILE_BYTES:
                 continue
             try:
-                data = fp.read_bytes()
+                with fp.open("rb") as handle:
+                    head = handle.read(8192)
+                    if b"\x00" in head:
+                        continue
+                    data = head if st.st_size <= len(head) else head + handle.read(MAX_FILE_BYTES - len(head))
             except OSError:
-                continue
-            if b"\x00" in data[:8192]:
                 continue
             if file_has is not None and not file_has(data):
                 continue
@@ -283,7 +339,7 @@ def search_python_scan(
                 text = data.decode("utf-8", errors="replace")
             except Exception:
                 continue
-            rel = str(fp.resolve())
+            rel = ent.path
             for i, line in enumerate(text.splitlines(), start=1):
                 if len(matches) >= max_results:
                     truncated = True
@@ -298,8 +354,8 @@ def search_python_scan(
                     )
             if truncated:
                 break
-        if truncated:
-            break
+        for child in reversed(child_dirs):
+            stack.append(child)
 
     return matches, truncated
 
@@ -388,21 +444,22 @@ def grep_files(
         engine = "python"
 
     try:
-        from tools.agentignore import path_denied
+        from tools.agentignore import path_denied, rules_for
 
+        ignore_rules = rules_for(r)
         kept = []
         for hit in matches:
             raw = str(hit.get("path") or "")
             try:
                 rel = Path(raw).resolve().relative_to(r).as_posix()
             except (OSError, ValueError):
-                rel = raw.replace("\\", "/")
-            if path_denied(rel, root=r):
+                continue
+            if path_denied(rel, ignore_rules):
                 continue
             kept.append(hit)
         matches = kept
     except Exception:
-        pass
+        matches = []
 
     return {
         "ok": True,

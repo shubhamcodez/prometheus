@@ -14,6 +14,8 @@ from typing import Optional
 
 _MAX_CHARS = 80_000
 _MAX_BYTES = 10 * 1024 * 1024
+_OFFICE_PART_MAX = 8_000_000
+_PDF_PAGE_MAX = 40
 
 _W_P = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
 _W_T = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
@@ -129,13 +131,12 @@ def _read_one(path: str, *, missing_ok: bool) -> tuple[str, str]:
         elif ext in _TEXT_EXT:
             text = _plain_text(file)
         else:
-            sample = file.read_bytes()[:2000]
-            if b"\x00" in sample or sample.startswith(b"PK"):
+            data, more = _bounded_bytes(file, size)
+            if b"\x00" in data[:2000] or data[:2] == b"PK":
                 return f"[{name}]\nBinary file. The contents were not decoded as text.", key
-            text = sample.decode("utf-8", errors="replace")
-            rest = file.read_bytes()[2000:]
-            if rest:
-                text += rest.decode("utf-8", errors="replace")
+            text = data.decode("utf-8", errors="replace")
+            if more:
+                text += "…"
     except Exception:
         return f"[{name}]\nCould not read this file as text.", key
     return _block(name, text, images), key
@@ -173,12 +174,19 @@ def _office_xml(
                 continue
             if name.startswith(media_prefix):
                 continue
+            try:
+                if archive.getinfo(name).file_size > _OFFICE_PART_MAX:
+                    continue
+            except KeyError:
+                continue
             data = archive.read(name)
-            if len(data) > 8_000_000:
+            if len(data) > _OFFICE_PART_MAX:
                 continue
             text = _xml_paragraphs(data, paragraph_tag, text_tag)
             if text.strip():
                 chunks.append(text.strip())
+                if sum(len(part) for part in chunks) >= _MAX_CHARS:
+                    break
         for name in names:
             if name.startswith(media_prefix) and not name.endswith("/"):
                 images.append(Path(name).name)
@@ -202,17 +210,31 @@ def _xml_paragraphs(data: bytes, paragraph_tag: str, text_tag: str) -> str:
 
 
 def _xlsx_text(path: Path) -> str:
+    import zipfile
+
     import openpyxl
 
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if int(info.file_size or 0) > _OFFICE_PART_MAX:
+                    return ""
+    except zipfile.BadZipFile:
+        return ""
     book = openpyxl.load_workbook(path, data_only=False, read_only=True)
     try:
         lines: list[str] = []
+        used = 0
         for sheet in book.worksheets:
             lines.append(f"# {sheet.title}")
+            used += len(lines[-1])
             for row in sheet.iter_rows(values_only=True):
                 cells = ["" if value is None else str(value) for value in row]
                 if any(cell.strip() for cell in cells):
                     lines.append("\t".join(cells).rstrip())
+                    used += len(lines[-1])
+                    if used >= _MAX_CHARS:
+                        return "\n".join(lines)
         return "\n".join(lines)
     finally:
         book.close()
@@ -223,13 +245,39 @@ def _pdf_text(path: Path) -> str:
 
     document = fitz.open(path)
     try:
-        return "\n\n".join((page.get_text() or "").strip() for page in document).strip()
+        chunks: list[str] = []
+        used = 0
+        for index, page in enumerate(document):
+            if index >= _PDF_PAGE_MAX:
+                break
+            piece = (page.get_text() or "").strip()
+            if not piece:
+                continue
+            chunks.append(piece)
+            used += len(piece)
+            if used >= _MAX_CHARS:
+                break
+        return "\n\n".join(chunks).strip()
     finally:
         document.close()
 
 
+def _bounded_bytes(path: Path, size: int) -> tuple[bytes, bool]:
+    cap = min(max(size, 0), _MAX_CHARS * 4 + 64)
+    with path.open("rb") as handle:
+        data = handle.read(cap)
+    return data, size > len(data)
+
+
 def _plain_text(path: Path) -> str:
-    data = path.read_bytes()
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = _MAX_BYTES
+    data, more = _bounded_bytes(path, size)
     if b"\x00" in data[:2000]:
         return ""
-    return data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8", errors="replace")
+    if more:
+        text += "…"
+    return text

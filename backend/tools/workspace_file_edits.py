@@ -74,35 +74,6 @@ def extract_workspace_file_edits(text: str) -> tuple[str, list[dict[str, Any]]]:
             continue
         if rel is not None:
             by_path[rel] = "".join(body_parts)
-        # #region agent log
-        try:
-            import json
-            import time
-            from pathlib import Path as _P
-
-            _p = _P(__file__).resolve().parents[2] / "debug-ff2cb7.log"
-            with _p.open("a", encoding="utf-8") as _f:
-                _f.write(
-                    json.dumps(
-                        {
-                            "sessionId": "ff2cb7",
-                            "timestamp": int(time.time() * 1000),
-                            "location": "workspace_file_edits.py:extract",
-                            "message": "extracted fence",
-                            "hypothesisId": "A",
-                            "data": {
-                                "path": rel,
-                                "closed": closed,
-                                "body_len": len("".join(body_parts)),
-                                "edits_so_far": len(by_path),
-                            },
-                        }
-                    )
-                    + "\n"
-                )
-        except Exception:
-            pass
-        # #endregion
     clean = "".join(out)
     clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
     edits = [{"path": p, "content": c} for p, c in by_path.items()]

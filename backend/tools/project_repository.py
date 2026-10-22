@@ -108,6 +108,30 @@ MAX_DEPTH = 14
 MAX_FILES_WITH_BODY = 72
 MAX_BYTES_PER_FILE = 36_000
 MAX_TOTAL_SNAPSHOT_CHARS = 28_000
+MAX_WALK_FILES = 8_000
+_PEEK_MAX_BYTES = 262_144
+_BINARY_SUFFIXES = frozenset(
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".ico",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".7z",
+        ".exe",
+        ".dll",
+        ".so",
+        ".woff",
+        ".woff2",
+        ".mp4",
+        ".mp3",
+        ".wav",
+    }
+)
 
 
 def _is_probably_root(path: Path) -> bool:
@@ -192,10 +216,14 @@ def build_repository_snapshot(path_str: str) -> str:
 
     root_label = root.name or "."
     prefix = f"{root_label}/"
+    from tools.agentignore import path_denied, rules_for
+
+    ignore_rules = rules_for(root)
 
     subdirs: list[tuple[str, str]] = []  # (sort_key, line)
     files_meta: list[tuple[str, str, Path]] = []  # (sort_key, index_line, rel Path)
     rel_paths_for_excerpts: list[Path] = []
+    truncated_walk = False
 
     try:
         stack = [("", root)]
@@ -212,17 +240,17 @@ def build_repository_snapshot(path_str: str) -> str:
                 subdirs.append((rel.lower(), f"{prefix}{rel}/"))
             child_dirs = []
             for ent in entries:
+                if len(rel_paths_for_excerpts) >= MAX_WALK_FILES:
+                    truncated_walk = True
+                    break
                 name = ent.name
                 try:
-                    is_dir = ent.is_dir(follow_symlinks=True)
+                    if ent.is_symlink():
+                        continue
+                    is_dir = ent.is_dir(follow_symlinks=False)
                 except OSError:
                     continue
                 if is_dir:
-                    try:
-                        if ent.is_symlink():
-                            continue
-                    except OSError:
-                        continue
                     if name in _SKIP_DIR_NAMES or name.startswith("."):
                         continue
                     child_rel = f"{rel}/{name}" if rel else name
@@ -231,20 +259,26 @@ def build_repository_snapshot(path_str: str) -> str:
                 if name.startswith("."):
                     continue
                 rp = Path(rel) / name if rel else Path(name)
+                posix_f = rp.as_posix()
+                if path_denied(posix_f, ignore_rules):
+                    continue
                 rel_paths_for_excerpts.append(rp)
                 try:
                     size = ent.stat(follow_symlinks=False).st_size
                 except OSError:
                     size = -1
-                posix_f = rp.as_posix()
                 if size == 0:
                     peek = "[empty]"
                 elif _want_file_body(rp):
                     peek = "[excerpt below]"
+                elif rp.suffix.lower() in _BINARY_SUFFIXES or size > _PEEK_MAX_BYTES:
+                    peek = "[binary]"
                 else:
                     peek = _file_peek_line(Path(ent.path))
                 size_note = f"{size} bytes" if size >= 0 else "unknown size"
                 files_meta.append((posix_f.lower(), f"{prefix}{posix_f} | {size_note} | {peek}", rp))
+            if truncated_walk:
+                break
             if depth < MAX_DEPTH:
                 for child in reversed(child_dirs):
                     stack.append(child)
@@ -284,7 +318,7 @@ def build_repository_snapshot(path_str: str) -> str:
     for idx_line in file_lines:
         lines.append(idx_line)
 
-    if truncated_tree:
+    if truncated_tree or truncated_walk:
         lines.append("")
         lines.append("_(Tree index truncated; raise MAX_INDEX_LINES or narrow the folder.)_")
 

@@ -44,6 +44,65 @@ def resolve_under(root: Path, rel_path: str) -> Path:
     return target
 
 
+def _disk_text_window(target: Path, *, start: int, cap: int, max_bytes: int, size: int) -> dict[str, Any]:
+    """Lines in the requested window. Bytes past the window stay unread when the file continues."""
+    chunk: list[str] = []
+    total = 0
+    budget = min(size, max_bytes)
+    stopped = False
+
+    def add_line(part: bytes) -> None:
+        nonlocal total
+        total += 1
+        if start <= total < start + cap:
+            chunk.append(part.decode("utf-8", errors="replace").rstrip("\r"))
+
+    with target.open("rb") as handle:
+        seen = 0
+        first = handle.read(min(8192, budget)) if budget else b""
+        if b"\0" in first:
+            return {"ok": False, "error": "Binary file."}
+        seen = len(first)
+        parts = first.split(b"\n")
+        pending = parts.pop()
+        for part in parts:
+            add_line(part)
+            if total >= start + cap - 1 and size > seen:
+                stopped = True
+                break
+        while not stopped and seen < budget:
+            block = handle.read(min(65536, budget - seen))
+            if not block:
+                break
+            seen += len(block)
+            pending += block
+            more = pending.split(b"\n")
+            pending = more.pop()
+            for part in more:
+                add_line(part)
+                if total >= start + cap - 1 and size > seen:
+                    stopped = True
+                    break
+            if len(pending) > max_bytes:
+                stopped = True
+                pending = b""
+                break
+        if not stopped and pending and seen >= size:
+            add_line(pending)
+        elif not stopped and pending and seen < size and seen < max_bytes:
+            add_line(pending)
+    numbered = "\n".join(f"{i}|{line}" for i, line in enumerate(chunk, start=start))
+    return {
+        "ok": True,
+        "content": numbered,
+        "line_count": total,
+        "truncated": stopped or size > max_bytes or (start - 1 + cap < total),
+    }
+
+
+_SNAPSHOT_MAX = 1_000_000
+
+
 class OverlayWorkspace:
     """Read-through filesystem with in-memory writes, deletes, and prometheus-file export."""
 
@@ -125,14 +184,24 @@ class OverlayWorkspace:
                     "path": rel,
                     "bytes": size,
                 }
+            start = max(1, int(offset or 1))
+            cap = int(limit) if limit and int(limit) > 0 else 400
+            cap = max(1, min(cap, 2000))
             try:
-                with target.open("rb") as handle:
-                    data = handle.read(max_bytes if bounded else size)
+                window = _disk_text_window(target, start=start, cap=cap, max_bytes=max_bytes, size=size)
             except OSError as e:
                 return {"ok": False, "error": str(e), "path": rel}
-            if b"\0" in data[:8192]:
-                return {"ok": False, "error": "Binary file.", "path": rel}
-            text = data.decode("utf-8", errors="replace")
+            if not window.get("ok"):
+                return {"ok": False, "error": window.get("error") or "Binary file.", "path": rel}
+            return {
+                "ok": True,
+                "path": rel,
+                "content": window["content"],
+                "line_count": window["line_count"],
+                "offset": start,
+                "truncated": window["truncated"],
+                "raw": None,
+            }
         lines = text.splitlines()
         start = max(1, int(offset or 1))
         cap = int(limit) if limit and int(limit) > 0 else 400
@@ -159,6 +228,15 @@ class OverlayWorkspace:
         if rel in self.files:
             return self.files[rel]
         target = resolve_under(self.root, rel)
+        try:
+            size = target.stat().st_size
+        except OSError:
+            raise
+        if size > _SNAPSHOT_MAX:
+            raise ValueError(f"File is {size} bytes, over the {_SNAPSHOT_MAX} byte read cap.")
+        with target.open("rb") as handle:
+            if b"\x00" in handle.read(8192):
+                raise ValueError("Binary file.")
         return target.read_text(encoding="utf-8")
 
     def write(self, rel_path: str, content: str) -> dict[str, Any]:
@@ -257,8 +335,14 @@ class OverlayWorkspace:
                 try:
                     target = resolve_under(self.root, rel)
                     if target.is_file():
-                        rec["before_b64"] = base64.b64encode(target.read_bytes()).decode("ascii")
-                        rec["before"] = None
+                        size = target.stat().st_size
+                        if size > _SNAPSHOT_MAX:
+                            rec["before_b64"] = None
+                            rec["before"] = None
+                            rec["skipped"] = True
+                        else:
+                            rec["before_b64"] = base64.b64encode(target.read_bytes()).decode("ascii")
+                            rec["before"] = None
                     else:
                         rec["before"] = ""
                 except (OSError, ValueError):
@@ -268,7 +352,11 @@ class OverlayWorkspace:
             rec = {"deleted": rel in self.deleted, "after": self.files.get(rel)}
             try:
                 target = resolve_under(self.root, rel)
-                rec["before"] = target.read_text(encoding="utf-8") if target.is_file() else ""
+                if target.is_file() and target.stat().st_size > _SNAPSHOT_MAX:
+                    rec["before"] = None
+                    rec["skipped"] = True
+                else:
+                    rec["before"] = target.read_text(encoding="utf-8") if target.is_file() else ""
             except (OSError, ValueError):
                 rec["before"] = ""
             out[rel] = rec

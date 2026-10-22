@@ -31,6 +31,92 @@ class AgentIgnoreTests(unittest.TestCase):
             self.assertTrue(path_denied("private/note.txt", rules))
             self.assertFalse(path_denied("private/ok.txt", rules))
 
+    def test_rules_are_reused_until_the_file_changes(self):
+        from tools.agentignore import path_denied, rules_for
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ignore = root / ".agentignore"
+            ignore.write_text("secret.txt\n", encoding="utf-8")
+            reads = {"n": 0}
+            real_read = Path.read_text
+
+            def wrapped(self, *args, **kwargs):
+                if self.name == ".agentignore":
+                    reads["n"] += 1
+                return real_read(self, *args, **kwargs)
+
+            with (
+                patch("tools.agentignore.global_ignore_file", return_value=root / "missing-global"),
+                patch.object(Path, "read_text", wrapped),
+            ):
+                rules_for(root)
+                rules_for(root)
+                self.assertEqual(reads["n"], 1)
+                self.assertTrue(path_denied("secret.txt", root=root))
+                ignore.write_text("other.txt\nextra\n", encoding="utf-8")
+                self.assertFalse(path_denied("secret.txt", root=root))
+                self.assertTrue(path_denied("other.txt", root=root))
+                self.assertEqual(reads["n"], 2)
+
+    def test_an_oversized_ignore_file_denies_without_reading(self):
+        from tools.agentignore import path_denied, rules_for
+        from tools.file_grep import search_python_scan
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ignore = root / ".agentignore"
+            ignore.write_text("secret.txt\n" + ("A" * 80) + "\nSECRET-TAIL\n", encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "app.py").write_text("hello needle\n", encoding="utf-8")
+            reads = {"n": 0}
+            real_read = Path.read_text
+
+            def wrapped(self, *args, **kwargs):
+                if self.name == ".agentignore":
+                    reads["n"] += 1
+                return real_read(self, *args, **kwargs)
+
+            with (
+                patch("tools.agentignore.global_ignore_file", return_value=root / "missing-global"),
+                patch("tools.agentignore._IGNORE_MAX", 40),
+                patch.object(Path, "read_text", wrapped),
+            ):
+                rules = rules_for(root)
+                self.assertTrue(path_denied("src/app.py", rules))
+                self.assertTrue(path_denied(".env", rules))
+                matches, _truncated = search_python_scan(root, "needle", max_results=10)
+            self.assertEqual(reads["n"], 0)
+            self.assertEqual(matches, [])
+            self.assertNotIn("SECRET-TAIL", str(rules))
+
+    def test_python_scan_checks_ignore_rules_once(self):
+        from tools.agentignore import rules_for
+        from tools.file_grep import search_python_scan
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".agentignore").write_text("skip.txt\n", encoding="utf-8")
+            (root / "skip.txt").write_text("hello needle\n", encoding="utf-8")
+            (root / "keep.txt").write_text("hello needle\n", encoding="utf-8")
+            (root / "also.txt").write_text("hello needle\n", encoding="utf-8")
+            calls = {"n": 0}
+
+            def counting(folder=None):
+                calls["n"] += 1
+                return rules_for(folder)
+
+            with (
+                patch("tools.agentignore.global_ignore_file", return_value=root / "missing-global"),
+                patch("tools.agentignore.rules_for", side_effect=counting),
+            ):
+                matches, _truncated = search_python_scan(root, "needle", max_results=10)
+        names = {Path(hit["path"]).name for hit in matches}
+        self.assertEqual(calls["n"], 1)
+        self.assertIn("keep.txt", names)
+        self.assertIn("also.txt", names)
+        self.assertNotIn("skip.txt", names)
+
     def test_shell_cannot_name_a_secret(self):
         from tools.agentignore import command_deny_reason
 
@@ -52,12 +138,16 @@ class AgentIgnoreTests(unittest.TestCase):
                 secret = workspace_io.read_file(".env")
                 huge = workspace_io.read_file("big.txt")
                 ok = workspace_io.read_file("ok.txt")
+                (root / "bin.dat").write_bytes(b"\x00" + b"SECRET" * 1000)
+                binary = workspace_io.read_file("bin.dat")
             self.assertFalse(secret["ok"])
             self.assertNotIn("sk-test", str(secret))
             self.assertFalse(huge["ok"])
             self.assertNotIn("xxx", str(huge.get("error")))
             self.assertEqual(ok.get("content").replace("\r\n", "\n"), "hello\n")
             self.assertEqual(ok.get("file"), "ok.txt")
+            self.assertFalse(binary["ok"])
+            self.assertNotIn("SECRET", str(binary))
 
 
 class LspDetectTests(unittest.TestCase):

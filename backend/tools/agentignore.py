@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 
 _DEFAULT_RULES = (
@@ -37,6 +38,9 @@ _SECRET_IN_COMMAND = re.compile(
     r")(?:$|[\s'\"])"
 )
 _SECRET_DIR_IN_COMMAND = re.compile(r"(?i)(?:^|[\s'\"\\/])\.(?:ssh|aws)(?:[\\/]|$)")
+_IGNORE_MAX = 256_000
+_IGNORE_LINE_MAX = 1_024
+_DENY_ALL = re.compile("^.*$")
 
 
 def _rule_to_regex(rule: str) -> re.Pattern[str]:
@@ -91,13 +95,20 @@ def _parse(text: str) -> list[tuple[bool, re.Pattern[str]]]:
     return compiled
 
 
-def _read_text(path: Path) -> str:
+def _read_ignore(path: Path) -> str | None:
+    """Ignore text, or None when the file is too large to trust a partial read."""
     try:
-        if path.is_file():
-            return path.read_text(encoding="utf-8", errors="replace")
+        if not path.is_file():
+            return ""
+        if path.stat().st_size > _IGNORE_MAX:
+            return None
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    return ""
+    for line in text.splitlines():
+        if len(line) > _IGNORE_LINE_MAX:
+            return None
+    return text
 
 
 def global_ignore_file() -> Path:
@@ -109,11 +120,45 @@ def global_ignore_file() -> Path:
         return Path.home() / ".prometheus" / "agentignore"
 
 
+def _file_stamp(path: Path) -> tuple[int, int]:
+    try:
+        st = path.stat()
+    except OSError:
+        return (0, 0)
+    if not stat.S_ISREG(st.st_mode):
+        return (0, 0)
+    return (int(st.st_mtime_ns), int(st.st_size))
+
+
+_RULES_CACHE: dict[tuple, list[tuple[bool, re.Pattern[str]]]] = {}
+_RULES_CACHE_MAX = 16
+
+
 def rules_for(root: Path | None) -> list[tuple[bool, re.Pattern[str]]]:
-    chunks = ["\n".join(_DEFAULT_RULES), _read_text(global_ignore_file())]
+    """Compiled ignore rules. Rebuilt when an ignore file's time or size changes."""
+    gpath = global_ignore_file()
+    root_key = ""
+    repo_stamp = (0, 0)
     if root is not None:
-        chunks.append(_read_text(Path(root) / ".agentignore"))
-    return _parse("\n".join(chunks))
+        root_key = os.path.normcase(str(Path(root)))
+        repo_stamp = _file_stamp(Path(root) / ".agentignore")
+    key = (root_key, _file_stamp(gpath), repo_stamp)
+    cached = _RULES_CACHE.get(key)
+    if cached is not None:
+        return cached
+    global_text = _read_ignore(gpath)
+    repo_text = _read_ignore(Path(root) / ".agentignore") if root is not None else ""
+    if global_text is None or repo_text is None:
+        compiled = [(False, _DENY_ALL)]
+    else:
+        chunks = ["\n".join(_DEFAULT_RULES), global_text]
+        if repo_text:
+            chunks.append(repo_text)
+        compiled = _parse("\n".join(chunks))
+    _RULES_CACHE[key] = compiled
+    while len(_RULES_CACHE) > _RULES_CACHE_MAX:
+        _RULES_CACHE.pop(next(iter(_RULES_CACHE)))
+    return compiled
 
 
 def path_denied(rel: str, rules: list[tuple[bool, re.Pattern[str]]] | None = None, *, root: Path | None = None) -> bool:
@@ -131,8 +176,8 @@ def path_denied(rel: str, rules: list[tuple[bool, re.Pattern[str]]] | None = Non
     return denied
 
 
-def deny_reason(rel: str, *, root: Path | None = None) -> str | None:
-    if path_denied(rel, root=root):
+def deny_reason(rel: str, *, root: Path | None = None, rules: list[tuple[bool, re.Pattern[str]]] | None = None) -> str | None:
+    if path_denied(rel, rules, root=root):
         return f"Refused by .agentignore: {rel.replace(chr(92), '/')}"
     return None
 

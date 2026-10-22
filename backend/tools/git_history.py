@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
 _ALLOWED = frozenset({"log", "blame", "diff", "status", "rev-parse"})
+_GIT_OUT_MAX = 12_000
 
 
 def git_available() -> bool:
@@ -16,6 +18,40 @@ def git_available() -> bool:
 def is_git_repo(root: str | Path) -> bool:
     p = Path(root)
     return (p / ".git").exists() or (p / ".git").is_file()
+
+
+def _read_bounded(stream, limit: int, sink: list[str], flag: dict[str, bool]) -> None:
+    if stream is None:
+        return
+    total = 0
+    try:
+        while True:
+            block = stream.read(8192)
+            if not block:
+                break
+            if total < limit:
+                room = limit - total
+                sink.append(block[:room])
+                total += min(len(block), room)
+                if len(block) > room:
+                    flag["hit"] = True
+            else:
+                flag["hit"] = True
+            if flag["hit"]:
+                while stream.read(8192):
+                    pass
+                break
+    except Exception:
+        return
+
+
+def _bounded_text(parts: list[str], hit: bool) -> str:
+    text = "".join(parts)
+    if not hit:
+        return text
+    marker = "\n…[truncated]…"
+    keep = max(0, _GIT_OUT_MAX - len(marker))
+    return text[:keep] + marker
 
 
 def _run(root: str | Path, args: list[str], timeout_sec: float = 8.0) -> dict[str, Any]:
@@ -28,26 +64,55 @@ def _run(root: str | Path, args: list[str], timeout_sec: float = 8.0) -> dict[st
         return {"ok": False, "error": "workspace is not a directory"}
     cmd = ["git", "-c", "safe.directory=*", *args]
     try:
-        from tools.win_subprocess import run_hidden
+        from tools.win_subprocess import popen_hidden
 
-        proc = run_hidden(
+        proc = popen_hidden(
             cmd,
             cwd=str(cwd),
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(2.0, min(float(timeout_sec), 20.0)),
+            shell=False,
         )
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "git timed out"}
     except OSError as e:
         return {"ok": False, "error": str(e)}
-    out = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+    stdout_flag = {"hit": False}
+    stderr_flag = {"hit": False}
+    out_thread = threading.Thread(
+        target=_read_bounded, args=(proc.stdout, _GIT_OUT_MAX, stdout_parts, stdout_flag), daemon=True
+    )
+    err_thread = threading.Thread(
+        target=_read_bounded, args=(proc.stderr, _GIT_OUT_MAX, stderr_parts, stderr_flag), daemon=True
+    )
+    out_thread.start()
+    err_thread.start()
+    try:
+        proc.wait(timeout=max(2.0, min(float(timeout_sec), 20.0)))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=1)
+        out_thread.join(timeout=1)
+        err_thread.join(timeout=1)
+        return {"ok": False, "error": "git timed out"}
+    out_thread.join(timeout=2)
+    err_thread.join(timeout=2)
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+    stdout = _bounded_text(stdout_parts, stdout_flag["hit"])
+    stderr = _bounded_text(stderr_parts, stderr_flag["hit"])
+    out = (stdout + ("\n" + stderr if stderr else "")).strip()
     return {
         "ok": proc.returncode == 0,
         "returncode": proc.returncode,
-        "output": out[:12_000],
+        "output": out[:_GIT_OUT_MAX],
     }
 
 

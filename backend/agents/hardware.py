@@ -572,6 +572,15 @@ def _runtime_hint(devices: list[dict[str, Any]]) -> str:
     return "ubuntu-cpu-x64"
 
 
+def _public_hardware(snap: dict[str, Any]) -> dict[str, Any]:
+    """A copy so a caller cannot change the cached probe."""
+    out = dict(snap)
+    devices = out.get("devices")
+    if isinstance(devices, list):
+        out["devices"] = [dict(item) if isinstance(item, dict) else item for item in devices]
+    return out
+
+
 def _pending_hardware() -> dict[str, Any]:
     ram = _win_ram_ctypes() if sys.platform == "win32" else None
     return {
@@ -620,7 +629,7 @@ def hardware_snapshot(*, refresh: bool = True) -> dict[str, Any]:
         pending = bool(_CACHE and _CACHE.get("probe") == "pending")
         if stale or pending:
             schedule_hardware_probe()
-    return _CACHE or _pending_hardware()
+    return _public_hardware(_CACHE) if _CACHE else _pending_hardware()
 
 
 def schedule_hardware_probe() -> None:
@@ -653,7 +662,7 @@ def detect_hardware(*, force: bool = False) -> dict[str, Any]:
             return snap
     with _DETECT_LOCK:
         if _CACHE and not force and (time.time() - _CACHE_AT) < _CACHE_TTL_SEC and _CACHE.get("probe") != "pending":
-            return _CACHE
+            return _public_hardware(_CACHE)
 
         devices: list[dict[str, Any]] = []
         devices.extend(_nvidia_gpus())
@@ -703,4 +712,4 @@ def detect_hardware(*, force: bool = False) -> dict[str, Any]:
             path.write_text(json.dumps(result, indent=2), encoding="utf-8")
         except Exception:
             pass
-        return result
+        return _public_hardware(result)

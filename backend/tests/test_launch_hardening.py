@@ -452,9 +452,15 @@ class ReactionTests(unittest.TestCase):
 
                 self.assertTrue(add_reaction("c1", "up", "hello world")["ok"])
                 self.assertTrue(add_reaction("c1", "down", "bad answer")["ok"])
+                from memory import reactions as reaction_mod
+
+                shown = reaction_mod._iter_records()
+                shown[0]["vote"] = "down"
+                shown[0]["excerpt"] = "CHANGED"
                 votes = votes_for_chat("c1")
                 self.assertEqual(votes.get("hello world"), "up")
                 self.assertEqual(votes.get("bad answer"), "down")
+                self.assertNotIn("CHANGED", format_recent_for_prompt())
                 self.assertIn("unhelpful", format_recent_for_prompt())
 
     def test_a_long_reaction_line_is_not_loaded(self):
@@ -535,6 +541,32 @@ class HardwareSnapshotTests(unittest.TestCase):
             run.assert_not_called()
             ps.assert_not_called()
             hw._CACHE = None
+
+    def test_a_snapshot_edit_does_not_change_the_cached_probe(self):
+        import time
+
+        import agents.hardware as hw
+
+        previous = hw._CACHE
+        previous_at = hw._CACHE_AT
+        try:
+            hw._CACHE = {
+                "cpu": "KEEP",
+                "probe": "done",
+                "devices": [{"name": "GPU", "kind": "gpu"}],
+            }
+            hw._CACHE_AT = time.time()
+            snap = hw.hardware_snapshot(refresh=False)
+            snap["cpu"] = "CHANGED"
+            snap["devices"][0]["name"] = "CHANGED"
+            snap["devices"].append({"name": "extra"})
+            again = hw.hardware_snapshot(refresh=False)
+            self.assertEqual(again["cpu"], "KEEP")
+            self.assertEqual(again["devices"], [{"name": "GPU", "kind": "gpu"}])
+            self.assertEqual(hw._CACHE["cpu"], "KEEP")
+        finally:
+            hw._CACHE = previous
+            hw._CACHE_AT = previous_at
 
     def test_a_long_probe_is_not_kept(self):
         import agents.hardware as hw

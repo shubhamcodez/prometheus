@@ -68,6 +68,19 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+
+# Task Manager uses FileDescription and the exe icon. The sidecar filename stays
+# prometheus-backend so Tauri can find it; the row is labeled Prometheus.
+icon = None
+version_file = None
+if sys.platform == "win32":
+    ico = here.parent / "src-tauri" / "icons" / "icon.ico"
+    ver = here / "prometheus-backend.version.txt"
+    if ico.is_file():
+        icon = str(ico)
+    if ver.is_file():
+        version_file = str(ver)
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -88,4 +101,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=icon,
+    version=version_file,
 )

@@ -1,6 +1,7 @@
 """Human-in-the-loop gates for high-impact writes. The model cannot bypass these."""
 from __future__ import annotations
 
+import copy
 import threading
 import time
 import uuid
@@ -169,6 +170,15 @@ def needs_approval(risk: str, autonomy: Optional[str] = None) -> bool:
     return r in ("write", "high_impact")
 
 
+def _public_pending(rec: dict[str, Any]) -> dict[str, Any]:
+    """A copy without the executor, so a caller cannot change the stored approval."""
+    shown = {key: value for key, value in rec.items() if key != "_execute"}
+    args = shown.get("args")
+    if isinstance(args, dict):
+        shown["args"] = copy.deepcopy(args)
+    return shown
+
+
 def enqueue_approval(
     *,
     kind: str,
@@ -193,7 +203,7 @@ def enqueue_approval(
         _prune_pending_locked()
         _PENDING[approval_id] = rec
         _persist_pending_locked()
-    public = {k: v for k, v in rec.items() if k != "_execute"}
+    public = _public_pending(rec)
     if chat_id:
         try:
             from agents.agent_state import append_hitl, load_state
@@ -237,7 +247,7 @@ def list_pending(chat_id: Optional[str] = None) -> list[dict[str, Any]]:
             rec_chat = rec.get("chat_id") or ""
             if chat_id and rec_chat != chat_id:
                 continue
-            items.append({k: v for k, v in rec.items() if k != "_execute"})
+            items.append(_public_pending(rec))
         return sorted(items, key=lambda x: x.get("created_at") or 0)
 
 

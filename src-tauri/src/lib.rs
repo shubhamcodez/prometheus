@@ -9,6 +9,9 @@ use tauri::Manager;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
+#[cfg(windows)]
+mod win_brand;
+
 enum RunningBackend {
     Dev(Child),
     Sidecar(CommandChild),
@@ -36,10 +39,9 @@ fn repo_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn spawn_dev_backend() -> std::io::Result<Child> {
-    let backend = repo_root().join("backend");
+fn spawn_poetry_backend(backend: &std::path::Path) -> std::io::Result<Child> {
     let mut cmd = Command::new("poetry");
-    cmd.current_dir(&backend)
+    cmd.current_dir(backend)
         .args([
             "run",
             "python",
@@ -56,6 +58,86 @@ fn spawn_dev_backend() -> std::io::Result<Child> {
         .stderr(Stdio::piped());
     hide_console(&mut cmd);
     cmd.spawn()
+}
+
+#[cfg(windows)]
+fn dev_python(backend: &std::path::Path) -> std::io::Result<PathBuf> {
+    let mut cmd = Command::new("poetry");
+    cmd.current_dir(backend)
+        .args(["run", "python", "-c", "import sys; print(sys.executable)"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut cmd);
+    let output = cmd.output()?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        let err = err.trim();
+        let err = if err.len() > 400 { &err[err.len() - 400..] } else { err };
+        return Err(std::io::Error::other(format!("poetry python: {err}")));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let path = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .next_back()
+        .unwrap_or("");
+    let path = PathBuf::from(path);
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(std::io::Error::other(format!("python not found at {}", path.display())))
+    }
+}
+
+#[cfg(windows)]
+fn venv_root(python_exe: &std::path::Path) -> Option<PathBuf> {
+    let root = python_exe.parent()?.parent()?;
+    root.join("pyvenv.cfg").is_file().then(|| root.to_path_buf())
+}
+
+#[cfg(windows)]
+fn remembered_python(stamp: &std::path::Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(stamp).ok()?;
+    let source = PathBuf::from(text.lines().nth(1)?.trim());
+    source.is_file().then_some(source)
+}
+
+#[cfg(windows)]
+fn spawn_branded_backend(backend: &std::path::Path) -> std::io::Result<Child> {
+    let stamp = repo_root().join("user_data").join("runtime").join("python-host.stamp");
+    let host = if let Some(dest) = win_brand::cached_host(&stamp) {
+        dest
+    } else {
+        let python = dev_python(backend)?;
+        win_brand::branded_python(&python, &stamp)?
+    };
+    let mut cmd = Command::new(&host);
+    cmd.current_dir(backend)
+        .args(["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000"])
+        .env("PROMETHEUS_PACKAGED", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(python) = remembered_python(&stamp) {
+        if let Some(venv) = venv_root(&python) {
+            cmd.env("VIRTUAL_ENV", venv);
+        }
+    }
+    hide_console(&mut cmd);
+    cmd.spawn()
+}
+
+fn spawn_dev_backend() -> std::io::Result<Child> {
+    let backend = repo_root().join("backend");
+    #[cfg(windows)]
+    {
+        match spawn_branded_backend(&backend) {
+            Ok(child) => return Ok(child),
+            Err(err) => eprintln!("[prometheus] branded backend: {err}"),
+        }
+    }
+    spawn_poetry_backend(&backend)
 }
 
 fn spawn_packaged_backend(app: &tauri::AppHandle) -> std::io::Result<CommandChild> {
@@ -200,6 +282,16 @@ pub fn run() {
             api_token
         ])
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
+                    Ok(icon) => {
+                        if let Err(err) = window.set_icon(icon) {
+                            eprintln!("[prometheus] window icon: {err}");
+                        }
+                    }
+                    Err(err) => eprintln!("[prometheus] window icon: {err}"),
+                }
+            }
             let handle = app.handle().clone();
             let child_state = app.state::<BackendChild>();
             let spawned = if cfg!(debug_assertions) {

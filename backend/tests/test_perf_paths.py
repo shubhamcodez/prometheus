@@ -2391,11 +2391,11 @@ class HistoryTailTests(unittest.TestCase):
                 tail, _, _offset = cl.prompt_history("huge", 2)
                 recent = cl.recent_chat_turns("huge", 4)
                 stored = cl.stored_messages("huge")
+                opened = cl.read_chat_log("huge")
         self.assertLessEqual(len(tail[0]["content"]), cl._HISTORY_CHARS)
         self.assertNotIn("SECRET-TAIL", tail[0]["content"])
         self.assertNotIn("SECRET-TAIL", recent[0]["content"])
         self.assertIn("SECRET-TAIL", stored[0]["content"])
-        opened = cl.read_chat_log("huge")
         self.assertIn("SECRET-TAIL", opened[0]["content"])
         self.assertEqual(len(opened[0]["content"]), 20000 + len("SECRET-TAIL"))
 

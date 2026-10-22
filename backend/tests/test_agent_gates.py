@@ -311,6 +311,11 @@ class ApprovalPathTests(unittest.TestCase):
                     self.assertTrue((root / "memory" / "pending_approvals.json").is_file())
                     listed = hitl.list_pending()
                     self.assertEqual(listed[0]["summary"], "run dir")
+                    listed[0]["args"]["command"] = "CHANGED"
+                    saved["args"]["command"] = "CHANGED"
+                    again = hitl.list_pending()
+                    self.assertEqual(again[0]["args"]["command"], "dir")
+                    self.assertEqual(hitl._PENDING[saved["id"]]["args"]["command"], "dir")
         finally:
             hitl._LOADED = saved_loaded
             hitl._PENDING.clear()

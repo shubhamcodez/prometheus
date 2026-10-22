@@ -114,12 +114,16 @@ def add_reaction(chat_id: str, vote: str, excerpt: str = "", message_id: str = "
     return {"ok": True, "vote": v, "excerpt": rec["excerpt"]}
 
 
+def _copy_records(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [dict(rec) for rec in rows]
+
+
 def _iter_records() -> list[dict[str, Any]]:
     global _CACHE, _CACHE_STAMP
     path = _path()
     stamp = _file_stamp(path)
     if _CACHE is not None and _CACHE_STAMP == stamp:
-        return list(_CACHE)
+        return _copy_records(_CACHE)
     if not path.is_file():
         _CACHE = []
         _CACHE_STAMP = stamp
@@ -127,7 +131,7 @@ def _iter_records() -> list[dict[str, Any]]:
     out = _tail_records(path, _CACHE_MAX)
     _CACHE = out
     _CACHE_STAMP = _file_stamp(path)
-    return list(_CACHE)
+    return _copy_records(_CACHE)
 
 
 def votes_for_chat(chat_id: str) -> dict[str, str]:

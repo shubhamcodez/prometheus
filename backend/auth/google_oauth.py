@@ -6,12 +6,14 @@ replace file-backed storage with your database + encryption/KMS.
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import os
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from urllib.parse import quote_plus, urlparse
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,8 @@ else:
 
 _DEFAULT_STORE_PATH = _REPO_ROOT / "user_data" / "secrets" / "google-oauth-store.json"
 _LOCK = threading.Lock()
+_STORE_CACHE: tuple[str, int, int, dict[str, Any]] | None = None
+_OAUTH_FILE_MAX = 1_000_000
 _PENDING_TTL_SEC = 10 * 60
 _SESSION_TTL_SEC = 30 * 24 * 60 * 60
 
@@ -182,11 +186,36 @@ def _is_encrypted_store(data: dict[str, Any]) -> bool:
 
 
 def _load_store() -> dict[str, Any]:
+    global _STORE_CACHE
     p = _store_path()
-    if not p.exists():
-        return _empty_store()
+    key = os.path.normcase(str(p))
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        st = p.stat()
+    except OSError:
+        if _STORE_CACHE is not None and _STORE_CACHE[0] == key:
+            _STORE_CACHE = None
+        return _empty_store()
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if (
+        _STORE_CACHE is not None
+        and _STORE_CACHE[0] == key
+        and _STORE_CACHE[1] == stamp[0]
+        and _STORE_CACHE[2] == stamp[1]
+    ):
+        return copy.deepcopy(_STORE_CACHE[3])
+    if st.st_size > _OAUTH_FILE_MAX:
+        empty = _empty_store()
+        _STORE_CACHE = (key, stamp[0], stamp[1], copy.deepcopy(empty))
+        return empty
+    try:
+        with p.open("r", encoding="utf-8") as handle:
+            text = handle.read(_OAUTH_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            empty = _empty_store()
+            _STORE_CACHE = (key, stamp[0], stamp[1], copy.deepcopy(empty))
+            return empty
+        data = json.loads(text)
         if not isinstance(data, dict):
             return _empty_store()
         if _is_encrypted_store(data):
@@ -199,14 +228,20 @@ def _load_store() -> dict[str, Any]:
         data.setdefault("pending", {})
         data.setdefault("sessions", {})
         data.setdefault("users", {})
-        return data
     except Exception:
         # Do not overwrite a corrupt-but-maybe-recoverable file with {}.
         return _empty_store()
+    _STORE_CACHE = (key, stamp[0], stamp[1], copy.deepcopy(data))
+    return copy.deepcopy(data)
 
 
 def _save_store(data: dict[str, Any]) -> None:
     p = _store_path()
+    try:
+        if p.is_file() and p.stat().st_size > _OAUTH_FILE_MAX:
+            return
+    except OSError:
+        pass
     p.parent.mkdir(parents=True, exist_ok=True)
     from auth.secret_box import seal_json
 
@@ -220,20 +255,35 @@ def _save_store(data: dict[str, Any]) -> None:
         os.chmod(p, 0o600)
     except OSError:
         pass
+    global _STORE_CACHE
+    try:
+        st = p.stat()
+        _STORE_CACHE = (
+            os.path.normcase(str(p)),
+            int(st.st_mtime_ns),
+            int(st.st_size),
+            copy.deepcopy(data),
+        )
+    except OSError:
+        _STORE_CACHE = None
 
 
-def _cleanup_expired(data: dict[str, Any]) -> None:
+def _cleanup_expired(data: dict[str, Any]) -> bool:
     now = _now()
     pending = data.get("pending") or {}
     sessions = data.get("sessions") or {}
+    changed = False
     for key, row in list(pending.items()):
         ts = int((row or {}).get("created_at") or 0)
         if now - ts > _PENDING_TTL_SEC:
             pending.pop(key, None)
+            changed = True
     for sid, row in list(sessions.items()):
         ts = int((row or {}).get("last_used") or (row or {}).get("created_at") or 0)
         if now - ts > _SESSION_TTL_SEC:
             sessions.pop(sid, None)
+            changed = True
+    return changed
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -420,16 +470,26 @@ def _refresh_tokens_for_user(data: dict[str, Any], sub: str) -> str:
     return at
 
 
-_REFRESH_LOCKS: dict[str, threading.Lock] = {}
+_REFRESH_LOCKS: OrderedDict[str, threading.Lock] = OrderedDict()
 _REFRESH_META = threading.Lock()
+_REFRESH_LOCK_MAX = 8
 
 
 def _refresh_lock_for(sub: str) -> threading.Lock:
     with _REFRESH_META:
-        lock = _REFRESH_LOCKS.get(sub)
+        lock = _REFRESH_LOCKS.pop(sub, None)
         if lock is None:
             lock = threading.Lock()
-            _REFRESH_LOCKS[sub] = lock
+        _REFRESH_LOCKS[sub] = lock
+        while len(_REFRESH_LOCKS) > _REFRESH_LOCK_MAX:
+            dropped = False
+            for key, item in list(_REFRESH_LOCKS.items()):
+                if key != sub and not item.locked():
+                    _REFRESH_LOCKS.pop(key, None)
+                    dropped = True
+                    break
+            if not dropped:
+                break
         return lock
 
 
@@ -514,15 +574,17 @@ def google_status_by_session(session_id: str | None) -> dict[str, Any]:
         return {"connected": False, "configured": oauth_is_configured(), "user": None}
     with _LOCK:
         data = _load_store()
-        _cleanup_expired(data)
+        changed = _cleanup_expired(data)
         sessions = data.get("sessions") or {}
         users = data.get("users") or {}
         row = sessions.get(session_id)
         if not row:
-            _save_store(data)
+            if changed:
+                _save_store(data)
             return {"connected": False, "configured": oauth_is_configured(), "user": None}
         user = users.get(row.get("sub")) or {}
-        _save_store(data)
+        if changed:
+            _save_store(data)
     if not user:
         return {"connected": False, "configured": oauth_is_configured(), "user": None}
     return {

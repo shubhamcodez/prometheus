@@ -8,6 +8,8 @@ from threading import Lock
 from typing import Any
 
 _LOCK = Lock()
+_KEY_CACHE: tuple[int, int, dict[str, Any]] | None = None
+_KEY_FILE_MAX = 64_000
 
 
 def _path() -> Path:
@@ -20,24 +22,46 @@ def _path() -> Path:
 
 
 def _load() -> dict[str, Any]:
+    global _KEY_CACHE
     p = _path()
-    if not p.exists():
+    try:
+        st = p.stat()
+    except OSError:
+        _KEY_CACHE = None
+        return {}
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if _KEY_CACHE is not None and _KEY_CACHE[0] == stamp[0] and _KEY_CACHE[1] == stamp[1]:
+        return dict(_KEY_CACHE[2])
+    if st.st_size > _KEY_FILE_MAX:
+        _KEY_CACHE = (stamp[0], stamp[1], {})
         return {}
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
+        with p.open("r", encoding="utf-8") as handle:
+            text = handle.read(_KEY_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            _KEY_CACHE = (stamp[0], stamp[1], {})
+            return {}
+        raw = json.loads(text)
     except Exception:
+        _KEY_CACHE = None
         return {}
     if not isinstance(raw, dict):
+        _KEY_CACHE = None
         return {}
     if "blob" in raw:
         from auth.secret_box import open_json
 
         opened = open_json(raw)
-        return opened if isinstance(opened, dict) else {}
-    return raw
+        data = opened if isinstance(opened, dict) else {}
+    else:
+        data = raw
+    _KEY_CACHE = (stamp[0], stamp[1], data)
+    return dict(data)
 
 
 def _save(data: dict[str, Any]) -> None:
+    global _KEY_CACHE
     from auth.secret_box import seal_json
 
     p = _path()
@@ -50,6 +74,7 @@ def _save(data: dict[str, Any]) -> None:
         os.chmod(p, 0o600)
     except OSError:
         pass
+    _KEY_CACHE = None
 
 
 def get_key(name: str) -> str:

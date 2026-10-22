@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 _TOKEN: Optional[str] = None
+_TOKEN_MAX = 4_096
 
 
 def token_path() -> Path:
@@ -38,10 +39,15 @@ def get_or_create_token() -> str:
     path = token_path()
     try:
         if path.is_file():
-            existing = path.read_text(encoding="utf-8").strip()
-            if existing:
-                _TOKEN = existing
-                return _TOKEN
+            if path.stat().st_size > _TOKEN_MAX:
+                return ""
+            with path.open("r", encoding="utf-8") as handle:
+                existing = handle.read(_TOKEN_MAX).strip()
+                more = handle.read(1)
+            if more or not existing:
+                return ""
+            _TOKEN = existing
+            return _TOKEN
     except OSError:
         pass
     token = secrets.token_hex(32)

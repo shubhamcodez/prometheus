@@ -5,7 +5,7 @@ from typing import Any, Optional
 
 from tools.skills import catalog_text, discover_skills, format_selected, select_skills
 
-_RUNTIMES = {"desktop", "coding", "shell", "finance", "google"}
+_RUNTIMES = {"desktop", "coding", "shell", "finance", "google", "browser", "mcp"}
 
 
 def read_skill(name: str, workspace_root: Optional[str] = None) -> Optional[dict]:
@@ -160,5 +160,22 @@ def run_subagent(
             run_id,
             custom_agent_tools,
         )
+    if runtime == "browser":
+        from agents.browser_use.agent import run_browser_agent
+
+        reply = run_browser_agent(
+            brief,
+            on_step=on_step,
+            api_key=api_key,
+            provider=provider,
+            run_id=run_id,
+            chat_id=chat_id,
+        )
+        return reply or "", None
+    if runtime == "mcp":
+        from plugins.runtime import run_plugin_task
+
+        reply, meta = run_plugin_task(goal)
+        return reply or "", meta
     reply = _follow_skill_text(brief, api_key, provider)
     return reply, None

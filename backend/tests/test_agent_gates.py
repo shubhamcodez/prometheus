@@ -287,5 +287,80 @@ class SweGateTests(unittest.TestCase):
         self.assertIn("architect proposal is saved", reply.lower())
 
 
+class ApprovalPathTests(unittest.TestCase):
+    def test_listing_approvals_does_not_create_the_memory_dir(self):
+        from agents import hitl
+
+        saved_loaded = hitl._LOADED
+        saved_pending = dict(hitl._PENDING)
+        hitl._LOADED = False
+        hitl._PENDING.clear()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                with patch("agents.hitl.data_root", return_value=root):
+                    self.assertEqual(hitl.list_pending(), [])
+                    self.assertFalse((root / "memory").exists())
+                    saved = hitl.enqueue_approval(
+                        kind="shell",
+                        summary="run dir",
+                        args={"command": "dir"},
+                        chat_id=None,
+                    )
+                    self.assertTrue(saved.get("id"))
+                    self.assertTrue((root / "memory" / "pending_approvals.json").is_file())
+                    listed = hitl.list_pending()
+                    self.assertEqual(listed[0]["summary"], "run dir")
+        finally:
+            hitl._LOADED = saved_loaded
+            hitl._PENDING.clear()
+            hitl._PENDING.update(saved_pending)
+
+
+class PendingFileTests(unittest.TestCase):
+    def test_a_huge_approval_file_is_not_loaded(self):
+        from agents import hitl
+
+        saved_loaded = hitl._LOADED
+        saved_pending = dict(hitl._PENDING)
+        hitl._LOADED = False
+        hitl._PENDING.clear()
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "pending_approvals.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "memory").mkdir()
+                path = root / "memory" / "pending_approvals.json"
+                path.write_text(
+                    '[{"id":"a1","status":"pending","summary":"KEEP' + ("A" * 80) + 'SECRET-TAIL","created_at":1}]',
+                    encoding="utf-8",
+                )
+                before = path.read_bytes()
+                with (
+                    patch("agents.hitl.data_root", return_value=root),
+                    patch("agents.hitl._PENDING_FILE_MAX", 40),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    listed = hitl.list_pending()
+                    added = hitl.enqueue_approval(kind="shell", summary="KEEP", args={})
+                self.assertEqual(listed, [])
+                self.assertEqual(added["summary"], "KEEP")
+                self.assertEqual(reads, [])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertNotIn("SECRET-TAIL", str(listed) + str(added))
+        finally:
+            hitl._LOADED = saved_loaded
+            hitl._PENDING.clear()
+            hitl._PENDING.update(saved_pending)
+
+
 if __name__ == "__main__":
     unittest.main()

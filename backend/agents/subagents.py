@@ -7,13 +7,45 @@ from agents.swe_loop import _llm_json, critic_evaluate
 from agents.swe_tools import catalog_prompt, dispatch
 from tools.overlay_workspace import OverlayWorkspace
 
-_EXPLORE_SYSTEM = """You are Prometheus's read-only explore subagent.
+_EXPLORE_PREAMBLE = """You are Prometheus's read-only explore subagent.
 Find the files and functions that matter. Do not edit.
 Tools allowed: list_dir, grep, read_file, write_note, finish.
 Output ONLY JSON: {"tool":"...","args":{}}
 When you know the localization, finish with a summary of files, suspected cause, and test command.
 
-""" + catalog_prompt()
+"""
+
+
+def explore_system() -> str:
+    """Explore instructions, the current catalog, then the decision tail.
+
+    Decisions stay after the reusable prefix so a new decision does not
+    rewrite the tool list in front of them.
+    """
+    from harness.store import _cached_text, active_root, route_system, safe_join
+    from tools.product_asks import with_decisions
+
+    text = route_system("explore", _EXPLORE_PREAMBLE, include_decisions=False)
+    text += "\n\n" + catalog_prompt()
+    try:
+        note = (_cached_text(safe_join(active_root(), "subagents/explore/AGENT.md")) or "")[:2500]
+    except Exception:
+        note = ""
+    if note.strip():
+        text += "\n\nHARNESS SUBAGENT:\n" + note.strip()
+    return with_decisions(text)
+
+
+def _trim_explore_history(history: list[dict], files: list[str]) -> list[dict]:
+    """Keep the goal and the latest tool results. Older file dumps leave the prompt."""
+    keep = 6
+    if len(history) <= 1 + keep:
+        return history
+    note = "Earlier tool output was dropped."
+    if files:
+        note += " Files already seen: " + ", ".join(files[:8])
+    goal = str(history[0].get("content") or "")
+    return [{"role": "user", "content": goal + "\n\n" + note}, *history[-keep:]]
 
 
 def run_explore(
@@ -26,20 +58,7 @@ def run_explore(
     max_steps: int = 8,
     control_run_id: str | None = None,
 ) -> dict[str, Any]:
-    from harness.store import route_system
-
-    system = route_system("explore", _EXPLORE_SYSTEM)
-    explore_note = ""
-    try:
-        from harness.store import safe_join, active_root
-
-        path = safe_join(active_root(), "subagents/explore/AGENT.md")
-        if path.is_file():
-            explore_note = path.read_text(encoding="utf-8", errors="replace")[:2500]
-    except Exception:
-        explore_note = ""
-    if explore_note:
-        system += "\n\nHARNESS SUBAGENT:\n" + explore_note
+    system = explore_system()
     history = [{"role": "user", "content": f"Explore this repo for:\n{goal}\nFirst tool call now."}]
     plan: list[dict[str, Any]] = []
     summary = ""
@@ -77,17 +96,18 @@ def run_explore(
         if call["tool"] == "grep":
             for m in (result.get("matches") or [])[:20]:
                 p = str(m.get("path") or "")
-                if p and p not in files:
+                if p and p not in files and len(files) < 8:
                     files.append(p)
         if call["tool"] == "read_file" and result.get("ok") and result.get("path"):
             p = str(result.get("path"))
-            if p not in files:
+            if p and p not in files and len(files) < 8:
                 files.append(p)
         if call["tool"] == "finish":
             summary = str((call["args"] or {}).get("summary") or "")
             break
         history.append({"role": "assistant", "content": raw[:1500]})
         history.append({"role": "user", "content": _clip(result, 4000)})
+        history = _trim_explore_history(history, files)
     return {"ok": True, "summary": summary or "Explore finished without a summary.", "files": files[:8]}
 
 

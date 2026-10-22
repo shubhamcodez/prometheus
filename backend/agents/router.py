@@ -28,7 +28,7 @@ def _approval_pending(reply_l: str, tool_used: Any) -> bool:
         return True
     result = tool_used.get("result")
     if isinstance(result, dict):
-        return bool(result.get("pending_approval"))
+        return bool(result.get("pending_approval") or result.get("ask"))
     if isinstance(result, str):
         compact = "".join(result.split()).lower()
         return '"pending_approval":true' in compact
@@ -150,9 +150,9 @@ async def _supervisor_node(state: RouterState) -> RouterState:
     chat_id = state.get("chat_id") or ""
     if chat_id:
         try:
-            from memory.chat_log import read_chat_log
+            from memory.chat_log import recent_chat_turns
 
-            recent_turns = read_chat_log(chat_id)[-8:]
+            recent_turns = recent_chat_turns(chat_id, 8)
         except Exception:
             recent_turns = []
     thread = {}
@@ -249,11 +249,24 @@ async def _supervisor_node(state: RouterState) -> RouterState:
     }
 
 
+def recent_turns_for_chat(chat_id: str) -> list[dict]:
+    """Tail used for retrieval and tools. The full log is not copied."""
+    if not chat_id:
+        return []
+    from config import get_memory_query_recent_turns
+    from memory.chat_log import recent_chat_turns
+
+    try:
+        return recent_chat_turns(chat_id, max(10, get_memory_query_recent_turns()))
+    except Exception:
+        return []
+
+
 async def _chat_node(state: RouterState) -> RouterState:
     from agents.models import get_llm_client
     from config import get_chat_history_limit, get_llm_api_key, get_openai_api_key
     from memory import get_memory_store, run_retrieval_pipeline
-    from memory.chat_log import prompt_history, read_chat_log
+    from memory.chat_log import prompt_history
 
     api_key = state["api_key"]
     provider = state.get("provider") or "openai"
@@ -264,8 +277,8 @@ async def _chat_node(state: RouterState) -> RouterState:
         message = "Please summarize or answer based on the attached documents."
 
     chat_id = state.get("chat_id") or ""
-    # Load conversation history (frontend already appended current user message)
-    recent_turns = read_chat_log(chat_id) if chat_id else []
+    # The model history is prompt_history. Retrieval and tools only need the tail.
+    recent_turns = recent_turns_for_chat(chat_id)
     max_history = get_chat_history_limit()
     if chat_id:
         history, history_checkpoint, history_offset = prompt_history(chat_id, max_history)
@@ -395,6 +408,8 @@ def _wrap_on_step_for_plan(
         "shell": "Shell",
         "finance": "Finance",
         "google": "Google",
+        "browser": "Browser",
+        "mcp": "Plugins",
     }.get(agent_key, agent_key)
     off = bucket_index * _STEP_BUCKET
 
@@ -404,6 +419,12 @@ def _wrap_on_step_for_plan(
         on_step(step + off, thought, action, prefixed, result, done, screenshot_base64)
 
     return wrapped
+
+
+def _remember_prior_snippet(snippets: list[str], title: str, reply: str) -> None:
+    """Keep the last three specialist replies. Older ones are not sent onward."""
+    snippets.append(f"**{title}:**\n{(reply or '')[:8000]}")
+    del snippets[:-3]
 
 
 async def _run_agent_plan_node(state: RouterState) -> RouterState:
@@ -427,6 +448,7 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
         "shell": "run_shell",
         "finance": "run_finance",
         "google": "run_google",
+        "browser": "run_browser",
     }
 
     sections: list[str] = []
@@ -470,7 +492,7 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
         if idx > 0 and prev_snippets:
             ctx = (
                 "\n\n---\n**Earlier agents in this run (context; use facts below):**\n\n"
-                + "\n\n".join(prev_snippets[-3:])
+                + "\n\n".join(prev_snippets)
             )
             full_goal = base_goal + ctx
         else:
@@ -556,14 +578,18 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
             "shell": "Shell",
             "finance": "Finance",
             "google": "Google",
+            "browser": "Browser",
+            "mcp": "Plugins",
         }.get(agent, str(agent))
         if loaded_skills:
             title = "Subagent · " + ", ".join(f"/{name}" for name in loaded_skills)
         else:
             title = f"Subagent · {runtime}"
         sections.append(f"### {title}\n\n{reply}")
-        prev_snippets.append(f"**{title}:**\n{(reply or '')[:8000]}")
+        _remember_prior_snippet(prev_snippets, title, reply or "")
         last_route = route_by_agent.get(str(agent), last_route)
+        if step_status == "blocked":
+            break
 
     if not sections:
         return {"reply": "No agent steps completed.", "route": "chat"}

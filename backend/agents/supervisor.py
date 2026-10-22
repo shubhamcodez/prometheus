@@ -16,7 +16,29 @@ _TOOL_SKILLS = {
     "shell": "shell-task",
     "finance": "market-data",
     "google": "google-workspace",
+    "browser": "browser-task",
+    "mcp": "plugin-task",
 }
+
+
+def _browser_goal(low: str) -> bool:
+    """A website or booking task uses the browser runtime, not the screen mouse."""
+    if any(p in low for p in ("chess", "lichess", "my screen", "the screen", "screenshot")):
+        return False
+    return any(
+        p in low
+        for p in (
+            "sandbox://",
+            "https://",
+            "http://",
+            "book a flight",
+            "book tickets",
+            "in the browser",
+            "web form",
+            "fill out the form",
+            "browse to",
+        )
+    )
 
 _SUPERVISOR_SYSTEM = """You are the only Prometheus orchestrator. The user has one conversation with you. You do not assign a standing specialist. When a turn needs work, launch one or more subagents. A subagent can do the task because it reads a SKILL.md playbook. Adding a skill is what adds a kind of work. There is no fixed list of agents.
 
@@ -49,9 +71,9 @@ When you can answer in conversation and no subagent is needed:
 
 Rules:
 - `skill` is a SKILL.md name from the catalog below. Omit it only when no playbook matches. The subagent still reads the catalog and follows the playbook that fits.
-- Do not invent agent types. Do not output desktop, coding, shell, finance, or google as the step. Those words are tools a skill may declare, not agents you assign.
+- Do not invent agent types. Do not output desktop, coding, shell, finance, google, or browser as the step. Those words are tools a skill may declare, not agents you assign.
 - Use several subagents when the user asks for parallel work or the task splits into independent parts. Ten is allowed.
-- A screen, click, or chess goal uses the desktop-control skill. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix.
+- A website, form, or booking goal uses the browser-task skill. A screen, click, or chess goal uses desktop-control. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix. An enabled personal plugin uses the plugin-task skill, and the goal names that plugin and the tool.
 - Be decisive. Output only valid JSON.
 
 """
@@ -59,13 +81,23 @@ Rules:
 
 def _supervisor_system() -> str:
     from harness.store import route_system
+    from tools.product_asks import with_decisions
     from tools.skills import catalog_text, discover_skills
 
-    base = route_system("supervisor", _SUPERVISOR_SYSTEM)
+    base = route_system("supervisor", _SUPERVISOR_SYSTEM, include_decisions=False)
+    parts = [base]
     catalog = catalog_text(discover_skills())
     if catalog:
-        return base + "\n\n" + catalog
-    return base
+        parts.append(catalog)
+    try:
+        from plugins.store import plugin_prompt
+
+        extra = plugin_prompt()
+        if extra:
+            parts.append(extra)
+    except Exception:
+        pass
+    return with_decisions("\n\n".join(parts))
 
 
 def _decision_with_agents(
@@ -109,8 +141,9 @@ def _decision_with_agents(
 
 
 def _coding_override_for(low: str) -> bool:
+    text = (low or "").replace("sandbox://", "")
     if any(
-        k in low
+        k in text
         for k in (
             "factorial",
             "python script",
@@ -125,7 +158,7 @@ def _coding_override_for(low: str) -> bool:
         )
     ):
         return True
-    return ".py" in low and ("run" in low or "execute" in low)
+    return ".py" in text and ("run" in text or "execute" in text)
 
 
 def _shell_reroute_for(low: str) -> bool:
@@ -170,9 +203,7 @@ def _sanitize_plan_entry(
         return None
     skill_name = str(skill or "").strip().lstrip("/")[:80]
     named = str(agent or "").strip().lower()
-    if named == "browser":
-        named = ""
-    if named not in {"desktop", "coding", "shell", "finance", "google"}:
+    if named not in {"desktop", "coding", "shell", "finance", "google", "browser", "mcp"}:
         named = ""
     low = (signal_text or g).lower()
     if _google_reroute_for(low):
@@ -183,6 +214,9 @@ def _sanitize_plan_entry(
         named = "shell"
     elif named == "finance" and _finance_quant_coding_signals(low):
         named = "coding"
+    if named in ("", "desktop") and _browser_goal(low):
+        named = "browser"
+        skill_name = _TOOL_SKILLS["browser"]
     if not named and skill_name:
         from agents.skill_subagent import tool_for_skill
 

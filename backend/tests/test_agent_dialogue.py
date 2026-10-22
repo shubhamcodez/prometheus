@@ -74,6 +74,55 @@ class AgentDialogueTests(unittest.TestCase):
         self.assertIn("Three messages need a reply.", reply)
         self.assertIn("From Lead:", calls["message"])
 
+    def test_agent_profile_is_read_once_until_the_file_changes(self):
+        import json
+
+        from custom_agents import store
+
+        store._AGENT_CACHE.clear()
+        store._CHAT_INDEX.clear()
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", return_value="c1"),
+            patch("memory.chat_log.rename_chat"),
+        ):
+            agent = store.create_agent(name="Inbox")
+            path = root / "custom_agents" / agent["id"] / "agent.json"
+            renamed = json.loads(path.read_text(encoding="utf-8"))
+            renamed["name"] = "Renamed Inbox"
+            renamed_text = json.dumps(renamed)
+            store._AGENT_CACHE.clear()
+            store._CHAT_INDEX.clear()
+            reads = {"n": 0}
+            real_read = Path.read_text
+
+            def wrapped(self, *args, **kwargs):
+                if self.name == "agent.json":
+                    reads["n"] += 1
+                return real_read(self, *args, **kwargs)
+
+            with patch.object(Path, "read_text", wrapped):
+                first = store.get_agent(agent["id"])
+                after_first = reads["n"]
+                first["name"] = "mutated"
+                second = store.get_agent(agent["id"])
+                by_chat = store.resolve_agent(None, "c1")
+                after_second = reads["n"]
+                path.write_text(renamed_text, encoding="utf-8")
+                third = store.get_agent(agent["id"])
+                missing = store.resolve_agent(None, "nobody")
+        store._AGENT_CACHE.clear()
+        store._CHAT_INDEX.clear()
+        self.assertEqual(after_first, 1)
+        self.assertEqual(after_second, after_first)
+        self.assertEqual(second["name"], "Inbox")
+        self.assertEqual(by_chat["name"], "Inbox")
+        self.assertEqual(third["name"], "Renamed Inbox")
+        self.assertIsNone(missing)
+        self.assertEqual(reads["n"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

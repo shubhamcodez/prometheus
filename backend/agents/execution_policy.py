@@ -5,7 +5,7 @@ from typing import Any, Optional
 
 from config import get_run_mode
 
-WRITE_KINDS = frozenset({"shell", "workspace_write", "google_write", "desktop"})
+WRITE_KINDS = frozenset({"shell", "workspace_write", "google_write", "desktop", "browser"})
 
 _BLOCK_MSG = {
     "ask": "Ask mode is on — Prometheus will not {kind}. Switch to Agent to make changes.",

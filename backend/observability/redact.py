@@ -13,10 +13,26 @@ _JWT = re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-
 _GITHUB = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")
 _AWS = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _QUERY_SECRET = re.compile(r"(?i)([?&](?:token|access_token|api_key|key|secret|password)=)[^&\s]+")
+_URL_USERINFO = re.compile(r"(https?://)(?:[^/\s:@]*):[^/\s@]+@")
+_REDACT_LOOKAHEAD = 256
+
+
+def redact_for_model(text: str, limit: int = 20000) -> str:
+    """Strip secrets without the short default cap used for trace lines."""
+    return redact_text(text or "", max_len=max(1, int(limit)))
+
+
+def _redact_window(raw: str, max_len: int) -> str:
+    """The kept text plus a short tail so a secret at the cut is still matched."""
+    keep = max(1, int(max_len)) + _REDACT_LOOKAHEAD
+    if len(raw) > keep:
+        return raw[:keep]
+    return raw
 
 
 def redact_text(text: str, *, emails: bool = False, max_len: int = 4000) -> str:
-    raw = text or ""
+    raw = _redact_window(text or "", max_len)
+    raw = _URL_USERINFO.sub(r"\1", raw)
     raw = _KEY_LINE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", raw)
     raw = _BEARER.sub("Bearer ***", raw)
     raw = _SK.sub("***", raw)

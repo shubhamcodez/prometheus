@@ -32,14 +32,23 @@ OBS_DIR = obs_dir()
 TRACES_DIR = OBS_DIR / "traces"
 EVALS_DIR = OBS_DIR / "evals"
 OPT_DIR = OBS_DIR / "optimization"
+_DIRS_READY: str | None = None
+_JSON_SNAPSHOT_MAX = 1_000_000
+_JSONL_LINE_MAX = 64_000
 
 
 def ensure_dirs() -> None:
+    """Create observability folders once per data directory."""
+    global _DIRS_READY
     _bind()
+    key = str(OBS_DIR)
+    if _DIRS_READY == key:
+        return
     TRACES_DIR.mkdir(parents=True, exist_ok=True)
     EVALS_DIR.mkdir(parents=True, exist_ok=True)
     OPT_DIR.mkdir(parents=True, exist_ok=True)
     (OBS_DIR / "logs").mkdir(parents=True, exist_ok=True)
+    _DIRS_READY = key
 
 
 def _tail_lines(path: Path, max_lines: int) -> list[str]:
@@ -73,7 +82,8 @@ def read_jsonl_records(*relative: str, limit: int = 200) -> list[dict]:
         if not path.exists():
             continue
         for line in _tail_lines(path, want):
-            if not line.strip():
+            line = line.strip()
+            if not line or len(line) > _JSONL_LINE_MAX:
                 continue
             try:
                 rec = json.loads(line)

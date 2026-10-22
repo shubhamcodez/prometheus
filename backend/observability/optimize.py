@@ -177,6 +177,15 @@ def get_latest_optimization_stats() -> Optional[dict[str, Any]]:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        from .config import _JSON_SNAPSHOT_MAX
+
+        if path.stat().st_size > _JSON_SNAPSHOT_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_JSON_SNAPSHOT_MAX)
+            if handle.read(1):
+                return None
+        data = json.loads(text)
     except Exception:
         return None
+    return data if isinstance(data, dict) else None

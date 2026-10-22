@@ -77,9 +77,18 @@ def load_latest() -> dict[str, Any]:
     if not path.exists():
         return snapshot()
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        from .config import _JSON_SNAPSHOT_MAX
+
+        if path.stat().st_size > _JSON_SNAPSHOT_MAX:
+            return snapshot()
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_JSON_SNAPSHOT_MAX)
+            if handle.read(1):
+                return snapshot()
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return snapshot()
+    return data if isinstance(data, dict) else snapshot()
 
 
 def _key(name: str, labels: dict[str, Any]) -> str:

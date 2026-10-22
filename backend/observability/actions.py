@@ -70,11 +70,24 @@ def log_agent_action(
 
 
 def _rotate(path: Path) -> None:
+    """Keep the newer half of the action log without reading the older half."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-        keep = lines[-(len(lines) // 2) :] if len(lines) > 2000 else lines
+        size = path.stat().st_size
+        if size <= 0:
+            return
+        keep = max(size // 2, 1)
+        with path.open("rb") as fh:
+            if size > keep:
+                fh.seek(-keep, 2)
+            data = fh.read()
+        if size > keep:
+            cut = data.find(b"\n")
+            if cut >= 0:
+                data = data[cut + 1 :]
+        if data and not data.endswith(b"\n"):
+            data += b"\n"
         tmp = path.with_suffix(".jsonl.tmp")
-        tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+        tmp.write_bytes(data)
         tmp.replace(path)
     except OSError:
         pass

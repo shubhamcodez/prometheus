@@ -41,7 +41,29 @@ def action_fingerprint(action: dict[str, Any] | None) -> str:
         except (TypeError, ValueError):
             return act
     extra = action.get("text") or action.get("key") or action.get("description") or ""
-    return f"{act}:{str(extra)[:40]}"
+    from tools.web_research import redact_url_secrets
+
+    return f"{act}:{redact_url_secrets(str(extra))[:40]}"
+
+
+def remember_desktop_action(
+    history: list[dict[str, Any]],
+    action: dict[str, Any],
+    thought: str,
+    *,
+    keep: int = 8,
+) -> None:
+    """Record one desktop step. Only the recent streak is needed, so the list stays short."""
+    history.append(
+        {
+            "action": str(action.get("action") or ""),
+            "thought": (thought or "")[:200],
+            "fingerprint": action_fingerprint(action),
+        }
+    )
+    limit = max(5, int(keep))
+    if len(history) > limit:
+        del history[:-limit]
 
 
 def should_stop_streak(

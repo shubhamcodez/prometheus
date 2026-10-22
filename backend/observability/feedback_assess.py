@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 from config import get_llm_provider, get_openai_api_key, get_xai_api_key
 from agents.models import get_llm_client
-from memory.chat_log import read_chat_log
+from memory.chat_log import feedback_window
 
 # Max turns sent to the assessor (user+assistant pairs, tool rows excluded from "pair" logic but listed lightly)
 _MAX_TRANSCRIPT_TURNS = 50
@@ -157,40 +157,31 @@ def run_feedback_assessment(chat_id: str, selected_provider: Optional[str] = Non
     if selected_provider not in ("openai", "xai"):
         selected_provider = "openai"
 
-    msgs = read_chat_log(chat_id)
-    if not msgs:
+    window = feedback_window(chat_id, transcript_turns=_MAX_TRANSCRIPT_TURNS)
+    if window["empty"]:
         return {"ok": False, "error": "No chat history found for this chat."}
-    last = msgs[-1]
-    if (last.get("role") or "") != "user":
+    if (window["last_role"] or "") != "user":
         return {"ok": False, "error": "Last message is not a user message; cannot assess feedback."}
-    if not is_feedback_complaint(last.get("content") or ""):
+    if not is_feedback_complaint(window["last_content"] or ""):
         return {"ok": False, "error": "Message does not look like a quality complaint."}
 
-    prefix = msgs[:-1]
-    dialogue = _dialogue_only(prefix)
+    dialogue = window["dialogue"]
     if not dialogue:
         return {"ok": False, "error": "No assistant reply before your message to review."}
 
-    trigger_user, bad_assistant = _last_user_assistant_pair(dialogue)
+    trigger_user = window["trigger_user"]
+    bad_assistant = window["bad_assistant"]
     if not bad_assistant:
         return {"ok": False, "error": "Could not find a prior assistant message to review."}
 
-    # Transcript slice (tail)
-    tail = dialogue[-_MAX_TRANSCRIPT_TURNS:]
     transcript_lines = []
-    for m in tail:
-        r = m.get("role") or "?"
-        c = (m.get("content") or "").strip()
-        if len(c) > 8000:
-            c = c[:7997] + "…"
-        transcript_lines.append(f"**{r}:** {c}")
+    for message in dialogue:
+        role = message.get("role") or "?"
+        content = message.get("content") or ""
+        transcript_lines.append(f"**{role}:** {content}")
     transcript_md = "\n\n".join(transcript_lines)
 
-    tool_snippets = [
-        (m.get("role"), (m.get("content") or "")[:2000])
-        for m in prefix
-        if (m.get("role") or "") == "tool"
-    ]
+    tool_snippets = [(row.get("role"), row.get("content") or "") for row in window["tools"]]
     tools_note = ""
     if tool_snippets:
         tools_note = "\n\nTool messages in this thread (truncated):\n" + json.dumps(

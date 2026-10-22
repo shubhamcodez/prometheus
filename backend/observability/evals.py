@@ -12,6 +12,7 @@ from .config import ensure_dirs, obs_dir
 
 CASES_FILE = "eval_cases.jsonl"
 RUNS_FILE = "eval_runs.jsonl"
+_EVAL_LINE_MAX = 64_000
 
 
 def _cases_path() -> Path:
@@ -98,19 +99,19 @@ def load_eval_cases(limit: int = 1000) -> list[EvalCase]:
         return []
     cases = []
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    cases.append(EvalCase.from_dict(json.loads(line)))
-                except (json.JSONDecodeError, TypeError):
-                    continue
+        from observability.config import _tail_lines
+
+        raw = _tail_lines(path, max(1, int(limit or 1000)))
+        for line in raw:
+            line = line.strip()
+            if not line or len(line) > _EVAL_LINE_MAX:
+                continue
+            try:
+                cases.append(EvalCase.from_dict(json.loads(line)))
+            except (json.JSONDecodeError, TypeError):
+                continue
     except Exception:
         pass
-    if limit and len(cases) > limit:
-        cases = cases[-limit:]
     return cases
 
 
@@ -144,8 +145,11 @@ def load_eval_runs(limit: int = 2000) -> list[dict]:
     try:
         from observability.config import _tail_lines
 
-        raw = [ln.strip() for ln in _tail_lines(path, max(1, int(limit or 2000))) if ln.strip()]
+        raw = _tail_lines(path, max(1, int(limit or 2000)))
         for line in raw:
+            line = line.strip()
+            if not line or len(line) > _EVAL_LINE_MAX:
+                continue
             try:
                 runs.append(json.loads(line))
             except json.JSONDecodeError:

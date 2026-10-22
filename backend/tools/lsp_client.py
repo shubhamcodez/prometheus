@@ -42,6 +42,20 @@ def _pick_server() -> list[str]:
     return [sys.executable, str(Path(__file__).resolve().parent / "prometheus_pylsp.py")]
 
 
+_LSP_FRAME_MAX = 2_000_000
+
+
+def _frame_length(headers: dict[str, str]) -> int:
+    """Byte length of an LSP body. Negative means the frame is not safe to read."""
+    try:
+        n = int(headers.get("content-length") or 0)
+    except (TypeError, ValueError):
+        return -1
+    if n < 0 or n > _LSP_FRAME_MAX:
+        return -1
+    return n
+
+
 class LspClient:
     def __init__(self, cmd: list[str], root: Path, timeout_sec: float = 4.0):
         self.root = Path(root)
@@ -134,8 +148,10 @@ class LspClient:
                     if b":" in line:
                         k, v = line.decode("utf-8", errors="replace").split(":", 1)
                         headers[k.strip().lower()] = v.strip()
-                n = int(headers.get("content-length") or 0)
-                if n <= 0:
+                n = _frame_length(headers)
+                if n < 0:
+                    return
+                if n == 0:
                     continue
                 raw = stdout.read(n)
                 msg = json.loads(raw.decode("utf-8"))

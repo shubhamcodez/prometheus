@@ -8,6 +8,7 @@ import builtins as b
 import contextlib
 import io
 import json
+import os
 import sys
 import traceback
 
@@ -192,9 +193,47 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
 SAFE_GLOBALS = {**SAFE_BUILTINS, "__import__": _safe_import}
 
 
+class _CappedText(io.TextIOBase):
+    """Stop keeping output once the sandbox has enough text for the caller."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.parts: list[str] = []
+        self.total = 0
+        self.truncated = False
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        if self.truncated:
+            return len(text)
+        room = self.limit - self.total
+        if len(text) <= room:
+            self.parts.append(text)
+            self.total += len(text)
+            return len(text)
+        if room > 0:
+            self.parts.append(text[:room])
+            self.total += room
+        self.parts.append("\n…[truncated]…")
+        self.truncated = True
+        return len(text)
+
+    def getvalue(self) -> str:
+        return "".join(self.parts)
+
+
+def _capture_limit() -> int:
+    try:
+        return max(32, int(os.environ.get("PROMETHEUS_SANDBOX_MAX_OUTPUT") or "1000000"))
+    except (TypeError, ValueError):
+        return 1_000_000
+
+
 def _run(code: str) -> dict:
-    stdout_buf = io.StringIO()
-    stderr_buf = io.StringIO()
+    limit = _capture_limit()
+    stdout_buf = _CappedText(limit)
+    stderr_buf = _CappedText(min(limit, 32_000))
     g: dict = {"__builtins__": SAFE_GLOBALS}
     try:
         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):

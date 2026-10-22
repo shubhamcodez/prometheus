@@ -169,12 +169,21 @@ def discover_test_target(root: Path) -> Optional[str]:
     return None
 
 
+_PACKAGE_MAX = 256_000
+
+
 def _npm_test_cmd(root: Path) -> Optional[list[str]]:
     pkg = root / "package.json"
     if not pkg.is_file() or not shutil.which("npm"):
         return None
     try:
-        data = json.loads(pkg.read_text(encoding="utf-8"))
+        if pkg.stat().st_size > _PACKAGE_MAX:
+            return None
+        with pkg.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PACKAGE_MAX)
+            if handle.read(1):
+                return None
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict):
@@ -193,7 +202,8 @@ _WORKER: subprocess.Popen[str] | None = None
 
 def _read_test_head(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace")[:80_000]
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(80_000)
     except OSError:
         return ""
 
@@ -463,31 +473,92 @@ def _format_worker_result(cmd: list[str], data: dict[str, Any]) -> dict[str, Any
     return out
 
 
-def _run_command(dest: Path, cmd: list[str], timeout_sec: float) -> dict[str, Any]:
-    from tools.win_subprocess import run_hidden
+def _read_tail(stream, limit: int, sink: list[str]) -> None:
+    """Keep only the last `limit` characters. Earlier blocks are dropped."""
+    if stream is None:
+        return
+    chunks: list[str] = []
+    total = 0
+    try:
+        while True:
+            block = stream.read(8192)
+            if not block:
+                break
+            chunks.append(block)
+            total += len(block)
+            while total > limit + 8192 and len(chunks) > 1:
+                total -= len(chunks[0])
+                del chunks[0]
+        text = "".join(chunks)
+        sink.append(text[-limit:] if len(text) > limit else text)
+    except Exception:
+        sink.append("")
 
-    proc = run_hidden(
-        cmd,
-        cwd=str(dest),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=max(5.0, min(float(timeout_sec), 120.0)),
-    )
-    stdout = (proc.stdout or "")[-6000:]
-    stderr = (proc.stderr or "")[-3000:]
+
+def _run_command(dest: Path, cmd: list[str], timeout_sec: float) -> dict[str, Any]:
+    from tools.win_subprocess import popen_hidden
+
+    try:
+        proc = popen_hidden(
+            cmd,
+            cwd=str(dest),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+        )
+    except OSError as exc:
+        return {
+            "ok": False,
+            "passed": False,
+            "returncode": -1,
+            "command": " ".join(cmd),
+            "stdout": "",
+            "stderr": "",
+            "summary": str(exc),
+            "error": str(exc),
+        }
+    stdout_box: list[str] = []
+    stderr_box: list[str] = []
+    out_thread = threading.Thread(target=_read_tail, args=(proc.stdout, 6000, stdout_box), daemon=True)
+    err_thread = threading.Thread(target=_read_tail, args=(proc.stderr, 3000, stderr_box), daemon=True)
+    out_thread.start()
+    err_thread.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=max(5.0, min(float(timeout_sec), 120.0)))
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        proc.wait(timeout=1)
+    out_thread.join(timeout=2)
+    err_thread.join(timeout=2)
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+    stdout = stdout_box[0] if stdout_box else ""
+    stderr = stderr_box[0] if stderr_box else ""
+    if timed_out:
+        stderr = (stderr + "\n[timeout]")[-3000:]
     combined = (stdout + "\n" + stderr).strip()
-    passed = proc.returncode == 0
-    return {
+    passed = (not timed_out) and proc.returncode == 0
+    result = {
         "ok": passed,
         "passed": passed,
-        "returncode": proc.returncode,
+        "returncode": -1 if timed_out else proc.returncode,
         "command": " ".join(cmd),
         "stdout": stdout,
         "stderr": stderr,
         "summary": combined[-2500:],
     }
+    if timed_out:
+        result["error"] = "timeout"
+    return result
 
 
 def run_python_tests(

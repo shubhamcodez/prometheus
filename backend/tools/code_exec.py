@@ -274,11 +274,13 @@ def spawn_limited(
     timeout_sec: float,
     stdin_text: str | None = None,
     run_id: Optional[str] = None,
+    max_output: int = 2_000_000,
 ) -> dict[str, Any]:
     """
     Run argv with cwd, a stripped env supplied by the caller, and a timeout.
 
-    Does not clip stdout. Callers that must stay small clip themselves.
+    Stdout and stderr are kept up to max_output characters. The rest is discarded
+    so a long print cannot fill memory, and the kept text ends with a truncated note.
     """
     from tools.win_subprocess import popen_hidden
 
@@ -308,44 +310,104 @@ def spawn_limited(
             except Exception:
                 pass
         deadline = time.monotonic() + float(timeout_sec)
-        stdout = ""
-        stderr = ""
-        while True:
-            if _cancelled(run_id):
-                _kill_proc(proc)
-                return {
-                    "ok": False,
-                    "error": "Stopped by user.",
-                    "stdout": "",
-                    "stderr": "",
-                    "returncode": -1,
-                    "timed_out": False,
-                    "cancelled": True,
-                    "containment": containment,
-                }
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                _kill_proc(proc)
-                return {
-                    "ok": False,
-                    "error": f"timeout after {timeout_sec}s",
-                    "stdout": "",
-                    "stderr": "",
-                    "returncode": -1,
-                    "timed_out": True,
-                    "cancelled": False,
-                    "containment": containment,
-                }
+        limit = max(1, int(max_output))
+        stdout_parts: list[str] = []
+        stderr_parts: list[str] = []
+        truncated = {"stdout": False, "stderr": False}
+
+        def _read_capped(stream, sink: list[str], flag: str) -> None:
+            if stream is None:
+                return
+            total = 0
             try:
-                stdout, stderr = proc.communicate(timeout=min(0.25, remaining))
-                break
-            except subprocess.TimeoutExpired:
-                continue
+                while True:
+                    block = stream.read(8192)
+                    if not block:
+                        break
+                    if total < limit:
+                        room = limit - total
+                        sink.append(block[:room])
+                        total += min(len(block), room)
+                        if len(block) > room:
+                            truncated[flag] = True
+                    else:
+                        truncated[flag] = True
+                    if truncated[flag]:
+                        while stream.read(8192):
+                            pass
+                        break
+            except Exception:
+                return
+
+        import threading
+
+        out_thread = threading.Thread(target=_read_capped, args=(proc.stdout, stdout_parts, "stdout"), daemon=True)
+        err_thread = threading.Thread(target=_read_capped, args=(proc.stderr, stderr_parts, "stderr"), daemon=True)
+        out_thread.start()
+        err_thread.start()
+        try:
+            while proc.poll() is None:
+                if _cancelled(run_id):
+                    _kill_proc(proc)
+                    return {
+                        "ok": False,
+                        "error": "Stopped by user.",
+                        "stdout": "",
+                        "stderr": "",
+                        "returncode": -1,
+                        "timed_out": False,
+                        "cancelled": True,
+                        "containment": containment,
+                    }
+                if time.monotonic() >= deadline:
+                    _kill_proc(proc)
+                    return {
+                        "ok": False,
+                        "error": f"timeout after {timeout_sec}s",
+                        "stdout": "",
+                        "stderr": "",
+                        "returncode": -1,
+                        "timed_out": True,
+                        "cancelled": False,
+                        "containment": containment,
+                    }
+                time.sleep(0.05)
+        except Exception as e:
+            _kill_proc(proc)
+            return {
+                "ok": False,
+                "error": f"subprocess failed: {type(e).__name__}: {e}",
+                "stdout": "",
+                "stderr": "",
+                "returncode": -1,
+                "timed_out": False,
+                "cancelled": False,
+                "containment": containment,
+            }
+        out_thread.join(timeout=2)
+        err_thread.join(timeout=2)
+        for stream in (proc.stdout, proc.stderr, proc.stdin):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        def _bounded(parts: list[str], hit: bool) -> str:
+            text = "".join(parts)
+            if not hit:
+                return text
+            marker = "\n…[truncated]…"
+            keep = max(0, limit - len(marker))
+            return text[:keep] + marker
+
+        stdout = _bounded(stdout_parts, truncated["stdout"])
+        stderr = _bounded(stderr_parts, truncated["stderr"])
         code = int(proc.returncode if proc.returncode is not None else -1)
         return {
             "ok": code == 0,
-            "stdout": stdout or "",
-            "stderr": stderr or "",
+            "stdout": stdout,
+            "stderr": stderr,
             "returncode": code,
             "error": None if code == 0 else (stderr or "").strip() or f"exited with code {code}",
             "timed_out": False,

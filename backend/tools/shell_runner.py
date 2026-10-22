@@ -321,8 +321,44 @@ def run_shell_command(
         }
 
     deadline = time.monotonic() + max(1.0, float(t))
-    stdout = ""
-    stderr = ""
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+    truncated = {"stdout": False, "stderr": False}
+
+    def _read_capped(stream, limit: int, sink: list[str], flag: str) -> None:
+        if stream is None:
+            return
+        total = 0
+        try:
+            while True:
+                block = stream.read(8192)
+                if not block:
+                    break
+                if total < limit:
+                    room = limit - total
+                    sink.append(block[:room])
+                    total += min(len(block), room)
+                    if len(block) > room:
+                        truncated[flag] = True
+                else:
+                    truncated[flag] = True
+                if truncated[flag]:
+                    while stream.read(8192):
+                        pass
+                    break
+        except Exception:
+            return
+
+    import threading
+
+    out_thread = threading.Thread(
+        target=_read_capped, args=(proc.stdout, max_out, stdout_parts, "stdout"), daemon=True
+    )
+    err_thread = threading.Thread(
+        target=_read_capped, args=(proc.stderr, max_out, stderr_parts, "stderr"), daemon=True
+    )
+    out_thread.start()
+    err_thread.start()
     try:
         while proc.poll() is None:
             if run_id:
@@ -352,7 +388,6 @@ def run_shell_command(
                     "shell": mode,
                 }
             time.sleep(0.2)
-        stdout, stderr = proc.communicate(timeout=2)
     except Exception as e:
         _kill_proc(proc)
         return {
@@ -363,19 +398,35 @@ def run_shell_command(
             "error": str(e),
             "shell": mode,
         }
+    out_thread.join(timeout=2)
+    err_thread.join(timeout=2)
+    for stream in (proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
 
-    out = _clip(stdout or "", max_out)
-    err = _clip(stderr or "", max_out)
+    def _bounded(parts: list[str], hit: bool) -> str:
+        text = "".join(parts)
+        if hit:
+            marker = "\n…[truncated]…"
+            keep = max(0, max_out - len(marker))
+            return (text[:keep] + marker).strip()
+        return _clip(text, max_out)
+
     return {
         "ok": proc.returncode == 0,
         "returncode": proc.returncode,
-        "stdout": out,
-        "stderr": err,
+        "stdout": _bounded(stdout_parts, truncated["stdout"]),
+        "stderr": _bounded(stderr_parts, truncated["stderr"]),
         "shell": mode,
     }
 
 
 class _ShellSession:
+    _LINE_MAX = 4000
+
     def __init__(self, proc: subprocess.Popen, shell: str) -> None:
         import threading
 
@@ -389,11 +440,25 @@ class _ShellSession:
         stdout = self.proc.stdout
         if not stdout:
             return
+        limit = self._LINE_MAX
         while True:
-            line = stdout.readline()
+            try:
+                line = stdout.readline(limit)
+            except Exception:
+                return
             if not line:
                 return
-            text = line.decode("utf-8", errors="replace")
+            if not line.endswith(b"\n") and len(line) >= limit:
+                try:
+                    while True:
+                        more = stdout.readline(limit)
+                        if not more or more.endswith(b"\n"):
+                            break
+                except Exception:
+                    return
+                text = line.decode("utf-8", errors="replace") + "…\n"
+            else:
+                text = line.decode("utf-8", errors="replace")
             with self._lock:
                 self.lines.append(text)
                 del self.lines[:-200]
@@ -432,6 +497,16 @@ class _ShellSession:
 
 
 _SESSIONS: dict[str, _ShellSession] = {}
+_SESSION_MAX = 4
+
+
+def _make_room() -> None:
+    """Stop exited shells, then the oldest live shell, so sessions cannot pile up."""
+    for sid, session in list(_SESSIONS.items()):
+        if session.proc.poll() is not None:
+            stop_shell_session(sid)
+    while len(_SESSIONS) >= _SESSION_MAX:
+        stop_shell_session(next(iter(_SESSIONS)))
 
 
 def start_shell_session() -> dict:
@@ -443,6 +518,7 @@ def start_shell_session() -> dict:
     from tools.win_subprocess import popen_hidden
 
     mode, cmd = _interactive_argv()
+    _make_room()
     proc = popen_hidden(
         cmd,
         stdin=subprocess.PIPE,

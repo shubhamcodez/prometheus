@@ -6,6 +6,8 @@ import re
 from typing import Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
+from canonical_json import canonical_json
+from observability.redact import redact_for_model
 from tools.shell_runner import is_shell_enabled, run_shell_command, shell_runtime_label
 
 
@@ -31,6 +33,29 @@ Rules:
 Example (bash): {{"done": false, "command": "ls -la", "thought": "List files in workdir."}}
 Example (done): {{"done": true, "command": "", "thought": "Created folder and verified listing."}}
 """
+
+_SHELL_KEEP_TURNS = 6
+
+
+def _trim_shell_context(messages: list[dict], transcript: list[str]) -> list[dict]:
+    """Drop old command JSON from the model prompt. The user-facing log stays complete."""
+    if len(messages) <= 2 + _SHELL_KEEP_TURNS:
+        return messages
+    heads: list[str] = []
+    for line in transcript[:-3]:
+        head = line.split("\n", 1)[0][:180]
+        if head:
+            heads.append(head)
+    if heads:
+        note = "Earlier command output was dropped. Commands already run:\n" + "\n".join(heads[-8:])
+    else:
+        note = "Earlier command output was dropped. Use the latest results."
+    task = str(messages[1].get("content") or "")
+    return [
+        messages[0],
+        {"role": "user", "content": task + "\n\n" + note},
+        *messages[-_SHELL_KEEP_TURNS:],
+    ]
 
 
 def _parse_shell_json(raw: str) -> Optional[dict]:
@@ -175,7 +200,7 @@ def run_shell_agent(
             execute=lambda cmd=command: run_shell_command(cmd, run_id=run_id),
         )
         if result.get("pending_approval"):
-            last_tool_result = json.dumps(result, ensure_ascii=False)[:8000]
+            last_tool_result = redact_for_model(canonical_json(result), 8000)
             reply = (
                 f"**Shell task** (goal: {goal})\n\n"
                 f"Paused for confirmation: `{command}`\n\n"
@@ -198,25 +223,29 @@ def run_shell_agent(
                 "input": goal[:2000],
                 "result": last_tool_result,
             }
-        last_tool_result = json.dumps(result, ensure_ascii=False)[:8000]
-        line = f"- `$ {command}` → exit {result.get('returncode')}\n  stdout:\n```\n{(result.get('stdout') or '')[:2000]}\n```"
+        last_tool_result = redact_for_model(canonical_json(result), 8000)
+        stdout = redact_for_model(str(result.get("stdout") or ""), 2000)
+        stderr = redact_for_model(str(result.get("stderr") or ""), 1500)
+        error = redact_for_model(str(result.get("error") or ""), 500)
+        line = f"- `$ {command}` → exit {result.get('returncode')}\n  stdout:\n```\n{stdout}\n```"
         if result.get("stderr"):
-            line += f"\n  stderr:\n```\n{(result.get('stderr') or '')[:1500]}\n```"
-        if result.get("error"):
-            line += f"\n  error: {result.get('error')}"
+            line += f"\n  stderr:\n```\n{stderr}\n```"
+        if error and result.get("error"):
+            line += f"\n  error: {error}"
         transcript.append(line)
 
-        messages.append({"role": "assistant", "content": raw[:8000]})
+        messages.append({"role": "assistant", "content": raw[:2500]})
         messages.append(
             {
                 "role": "user",
                 "content": (
                     "Command result (JSON):\n"
-                    + json.dumps(result, ensure_ascii=False)[:12000]
+                    + redact_for_model(canonical_json(result), 12000)
                     + "\n\nOutput the next JSON object (done/command/thought)."
                 ),
             }
         )
+        messages[:] = _trim_shell_context(messages, transcript)
 
     reply = (
         f"**Shell task** (goal: {goal})\n\nStopped after {max_steps} steps (limit).\n\n"

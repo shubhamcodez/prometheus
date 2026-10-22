@@ -85,6 +85,7 @@ def run_sandboxed_python(
         "MPLBACKEND": "Agg",
         "PYTHONNOUSERSITE": "1",
         "PROMETHEUS_SANDBOX": "1",
+        "PROMETHEUS_SANDBOX_MAX_OUTPUT": os.environ.get("PROMETHEUS_SANDBOX_MAX_OUTPUT", "1000000"),
     }
     if frozen:
         env["PROMETHEUS_SANDBOX_WORKER"] = "1"
@@ -195,7 +196,10 @@ def try_python_sandbox_tool(message: str) -> Optional[tuple[str, dict[str, Any]]
         label = "JAVASCRIPT"
     else:
         return None
-    summary = json.dumps(result, ensure_ascii=False, indent=2)[:8000]
+    from canonical_json import canonical_json
+    from observability.redact import redact_for_model
+
+    summary = redact_for_model(canonical_json(result), 8000)
     if result.get("ok"):
         block = (
             f"SANDBOXED {label} RESULT (use this in your answer; stdout is the program output):\n"

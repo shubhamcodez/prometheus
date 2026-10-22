@@ -69,6 +69,34 @@ class CodeSandboxTests(unittest.TestCase):
         self.assertFalse(blocked.get("ok"), blocked)
         self.assertIn("not allowed", (blocked.get("error") or "").lower())
 
+    def test_a_long_sandbox_print_stops_before_the_tail(self):
+        import os
+
+        from tools.code_exec import spawn_limited
+        from tools.python_sandbox import run_sandboxed_python
+
+        with patch.dict(os.environ, {"PROMETHEUS_SANDBOX_MAX_OUTPUT": "40"}):
+            sandboxed = run_sandboxed_python("print('A' * 200 + 'SECRET-TAIL')", timeout_sec=20)
+        self.assertTrue(sandboxed.get("ok"), sandboxed)
+        self.assertIn("[truncated]", sandboxed.get("stdout") or "")
+        self.assertNotIn("SECRET-TAIL", sandboxed.get("stdout") or "")
+
+        result = spawn_limited(
+            [sys.executable, "-c", "print('A' * 500 + 'SECRET-TAIL')"],
+            cwd=Path("."),
+            env={
+                "PATH": os.environ.get("PATH", ""),
+                "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+                "PYTHONIOENCODING": "utf-8",
+                "PYTHONUTF8": "1",
+            },
+            timeout_sec=20,
+            max_output=80,
+        )
+        self.assertTrue(result.get("ok"), result)
+        self.assertNotIn("SECRET-TAIL", result.get("stdout") or "")
+        self.assertLessEqual(len(result.get("stdout") or ""), 80)
+
     def test_parser_defaults_to_python_and_accepts_javascript(self):
         from agents.coding_agent import _parse_code_from_llm
 

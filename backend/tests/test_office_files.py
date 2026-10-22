@@ -108,6 +108,73 @@ class OfficeCheckTests(unittest.TestCase):
                     else:
                         self.assertIn("soffice", report["render_reason"].lower())
 
+    def test_a_large_zip_member_is_not_read_for_crc(self):
+        from tools import office_check
+
+        opened: list[str] = []
+        real_open = zipfile.ZipFile.open
+
+        def wrapped(self, name, *args, **kwargs):
+            opened.append(str(getattr(name, "filename", name)))
+            return real_open(self, name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "pack.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("big.bin", b"A" * 300 + b"SECRET-TAIL")
+                archive.writestr("small.txt", b"KEEP")
+            with zipfile.ZipFile(path) as archive, patch.object(office_check, "_ZIP_MEMBER_MAX", 100), patch.object(
+                zipfile.ZipFile, "open", wrapped
+            ):
+                bad = office_check._crc_small_members(archive)
+        self.assertIsNone(bad)
+        self.assertTrue(any(name.endswith("small.txt") for name in opened), opened)
+        self.assertFalse(any(name.endswith("big.bin") for name in opened), opened)
+
+    def test_text_extract_stops_before_the_tail(self):
+        from openpyxl import Workbook
+
+        from tools import office_check
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sheet.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet["A1"] = "KEEP"
+            for row in range(2, 40):
+                sheet.cell(row, 1, "x" * 40)
+            sheet.cell(40, 1, "SECRET-TAIL")
+            book.save(path)
+            with patch.object(office_check, "_TEXT_CAP", 30):
+                text, slides = office_check._extract_text(path, "xlsx")
+        self.assertIn("KEEP", text)
+        self.assertNotIn("SECRET-TAIL", text)
+        self.assertLessEqual(len(text), 30)
+        self.assertIsNone(slides)
+
+    def test_soffice_output_is_discarded(self):
+        import subprocess
+
+        from tools.office_check import _soffice_output
+
+        seen: dict[str, object] = {}
+
+        def run_hidden(*args, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(args, 0)
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "brief.docx"
+            src.write_bytes(b"not a real document")
+            with patch("tools.office_check.soffice_executable", return_value="soffice"), patch(
+                "tools.win_subprocess.run_hidden", run_hidden
+            ):
+                with _soffice_output(src, "pdf") as produced:
+                    self.assertIsNone(produced)
+        self.assertIs(seen.get("stdout"), subprocess.DEVNULL)
+        self.assertIs(seen.get("stderr"), subprocess.DEVNULL)
+        self.assertNotIn("capture_output", seen)
+
     def test_rejects_corrupt_empty_and_placeholders(self):
         from tools.office_check import check_office_file
 
@@ -209,6 +276,192 @@ class OfficeCheckTests(unittest.TestCase):
                     self.assertGreaterEqual(rendered["pdf_pages"], 1)
                     if kind == "pptx":
                         self.assertEqual(rendered["pdf_pages"], rendered["slides"])
+
+
+class OfficeSizeTests(unittest.TestCase):
+    def test_a_huge_office_file_is_not_read(self):
+        from tools.office_check import check_overlay_file
+        from tools.overlay_workspace import OverlayWorkspace
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "notes.docx" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "notes.docx"
+            path.write_bytes(b"KEEP" + (b"A" * 80) + b"SECRET-TAIL")
+            before = path.read_bytes()
+            workspace = OverlayWorkspace(str(root))
+            with patch("tools.office_check._MAX_BYTES", 40), patch.object(Path, "open", wrapped):
+                report = check_overlay_file(workspace, "notes.docx")
+            after = path.read_bytes()
+        self.assertFalse(report["ok"])
+        self.assertIn("office file is", report["errors"][0])
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertNotIn("SECRET-TAIL", str(report))
+
+    def test_a_huge_office_file_is_not_copied_out(self):
+        from tools.office_check import harvest_office_files
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "notes.docx" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "sandbox"
+            dest = root / "out"
+            src.mkdir()
+            path = src / "notes.docx"
+            path.write_bytes(b"KEEP" + (b"A" * 80) + b"SECRET-TAIL")
+            before = path.read_bytes()
+            with patch("tools.office_check._MAX_BYTES", 40), patch.object(Path, "open", wrapped):
+                reports = harvest_office_files(src, dest)
+            after = path.read_bytes()
+            copied = (dest / "notes.docx").exists()
+        self.assertEqual(reports, [])
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertFalse(copied)
+        self.assertNotIn("SECRET-TAIL", str(reports))
+
+    def test_a_huge_sandbox_office_file_is_not_copied(self):
+        from agents.swe_tools import dispatch
+
+        reads: list[str] = []
+        real_open = Path.open
+        saved: dict[str, bytes] = {}
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "notes.docx" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        class Workspace:
+            root = "."
+
+            def write_bytes(self, name, data):
+                saved[name] = data
+                return {"ok": True, "path": name}
+
+        def fake_run(language, code, timeout_sec=20.0, office_dest=None):
+            folder = Path(office_dest)
+            (folder / "notes.docx").write_bytes(b"KEEP" + (b"A" * 80) + b"SECRET-TAIL")
+            (folder / "small.txt").write_bytes(b"KEEP")
+            return {"ok": True, "office_checks": [{"name": "small.txt", "ok": True}]}
+
+        with (
+            patch("tools.code_exec.run_sandboxed_code", fake_run),
+            patch("tools.office_check._MAX_BYTES", 40),
+            patch.object(Path, "open", wrapped),
+        ):
+            result = dispatch(
+                Workspace(),
+                "run_python",
+                {"code": "print(1)"},
+                run_id="r",
+                plan=[],
+                skip_hook_ask=True,
+            )
+        self.assertEqual(saved, {"small.txt": b"KEEP"})
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(result) + str(saved))
+
+    def test_a_huge_passed_office_file_is_not_copied(self):
+        from tools.office_check import keep_passing_office_files
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "notes.docx" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "sandbox"
+            dest = root / "workspace"
+            src.mkdir()
+            dest.mkdir()
+            path = src / "notes.docx"
+            path.write_bytes(b"KEEP")
+            report = [{"ok": True, "name": "notes.docx"}]
+            with (
+                patch("agents.execution_policy.deny_if_blocked", return_value=None),
+                patch("agents.execution_policy.force_hitl", return_value=False),
+            ):
+                copied = keep_passing_office_files(src, str(dest), report)
+                self.assertEqual((dest / "notes.docx").read_bytes(), b"KEEP")
+                (dest / "notes.docx").unlink()
+                path.write_bytes(b"KEEP" + (b"A" * 80) + b"SECRET-TAIL")
+                before = path.read_bytes()
+                with patch("tools.office_check._MAX_BYTES", 40), patch.object(Path, "open", wrapped):
+                    skipped = keep_passing_office_files(src, str(dest), report)
+                after = path.read_bytes()
+                copied_again = (dest / "notes.docx").exists()
+        self.assertEqual(copied["saved"], ["notes.docx"])
+        self.assertEqual(skipped["saved"], [])
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertFalse(copied_again)
+        self.assertNotIn("SECRET-TAIL", str(skipped))
+
+    def test_raster_stops_before_later_pages(self):
+        from tools.office_check import _rasterize_pdf
+
+        class Pix:
+            width = 2
+            height = 2
+
+        class Page:
+            def __init__(self) -> None:
+                self.reads = 0
+
+            def get_pixmap(self, matrix=None, alpha=False):
+                self.reads += 1
+                return Pix()
+
+        class Document:
+            def __init__(self) -> None:
+                self.page_count = 3
+                self.pages = [Page(), Page(), Page()]
+
+            def __getitem__(self, index: int) -> Page:
+                return self.pages[index]
+
+            def close(self) -> None:
+                return None
+
+        class Matrix:
+            def __init__(self, x: float, y: float) -> None:
+                return None
+
+        document = Document()
+        with (
+            patch("pymupdf.open", return_value=document),
+            patch("pymupdf.Matrix", Matrix),
+            patch("tools.office_check._RASTER_PAGE_MAX", 1),
+        ):
+            count = _rasterize_pdf(Path("deck.pdf"))
+        self.assertEqual(count, 3)
+        self.assertEqual(document.pages[0].reads, 1)
+        self.assertEqual(document.pages[1].reads, 0)
+        self.assertEqual(document.pages[2].reads, 0)
 
 
 class OfficeSkillTests(unittest.TestCase):

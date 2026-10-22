@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import zipfile
@@ -22,6 +23,8 @@ _SLIDE_XML = re.compile(r"^ppt/slides/slide\d+\.xml$")
 _SHEET_XML = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _PLACEHOLDER = re.compile(r"lorem|\btodo\b|\[insert", re.IGNORECASE)
 _MAX_BYTES = 25_000_000
+_TEXT_CAP = 50_000
+_RASTER_PAGE_MAX = 40
 _SOFFICE_TIMEOUT_SEC = 120
 _SOFFICE_LOCK = threading.Lock()
 # PATH first, then the usual Windows installs. The console wrapper waits for
@@ -187,8 +190,14 @@ def harvest_office_files(root: str | Path, dest: str | Path | None = None) -> li
         report["name"] = path.name
         report["path"] = path.name
         reports.append(report)
-        if out_dir is not None:
+        if out_dir is None:
+            continue
+        try:
+            if path.stat().st_size > _MAX_BYTES:
+                continue
             (out_dir / path.name).write_bytes(path.read_bytes())
+        except OSError:
+            continue
     return reports
 
 
@@ -214,12 +223,23 @@ def check_overlay_file(
     data = overlay_office_bytes(workspace, rel)
     name = Path(rel).name
     if data is None:
+        errors = ["missing office file"]
+        try:
+            from tools.overlay_workspace import normalize_rel, resolve_under
+
+            target = resolve_under(getattr(workspace, "root", ""), normalize_rel(rel))
+            if target.is_file():
+                size = target.stat().st_size
+                if size > _MAX_BYTES:
+                    errors = [f"office file is {size} bytes"]
+        except (OSError, ValueError):
+            pass
         return {
             "ok": False,
             "path": rel,
             "name": name,
             "kind": _OFFICE_SUFFIXES.get(Path(rel).suffix.lower()),
-            "errors": ["missing office file"],
+            "errors": errors,
             "render": "skipped",
             "render_reason": "",
             "recalc": "skipped",
@@ -293,6 +313,12 @@ def overlay_office_bytes(workspace: Any, rel: str) -> Optional[bytes]:
     except (ValueError, OSError):
         return None
     if target.is_file():
+        try:
+            size = target.stat().st_size
+        except OSError:
+            return None
+        if size > _MAX_BYTES or size <= 0:
+            return None
         return target.read_bytes()
     return None
 
@@ -321,6 +347,11 @@ def keep_passing_office_files(
     base = Path(src)
     for path in sorted(base.iterdir()) if base.is_dir() else []:
         if not path.is_file() or path.name not in passed:
+            continue
+        try:
+            if path.stat().st_size > _MAX_BYTES:
+                continue
+        except OSError:
             continue
         target = resolve_under(Path(root), path.name)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -356,6 +387,23 @@ def _children(root: Any, local: str) -> list[Any]:
     return [node for node in root.iter() if _local(getattr(node, "tag", "")) == local]
 
 
+_ZIP_MEMBER_MAX = 8_000_000
+
+
+def _crc_small_members(archive: zipfile.ZipFile) -> str | None:
+    """CRC-check members that are small enough to read. A large embedded file is skipped."""
+    for info in archive.infolist():
+        if info.file_size > _ZIP_MEMBER_MAX:
+            continue
+        try:
+            with archive.open(info, "r") as handle:
+                while handle.read(1 << 20):
+                    pass
+        except zipfile.BadZipFile:
+            return info.filename
+    return None
+
+
 def _read_archive(path: Path, kind: str) -> dict[str, Any]:
     from defusedxml import ElementTree as DET
 
@@ -363,7 +411,7 @@ def _read_archive(path: Path, kind: str) -> dict[str, Any]:
     if not zipfile.is_zipfile(path):
         raise zipfile.BadZipFile("not a zip")
     with zipfile.ZipFile(path) as archive:
-        bad = archive.testzip()
+        bad = _crc_small_members(archive)
         if bad:
             raise ValueError(f"corrupt zip member {bad}")
         names = set(archive.namelist())
@@ -405,53 +453,88 @@ def _zip_xml(archive: zipfile.ZipFile, name: str) -> bytes:
     return archive.read(name)
 
 
+def _members_fit(path: Path) -> bool:
+    """False when an uncompressed part is too large for python-docx, pptx, or openpyxl."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if int(info.file_size or 0) > _ZIP_MEMBER_MAX:
+                    return False
+    except (OSError, zipfile.BadZipFile):
+        return False
+    return True
+
+
 def _extract_text(path: Path, kind: str) -> tuple[str, Optional[int]]:
+    if not _members_fit(path):
+        raise ValueError("a file inside the office document is too large")
+    chunks: list[str] = []
+    used = 0
+
+    def push(text: str) -> bool:
+        nonlocal used
+        if used >= _TEXT_CAP:
+            return True
+        piece = text or ""
+        if not piece:
+            return False
+        chunks.append(piece)
+        used += len(piece) + 1
+        return used >= _TEXT_CAP
+
     if kind == "pptx":
         from pptx import Presentation
         from pptx.enum.shapes import MSO_SHAPE_TYPE
 
         prs = Presentation(str(path))
-        chunks: list[str] = []
         for slide in prs.slides:
             for shape in slide.shapes:
-                _pptx_shape_text(shape, chunks, MSO_SHAPE_TYPE.GROUP)
+                if _pptx_shape_text(shape, push, MSO_SHAPE_TYPE.GROUP):
+                    return "\n".join(chunks)[:_TEXT_CAP], len(prs.slides)
             if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
-                chunks.append(slide.notes_slide.notes_text_frame.text or "")
-        return "\n".join(chunks), len(prs.slides)
+                if push(slide.notes_slide.notes_text_frame.text or ""):
+                    return "\n".join(chunks)[:_TEXT_CAP], len(prs.slides)
+        return "\n".join(chunks)[:_TEXT_CAP], len(prs.slides)
     if kind == "docx":
         from docx import Document
 
         doc = Document(str(path))
-        chunks = [p.text or "" for p in doc.paragraphs]
+        for paragraph in doc.paragraphs:
+            if push(paragraph.text or ""):
+                return "\n".join(chunks)[:_TEXT_CAP], None
         for table in doc.tables:
             for row in table.rows:
                 for cell in row.cells:
-                    chunks.append(cell.text or "")
-        return "\n".join(chunks), None
+                    if push(cell.text or ""):
+                        return "\n".join(chunks)[:_TEXT_CAP], None
+        return "\n".join(chunks)[:_TEXT_CAP], None
     import openpyxl
 
     wb = openpyxl.load_workbook(path, data_only=False)
     try:
-        chunks = []
         for ws in wb.worksheets:
             for row in ws.iter_rows():
                 for cell in row:
-                    if cell.value is not None:
-                        chunks.append(str(cell.value))
-        return "\n".join(chunks), None
+                    if cell.value is not None and push(str(cell.value)):
+                        return "\n".join(chunks)[:_TEXT_CAP], None
+        return "\n".join(chunks)[:_TEXT_CAP], None
     finally:
         wb.close()
 
 
-def _pptx_shape_text(shape: Any, chunks: list[str], group_type: Any) -> None:
+def _pptx_shape_text(shape: Any, push, group_type: Any) -> bool:
     if getattr(shape, "has_text_frame", False):
-        chunks.append(shape.text_frame.text or "")
+        if push(shape.text_frame.text or ""):
+            return True
     if getattr(shape, "has_table", False):
         for cell in shape.table.iter_cells():
-            chunks.append(cell.text or "")
+            if push(cell.text or ""):
+                return True
     if getattr(shape, "shape_type", None) == group_type:
         for child in shape.shapes:
-            _pptx_shape_text(child, chunks, group_type)
+            if _pptx_shape_text(child, push, group_type):
+                return True
+    return False
 
 
 def _formula_text(value: Any) -> Optional[str]:
@@ -522,6 +605,8 @@ def _recalc_xlsx(path: Path) -> dict[str, Any]:
 
 
 def _formula_cells(path: Path) -> list[tuple[str, int, str, str]]:
+    if not _members_fit(path):
+        return []
     import openpyxl
 
     wb = openpyxl.load_workbook(path, data_only=False)
@@ -539,6 +624,8 @@ def _formula_cells(path: Path) -> list[tuple[str, int, str, str]]:
 
 
 def _cached_cell_map(path: Path) -> dict[tuple[str, int, str], Any]:
+    if not _members_fit(path):
+        return {}
     import openpyxl
 
     wb = openpyxl.load_workbook(path, data_only=True)
@@ -610,7 +697,7 @@ def _rasterize_pdf(path: Path) -> int:
         if count < 1:
             raise ValueError("pdf has no pages")
         matrix = pymupdf.Matrix(0.4, 0.4)
-        for index in range(count):
+        for index in range(min(count, _RASTER_PAGE_MAX)):
             pix = doc[index].get_pixmap(matrix=matrix, alpha=False)
             if pix.width < 1 or pix.height < 1:
                 raise ValueError(f"page {index + 1} did not rasterize")
@@ -655,8 +742,8 @@ def _soffice_output(src: Path, convert_to: str) -> Iterator[Optional[Path]]:
             run_hidden(
                 cmd,
                 cwd=str(root),
-                capture_output=True,
-                text=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 timeout=_SOFFICE_TIMEOUT_SEC,
                 check=False,
             )

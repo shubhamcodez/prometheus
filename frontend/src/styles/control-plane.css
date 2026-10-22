@@ -1,0 +1,373 @@
+/* Run strip: token meter, live runs and their sub-agents, open tasks, steer form, and approval cards. */
+
+.run-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Above the composer, in the same column as the transcript. It gives up height (and scrolls) before the composer does. */
+.chat-container > .run-strip {
+  flex-shrink: 1;
+  width: 100%;
+  min-height: 0;
+  max-height: 50%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-6) var(--space-0-5);
+  overflow-y: auto;
+}
+
+.chat-container--rail > .run-strip {
+  max-width: none;
+  padding: var(--space-2) var(--space-3) var(--space-0-5);
+}
+
+/* When space runs out, the run details scroll inside their card; approval cards stay fully visible. */
+.chat-container > .run-strip > .control-plane {
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+}
+
+.chat-container > .run-strip > .hitl-stack {
+  flex-shrink: 0;
+}
+
+.control-plane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2-5) var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.control-plane > * + *:not(.control-plane__steer) {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.control-plane .ui-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Token meter ── */
+.control-plane__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+}
+
+.control-plane__meter {
+  flex: 1 1 280px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+}
+
+.control-plane__meter-name {
+  flex-shrink: 0;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.control-plane__meter-bar {
+  flex: 1 1 auto;
+  min-width: 48px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.control-plane__meter-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-slow) var(--ease-out);
+}
+
+.control-plane__meter--warning .control-plane__meter-bar span {
+  background: var(--warning);
+}
+
+.control-plane__meter--danger .control-plane__meter-bar span {
+  background: var(--danger);
+}
+
+.control-plane__meter-label,
+.control-plane__cost {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.control-plane__meter-label {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.control-plane__cost {
+  color: var(--text-muted);
+}
+
+/* ── Live runs ── */
+.control-plane__runs,
+.control-plane__panes,
+.control-plane__tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.control-plane__runs {
+  gap: var(--space-2);
+}
+
+.control-plane__run {
+  min-width: 0;
+}
+
+.control-plane__run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  min-height: var(--control-h-sm);
+}
+
+.control-plane__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+  animation: control-plane-pulse 1.8s var(--ease-in-out) infinite;
+}
+
+.control-plane__run-title {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.control-plane__task-btns {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* Sub-agents hang off the run's status dot. */
+.control-plane__panes {
+  gap: var(--space-0-5);
+  margin: var(--space-0-5) 0 0 3px;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border);
+}
+
+.control-plane__pane {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+}
+
+.control-plane__pane-agent {
+  flex-shrink: 0;
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}
+
+.control-plane__pane-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.control-plane__steer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.control-plane__steer .ui-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+/* ── Open tasks ── */
+.control-plane__tasks {
+  gap: var(--space-1);
+  max-height: 9.5rem;
+  overflow-y: auto;
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+}
+
+.control-plane__task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2-5);
+  min-width: 0;
+  min-height: var(--control-h-sm);
+}
+
+.control-plane__status {
+  flex-shrink: 0;
+  height: 22px;
+}
+
+.control-plane__task-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+}
+
+.control-plane__task-title,
+.control-plane__task-next {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.control-plane__task-title {
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.control-plane__task-next {
+  font-size: var(--text-xs);
+  font-style: normal;
+  color: var(--text-muted);
+}
+
+/* ── Approval cards ── */
+.hitl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hitl-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  background: color-mix(in srgb, var(--warning) 6%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border-subtle));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.hitl-card__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.hitl-card__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.hitl-card__body {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.hitl-card__head {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--warning-text);
+}
+
+.hitl-card__summary {
+  margin: var(--space-0-5) 0 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.hitl-card__actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-left: auto;
+}
+
+@keyframes control-plane-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px var(--success-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .control-plane__dot {
+    animation: none;
+  }
+}
+
+/* Settings memory lists reuse this list reset. */
+.settings-fact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}

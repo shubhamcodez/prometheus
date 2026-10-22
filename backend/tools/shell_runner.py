@@ -28,7 +28,7 @@ def _getenv(*keys: str) -> str:
 
 
 def is_shell_enabled() -> bool:
-    """On in repo/dev; off in packaged installs unless PROMETHEUS_ENABLE_SHELL=1."""
+    """On in repo/dev. Off in a packaged install until Settings or PROMETHEUS_ENABLE_SHELL=1."""
     d = _getenv("PROMETHEUS_DISABLE_SHELL").strip().lower()
     if d in ("1", "true", "yes", "on"):
         return False
@@ -38,10 +38,10 @@ def is_shell_enabled() -> bool:
     if v in ("1", "true", "yes", "on"):
         return True
     try:
-        from config import is_packaged
+        from config import get_shell_enabled_pref, is_packaged
 
         if is_packaged():
-            return False
+            return get_shell_enabled_pref()
     except Exception:
         if os.environ.get("PROMETHEUS_PACKAGED", "").strip().lower() in ("1", "true", "yes", "on"):
             return False

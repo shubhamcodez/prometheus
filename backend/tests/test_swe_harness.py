@@ -268,8 +268,9 @@ class TestSlashRuntime(unittest.TestCase):
         from tools.doctor import doctor_markdown
 
         md = doctor_markdown()
-        self.assertIn("# Doctor", md)
-        self.assertIn("python", md)
+        self.assertIn("# Setup", md)
+        self.assertIn("OpenAI key", md)
+        self.assertNotIn(".env", md)
 
     def test_rename_export_copy_context(self):
         dest = Path(tempfile.mkdtemp(prefix="prometheus-exp-"))

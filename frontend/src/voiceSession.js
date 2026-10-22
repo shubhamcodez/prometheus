@@ -153,7 +153,6 @@ export function createVoiceSession({
   let flushTimer = 0
   let playNext = 0
   let playNodes = []
-  let droppedMs = 0
   let speechStoppedAt = 0
   let responseCreatedAt = 0
   let responseId = ''
@@ -216,7 +215,6 @@ export function createVoiceSession({
     }
     playNodes = []
     playNext = 0
-    droppedMs += dropped
     if (dropped > 0) logger.log('play.stop', { reason, dropped_ms: Math.round(dropped) })
   }
 

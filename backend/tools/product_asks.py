@@ -247,7 +247,15 @@ def remote_transcript(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
     return kept[-max(1, int(limit)) :]
 
 
-def remote_page_html(chat_id: str = "", notice: str = "") -> str:
+def route_skips_api_token(path: str, method: str = "GET") -> bool:
+    """Health, the Google callback, and webhook wake URLs. The phone page still needs the app token."""
+    text = (path or "").split("?", 1)[0].rstrip("/") or "/"
+    if text in {"/health", "/auth/google/callback"}:
+        return True
+    return is_webhook_wake_path(text, method)
+
+
+def remote_page_html(chat_id: str = "", notice: str = "", token: str = "") -> str:
     """A phone page for the open session: the recent transcript and a send box."""
     cid = (chat_id or "").strip()
     blocks: list[str] = []
@@ -258,9 +266,12 @@ def remote_page_html(chat_id: str = "", notice: str = "") -> str:
         )
     transcript = "\n".join(blocks) or "<p>No messages in this chat yet.</p>"
     note = f"<p>{_html_escape(notice)}</p>" if notice else ""
+    tok = (token or "").strip()
+    token_q = f"&token={_html_escape(tok)}" if tok else ""
     refresh = ""
     if notice and cid:
-        refresh = f'<meta http-equiv=refresh content="4;url=/remote?chat={_html_escape(cid)}">'
+        refresh = f'<meta http-equiv=refresh content="4;url=/remote?chat={_html_escape(cid)}{token_q}">'
+    action = "/remote/send" + (f"?token={_html_escape(tok)}" if tok else "")
     return f"""<!doctype html>
 <meta name=viewport content="width=device-width,initial-scale=1">
 {refresh}
@@ -275,7 +286,7 @@ button{{margin-top:.5rem;font:inherit;padding:.5rem 1rem}}
 <h1>Prometheus</h1>
 {note}
 {transcript}
-<form method=post action=/remote/send>
+<form method=post action="{action}">
 <input type=hidden name=view value=page>
 <label>Chat <input name=chat value="{_html_escape(cid)}" placeholder="blank uses the open chat"></label>
 <textarea name=message rows=5 placeholder="Message this session"></textarea>

@@ -18,6 +18,17 @@ _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 DEFAULT_TOOLS = ["coding", "finance"]
 
 
+def _brief_is_scoped(text: str) -> bool:
+    """A create-time brief can skip the question loop when it already states the job."""
+    raw = (text or "").strip()
+    if len(raw) < 80:
+        return False
+    low = raw.lower()
+    has_job = any(word in low for word in ("summarize", "draft", "check", "flag", "list", "run", "report", "sort"))
+    has_boundary = any(word in low for word in ("never", "without asking", "approval", "ask before", "do not send", "don't send"))
+    return has_job and has_boundary
+
+
 def agents_root() -> Path:
     root = data_root() / "custom_agents"
     root.mkdir(parents=True, exist_ok=True)
@@ -132,6 +143,8 @@ def create_agent(
         "memory_enabled": True,
         "memory": "",
         "chat_id": chat_id,
+        "scope_ready": _brief_is_scoped(text),
+        "scope": {},
         "tools": list(DEFAULT_TOOLS),
         "skills": [],
         "knowledge": [],
@@ -256,6 +269,16 @@ def set_memory(agent_id: str, content: str) -> Optional[dict[str, Any]]:
         if not agent:
             return None
         agent["memory"] = content or ""
+        return _write(agent)
+
+
+def set_scope(agent_id: str, *, ready: bool, scope: dict[str, str]) -> Optional[dict[str, Any]]:
+    with _LOCK:
+        agent = _read(agent_id)
+        if not agent:
+            return None
+        agent["scope_ready"] = bool(ready)
+        agent["scope"] = {str(k): str(v) for k, v in (scope or {}).items()}
         return _write(agent)
 
 

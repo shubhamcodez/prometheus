@@ -41,6 +41,28 @@ export function getApiBase() {
   return '/api'
 }
 
+export function messageFromHttpBody(text, status) {
+  const raw = String(text || '').trim()
+  if (status === 502) return 'Prometheus is still starting. Wait a moment and try again.'
+  if (!raw) return 'Something went wrong. Try again.'
+  try {
+    const data = JSON.parse(raw)
+    const detail = data?.detail
+    if (typeof detail === 'string' && detail.trim()) return detail.trim()
+    if (Array.isArray(detail)) {
+      const msg = detail.map((row) => (typeof row === 'string' ? row : row?.msg)).filter(Boolean).join(' ')
+      if (msg) return msg
+    }
+  } catch {
+    /* plain text */
+  }
+  if (/OPENAI_API_KEY|XAI_API_KEY|\.env file|poetry run uvicorn/i.test(raw)) {
+    return 'Add an API key in Settings, or download a local model, before chatting.'
+  }
+  if (raw.length > 320) return 'Something went wrong. Try again.'
+  return raw
+}
+
 async function request(path, options = {}) {
   const url = path.startsWith('http') ? path : `${getApiBase()}${path}`;
   const headers = { ...authHeaders(), ...(options.headers || {}) };
@@ -54,13 +76,7 @@ async function request(path, options = {}) {
   });
   if (!res.ok) {
     const text = await res.text();
-    // Vite proxy returns 502 when nothing listens on localhost:8000
-    if (res.status === 502) {
-      throw new Error(
-        'Cannot reach the API. Start the backend from the repo: cd backend && poetry run uvicorn main:app --reload --port 8000'
-      );
-    }
-    throw new Error(text || `HTTP ${res.status}`);
+    throw new Error(messageFromHttpBody(text, res.status));
   }
   return res.json();
 }
@@ -145,7 +161,7 @@ export async function sendMessageStream(
       resume_task_id: resumeTaskId || null,
     }),
   })
-  if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`)
+  if (!res.ok) throw new Error(messageFromHttpBody(await res.text(), res.status))
   const reader = res.body.getReader()
   if (signal) {
     const cancelReader = () => {
@@ -246,7 +262,9 @@ export async function sendMessageStream(
               task_id: data.task_id ?? null,
             }
           }
-        } catch (_) {}
+        } catch {
+          /* skip a malformed stream line */
+        }
       }
     }
   }
@@ -302,7 +320,7 @@ export async function sendMessageWithFiles(
     signal,
     headers: { ...authHeaders() },
   });
-  if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(messageFromHttpBody(await res.text(), res.status));
   return res.json();
 }
 
@@ -515,6 +533,20 @@ export async function setDesktopArmed(armed) {
   return request('/settings/desktop-armed', {
     method: 'POST',
     body: JSON.stringify({ armed: !!armed }),
+  })
+}
+
+export async function setChatEncryption(enabled) {
+  return request('/settings/chat-encryption', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: !!enabled }),
+  })
+}
+
+export async function setShellEnabled(enabled) {
+  return request('/settings/shell', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: !!enabled }),
   })
 }
 
@@ -820,7 +852,7 @@ export async function uploadCustomAgentKnowledge(agentId, files) {
     credentials: 'include',
     headers: { ...authHeaders() },
   })
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  if (!res.ok) throw new Error(messageFromHttpBody(await res.text(), res.status))
   return res.json()
 }
 

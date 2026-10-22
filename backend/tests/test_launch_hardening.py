@@ -480,6 +480,44 @@ class BrandEnvAliasTests(unittest.TestCase):
 
                 self.assertTrue(is_desktop_armed())
 
+    def test_missing_key_message_is_for_a_person(self):
+        from config import get_openai_api_key, get_xai_api_key
+
+        env = {"OPENAI_API_KEY": "", "XAI_API_KEY": "", "xAI_API_KEY": ""}
+        with patch.dict("os.environ", env, clear=False):
+            with patch("config._key_from_store", return_value=""):
+                with self.assertRaises(ValueError) as openai_err:
+                    get_openai_api_key()
+                with self.assertRaises(ValueError) as xai_err:
+                    get_xai_api_key()
+        for err in (openai_err, xai_err):
+            text = str(err.exception)
+            self.assertNotIn(".env", text)
+            self.assertIn("Settings", text)
+            self.assertIn("local model", text)
+
+    def test_remote_page_requires_the_app_token(self):
+        from tools.product_asks import route_skips_api_token
+
+        self.assertFalse(route_skips_api_token("/remote", "GET"))
+        self.assertFalse(route_skips_api_token("/remote/send", "POST"))
+        self.assertTrue(route_skips_api_token("/health", "GET"))
+        self.assertTrue(route_skips_api_token("/auth/google/callback", "GET"))
+
+    def test_packaged_shell_follows_the_settings_switch(self):
+        from tools.shell_runner import is_shell_enabled
+
+        env = {
+            "PROMETHEUS_ENABLE_SHELL": "",
+            "PROMETHEUS_DISABLE_SHELL": "",
+        }
+        with patch.dict("os.environ", env, clear=False):
+            with patch("config.is_packaged", return_value=True):
+                with patch("config.get_shell_enabled_pref", return_value=False):
+                    self.assertFalse(is_shell_enabled())
+                with patch("config.get_shell_enabled_pref", return_value=True):
+                    self.assertTrue(is_shell_enabled())
+
     def test_shell_fallback_reads_prometheus_packaged(self):
         env = {
             "PROMETHEUS_PACKAGED": "1",

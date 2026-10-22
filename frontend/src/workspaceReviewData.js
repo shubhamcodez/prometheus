@@ -6,12 +6,10 @@ import { structuredPatch } from 'diff'
  */
 export function useLoadedWorkspaceFiles(session, resolveBaseContent) {
   const [filesState, setFilesState] = useState([])
+  if (!session?.files?.length && filesState.length) setFilesState([])
 
   useEffect(() => {
-    if (!session?.files?.length) {
-      setFilesState([])
-      return
-    }
+    if (!session?.files?.length) return
     let cancelled = false
     ;(async () => {
       const files = session.files

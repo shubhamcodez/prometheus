@@ -86,8 +86,8 @@ export function stripPrometheusFileFencesForDisplay(text) {
 
 export function hiddenDiffLabel(className, hide) {
   if (!hide) return ''
-  const full = (String(className || '').match(/language-([^\s]+)/) || [, ''])[1]
-  const lang = (String(className || '').match(/language-([\w-]+)/) || [, ''])[1]
+  const full = (String(className || '').match(/language-([^\s]+)/) || [])[1] || ''
+  const lang = (String(className || '').match(/language-([\w-]+)/) || [])[1] || ''
   if (lang === 'diff' || lang === 'patch') return 'Diff hidden'
   if (full.startsWith('prometheus-file:')) {
     return `Diff hidden · ${full.slice('prometheus-file:'.length)}`

@@ -1,0 +1,79 @@
+"""A new custom agent asks until its scope is clear, then can hand work to a peer."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+def _root():
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    return tmp, root
+
+
+class AgentDialogueTests(unittest.TestCase):
+    def test_questions_then_ready(self):
+        from custom_agents.dialogue import agent_preamble
+        from custom_agents.store import create_agent, get_agent
+
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", return_value="c1"),
+            patch("memory.chat_log.rename_chat"),
+        ):
+            agent = create_agent(name="Inbox")
+            self.assertFalse(agent["scope_ready"])
+            first = agent_preamble(agent, "Sort my mail")
+            self.assertIn("never do without asking", first)
+            agent = get_agent(agent["id"])
+            second = agent_preamble(agent, "Never send mail")
+            self.assertIn("schedule", second.lower())
+            agent = get_agent(agent["id"])
+            third = agent_preamble(agent, "Only when I ask")
+            self.assertIn("ready", third.lower())
+            self.assertTrue(get_agent(agent["id"])["scope_ready"])
+
+    def test_ask_peer_returns_the_report(self):
+        from custom_agents.dialogue import agent_preamble
+
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        calls = {}
+
+        class Client:
+            def chat(self, api_key, message, system_content=None, **kwargs):
+                calls["message"] = message
+                calls["system"] = system_content
+                return "Three messages need a reply."
+
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", side_effect=["c1", "c2"]),
+            patch("memory.chat_log.rename_chat"),
+            patch("memory.chat_log.append_chat_log"),
+            patch("agents.models.get_llm_client", return_value=Client()),
+        ):
+            from custom_agents.store import create_agent, set_scope
+
+            caller = create_agent(name="Lead")
+            peer = create_agent(name="Inbox")
+            set_scope(caller["id"], ready=True, scope={"outcome": "coordinate"})
+            set_scope(peer["id"], ready=True, scope={"outcome": "sort mail"})
+            caller = {**caller, "scope_ready": True}
+            reply = agent_preamble(
+                caller,
+                "Ask Inbox to draft the morning summary",
+                api_key="k",
+                provider="openai",
+            )
+        self.assertIn("Inbox reports:", reply)
+        self.assertIn("Three messages need a reply.", reply)
+        self.assertIn("From Lead:", calls["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

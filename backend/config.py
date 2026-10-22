@@ -204,6 +204,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "autonomy": "gated",
     "desktop_armed": False,
+    "shell_enabled": False,
     "workspace_root": None,
     "run_mode": "ask",
     "spend": {
@@ -345,7 +346,7 @@ def get_openai_api_key() -> str:
     if key:
         os.environ["OPENAI_API_KEY"] = key
         return key
-    raise ValueError("OPENAI_API_KEY not set. Add it in Settings or in a .env file.")
+    raise ValueError("Add an API key in Settings, or download a local model, before chatting.")
 
 
 def get_xai_api_key() -> str:
@@ -355,7 +356,7 @@ def get_xai_api_key() -> str:
     if key:
         os.environ["XAI_API_KEY"] = key
         return key
-    raise ValueError("xAI_API_KEY not set. Add it in Settings or in a .env file.")
+    raise ValueError("Add an API key in Settings, or download a local model, before chatting.")
 
 
 def get_llm_api_key() -> str:
@@ -560,6 +561,22 @@ def is_desktop_armed() -> bool:
     if env in ("1", "true", "yes", "on"):
         return True
     return bool(_merged_config().get("desktop_armed"))
+
+
+def get_shell_enabled_pref() -> bool:
+    """Packaged installs only. Off until the person turns shell on in Settings."""
+    return bool(_merged_config().get("shell_enabled"))
+
+
+def set_shell_enabled_pref(enabled: bool) -> bool:
+    raw: dict[str, Any] = {}
+    yml = _yaml_to_load()
+    if yml is not None:
+        with yml.open(encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+    raw["shell_enabled"] = bool(enabled)
+    _write_merged_yaml(raw)
+    return bool(enabled)
 
 
 def set_desktop_armed(armed: bool) -> None:

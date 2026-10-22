@@ -4,12 +4,20 @@
     <meta charset="UTF-8" />
     <script>
       (function () {
+        var themes = { dawn: 'light', daylight: 'light', olympus: 'light', ember: 'dark', midnight: 'dark', graphite: 'dark' };
+        var id = 'dawn';
         try {
-          var t = localStorage.getItem('prometheus-color-scheme');
-          document.documentElement.setAttribute('data-theme', t === 'light' || t === 'dark' ? t : 'dark');
+          var t = localStorage.getItem('prometheus-theme');
+          if (t === 'system') {
+            id = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'ember' : 'dawn';
+          } else if (t && themes[t]) {
+            id = t;
+          }
         } catch (e) {
-          document.documentElement.setAttribute('data-theme', 'dark');
+          /* keep the default */
         }
+        document.documentElement.setAttribute('data-theme', id);
+        document.documentElement.style.colorScheme = themes[id];
       })();
     </script>
     <link rel="icon" type="image/jpeg" href="/Prometheus.jpg" />

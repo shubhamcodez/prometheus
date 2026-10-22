@@ -93,7 +93,10 @@ def build_agent_system_prompt(profile: dict[str, Any] | None, message: str = "")
         lines.append("Enabled tools: " + ", ".join(str(t) for t in tools) + ".")
         lines.append("Do not use a specialist or action that is not in that list.")
     if profile.get("memory_enabled", True) and (profile.get("memory") or "").strip():
-        lines.append("Memory:\n" + profile["memory"].strip())
+        lines.append(
+            "Standing memory. Open items are what you remember to do. Act on them until they move to Done:\n"
+            + profile["memory"].strip()
+        )
     skills = _skill_block(profile, message)
     if skills:
         lines.append(skills)

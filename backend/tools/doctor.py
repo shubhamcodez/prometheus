@@ -20,8 +20,8 @@ def run_doctor() -> dict[str, Any]:
 
     add("python", True, f"{sys.version.split()[0]} ({sys.executable})")
     keys = api_keys_status()
-    add("openai_key", bool(keys.get("openai_set")), "set" if keys.get("openai_set") else "missing OPENAI_API_KEY")
-    add("xai_key", bool(keys.get("xai_set")), "set" if keys.get("xai_set") else "missing XAI_API_KEY")
+    add("openai_key", bool(keys.get("openai_set")), "saved" if keys.get("openai_set") else "add one in Settings")
+    add("xai_key", bool(keys.get("xai_set")), "saved" if keys.get("xai_set") else "add one in Settings")
     add("llm_provider", True, get_llm_provider() or "openai")
 
     root = (get_workspace_root() or "").strip()
@@ -45,18 +45,45 @@ def run_doctor() -> dict[str, Any]:
 
     add("poetry", bool(shutil.which("poetry")), "on PATH" if shutil.which("poetry") else "optional")
     ok = all(c["ok"] for c in checks if c["name"] in {"python", "workspace", "chats_dir"})
-    # usable if at least one LLM key exists
     has_key = bool(keys.get("openai_set") or keys.get("xai_set"))
-    add("llm_ready", has_key, "at least one provider key" if has_key else "save a key in Settings, or set OPENAI_API_KEY / XAI_API_KEY in the repo .env")
-    return {"ok": ok and has_key, "checks": checks}
+    local_ready = False
+    if get_llm_provider() == "local":
+        try:
+            from agents.local_models import is_installed
+            from config import get_local_model_id
+
+            mid = get_local_model_id()
+            local_ready = bool(mid) and is_installed(mid)
+        except Exception:
+            local_ready = False
+    ready = has_key or local_ready
+    add(
+        "llm_ready",
+        ready,
+        "You can chat." if ready else "Add a key in Settings, or download a local model.",
+    )
+    return {"ok": ok and ready, "checks": checks}
+
+
+_DOCTOR_LABELS = {
+    "openai_key": "OpenAI key",
+    "xai_key": "xAI key",
+    "llm_provider": "Model",
+    "llm_ready": "Ready to chat",
+    "workspace": "Project folder",
+    "chats_dir": "Chats on this computer",
+}
 
 
 def doctor_markdown() -> str:
     data = run_doctor()
-    lines = ["# Doctor", ""]
+    lines = ["# Setup", ""]
     for c in data["checks"]:
-        mark = "ok" if c["ok"] else "FAIL"
-        lines.append(f"- **{c['name']}**: {mark} — {c['detail']}")
+        label = _DOCTOR_LABELS.get(c["name"])
+        if not label:
+            continue
+        mark = "Ready" if c["ok"] else "Needs attention"
+        lines.append(f"- **{label}**: {mark} — {c['detail']}")
     lines.append("")
-    lines.append("All good." if data["ok"] else "Fix the FAIL rows, then run `/doctor` again.")
+    lines.append("You're set." if data["ok"] else "Finish the items that need attention, then run `/doctor` again.")
     return "\n".join(lines)

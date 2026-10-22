@@ -1,0 +1,217 @@
+.theme-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: var(--space-3);
+}
+
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  padding: var(--space-1-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.theme-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.theme-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.theme-card--selected,
+.theme-card--selected:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm);
+}
+
+.theme-card--selected:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent), var(--focus-ring);
+}
+
+.theme-card__preview {
+  position: relative;
+  display: block;
+  height: 92px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
+
+.theme-card__half {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--bg-app);
+}
+
+.theme-card__half--second {
+  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+}
+
+.theme-mini {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
+}
+
+.theme-mini__nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 18px;
+  padding: 0 7px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.theme-mini__brand {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+}
+
+.theme-mini__tabs {
+  display: flex;
+  gap: 3px;
+}
+
+.theme-mini__tab {
+  width: 14px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+
+.theme-mini__tab--on {
+  background: var(--accent-soft-border);
+}
+
+.theme-mini__body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+}
+
+.theme-mini__bubble {
+  align-self: flex-end;
+  width: 46%;
+  height: 11px;
+  border-radius: 6px 6px 2px 6px;
+  background: var(--bubble-user-bg);
+  border: 1px solid var(--bubble-user-border);
+}
+
+.theme-mini__line {
+  width: 72%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--text-secondary);
+  opacity: 0.45;
+}
+
+.theme-mini__line--short {
+  width: 48%;
+}
+
+.theme-mini__composer {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 7px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.theme-mini__send {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+}
+
+.theme-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 var(--space-1) var(--space-1);
+}
+
+.theme-card__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.theme-card__badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+}
+
+.theme-card__tagline {
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+
+.theme-card__check {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.theme-card__check svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-card,
+  .theme-card:hover {
+    transition: none;
+    transform: none;
+  }
+}

@@ -23,6 +23,7 @@ function srcDocFor(lang, source) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:12px;font-family:sans-serif}</style></head><body>${body}</body></html>`
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function isPreviewLanguage(lang) {
   const l = (lang || '').toLowerCase()
   return (
@@ -34,6 +35,25 @@ export function isPreviewLanguage(lang) {
   )
 }
 
+const PREVIEW_ICON = (
+  <svg
+    className="chat-glyph"
+    viewBox="0 0 24 24"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+)
+
 function LivePreview({ language, children, className }) {
   const [tab, setTab] = useState('preview')
   const source = unwrapFence(children)
@@ -44,12 +64,25 @@ function LivePreview({ language, children, className }) {
   return (
     <div className={`live-preview ${className || ''}`}>
       <div className="live-preview-bar">
-        <span className="live-preview-label">{label} preview</span>
-        <div className="live-preview-tabs">
-          <button type="button" className={tab === 'preview' ? 'is-active' : ''} onClick={() => setTab('preview')}>
+        <span className="live-preview-label">
+          {PREVIEW_ICON}
+          {label} preview
+        </span>
+        <div className="live-preview-tabs" role="group" aria-label={`${label} preview view`}>
+          <button
+            type="button"
+            className={tab === 'preview' ? 'is-active' : ''}
+            aria-pressed={tab === 'preview'}
+            onClick={() => setTab('preview')}
+          >
             Preview
           </button>
-          <button type="button" className={tab === 'source' ? 'is-active' : ''} onClick={() => setTab('source')}>
+          <button
+            type="button"
+            className={tab === 'source' ? 'is-active' : ''}
+            aria-pressed={tab === 'source'}
+            onClick={() => setTab('source')}
+          >
             Source
           </button>
         </div>
@@ -59,12 +92,14 @@ function LivePreview({ language, children, className }) {
           <code>{source}</code>
         </pre>
       ) : (
-        <iframe
-          className="live-preview-frame"
-          title={`${label} live preview`}
-          sandbox=""
-          srcDoc={doc}
-        />
+        <div className="live-preview-viewport">
+          <iframe
+            className="live-preview-frame"
+            title={`${label} live preview`}
+            sandbox=""
+            srcDoc={doc}
+          />
+        </div>
       )}
     </div>
   )

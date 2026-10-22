@@ -218,8 +218,6 @@ _CORS_ORIGINS = (
     "https://tauri.localhost",
     "tauri://localhost",
 )
-_AUTH_PUBLIC_PATHS = frozenset({"/health", "/auth/google/callback"})
-
 app = FastAPI(
     title="Prometheus API",
     lifespan=_lifespan,
@@ -242,19 +240,18 @@ async def _require_local_api_token(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
     path = request.url.path
-    if path in _AUTH_PUBLIC_PATHS:
+    from tools.product_asks import route_skips_api_token
+
+    if route_skips_api_token(path, request.method):
         return await call_next(request)
     from auth.local_token import request_has_valid_token
 
-    allow_query = request.method == "GET" and path.startswith("/auth/google/login")
+    bare = path.split("?", 1)[0].rstrip("/") or "/"
+    allow_query = (request.method == "GET" and path.startswith("/auth/google/login")) or bare in {
+        "/remote",
+        "/remote/send",
+    }
     if request_has_valid_token(request, allow_query=allow_query):
-        return await call_next(request)
-    peer = request.client.host if request.client else ""
-    if path in {"/remote", "/remote/send"} and peer in {"127.0.0.1", "::1", "localhost"}:
-        return await call_next(request)
-    from tools.product_asks import is_webhook_wake_path
-
-    if is_webhook_wake_path(path, request.method):
         return await call_next(request)
     origin = (request.headers.get("origin") or "").strip()
     headers = {}
@@ -323,6 +320,17 @@ def _persist_agent_step(step, thought, action, description, result, done) -> Non
         )
     except Exception:
         pass
+
+
+def _model_key() -> str:
+    """Key for the selected provider, or a plain 503 when chat is not set up yet."""
+    try:
+        return get_llm_api_key()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Add an API key in Settings, or download a local model, before chatting.",
+        ) from exc
 
 
 def _require_chat_id(chat_id: str) -> str:
@@ -547,6 +555,13 @@ def _schedule_turn_writeback(chat_id: Optional[str], message: str, reply: str = 
         )
     except Exception:
         pass
+    if chat_id:
+        try:
+            from custom_agents.memory_log import update_for_chat
+
+            update_for_chat(chat_id, message or "", reply or "")
+        except Exception:
+            pass
 
 
 def _merge_custom_agent_system(sys_content: Optional[str], profile: Optional[dict], message: str) -> Optional[str]:
@@ -686,7 +701,7 @@ class WebSearchRequest(BaseModel):
 async def chatbot_response(body: ChatbotResponseRequest):
     """Chat only (no classification)."""
     provider = get_llm_provider()
-    api_key = get_llm_api_key()
+    api_key = _model_key()
     client = get_llm_client(provider)
     msg = (body.message or "").strip()
     paths = body.attachment_paths or []
@@ -761,7 +776,7 @@ async def send_message(body: SendMessageRequest, request: Request):
     Main entry: LangGraph router classifies then routes to chat, desktop, coding (sandbox: numpy/pandas/matplotlib/yfinance), shell (opt-in), finance (yfetch + prose), or google (Calendar/Gmail API).
     """
     provider = get_llm_provider()
-    api_key = get_llm_api_key()
+    api_key = _model_key()
     message = (body.message or "").strip()
     attachment_paths = _jail_attachment_paths(body.attachment_paths)
     ws_q = (body.web_search_query or "").strip()
@@ -849,6 +864,22 @@ async def send_message(body: SendMessageRequest, request: Request):
 
     ns_run = start_run(chat_id=chat_id or "", task_id="")
     ns_run_id = ns_run.get("run_id")
+    if custom_profile:
+        from custom_agents.dialogue import agent_preamble
+
+        early = agent_preamble(custom_profile, message, api_key=api_key, provider=provider)
+        if early:
+            trace_log(
+                provider=provider,
+                route="agent_dialogue",
+                message=message,
+                reply=early,
+                success=True,
+                duration_sec=0,
+            )
+            _schedule_turn_writeback(chat_id, message, early)
+            finish_run(ns_run_id)
+            return {"reply": early, "tool_used": None, "run_id": ns_run_id}
     initial_state = {
         "message": message,
         "attachment_paths": attachment_paths,
@@ -974,7 +1005,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
     """
     google_session_id = _google_session_cookie(request)
     provider = get_llm_provider()
-    api_key = get_llm_api_key()
+    api_key = _model_key()
     message = (body.message or "").strip()
     attachment_paths = _jail_attachment_paths(body.attachment_paths)
     ws_q = (body.web_search_query or "").strip()
@@ -1342,6 +1373,25 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                     }
                 )
                 yield _sse_data({"done": True, "reply": reply, "run_id": stream_run_id, "route": "scheduled"})
+                return
+
+        if custom_profile:
+            from custom_agents.dialogue import agent_preamble
+
+            early = agent_preamble(custom_profile, message, api_key=api_key, provider=provider)
+            if early:
+                trace_log(
+                    provider=provider,
+                    route="agent_dialogue",
+                    message=message,
+                    reply=early,
+                    success=True,
+                    duration_sec=0,
+                )
+                schedule_post_turn_observability()
+                _schedule_turn_writeback(chat_id, message, early)
+                finish_run(stream_run_id)
+                yield _sse_data({"done": True, "reply": early, "run_id": stream_run_id, "route": "agent_dialogue"})
                 return
 
         yield _sse_data({"type": "status", "phase": "supervisor", "message": "Running supervisor…"})
@@ -1785,7 +1835,7 @@ async def api_voice_session(body: VoiceSessionRequest):
             "server.token",
             {"ok": False, "status": status, "ms": elapsed, "upstream": "https://api.x.ai/v1/realtime/client_secrets"},
         )
-        if "xAI_API_KEY" in text or "not set" in text:
+        if "xAI_API_KEY" in text or "not set" in text or "API key" in text:
             raise HTTPException(status_code=503, detail="Add an xAI API key in Settings to use voice.") from exc
         raise HTTPException(status_code=502, detail="Could not start a voice session.") from exc
     except Exception as exc:
@@ -2106,10 +2156,10 @@ async def api_a2a_task_status(task_id: str):
 
 
 @app.get("/remote", response_class=HTMLResponse)
-async def api_remote_page(chat: str = ""):
+async def api_remote_page(request: Request, chat: str = ""):
     from tools.product_asks import remote_page_html
 
-    return remote_page_html(chat)
+    return remote_page_html(chat, token=(request.query_params.get("token") or "").strip())
 
 
 class RemoteSendRequest(BaseModel):
@@ -2117,16 +2167,17 @@ class RemoteSendRequest(BaseModel):
 
 
 @app.post("/remote/send")
-async def api_remote_send(message: str = Form(""), chat: str = Form(""), view: str = Form("")):
+async def api_remote_send(request: Request, message: str = Form(""), chat: str = Form(""), view: str = Form("")):
     from tools.product_asks import queue_remote_message, remote_page_html
 
+    token = (request.query_params.get("token") or "").strip()
     result = queue_remote_message(message, chat)
     if view == "page":
         cid = str(result.get("chat_id") or chat or "")
         notice = "Sent. Waiting for the desktop session to answer." if result.get("ok") else (
             result.get("error") or "empty message"
         )
-        return HTMLResponse(remote_page_html(cid, notice), status_code=200 if result.get("ok") else 400)
+        return HTMLResponse(remote_page_html(cid, notice, token=token), status_code=200 if result.get("ok") else 400)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "empty message")
     return result
@@ -2573,6 +2624,24 @@ async def api_local_models_load(body: LocalModelRequest):
     return result
 
 
+def _chats_encrypted_now() -> bool:
+    try:
+        from memory.chat_log import _chats_encrypted
+
+        return bool(_chats_encrypted())
+    except Exception:
+        return False
+
+
+def _shell_enabled_now() -> bool:
+    try:
+        from tools.shell_runner import is_shell_enabled
+
+        return bool(is_shell_enabled())
+    except Exception:
+        return False
+
+
 @app.get("/settings/runtime")
 async def api_get_runtime():
     hw = {}
@@ -2593,6 +2662,8 @@ async def api_get_runtime():
         "run_mode": get_run_mode(),
         "spend": get_spend_limits(),
         "quiet_hours": get_quiet_hours(),
+        "chats_encrypted": _chats_encrypted_now(),
+        "shell_enabled": _shell_enabled_now(),
     }
 
 
@@ -2670,6 +2741,30 @@ async def api_set_quiet_hours(body: SetQuietHoursRequest):
 async def api_set_desktop_armed(body: SetDesktopArmedRequest):
     set_desktop_armed(bool(body.armed))
     return {"desktop_armed": is_desktop_armed()}
+
+
+class SetChatEncryptionRequest(BaseModel):
+    enabled: bool
+
+
+class SetShellEnabledRequest(BaseModel):
+    enabled: bool
+
+
+@app.post("/settings/chat-encryption")
+async def api_set_chat_encryption(body: SetChatEncryptionRequest):
+    from memory.chat_log import set_chat_encryption
+
+    result = set_chat_encryption(bool(body.enabled))
+    return {"chats_encrypted": bool(result.get("enabled")), "rewritten": result.get("rewritten") or 0}
+
+
+@app.post("/settings/shell")
+async def api_set_shell(body: SetShellEnabledRequest):
+    from config import set_shell_enabled_pref
+
+    set_shell_enabled_pref(bool(body.enabled))
+    return {"shell_enabled": _shell_enabled_now()}
 
 
 @app.get("/settings/keys-status")

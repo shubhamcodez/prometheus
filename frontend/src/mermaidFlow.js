@@ -46,7 +46,7 @@ function parseNodeToken(tok) {
   const t = (tok || '').trim()
   let m = t.match(/^([A-Za-z][\w-]*)\[([^\]]+)\]$/)
   if (m) return { id: m[1], label: m[2], shape: 'rect' }
-  m = t.match(/^([A-Za-z][\w-]*)\(([^\)]+)\)$/)
+  m = t.match(/^([A-Za-z][\w-]*)\(([^)]+)\)$/)
   if (m) return { id: m[1], label: m[2], shape: 'round' }
   m = t.match(/^([A-Za-z][\w-]*)\{([^}]+)\}$/)
   if (m) return { id: m[1], label: m[2], shape: 'diamond' }

@@ -33,6 +33,8 @@ import {
   getRuntimeSettings,
   setAutonomyLevel,
   setDesktopArmed,
+  setChatEncryption,
+  setShellEnabled,
   saveApiKeys,
   getWorkspaceStatus,
   linkWorkspace,
@@ -84,8 +86,22 @@ import {
   getLocalModelJob,
   downloadLocalModel,
   loadLocalModel,
+  listCustomAgents,
+  createCustomAgent,
 } from './api'
 import { MemoryMap } from './MemoryMap'
+import { ThemePicker } from './ThemePicker'
+import {
+  SYSTEM_THEME_ID,
+  applyThemeToDocument,
+  readStoredThemeChoice,
+  resolveThemeId,
+  storeThemeChoice,
+  systemPrefersDark,
+  themeScheme,
+} from './themes'
+import { CreateAgentModal } from './CreateAgentModal'
+import { CustomAgentEditor } from './CustomAgentEditor'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
   buildSnapshotFromDirectoryHandle,
@@ -250,27 +266,53 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
       (parsed && typeof parsed === 'object' && (parsed.file || parsed.path)) ||
       (input && typeof input === 'object' && (input.path || input.file)) ||
       ''
-    const label = file ? `${name} · ${file}` : name
+    const inputText = input === '' || input == null ? '' : typeof input === 'string' ? input : JSON.stringify(input)
+    const label = `${file ? `${name} · ${file}` : name}${inputText ? ` (${inputText})` : ''}`
+    const toolTitle = String(name).replace(/[_-]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase()) || 'Tool'
+    const target = file || inputText
+    const extra = file && typeof input === 'string' && input && input !== file ? input : ''
+    const failed = !!parsed && typeof parsed === 'object' && (parsed.ok === false || !!parsed.error)
     const formatted = formatToolCardResult(result)
     const showFull = expanded
 
     return (
-      <div className={`msg-tool-card${showFull ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}`}>
+      <div
+        className={`msg-tool-card${showFull ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}${failed ? ' msg-tool-card--failed' : ''}`}
+      >
         <div className="msg-tool-title-row">
-          <span className="msg-tool-label msg-tool-label--grow" title={input ? String(input) : undefined}>
-            🔧 {label}
-            {input !== '' && input != null ? ` (${input})` : ''}
+          <span className="msg-tool-icon" aria-hidden="true">
+            <ChatGlyph name="tool" />
           </span>
+          <span className="msg-tool-label msg-tool-label--grow" title={label}>
+            <span className="msg-tool-name">{toolTitle}</span>
+            {target ? <span className="msg-tool-target">{target}</span> : null}
+            {extra ? <span className="msg-tool-extra">{extra}</span> : null}
+          </span>
+          {failed ? <span className="msg-tool-status">Failed</span> : null}
           <button
             type="button"
             className="msg-tool-toggle"
             onClick={() => setExpanded((e) => !e)}
             aria-expanded={showFull}
           >
-            {showFull ? 'Collapse' : 'View full'}
+            <span>{showFull ? 'Hide details' : 'Details'}</span>
+            <ChatGlyph name="chevronDown" className="msg-tool-toggle__chevron" />
           </button>
         </div>
-        {showFull ? <div className="msg-tool-result msg-tool-result--body">{formatted}</div> : null}
+        {showFull ? (
+          <div className="msg-tool-detail">
+            {inputText ? (
+              <>
+                <span className="msg-tool-detail__label">Input</span>
+                <pre className="msg-tool-detail__pre">
+                  {typeof input === 'string' ? input : JSON.stringify(input, null, 2)}
+                </pre>
+              </>
+            ) : null}
+            <span className="msg-tool-detail__label">Result</span>
+            <pre className="msg-tool-result msg-tool-result--body">{formatted}</pre>
+          </div>
+        ) : null}
       </div>
     )
   } catch {
@@ -288,54 +330,60 @@ function stripChartDataUrlsForCopy(md) {
 }
 
 const CHAT_ICON = (
-  <svg className="chat-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+  <svg className="chat-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   </svg>
 )
 
-function escapeHtml(text) {
-  const div = document.createElement('div')
-  div.textContent = text
-  return div.innerHTML
-}
-
 const COPY_ICON = (
-  <svg className="msg-copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  <svg
+    className="chat-glyph msg-copy-icon"
+    viewBox="0 0 24 24"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <rect x="9" y="9" width="12" height="12" rx="2.5" />
+    <path d="M15 9V5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15H9" />
   </svg>
 )
 
 const CLIP_MENU_ICON = (
-  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
+  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
   </svg>
 )
 
 const MIC_ICON = (
-  <svg className="chat-dictate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-    <path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3z" />
-    <path d="M19 11a7 7 0 01-14 0" />
-    <path d="M12 18v3" />
+  <svg className="chat-dictate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="9" y="2.5" width="6" height="12" rx="3" />
+    <path d="M18.5 11a6.5 6.5 0 0 1-13 0" />
+    <path d="M12 17.5V21" />
   </svg>
 )
 
 const WAVEFORM_ICON = (
-  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
-    <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+    <path d="M3.5 10.5v3M7.75 7v10M12 3.5v17M16.25 7.5v9M20.5 10.5v3" />
   </svg>
 )
 
 const SEND_ARROW_ICON = (
-  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M22 2L11 13" />
-    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+  <svg className="chat-primary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M12 19V5" />
+    <path d="m5.5 11.5 6.5-6.5 6.5 6.5" />
   </svg>
 )
 
 const STOP_SQUARE_ICON = (
   <svg className="chat-primary-icon" viewBox="0 0 24 24" aria-hidden>
-    <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+    <rect x="7" y="7" width="10" height="10" rx="2.25" fill="currentColor" />
   </svg>
 )
 
@@ -358,69 +406,427 @@ const VOICE_PHASE_LABEL = {
 }
 
 const GLOBE_MENU_ICON = (
-  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <circle cx="12" cy="12" r="10" />
-    <path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
+  <svg className="chat-add-menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18" />
+    <path d="M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18" />
   </svg>
 )
 
 const NAV_NEW_CHAT_ICON = (
-  <svg className="navbar-new-chat__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-    <path d="M12 5v14M5 12h14" />
+  <svg className="navbar-new-chat__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden>
+    <path d="M12 6v12M6 12h12" />
   </svg>
 )
 
 /** Sidebar / footer folder mark (stroke, matches other UI icons). */
 const REPO_FOLDER_ICON = (
-  <svg className="repo-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M3 7.5V19a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-7l-2-2H5a2 2 0 00-2 2v.5" />
+  <svg className="repo-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
   </svg>
 )
+
+/** 16px stroke icons for the chat transcript (Lucide-style paths, currentColor). */
+const CHAT_GLYPHS = {
+  check: <path d="M20 6 9 17l-5-5" />,
+  thumbUp: (
+    <>
+      <path d="M7 10v12" />
+      <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+    </>
+  ),
+  thumbDown: (
+    <>
+      <path d="M17 14V2" />
+      <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+    </>
+  ),
+  fork: (
+    <>
+      <circle cx="12" cy="18" r="2.5" />
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <path d="M18 8.5v1.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8.5" />
+      <path d="M12 12v3.5" />
+    </>
+  ),
+  rewind: (
+    <>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" />
+      <path d="m15 5 4 4" />
+    </>
+  ),
+  tool: (
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  ),
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronRight: <path d="m9 18 6-6-6-6" />,
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </>
+  ),
+  branch: (
+    <>
+      <path d="M6 3v12" />
+      <circle cx="18" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M18 9a9 9 0 0 1-9 9" />
+    </>
+  ),
+  plan: (
+    <>
+      <path d="m3 17 2 2 4-4" />
+      <path d="m3 7 2 2 4-4" />
+      <path d="M13 6h8" />
+      <path d="M13 12h8" />
+      <path d="M13 18h8" />
+    </>
+  ),
+  files: (
+    <>
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M9 15h6" />
+      <path d="M12 12v6" />
+    </>
+  ),
+  key: (
+    <>
+      <path d="M2.59 17.41A2 2 0 0 0 2 18.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.42-.59l.81-.81a6.5 6.5 0 1 0-4-4z" />
+      <circle cx="16.5" cy="7.5" r="1" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M8 6h13" />
+      <path d="M8 12h13" />
+      <path d="M8 18h13" />
+      <path d="M3 6h.01" />
+      <path d="M3 12h.01" />
+      <path d="M3 18h.01" />
+    </>
+  ),
+  arrowDown: (
+    <>
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </>
+  ),
+  reply: (
+    <>
+      <path d="m15 10 5 5-5 5" />
+      <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+    </>
+  ),
+  eyeOff: (
+    <>
+      <path d="M10.73 5.08a10.74 10.74 0 0 1 11.21 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.45 2.49" />
+      <path d="M14.08 14.16a3 3 0 0 1-4.24-4.24" />
+      <path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14" />
+      <path d="m2 2 20 20" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m16.24 7.76-1.8 5.41a2 2 0 0 1-1.27 1.27l-5.41 1.8 1.8-5.41a2 2 0 0 1 1.27-1.27z" />
+    </>
+  ),
+  trend: (
+    <>
+      <path d="M16 7h6v6" />
+      <path d="m22 7-8.5 8.5-5-5L2 17" />
+    </>
+  ),
+  barChart: (
+    <>
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="M18 17V9" />
+      <path d="M13 17V5" />
+      <path d="M8 17v-3" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M12 7v14" />
+      <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+    </>
+  ),
+  bug: (
+    <>
+      <path d="m8 2 1.88 1.88" />
+      <path d="M14.12 3.88 16 2" />
+      <path d="M9 7.13v-1a3 3 0 1 1 6 0v1" />
+      <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
+      <path d="M12 20v-9" />
+      <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
+      <path d="M6 13H2" />
+      <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
+      <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
+      <path d="M22 13h-4" />
+      <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
+    </>
+  ),
+  sparkles: (
+    <path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z" />
+  ),
+  flask: (
+    <>
+      <path d="M14 2v6a2 2 0 0 0 .25.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.76-2.96l5.51-10.08A2 2 0 0 0 10 8V2" />
+      <path d="M6.45 15h11.1" />
+      <path d="M8.5 2h7" />
+    </>
+  ),
+}
+
+function ChatGlyph({ name, className }) {
+  return (
+    <svg
+      className={className ? `chat-glyph ${className}` : 'chat-glyph'}
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {CHAT_GLYPHS[name]}
+    </svg>
+  )
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.left = '-9999px'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
 
 const CopyResponseButton = memo(function CopyResponseButton({ text }) {
   const [copied, setCopied] = useState(false)
   const plain = typeof text === 'string' ? text : String(text ?? '')
-  const stripped = useMemo(() => stripChartDataUrlsForCopy(plain), [plain])
+  const stripped = useMemo(
+    () =>
+      stripChartDataUrlsForCopy(plain)
+        .replace(/```choices\s*\r?\n[\s\S]*?```/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
+    [plain],
+  )
   const handleCopy = async () => {
     const toCopy = stripped
     if (!toCopy.trim()) return
-    try {
-      await navigator.clipboard.writeText(toCopy)
+    if (await copyTextToClipboard(toCopy)) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      try {
-        const ta = document.createElement('textarea')
-        ta.value = toCopy
-        ta.setAttribute('readonly', '')
-        ta.style.position = 'fixed'
-        ta.style.left = '-9999px'
-        document.body.appendChild(ta)
-        ta.select()
-        document.execCommand('copy')
-        document.body.removeChild(ta)
-        setCopied(true)
-        window.setTimeout(() => setCopied(false), 2000)
-      } catch {
-        /* ignore */
-      }
     }
   }
   return (
-    <div className="msg-copy-row">
-      <button
-        type="button"
-        className={`msg-copy-btn${copied ? ' msg-copy-btn--done' : ''}`}
-        onClick={handleCopy}
-        disabled={!stripped.trim()}
-        aria-label={copied ? 'Copied to clipboard' : 'Copy response to clipboard'}
-      >
-        {COPY_ICON}
-        <span>{copied ? 'Copied' : 'Copy'}</span>
-      </button>
-    </div>
+    <button
+      type="button"
+      className={`msg-action msg-copy-btn${copied ? ' is-done' : ''}`}
+      onClick={handleCopy}
+      disabled={!stripped.trim()}
+      title={copied ? 'Copied' : 'Copy'}
+      aria-label={copied ? 'Copied to clipboard' : 'Copy response to clipboard'}
+    >
+      {copied ? <ChatGlyph name="check" /> : COPY_ICON}
+    </button>
   )
 })
+
+function CodeCopyButton({ text }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      className={`msg-code__copy${copied ? ' is-done' : ''}`}
+      disabled={!text.trim()}
+      onClick={async () => {
+        if (!text.trim()) return
+        if (await copyTextToClipboard(text)) {
+          setCopied(true)
+          window.setTimeout(() => setCopied(false), 2000)
+        }
+      }}
+      aria-label={copied ? 'Code copied' : 'Copy code'}
+    >
+      {copied ? <ChatGlyph name="check" /> : COPY_ICON}
+      <span aria-hidden="true">{copied ? 'Copied' : 'Copy'}</span>
+    </button>
+  )
+}
+
+function diffLineKind(line) {
+  if (/^(\+\+\+|---)(\s|$)/.test(line)) return 'meta'
+  if (line.startsWith('@@')) return 'hunk'
+  if (line.startsWith('+')) return 'add'
+  if (line.startsWith('-')) return 'del'
+  return ''
+}
+
+/** Fenced code in a reply: language label, copy button, and +/- line tints for diffs. */
+function MarkdownCodeBlock({ children }) {
+  const child = Array.isArray(children) ? children[0] : children
+  const codeClass = child?.props?.className || ''
+  const full = (codeClass.match(/language-(\S+)/) || [])[1] || ''
+  const lang = (codeClass.match(/language-([\w-]+)/) || [])[1] || ''
+  const label = full.startsWith('prometheus-file:') ? full.slice('prometheus-file:'.length) : lang
+  const text = markdownNodeToPlainText(child?.props?.children ?? children).replace(/\n$/, '')
+  const diff = lang === 'diff' || lang === 'patch'
+  return (
+    <div className={`msg-code${diff ? ' msg-code--diff' : ''}`}>
+      <div className="msg-code__bar">
+        <span className="msg-code__lang">{label || 'code'}</span>
+        <CodeCopyButton text={text} />
+      </div>
+      <pre className="msg-code__pre">
+        {diff ? (
+          <code className={codeClass}>
+            {text.split('\n').map((line, i) => {
+              const kind = diffLineKind(line)
+              return (
+                <span key={i} className={`msg-code__line${kind ? ` msg-code__line--${kind}` : ''}`}>
+                  {line || ' '}
+                </span>
+              )
+            })}
+          </code>
+        ) : (
+          children
+        )}
+      </pre>
+    </div>
+  )
+}
+
+function MarkdownTable(props) {
+  const { node: _node, ...rest } = props
+  return (
+    <div className="msg-table-wrap">
+      <table {...rest} />
+    </div>
+  )
+}
+
+const CHAT_STARTERS = [
+  {
+    icon: 'compass',
+    title: 'Plan a weekend trip',
+    prompt: 'Plan a relaxed weekend in Lisbon with good food and a sunset spot each evening.',
+  },
+  {
+    icon: 'edit',
+    title: 'Draft a message',
+    prompt: 'Help me write a friendly note asking my landlord to fix the heating this week.',
+  },
+  {
+    icon: 'trend',
+    title: 'Check the markets',
+    prompt: 'How have Apple and Microsoft shares done this year? Keep it short.',
+  },
+  {
+    icon: 'barChart',
+    title: 'Make a quick chart',
+    prompt: 'Plot how $10,000 grows at 7% a year over 30 years.',
+  },
+]
+
+const CODING_STARTERS = [
+  {
+    icon: 'book',
+    title: 'Explain this project',
+    prompt: 'Give me a quick tour of this project: what it does and how the code is organized.',
+  },
+  {
+    icon: 'bug',
+    title: 'Fix a failing test',
+    prompt: 'Run the tests, find the first failure, and propose a fix.',
+  },
+  {
+    icon: 'sparkles',
+    title: 'Suggest an improvement',
+    prompt: 'Suggest one small, useful improvement to this project and implement it.',
+  },
+  {
+    icon: 'flask',
+    title: 'Write missing tests',
+    prompt: 'Find an important module that has no tests and write tests for it.',
+  },
+]
+
+/** Empty chat: greeting, starter prompts (fill the composer), or the setup card when no model is ready. */
+function ChatWelcome({ starters, setup, onPick, onOpenSettings }) {
+  return (
+    <section className="chat-welcome" aria-labelledby="chat-welcome-title">
+      <img src="/Prometheus.jpg" alt="" className="chat-welcome__logo" />
+      <h2 id="chat-welcome-title" className="chat-welcome__title">
+        What can I help you with today?
+      </h2>
+      <p className="chat-welcome__lede">Ask a question, plan your day, write code, or look something up.</p>
+      {setup ? (
+        <div className="chat-welcome__setup" role="status">
+          <span className="chat-welcome__setup-icon" aria-hidden="true">
+            <ChatGlyph name="key" />
+          </span>
+          <div className="chat-welcome__setup-copy">
+            <p className="chat-welcome__setup-title">{setup.title}</p>
+            <p className="chat-welcome__setup-text">{setup.message}</p>
+          </div>
+          <button type="button" className="ui-btn ui-btn--primary" onClick={onOpenSettings}>
+            Open Settings
+          </button>
+        </div>
+      ) : (
+        <div className="chat-welcome__starters" role="group" aria-label="Starter prompts">
+          {starters.map((s) => (
+            <button key={s.title} type="button" className="chat-starter" onClick={() => onPick(s.prompt)}>
+              <span className="chat-starter__icon" aria-hidden="true">
+                <ChatGlyph name={s.icon} />
+              </span>
+              <span className="chat-starter__title">{s.title}</span>
+              <span className="chat-starter__prompt">{s.prompt}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
 
 const RUNNABLE_RUNTIME = {
   '.py': 'Python',
@@ -481,6 +887,9 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
     setSaveError(null)
     setSaveFlash(null)
     setRunning(false)
+  }, [preview?.relPath, preview?.loading, preview?.error, preview?.kind])
+
+  useEffect(() => {
     if (!preview) {
       setDraft('')
       return
@@ -490,13 +899,14 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
       return
     }
     setDraft(preview.body ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync when fields change, not preview reference identity
   }, [
     preview?.relPath,
     preview?.loading,
     preview?.error,
     preview?.body,
     preview?.kind,
-  ]) // eslint-disable-line react-hooks/exhaustive-deps -- resync when fields change, not preview reference identity
+  ])
 
   const title = preview?.title ?? ''
   const loading = !!preview?.loading
@@ -519,7 +929,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
         return r || { ok: false, error: 'Save failed.' }
       }
       setSaveFlash(
-        r.cacheOnly ? 'Saved to browser cache (re-link folder to write disk).' : 'Saved to disk.',
+        r.cacheOnly ? 'Saved to browser cache (re-link folder to write disk)' : 'Saved to disk',
       )
       window.setTimeout(() => setSaveFlash(null), 4000)
       return r
@@ -562,7 +972,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
         setSaveError(r?.error || 'Run failed.')
         return
       }
-      setSaveFlash(`Finished (exit ${r.returncode ?? 0}).`)
+      setSaveFlash(`Finished (exit ${r.returncode ?? 0})`)
       window.setTimeout(() => setSaveFlash(null), 4000)
     } catch (e) {
       setSaveError(e?.message || 'Run failed.')
@@ -651,22 +1061,48 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
 
   if (!preview) return null
 
+  const fileName = String(preview.relPath || title).split(/[\\/]/).pop() || title
+  const crumbs = title.split('/').filter(Boolean)
+  const showActions = showEditor && (onSave || canRun)
+  const flashTone = /exit (?!0\))|cache/i.test(saveFlash || '') ? 'warning' : 'success'
+  const hintIcon = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  )
+
   return (
     <div className="chat-file-preview" role="region" aria-label="Open file">
       <div className="chat-file-preview__toolbar">
-        <span className="chat-file-preview__path" title={title}>
-          {title}
-        </span>
-        {showEditor && (onSave || canRun) ? (
+        <div className="chat-file-preview__tab" title={title}>
+          <ProjectFileTree.FileIcon name={fileName} />
+          <span className="chat-file-preview__name">{fileName}</span>
+          {dirty ? (
+            <span className="chat-file-preview__dirty" title="Unsaved changes">
+              <span className="sr-only">Unsaved changes</span>
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm chat-file-preview__close"
+            onClick={onClose}
+            aria-label="Close file"
+            title="Close file"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        {showActions ? (
           <div className="chat-file-preview__actions">
-            {saveError ? <span className="chat-file-preview__save-msg chat-file-preview__save-msg--err">{saveError}</span> : null}
-            {saveFlash && !saveError ? (
-              <span className="chat-file-preview__save-msg chat-file-preview__save-msg--ok">{saveFlash}</span>
-            ) : null}
             {onSave ? (
               <button
                 type="button"
-                className="chat-file-preview__save"
+                className={`ui-btn ui-btn--sm${dirty ? ' ui-btn--primary' : ''} chat-file-preview__save`}
                 onClick={() => handleSave()}
                 disabled={!dirty || saving || running}
                 title="Save (Ctrl+S)"
@@ -677,36 +1113,85 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
             {canRun ? (
               <button
                 type="button"
-                className="chat-file-preview__run"
+                className="ui-btn ui-btn--sm chat-file-preview__run"
                 onClick={() => handleRun()}
                 disabled={saving || running}
                 title={`Run ${runtimeLabel} File (F5)`}
               >
-                <span aria-hidden>▶</span>
+                <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden>
+                  <path d="M7 4.5v15l12.5-7.5z" />
+                </svg>
                 {running ? 'Running…' : 'Run'}
               </button>
             ) : null}
           </div>
         ) : null}
-        <button type="button" className="chat-file-preview__close" onClick={onClose} aria-label="Close file">
-          ×
-        </button>
+      </div>
+      <div className="chat-file-preview__crumbs">
+        <span className="sr-only">{title}</span>
+        <span className="chat-file-preview__path" aria-hidden>
+          {crumbs.map((part, i) => (
+            <span key={`${i}-${part}`} className="chat-file-preview__crumb">
+              {i > 0 ? (
+                <svg className="chat-file-preview__crumb-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              ) : null}
+              <span className="chat-file-preview__crumb-text">{part}</span>
+            </span>
+          ))}
+        </span>
+        {showActions ? (
+          <span className="chat-file-preview__status" role="status">
+            {saveError ? (
+              <span className="ui-chip ui-chip--danger chat-file-preview__chip" title={saveError}>
+                {saveError}
+              </span>
+            ) : null}
+            {saveFlash && !saveError ? (
+              <span className={`ui-chip ui-chip--${flashTone} chat-file-preview__chip`} title={saveFlash}>
+                {saveFlash}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
       {source === 'snapshot' && !isImage ? (
         <p className="chat-file-preview__hint">
-          Showing text from your project index (may be truncated). Re-open the folder with the system folder picker for
-          full file access.
+          {hintIcon}
+          <span>
+            Showing text from your project index, so it may be cut short. Reopen the folder with the system folder
+            picker for full file access.
+          </span>
         </p>
       ) : null}
       {source === 'cache' ? (
         <p className="chat-file-preview__hint">
-          {isImage
-            ? 'No live folder handle — image from browser cache. Use &quot;Choose folder&quot; again for the latest from disk.'
-            : 'No live folder handle — edits save to the browser cache only until you use &quot;Choose folder&quot; again.'}
+          {hintIcon}
+          <span>
+            {isImage
+              ? 'This image comes from the browser cache. Open the folder again to load the latest version from disk.'
+              : 'Edits save to the browser cache only. Open the folder again to save to disk.'}
+          </span>
         </p>
       ) : null}
-      {loading ? <div className="chat-file-preview__loading">Loading…</div> : null}
-      {error ? <div className="chat-file-preview__error">{error}</div> : null}
+      {loading ? (
+        <div className="chat-file-preview__state chat-file-preview__loading" role="status">
+          <span className="chat-file-preview__spinner" aria-hidden />
+          <span>Loading file…</span>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="chat-file-preview__state chat-file-preview__error" role="alert">
+          <svg className="chat-file-preview__state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v4" />
+            <path d="M12 16h.01" />
+          </svg>
+          <span className="chat-file-preview__state-title">Couldn’t open this file</span>
+          <span className="chat-file-preview__state-text">{error}</span>
+        </div>
+      ) : null}
       {showEditor ? (
         <div className="chat-file-preview__body">
           <div className="chat-file-preview__editor-wrap">
@@ -725,7 +1210,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
             />
             <div
               className="chat-file-preview__line-gutter"
-              style={{ width: `${Math.max(2, String(lineCount).length) + 1}ch` }}
+              style={{ width: `${Math.max(2, String(lineCount).length) + 2}ch` }}
               aria-hidden
             >
               <div ref={lineGutterRef} className="chat-file-preview__line-gutter-scroll">
@@ -741,7 +1226,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
       ) : null}
       {isImage && !loading && !error && preview.imageUrl ? (
         <div className="chat-file-preview__body chat-file-preview__body--media">
-          <img src={preview.imageUrl} alt="" className="chat-file-preview__image" />
+          <img src={preview.imageUrl} alt={fileName} className="chat-file-preview__image" />
         </div>
       ) : null}
     </div>
@@ -758,19 +1243,7 @@ function readStoredCodingMode() {
   } catch {
     /* ignore */
   }
-  return true
-}
-
-const COLOR_SCHEME_KEY = 'prometheus-color-scheme'
-
-function readStoredColorScheme() {
-  try {
-    const v = localStorage.getItem(COLOR_SCHEME_KEY)
-    if (v === 'light' || v === 'dark') return v
-  } catch {
-    /* ignore */
-  }
-  return 'dark'
+  return false
 }
 
 function readInitialPanel() {
@@ -907,11 +1380,14 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
           aria-expanded="false"
         >
           <span className="chat-terminal__chev" aria-hidden>
-            ▲
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m18 15-6-6-6 6" />
+            </svg>
           </span>
-          <span className="chat-terminal__label">TERMINAL</span>
+          <span className="chat-terminal__label">Terminal</span>
+          {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
           <span className="chat-terminal__hint">
-            {busy ? 'Running…' : `${shellSummary} — Run (F5) or expand`}
+            {busy ? 'Running…' : `${shellSummary} · Run (F5) or expand`}
           </span>
         </button>
       </div>
@@ -923,24 +1399,28 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
       <div className="chat-terminal__head">
         <button
           type="button"
-          className="chat-terminal__collapse"
+          className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm chat-terminal__collapse"
           onClick={() => setExpandedPersist(false)}
           aria-expanded="true"
           aria-label="Collapse terminal panel"
+          title="Collapse terminal"
         >
-          ▼
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         </button>
-        <span className="chat-terminal__title">TERMINAL</span>
+        <span className="chat-terminal__title">Terminal</span>
         <span className="chat-terminal__meta">{shellSummary}</span>
-        <button type="button" className="chat-terminal__clear" onClick={() => setLines([])}>
+        {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
+        <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm chat-terminal__clear" onClick={() => setLines([])}>
           Clear
         </button>
       </div>
       <div className="chat-terminal__out-wrap" ref={outRef}>
         {lines.length === 0 ? (
           <div className="chat-terminal__placeholder">
-            Run the open file with ▶ Run or F5. Or type one host command per line. File Run uses the linked project
-            folder and does not require the host shell.
+            Run the open file with Run or <kbd className="ui-kbd">F5</kbd>, or type one host command per line. Running a
+            file uses the linked project folder, so it doesn’t need the host shell.
           </div>
         ) : (
           lines.map((row, i) => (
@@ -953,7 +1433,9 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
       </div>
       <div className="chat-terminal__input-row">
         <span className="chat-terminal__prompt" aria-hidden>
-          &gt;
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
         </span>
         <input
           type="text"
@@ -978,7 +1460,10 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
 })
 
 function App() {
-  const [colorScheme, setColorScheme] = useState(readStoredColorScheme)
+  const [themeChoice, setThemeChoice] = useState(readStoredThemeChoice)
+  const [prefersDark, setPrefersDark] = useState(systemPrefersDark)
+  const activeThemeId = resolveThemeId(themeChoice, prefersDark)
+  const colorScheme = themeScheme(activeThemeId)
   const [panel, setPanel] = useState(readInitialPanel)
   const [chats, setChats] = useState([])
   const [currentChatId, setCurrentChatIdState] = useState(null)
@@ -1015,6 +1500,7 @@ function App() {
   const wsRef = useRef(null)
   const streamPrometheusStripRef = useRef('')
   const messagesEndRef = useRef(null)
+  const chatPinnedRef = useRef(true)
   const fileInputRef = useRef(null)
   const projectFolderInputRef = useRef(null)
   const projectRootHandleRef = useRef(null)
@@ -1035,7 +1521,7 @@ function App() {
   const [listening, setListening] = useState(false)
   const voiceRef = useRef(null)
   const [voicePhase, setVoicePhase] = useState('')
-  const [voiceSessionId, setVoiceSessionId] = useState('')
+  const [, setVoiceSessionId] = useState('')
   const mentionUiRef = useRef(null)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [fileMention, setFileMention] = useState(null)
@@ -1107,6 +1593,19 @@ function App() {
   const [identity, setIdentity] = useState({ soul: '', user: '', memory: '' })
   const [desktopArmed, setDesktopArmedState] = useState(false)
   const [keysStatus, setKeysStatus] = useState({ openai_set: false, xai_set: false })
+  const [setupKnown, setSetupKnown] = useState(false)
+  const [chatsEncrypted, setChatsEncrypted] = useState(false)
+  const [shellEnabled, setShellEnabledState] = useState(false)
+  const [packagedApp, setPackagedApp] = useState(false)
+  const [privacyBusy, setPrivacyBusy] = useState(false)
+  const [agents, setAgents] = useState([])
+  const [agentEditorId, setAgentEditorId] = useState(null)
+  const [createAgentOpen, setCreateAgentOpen] = useState(false)
+  const [createAgentBusy, setCreateAgentBusy] = useState(false)
+  const [createAgentError, setCreateAgentError] = useState('')
+  const [settingsNote, setSettingsNote] = useState('')
+  const [composerNotice, setComposerNotice] = useState('')
+  const [appNotice, setAppNotice] = useState('')
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [xaiKeyDraft, setXaiKeyDraft] = useState('')
   const [workspaceDiskPath, setWorkspaceDiskPath] = useState('')
@@ -1118,7 +1617,7 @@ function App() {
   const [bookmarks, setBookmarks] = useState([])
   const [messageVotes, setMessageVotes] = useState({})
   const [reactionBusyKey, setReactionBusyKey] = useState('')
-  const [usageStats, setUsageStats] = useState(null)
+  const [, setUsageStats] = useState(null)
   const abortRef = useRef(null)
   const workspaceTreeStampRef = useRef('')
   const lastRunIdRef = useRef(null)
@@ -1315,8 +1814,16 @@ function App() {
       const child = Array.isArray(props.children) ? props.children[0] : props.children
       const className = child?.props?.className || ''
       const hidden = hiddenDiffLabel(className, hideInlineDiffs)
-      const lang = (className.match(/language-([\w-]+)/) || [, ''])[1]
-      if (hidden) return <p className="msg-diff-hidden">{hidden}</p>
+      const lang = (className.match(/language-([\w-]+)/) || [])[1] || ''
+      if (hidden) {
+        return (
+          <p className="msg-diff-hidden">
+            <ChatGlyph name="eyeOff" />
+            <span>{hidden}</span>
+          </p>
+        )
+      }
+      if (lang === 'choices') return null
       if (isPreviewLanguage(lang)) {
         return (
           <LivePreview language={lang} className={className}>
@@ -1324,16 +1831,19 @@ function App() {
           </LivePreview>
         )
       }
-      return <pre {...props}>{props.children}</pre>
+      return <MarkdownCodeBlock>{props.children}</MarkdownCodeBlock>
     }
-    if (!files?.length) return { pre }
-    const mk = (Tag) =>
+    const table = MarkdownTable
+    if (!files?.length) return { pre, table }
+    const mk = (tag) =>
       function WorkspaceEditHeading(props) {
-        const plain = markdownNodeToPlainText(props.children)
+        const { node: _node, ...rest } = props
+        const Tag = tag
+        const plain = markdownNodeToPlainText(rest.children)
         const path = resolveEditFilePathFromHeading(files, plain)
-        if (!path) return <Tag {...props} />
+        if (!path) return <Tag {...rest} />
         return (
-          <Tag {...props}>
+          <Tag {...rest}>
             <button
               type="button"
               className="msg-md-file-jump"
@@ -1344,13 +1854,14 @@ function App() {
                 selectWorkspaceEditFile(path)
               }}
             >
-              {props.children}
+              {rest.children}
             </button>
           </Tag>
         )
       }
     return {
       pre,
+      table,
       h1: mk('h1'),
       h2: mk('h2'),
       h3: mk('h3'),
@@ -1512,6 +2023,19 @@ function App() {
     }
   }, [])
 
+  const refreshAgents = useCallback(async () => {
+    try {
+      const data = await listCustomAgents(false)
+      setAgents(Array.isArray(data?.agents) ? data.agents.filter((a) => !a.hidden) : [])
+    } catch {
+      setAgents([])
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshAgents()
+  }, [refreshAgents])
+
   const refreshModelSetting = useCallback(async () => {
     try {
       const data = await getModelSetting()
@@ -1578,6 +2102,10 @@ function App() {
       if (rt?.quiet_hours) setQuietHoursState(rt.quiet_hours)
       setDesktopArmedState(!!rt?.desktop_armed)
       if (rt?.keys) setKeysStatus(rt.keys)
+      setChatsEncrypted(!!rt?.chats_encrypted)
+      setShellEnabledState(!!rt?.shell_enabled)
+      setPackagedApp(!!rt?.packaged)
+      setSetupKnown(true)
     } catch {
       /* ignore */
     }
@@ -1846,13 +2374,23 @@ function App() {
   }, [sending, refreshPendingApprovals, refreshBookmarks, refreshUsage])
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', colorScheme)
+    applyThemeToDocument(activeThemeId)
+  }, [activeThemeId])
+
+  useEffect(() => {
+    storeThemeChoice(themeChoice)
+    if (themeChoice !== SYSTEM_THEME_ID) return undefined
+    let mq
     try {
-      localStorage.setItem(COLOR_SCHEME_KEY, colorScheme)
+      mq = window.matchMedia('(prefers-color-scheme: dark)')
     } catch {
-      /* ignore */
+      return undefined
     }
-  }, [colorScheme])
+    const onChange = (e) => setPrefersDark(e.matches)
+    setPrefersDark(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [themeChoice])
 
   useEffect(() => {
     try {
@@ -2028,12 +2566,12 @@ function App() {
   const restoreCheckpointById = useCallback(async (checkpointId) => {
     const r = await restoreCheckpoint(checkpointId)
     if (!r?.ok) {
-      window.alert(r?.error || 'Could not restore checkpoint.')
+      setAppNotice(r?.error || 'Could not restore checkpoint.')
       return false
     }
     await refreshControlPlane()
     const files = Array.isArray(r.restored) ? r.restored.filter(Boolean).join(', ') : r.restored || ''
-    window.alert(files ? `Restored checkpoint files: ${files}` : `Restored checkpoint ${r.id || checkpointId}.`)
+    setAppNotice(files ? `Restored checkpoint files: ${files}` : `Restored checkpoint ${r.id || checkpointId}.`)
     return true
   }, [refreshControlPlane])
 
@@ -2055,7 +2593,7 @@ function App() {
     for (const d of peek.deltas) {
       const r = await saveProjectFile(d.relPath, d.content, { skipUndoRecord: true })
       if (!r?.ok) {
-        window.alert(r?.error || 'Could not undo one or more files.')
+        setAppNotice(r?.error || 'Could not undo one or more files.')
         return
       }
       results.set(d.relPath, r)
@@ -2080,7 +2618,7 @@ function App() {
     for (const d of peek.deltas) {
       const r = await saveProjectFile(d.relPath, d.content, { skipUndoRecord: true })
       if (!r?.ok) {
-        window.alert(r?.error || 'Could not re-apply one or more files.')
+        setAppNotice(r?.error || 'Could not re-apply one or more files.')
         return
       }
       results.set(d.relPath, r)
@@ -2234,7 +2772,7 @@ function App() {
     if (connected === '1' || err) {
       setPanel('settings')
       if (connected === '1') refreshGoogleAuth()
-      if (err) alert(`Google sign-in failed: ${err}`)
+      if (err) setAppNotice(`Google sign-in failed: ${err}`)
       params.delete('google_connected')
       params.delete('google_auth_error')
       const q = params.toString()
@@ -2260,9 +2798,20 @@ function App() {
     window.history.replaceState({}, '', next)
   }, [panel])
 
+  const chatWelcomeOpen = messages.length === 0 && !sending && !liveReply && streamTimeline.length === 0
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
-  }, [messages.length, streamTimeline.length])
+    const scroller = messagesEndRef.current?.parentElement
+    if (!scroller) return
+    scroller.scrollTop = chatWelcomeOpen ? 0 : scroller.scrollHeight
+    chatPinnedRef.current = true
+  }, [messages.length, streamTimeline.length, chatWelcomeOpen, panel, codingModeEnabled])
+
+  useEffect(() => {
+    if (!liveReply || !chatPinnedRef.current) return
+    const scroller = messagesEndRef.current?.parentElement
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
+  }, [liveReply])
 
   useEffect(() => {
     if (!addMenuOpen) return
@@ -2343,7 +2892,7 @@ function App() {
       setStoragePath(path)
       refreshChatList()
     } catch (err) {
-      alert(err?.message || 'Could not change storage location.')
+      setAppNotice(err?.message || 'Could not change storage location.')
     }
   }
 
@@ -2373,7 +2922,7 @@ function App() {
       setLocalModelId(mid)
       refreshLocalModels()
     } catch (err) {
-      alert(err?.message || 'Could not save model setting.')
+      setAppNotice(err?.message || 'Could not save model setting.')
     }
   }
 
@@ -2463,7 +3012,7 @@ function App() {
         /* ignore */
       }
       if (e?.name === 'QuotaExceededError') {
-        alert(
+        setAppNotice(
           'This folder snapshot is too large for browser storage. The file tree is still available; try a smaller folder if chat context looks incomplete.',
         )
       }
@@ -2498,7 +3047,7 @@ function App() {
         workspaceTreeStampRef.current = ''
       }
     } catch (e) {
-      alert(e?.message || 'Could not load the file list.')
+      setAppNotice(e?.message || 'Could not load the file list.')
     } finally {
       setProjectImportBusy(false)
     }
@@ -2605,7 +3154,7 @@ function App() {
       try {
         const linked = await linkWorkspace(nativePath)
         if (!linked?.ok) {
-          alert(linked?.error || 'Could not link that folder.')
+          setAppNotice(linked?.error || 'Could not link that folder.')
           return
         }
         const snap = await fetchWorkspaceSnapshot()
@@ -2621,41 +3170,13 @@ function App() {
         persistLocalProject(snap?.label || linked.label || 'project', snap?.snapshot || '', paths)
         setWorkspaceDiskPath(snap?.path || nativePath)
       } catch (e) {
-        alert(e?.message || 'Could not open that folder.')
+        setAppNotice(e?.message || 'Could not open that folder.')
       } finally {
         setProjectImportBusy(false)
       }
       return
     }
     if (isDesktopShell()) return
-    const typed = window.prompt('Folder path on this computer (or cancel to use the browser picker):', workspaceDiskPath || '')
-    if (typed && typed.trim()) {
-      setProjectImportBusy(true)
-      try {
-        const linked = await linkWorkspace(typed.trim())
-        if (!linked?.ok) {
-          alert(linked?.error || 'Could not link that folder.')
-          return
-        }
-        const snap = await fetchWorkspaceSnapshot()
-        let paths = Array.isArray(snap?.rel_paths) ? snap.rel_paths : []
-        if (!paths.length) {
-          try {
-            const listed = await listWorkspaceFiles()
-            if (listed?.ok && Array.isArray(listed.paths)) paths = listed.paths
-          } catch {
-            /* ignore */
-          }
-        }
-        persistLocalProject(snap?.label || linked.label || 'project', snap?.snapshot || '', paths)
-        setWorkspaceDiskPath(snap?.path || typed.trim())
-      } catch (e) {
-        alert(e?.message || 'Could not open that folder.')
-      } finally {
-        setProjectImportBusy(false)
-      }
-      return
-    }
     if (canUseDirectoryPicker()) {
       try {
         const handle = await window.showDirectoryPicker()
@@ -2705,7 +3226,7 @@ function App() {
         }
       }
     } catch (err) {
-      alert(err?.message || 'Could not read that folder.')
+      setAppNotice(err?.message || 'Could not read that folder.')
     } finally {
       setProjectImportBusy(false)
     }
@@ -2767,7 +3288,7 @@ function App() {
       try {
         await saveUserProfile(profile)
         const jsonBlock = JSON.stringify(profile, null, 2)
-        const doneMsg = `**Profile saved** to \`backend/memory/user_profile.json\`.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nRun \`/introduce\` again anytime to update your answers.`
+        const doneMsg = `**Profile saved.** I'll use these answers in later chats.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nSend \`/introduce\` again anytime to update them.`
         appendMessage(doneMsg, false)
         try {
           await appendChatLog('assistant', doneMsg)
@@ -2801,14 +3322,31 @@ function App() {
     refreshChatList()
   }
 
+  const cloudReady = !!(keysStatus.openai_set || keysStatus.xai_set)
+  const localSelected = modelProvider === 'local' && !!localModelId
+  const localInstalled = localSelected && !!(
+    localModelsInfo?.loaded_model_id === localModelId ||
+    (localModelsInfo?.catalog || []).some((m) => m.id === localModelId && (m.installed || m.loaded))
+  )
+  const modelReady = cloudReady || localInstalled || (localSelected && !localModelsInfo)
+  const setupMessage = localSelected && localModelsInfo && !localInstalled
+    ? 'That model is not on this computer yet. Open Settings and download it.'
+    : 'Add an API key in Settings, or download a local model, before chatting.'
+
   const handleSend = async (opts = {}) => {
     const raw = (opts.text != null ? String(opts.text) : input).trim()
+    const setupBlocked = setupKnown && !modelReady && !/^\/(help|doctor|introduce)\b/i.test(raw || '')
     const explicitWs = (opts.webSearchQuery || '').trim()
     const extraWs =
       explicitWs || (webSearchMode && raw ? raw : '')
     const filesToSend = [...attachments]
     const cSnap = workspaceSnapshot.trim()
     const projectContextActive = codingModeEnabled && cSnap.length > 0
+    if (setupBlocked && raw && !opts.fromQueue) {
+      setInput('')
+      appendMessage(setupMessage, false)
+      return
+    }
     if (/^\/help\s*$/i.test(raw) && filesToSend.length === 0) {
       setInput('')
       setFileMention(null)
@@ -3338,7 +3876,7 @@ function App() {
       }
       const r = await saveProjectFile(f.path, f.content, { skipUndoRecord: true })
       if (!r?.ok) {
-        alert(r?.error || `Could not apply ${f.path}`)
+        setAppNotice(r?.error || `Could not apply ${f.path}`)
         return
       }
       if (before !== f.content) {
@@ -3390,7 +3928,7 @@ function App() {
       onUserText: (id, text) => upsertVoiceMessage(`voice-${id}`, 'user', text || '…'),
       onAssistantText: (id, text) => upsertVoiceMessage(`voice-${id}`, 'assistant', text || '…'),
       onError: (message) => {
-        window.alert(message)
+        setAppNotice(message || 'Voice could not continue. Check the xAI key in Settings.')
       },
       onClose: () => {
         if (voiceRef.current === session) voiceRef.current = null
@@ -3405,7 +3943,7 @@ function App() {
       session.beginAudio()
     } catch (err) {
       voiceRef.current = null
-      window.alert(`${err?.message || 'Could not open audio.'} (voice session ${session.sessionId})`)
+      setAppNotice(err?.message || 'Could not open the microphone. Check the browser permission and try again.')
       return
     }
     setVoicePhase('connecting')
@@ -3540,7 +4078,7 @@ function App() {
         await selectChat(data.id)
       }
     } catch (e) {
-      alert(e?.message || 'Fork failed.')
+      setAppNotice(e?.message || 'Fork failed.')
     }
   }
 
@@ -3554,7 +4092,7 @@ function App() {
         await selectChat(data.target_id)
       }
     } catch (e) {
-      alert(e?.message || 'Merge failed.')
+      setAppNotice(e?.message || 'Merge failed.')
     }
   }
 
@@ -3584,348 +4122,485 @@ function App() {
     setMessageQueue(next)
   }
 
-  const runControlBlock = (
-    <>
-      <ControlPlane
-        liveUsage={liveUsage || { tokens_used: 0, max_tokens: spendLimits.max_tokens_per_run }}
-        tasks={controlTasks}
-        runs={activeRuns}
-        finishedCosts={finishedCosts}
-        onResumeTask={(t) => {
-          setPanel('chats')
-          handleSend({
-            text: t.next_action || t.goal || 'Resume the paused task.',
-            resumeTaskId: t.id,
-          })
-        }}
-        onCancelTask={async (id) => {
-          await cancelTask(id)
-          refreshControlPlane()
-        }}
-        onStopRun={async (id) => {
-          await stopActiveRun(id)
-          abortRef.current?.abort()
-          refreshControlPlane()
-        }}
-        onSteer={async (id, note) => {
-          await steerActiveRun(id, note)
-        }}
-      />
-      {pendingApprovals.length > 0 ? (
-        <div className="hitl-stack" role="region" aria-label="Pending approvals">
-          {pendingApprovals.map((p) => (
-            <div key={p.id} className="hitl-card">
-              <div className="hitl-card__head">Needs your approval</div>
-              <p className="hitl-card__summary">{p.summary || p.kind}</p>
-              <div className="hitl-card__actions">
-                <button
-                  type="button"
-                  className="workspace-file-review__btn workspace-file-review__btn--accent"
-                  onClick={async () => {
-                    await resolveAgentApproval(p.id, true, currentChatId)
-                    refreshPendingApprovals()
-                  }}
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  className="workspace-file-review__btn workspace-file-review__btn--ghost"
-                  onClick={async () => {
-                    await resolveAgentApproval(p.id, false, currentChatId)
-                    refreshPendingApprovals()
-                  }}
-                >
-                  Deny
-                </button>
+  const showRunStrip =
+    (activeRuns || []).length > 0 ||
+    (controlTasks || []).some((t) =>
+      ['pending', 'active', 'blocked', 'waiting_approval', 'paused', 'error'].includes(t.status),
+    )
+  const runControlBlock =
+    showRunStrip || pendingApprovals.length > 0 ? (
+      <div className="run-strip">
+        {showRunStrip ? (
+          <ControlPlane
+            liveUsage={liveUsage || { tokens_used: 0, max_tokens: spendLimits.max_tokens_per_run }}
+            tasks={controlTasks}
+            runs={activeRuns}
+            finishedCosts={finishedCosts}
+            onResumeTask={(t) => {
+              setPanel('chats')
+              handleSend({
+                text: t.next_action || t.goal || 'Resume the paused task.',
+                resumeTaskId: t.id,
+              })
+            }}
+            onCancelTask={async (id) => {
+              await cancelTask(id)
+              refreshControlPlane()
+            }}
+            onStopRun={async (id) => {
+              await stopActiveRun(id)
+              abortRef.current?.abort()
+              refreshControlPlane()
+            }}
+            onSteer={async (id, note) => {
+              await steerActiveRun(id, note)
+            }}
+          />
+        ) : null}
+        {pendingApprovals.length > 0 ? (
+          <div className="hitl-stack" role="region" aria-label="Pending approvals">
+            {pendingApprovals.map((p) => (
+              <div key={p.id} className="hitl-card">
+                <span className="hitl-card__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </span>
+                <div className="hitl-card__body">
+                  <div className="hitl-card__head">Needs your approval</div>
+                  <p className="hitl-card__summary">{p.summary || p.kind}</p>
+                </div>
+                <div className="hitl-card__actions">
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--sm"
+                    onClick={async () => {
+                      await resolveAgentApproval(p.id, false, currentChatId)
+                      refreshPendingApprovals()
+                    }}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--sm ui-btn--primary"
+                    onClick={async () => {
+                      await resolveAgentApproval(p.id, true, currentChatId)
+                      refreshPendingApprovals()
+                    }}
+                  >
+                    Confirm
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </>
-  )
+            ))}
+          </div>
+        ) : null}
+      </div>
+    ) : null
 
   const chatMainInner = (
     <>
-      {chatMeta?.goal_condition ? (
-        <div className="agent-chat-banner">
-          <span className="agent-chat-banner__id">
-            <strong>Goal</strong>
-            <span className="agent-chat-banner__title">{chatMeta.goal_condition}</span>
-          </span>
-          <button
-            type="button"
-            className="agent-chat-banner__btn"
-            onClick={async () => {
-              try {
-                await runSlash('goal', 'clear', currentChatId)
-                if (currentChatId) await selectChat(currentChatId)
-              } catch {
-                /* ignore */
-              }
-            }}
-          >
-            Clear
-          </button>
-        </div>
-      ) : null}
-      {livePlan.length ? (
-        <div className="swe-todo-strip" role="region" aria-label="Agent plan">
-          <span className="swe-todo-strip__line">{planProgressLine(livePlan)}</span>
-          <button
-            type="button"
-            className="msg-tool-toggle"
-            aria-expanded={planStepsOpen}
-            onClick={() => setPlanStepsOpen((open) => !open)}
-          >
-            {planStepsOpen ? 'Hide steps' : 'Steps'}
-          </button>
-          {planStepsOpen ? (
-            <ol className="swe-todo-strip__steps">
-              {livePlan.map((item) => (
-                <li key={item.id || item.text} className={`swe-todo-strip__item is-${item.status || 'pending'}`}>
-                  <span className="swe-todo-strip__mark" aria-hidden>
-                    {item.status === 'done' ? '✓' : item.status === 'active' ? '▸' : '○'}
-                  </span>
-                  <span>{item.text || item.id}</span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
-        </div>
-      ) : null}
-      {visibleWorkspaceEditsSession?.files?.length ? (
-        <div className="workspace-apply-bar" role="region" aria-label="Proposed file changes">
-          <span className="workspace-apply-bar__label">
-            {visibleWorkspaceEditsSession.files.length} file
-            {visibleWorkspaceEditsSession.files.length === 1 ? '' : 's'} ready to apply
-          </span>
-          <button type="button" className="workspace-apply-bar__btn" onClick={applyAllPendingEdits}>
-            Apply all
-          </button>
-          <button type="button" className="workspace-apply-bar__btn workspace-apply-bar__btn--ghost" onClick={discardAllPendingEdits}>
-            Discard
-          </button>
-          <button
-            type="button"
-            className="workspace-apply-bar__btn workspace-apply-bar__btn--ghost"
-            onClick={() => setHideInlineDiffs((on) => !on)}
-          >
-            {hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}
-          </button>
-        </div>
-      ) : null}
-      {chatMeta?.parent_id ? (
-        <div className="agent-chat-banner">
-          <span className="agent-chat-banner__id">
-            <strong>{chatMeta.branch_label || 'Branch'}</strong>
-            <span className="agent-chat-banner__title">forked conversation</span>
-          </span>
-          <button type="button" className="agent-chat-banner__btn" onClick={() => selectChat(chatMeta.parent_id)}>
-            Parent
-          </button>
-          <button type="button" className="agent-chat-banner__btn" onClick={handleMergeBranch}>
-            Merge back
-          </button>
-        </div>
-      ) : null}
-      <div className="chat-messages">
-        {questionOutline.length ? (
-          <nav className="chat-outline" aria-label="Questions in this chat">
-            {transcriptFrom != null ? (
-              <button type="button" className="chat-outline__latest" onClick={() => setTranscriptFrom(null)}>
-                Latest
-              </button>
-            ) : null}
-            {questionOutline.map((item) => (
-              <a
-                key={`outline-${item.index}`}
-                href={`#msg-${item.index}`}
-                onClick={(event) => {
-                  event.preventDefault()
-                  setTranscriptFrom(item.index)
-                  requestAnimationFrame(() => {
-                    document.getElementById(`msg-${item.index}`)?.scrollIntoView({ block: 'start' })
-                  })
+      <div className="chat-banners">
+        {chatMeta?.goal_condition ? (
+          <div className="chat-banner chat-banner--goal">
+            <span className="chat-banner__icon" aria-hidden="true">
+              <ChatGlyph name="target" />
+            </span>
+            <span className="chat-banner__text">
+              <strong className="chat-banner__title">Goal</strong>
+              <span className="chat-banner__detail" title={chatMeta.goal_condition}>
+                {chatMeta.goal_condition}
+              </span>
+            </span>
+            <span className="chat-banner__actions">
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm"
+                onClick={async () => {
+                  try {
+                    await runSlash('goal', 'clear', currentChatId)
+                    if (currentChatId) await selectChat(currentChatId)
+                  } catch {
+                    /* ignore */
+                  }
                 }}
               >
-                {item.label}
-              </a>
-            ))}
+                Clear
+              </button>
+            </span>
+          </div>
+        ) : null}
+        {livePlan.length ? (
+          <div className="chat-banner chat-banner--plan swe-todo-strip" role="region" aria-label="Agent plan">
+            <span className="chat-banner__icon" aria-hidden="true">
+              <ChatGlyph name="plan" />
+            </span>
+            <span className="chat-banner__text">
+              <strong className="chat-banner__title">Plan</strong>
+              <span className="chat-banner__detail swe-todo-strip__line">{planProgressLine(livePlan)}</span>
+            </span>
+            <span className="chat-banner__actions">
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm chat-banner__toggle"
+                aria-expanded={planStepsOpen}
+                onClick={() => setPlanStepsOpen((open) => !open)}
+              >
+                {planStepsOpen ? 'Hide steps' : 'Steps'}
+                <ChatGlyph name="chevronDown" className="chat-banner__chevron" />
+              </button>
+            </span>
+            <span className="swe-todo-strip__meter" aria-hidden="true">
+              <span
+                style={{
+                  width: `${Math.round((livePlan.filter((item) => item?.status === 'done').length / livePlan.length) * 100)}%`,
+                }}
+              />
+            </span>
+            {planStepsOpen ? (
+              <ol className="swe-todo-strip__steps">
+                {livePlan.map((item) => (
+                  <li key={item.id || item.text} className={`swe-todo-strip__item is-${item.status || 'pending'}`}>
+                    <span className="swe-todo-strip__mark" aria-hidden="true">
+                      {item.status === 'done' ? <ChatGlyph name="check" /> : null}
+                    </span>
+                    <span className="sr-only">
+                      {item.status === 'done' ? 'Done: ' : item.status === 'active' ? 'In progress: ' : 'To do: '}
+                    </span>
+                    <span>{item.text || item.id}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+          </div>
+        ) : null}
+        {visibleWorkspaceEditsSession?.files?.length ? (
+          <div className="chat-banner chat-banner--files workspace-apply-bar" role="region" aria-label="Files ready to apply">
+            <span className="chat-banner__icon" aria-hidden="true">
+              <ChatGlyph name="files" />
+            </span>
+            <span className="chat-banner__text">
+              <strong className="chat-banner__title workspace-apply-bar__label">
+                {visibleWorkspaceEditsSession.files.length} file
+                {visibleWorkspaceEditsSession.files.length === 1 ? '' : 's'} ready to apply
+              </strong>
+            </span>
+            <span className="chat-banner__actions">
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm"
+                onClick={() => setHideInlineDiffs((on) => !on)}
+              >
+                {hideInlineDiffs ? 'Show diffs' : 'Hide diffs'}
+              </button>
+              <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={discardAllPendingEdits}>
+                Discard
+              </button>
+              <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={applyAllPendingEdits}>
+                Apply all
+              </button>
+            </span>
+          </div>
+        ) : null}
+        {chatMeta?.parent_id ? (
+          <div className="chat-banner chat-banner--branch">
+            <span className="chat-banner__icon" aria-hidden="true">
+              <ChatGlyph name="branch" />
+            </span>
+            <span className="chat-banner__text">
+              <strong className="chat-banner__title">{chatMeta.branch_label || 'Branch'}</strong>
+              <span className="chat-banner__detail">Forked from another chat</span>
+            </span>
+            <span className="chat-banner__actions">
+              <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => selectChat(chatMeta.parent_id)}>
+                Open parent
+              </button>
+              <button type="button" className="ui-btn ui-btn--soft ui-btn--sm" onClick={handleMergeBranch}>
+                Merge back
+              </button>
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <div
+        className="chat-messages"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          chatPinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96
+        }}
+      >
+        {chatWelcomeOpen ? (
+          <ChatWelcome
+            starters={codingModeEnabled ? CODING_STARTERS : CHAT_STARTERS}
+            setup={
+              setupKnown && !modelReady
+                ? {
+                    title:
+                      localSelected && !localInstalled
+                        ? 'Finish setting up your model'
+                        : 'Add a key or a model to start chatting',
+                    message: setupMessage,
+                  }
+                : null
+            }
+            onOpenSettings={() => setPanel('settings')}
+            onPick={(prompt) => {
+              setInput(prompt)
+              requestAnimationFrame(() => {
+                const el = chatInputRef.current
+                if (!el) return
+                el.focus()
+                el.setSelectionRange(prompt.length, prompt.length)
+              })
+            }}
+          />
+        ) : null}
+        {questionOutline.length > 1 || transcriptFrom != null || displayMessages.length < messages.length ? (
+          <nav className="chat-outline" aria-label="Questions in this chat">
+            {questionOutline.length ? (
+              <details className="chat-outline__menu">
+                <summary className="chat-outline__summary">
+                  <ChatGlyph name="list" />
+                  <span>Jump to a question</span>
+                  <span className="chat-outline__count">{questionOutline.length}</span>
+                  <ChatGlyph name="chevronDown" className="chat-outline__chevron" />
+                </summary>
+                <ol className="chat-outline__list">
+                  {questionOutline.map((item, n) => (
+                    <li key={`outline-${item.index}`}>
+                      <a
+                        href={`#msg-${item.index}`}
+                        title={item.label}
+                        onClick={(event) => {
+                          event.preventDefault()
+                          setTranscriptFrom(item.index)
+                          requestAnimationFrame(() => {
+                            document.getElementById(`msg-${item.index}`)?.scrollIntoView({ block: 'start' })
+                          })
+                        }}
+                      >
+                        <span className="chat-outline__num" aria-hidden="true">
+                          {n + 1}
+                        </span>
+                        <span className="chat-outline__label">{item.label}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            ) : null}
+            {transcriptFrom != null ? (
+              <button
+                type="button"
+                className="ui-btn ui-btn--soft ui-btn--sm chat-outline__latest"
+                onClick={() => setTranscriptFrom(null)}
+              >
+                <ChatGlyph name="arrowDown" />
+                Back to latest
+              </button>
+            ) : null}
           </nav>
         ) : null}
-        {displayMessages.map((msg, i) => (
-          <div id={`msg-${displayOffset + i}`} key={msg.id || `${msg.role}-${i}-${(msg.content || '').slice(0, 24)}`} className={`msg ${msg.role === 'user' ? 'msg-user' : msg.role === 'tool' ? 'msg-tool' : 'msg-bot'}`}>
-            {msg.ts ? (
-              <time className="msg-time" dateTime={new Date(msg.ts * 1000).toISOString()}>
-                {new Date(msg.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </time>
-            ) : null}
-            {msg.role === 'user' ? (
-              <div className="msg-user-body">
-                <span className="msg-text">{msg.content}</span>
-                {currentChatId ? (
-                  <>
-                    <button
-                      type="button"
-                      className="msg-pin-btn"
-                      title="Fork a new chat from this message"
-                      onClick={() => handleForkFrom(displayOffset + i)}
-                    >
-                      Fork
-                    </button>
-                    <button
-                      type="button"
-                      className="msg-pin-btn"
-                      title="Put this prompt back in the composer and restore files changed after it"
-                      onClick={async () => {
-                        const at = displayOffset + i
-                        try {
-                          const preview = await undoPrompt(currentChatId, at, false)
-                          const files = (preview?.files || []).join(', ') || 'no files'
-                          const skipped = (preview?.skipped || []).length
-                            ? `\nLeft alone: ${preview.skipped.join(', ')}`
-                            : ''
-                          if (!confirm(`Restore ${files} and edit this prompt again?${skipped}`)) return
-                          const result = await undoPrompt(currentChatId, at, true)
-                          if (result?.prompt) setInput(result.prompt)
-                          await selectChat(currentChatId)
-                          await refreshChatList()
-                        } catch (e) {
-                          alert(e?.message || 'Undo failed.')
-                        }
-                      }}
-                    >
-                      Edit
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            ) : msg.role === 'tool' ? (
-              <ToolMessageCard content={msg.content} />
-            ) : (
-              <div className="msg-bot-body">
-                <div className="msg-markdown">
-                  <ReactMarkdown
-                    remarkPlugins={REMARK_PLUGINS}
-                    urlTransform={markdownUrlTransform}
-                    components={workspaceEditMarkdownComponents}
-                  >
-                    {msg.content}
-                  </ReactMarkdown>
-                </div>
-                {(() => {
-                  const choices = choiceLines(msg.content)
-                  if (!choices.length) return null
-                  return (
-                    <div className="msg-choices">
-                      {choices.map((choice) => (
-                        <button
-                          key={choice}
-                          type="button"
-                          className="msg-pin-btn"
-                          onClick={() => handleSend({ text: choice })}
-                        >
-                          {choice}
-                        </button>
-                      ))}
-                    </div>
-                  )
-                })()}
-                <div className="msg-bot-actions">
-                  <CopyResponseButton text={msg.content} />
-                  {(() => {
-                    const excerpt = (msg.content || '').slice(0, 240)
-                    const vote = messageVotes[excerpt]
-                    const busy = reactionBusyKey === excerpt
-                    const rate = async (next) => {
-                      setReactionBusyKey(excerpt)
-                      setMessageVotes((prev) => ({ ...prev, [excerpt]: next }))
-                      try {
-                        await reactToReply(currentChatId || '', next, excerpt, msg.id || '')
-                      } catch (e) {
-                        setMessageVotes((prev) => {
-                          const copy = { ...prev }
-                          delete copy[excerpt]
-                          return copy
-                        })
-                        alert(e?.message || 'Could not save that rating.')
-                      } finally {
-                        setReactionBusyKey('')
-                      }
-                    }
-                    return (
+        {displayMessages.map((msg, i) => {
+          const isLatest = displayOffset + i === messages.length - 1
+          const msgTime = msg.ts ? (
+            <time className="msg-time" dateTime={new Date(msg.ts * 1000).toISOString()}>
+              {new Date(msg.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </time>
+          ) : null
+          return (
+            <div
+              id={`msg-${displayOffset + i}`}
+              key={msg.id || `${msg.role}-${i}-${(msg.content || '').slice(0, 24)}`}
+              className={`msg ${msg.role === 'user' ? 'msg-user' : msg.role === 'tool' ? 'msg-tool' : 'msg-bot'}${isLatest ? ' msg--latest' : ''}`}
+            >
+              {msg.role === 'user' ? (
+                <div className="msg-user-body">
+                  <div className="msg-user-bubble">
+                    <span className="msg-text">{msg.content}</span>
+                  </div>
+                  <div className="msg-actions msg-user-actions">
+                    {msgTime}
+                    {currentChatId ? (
                       <>
                         <button
                           type="button"
-                          className={`msg-pin-btn msg-react-btn${vote === 'up' ? ' is-on' : ''}`}
-                          title="This reply helped — Prometheus keeps it in mind"
-                          disabled={busy}
-                          onClick={() => rate('up')}
+                          className="msg-action"
+                          title="Fork a new chat from this message"
+                          aria-label="Fork a new chat from this message"
+                          onClick={() => handleForkFrom(displayOffset + i)}
                         >
-                          👍
+                          <ChatGlyph name="fork" />
                         </button>
                         <button
                           type="button"
-                          className={`msg-pin-btn msg-react-btn${vote === 'down' ? ' is-on' : ''}`}
-                          title="This reply missed — Prometheus notes it and tries another approach"
-                          disabled={busy}
-                          onClick={() => rate('down')}
+                          className="msg-action"
+                          title="Put this prompt back in the composer and restore files changed after it"
+                          aria-label="Edit this prompt"
+                          onClick={async () => {
+                            const at = displayOffset + i
+                            try {
+                              const preview = await undoPrompt(currentChatId, at, false)
+                              const files = (preview?.files || []).join(', ') || 'no files'
+                              const skipped = (preview?.skipped || []).length
+                                ? `\nLeft alone: ${preview.skipped.join(', ')}`
+                                : ''
+                              if (!confirm(`Restore ${files} and edit this prompt again?${skipped}`)) return
+                              const result = await undoPrompt(currentChatId, at, true)
+                              if (result?.prompt) setInput(result.prompt)
+                              await selectChat(currentChatId)
+                              await refreshChatList()
+                            } catch (e) {
+                              setAppNotice(e?.message || 'Undo failed.')
+                            }
+                          }}
                         >
-                          👎
+                          <ChatGlyph name="edit" />
                         </button>
                       </>
+                    ) : null}
+                  </div>
+                </div>
+              ) : msg.role === 'tool' ? (
+                <>
+                  <ToolMessageCard content={msg.content} />
+                  {msgTime}
+                </>
+              ) : (
+                <div className="msg-bot-body">
+                  <div className="msg-markdown">
+                    <ReactMarkdown
+                      remarkPlugins={REMARK_PLUGINS}
+                      urlTransform={markdownUrlTransform}
+                      components={workspaceEditMarkdownComponents}
+                    >
+                      {msg.content}
+                    </ReactMarkdown>
+                  </div>
+                  {(() => {
+                    const choices = choiceLines(msg.content)
+                    if (!choices.length) return null
+                    return (
+                      <div className="msg-choices" role="group" aria-label="Suggested replies">
+                        {choices.map((choice) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            className="msg-choice"
+                            onClick={() => handleSend({ text: choice })}
+                          >
+                            <ChatGlyph name="reply" />
+                            <span>{choice}</span>
+                          </button>
+                        ))}
+                      </div>
                     )
                   })()}
-                  <button
-                    type="button"
-                    className="msg-pin-btn"
-                    title="Fork a new chat from this reply"
-                    onClick={() => handleForkFrom(displayOffset + i)}
-                  >
-                    Fork
-                  </button>
-                  {displayOffset + i === messages.length - 1 ? (
+                  <div className="msg-actions msg-bot-actions" role="group" aria-label="Reply actions">
+                    <CopyResponseButton text={msg.content} />
+                    {(() => {
+                      const excerpt = (msg.content || '').slice(0, 240)
+                      const vote = messageVotes[excerpt]
+                      const busy = reactionBusyKey === excerpt
+                      const rate = async (next) => {
+                        setReactionBusyKey(excerpt)
+                        setMessageVotes((prev) => ({ ...prev, [excerpt]: next }))
+                        try {
+                          await reactToReply(currentChatId || '', next, excerpt, msg.id || '')
+                        } catch (e) {
+                          setMessageVotes((prev) => {
+                            const copy = { ...prev }
+                            delete copy[excerpt]
+                            return copy
+                          })
+                          setAppNotice(e?.message || 'Could not save that rating.')
+                        } finally {
+                          setReactionBusyKey('')
+                        }
+                      }
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            className={`msg-action msg-vote${vote === 'up' ? ' is-on' : ''}`}
+                            title="This reply helped — Prometheus keeps it in mind"
+                            aria-label="Good reply"
+                            aria-pressed={vote === 'up'}
+                            disabled={busy}
+                            onClick={() => rate('up')}
+                          >
+                            <ChatGlyph name="thumbUp" />
+                          </button>
+                          <button
+                            type="button"
+                            className={`msg-action msg-vote${vote === 'down' ? ' is-on' : ''}`}
+                            title="This reply missed — Prometheus notes it and tries another approach"
+                            aria-label="Bad reply"
+                            aria-pressed={vote === 'down'}
+                            disabled={busy}
+                            onClick={() => rate('down')}
+                          >
+                            <ChatGlyph name="thumbDown" />
+                          </button>
+                        </>
+                      )
+                    })()}
+                    <span className="msg-actions__sep" aria-hidden="true" />
                     <button
                       type="button"
-                      className="msg-pin-btn"
-                      title="Rewind: drop this reply (Claude /rewind)"
+                      className="msg-action"
+                      title="Fork a new chat from this reply"
+                      aria-label="Fork a new chat from this reply"
+                      onClick={() => handleForkFrom(displayOffset + i)}
+                    >
+                      <ChatGlyph name="fork" />
+                    </button>
+                    {isLatest ? (
+                      <button
+                        type="button"
+                        className="msg-action"
+                        title="Rewind: drop this reply"
+                        aria-label="Rewind: drop this reply"
+                        onClick={async () => {
+                          if (!currentChatId) return
+                          if (!confirm('Drop the last assistant reply from this chat?')) return
+                          try {
+                            await rewindChat(currentChatId)
+                            await selectChat(currentChatId)
+                            await refreshChatList()
+                          } catch (e) {
+                            setAppNotice(e?.message || 'Rewind failed.')
+                          }
+                        }}
+                      >
+                        <ChatGlyph name="rewind" />
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="msg-action"
+                      title="Pin this reply"
+                      aria-label="Pin this reply"
                       onClick={async () => {
-                        if (!currentChatId) return
-                        if (!confirm('Drop the last assistant reply from this chat?')) return
                         try {
-                          await rewindChat(currentChatId)
-                          await selectChat(currentChatId)
-                          await refreshChatList()
+                          await addBookmark(currentChatId || '', msg.content, (msg.content || '').slice(0, 60))
+                          refreshBookmarks()
                         } catch (e) {
-                          alert(e?.message || 'Rewind failed.')
+                          setAppNotice(e?.message || 'Could not pin.')
                         }
                       }}
                     >
-                      Rewind
+                      <ChatGlyph name="pin" />
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="msg-pin-btn"
-                    title="Pin this reply"
-                    onClick={async () => {
-                      try {
-                        await addBookmark(currentChatId || '', msg.content, (msg.content || '').slice(0, 60))
-                        refreshBookmarks()
-                      } catch (e) {
-                        alert(e?.message || 'Could not pin.')
-                      }
-                    }}
-                  >
-                    Pin
-                  </button>
+                    {msgTime}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        ))}
+              )}
+            </div>
+          )
+        })}
         {(sending || liveReply || streamTimeline.length > 0) && (
           <div className="msg msg-bot msg-streaming">
             {streamTimeline.length > 0 && (
@@ -3933,27 +4608,30 @@ function App() {
                 {streamTimeline.map((item, i) => (
                   <div
                     key={i}
-                    className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}`}
+                    className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}${sending && !liveReply && i === streamTimeline.length - 1 ? ' is-active' : ''}`}
                   >
-                    <span className="stream-timeline-dot" aria-hidden />
+                    <span className="stream-timeline-dot" aria-hidden="true" />
                     <div className="stream-timeline-body">
                       <div className="stream-timeline-title">{item.message}</div>
                       {item.detail ? (
                         <details className="stream-timeline-detail">
-                          <summary>Details</summary>
-                          <div>{item.detail}</div>
+                          <summary>
+                            <ChatGlyph name="chevronRight" className="stream-timeline-detail__chevron" />
+                            Details
+                          </summary>
+                          <div className="stream-timeline-detail__body">{item.detail}</div>
                         </details>
                       ) : null}
                       {item.screenshot ? (
-                        <div className="stream-timeline-screenshot-wrap">
+                        <figure className="stream-timeline-screenshot-wrap">
                           <img
                             src={`data:image/png;base64,${item.screenshot}`}
                             alt={`Step ${item.step ?? i} screenshot`}
                             className="stream-timeline-screenshot"
                             loading="lazy"
                           />
-                          <span className="stream-timeline-screenshot-label">Screenshot used for this step</span>
-                        </div>
+                          <figcaption className="stream-timeline-screenshot-label">Screenshot used for this step</figcaption>
+                        </figure>
                       ) : null}
                     </div>
                   </div>
@@ -3962,7 +4640,7 @@ function App() {
             )}
             {liveReply ? (
               <div className="msg-bot-body msg-stream-reply-body">
-                <div className="msg-markdown stream-reply-md">
+                <div className={`msg-markdown stream-reply-md${sending ? ' is-live' : ''}`}>
                   <ReactMarkdown
                     remarkPlugins={REMARK_PLUGINS}
                     urlTransform={markdownUrlTransform}
@@ -3971,7 +4649,18 @@ function App() {
                     {liveReply}
                   </ReactMarkdown>
                 </div>
-                <CopyResponseButton text={liveReply} />
+                <div className="msg-actions msg-bot-actions msg-actions--live">
+                  <CopyResponseButton text={liveReply} />
+                </div>
+              </div>
+            ) : sending && streamTimeline.length === 0 ? (
+              <div className="msg-typing" role="status">
+                <span className="msg-typing__dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span className="msg-typing__label">Thinking…</span>
               </div>
             ) : null}
           </div>
@@ -3979,108 +4668,119 @@ function App() {
         <div ref={messagesEndRef} />
       </div>
       {runControlBlock}
-      <div className="chat-input-area">
-        {messageQueue.length > 0 ? (
-          <div className="message-queue" aria-label="Queued follow-ups">
-            <span className="message-queue__label">
-              {queueHeld
-                ? `Held (${messageQueue.length}) — will not auto-send`
-                : `Queued (${messageQueue.length}) — runs after this turn`}
+      {setupKnown && !modelReady && !chatWelcomeOpen ? (
+        <div className="chat-banners chat-banners--setup">
+          <div className="chat-banner chat-banner--setup chat-setup" role="status">
+            <span className="chat-banner__icon" aria-hidden="true">
+              <ChatGlyph name="key" />
             </span>
+            <span className="chat-banner__text chat-banner__text--stack">
+              <strong className="chat-banner__title">
+                {localSelected && !localInstalled ? 'Finish setting up your model' : 'Add a key or a model to start chatting'}
+              </strong>
+              <span className="chat-banner__detail">{setupMessage}</span>
+            </span>
+            <span className="chat-banner__actions">
+              <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setPanel('settings')}>
+                Open Settings
+              </button>
+            </span>
+          </div>
+        </div>
+      ) : null}
+      <div className="chat-input-area">
+        {composerNotice ? (
+          <div className="chat-composer-notice">
+            <svg className="chat-composer-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7.5V13" />
+              <path d="M12 16.5h.01" />
+            </svg>
+            <p className="chat-composer-notice__text" role="status">
+              {composerNotice}
+            </p>
             <button
               type="button"
-              className="message-queue__hold"
-              onClick={toggleQueueHold}
+              className="chat-composer-notice__close"
+              aria-label="Dismiss notice"
+              title="Dismiss"
+              onClick={() => setComposerNotice('')}
             >
-              {queueHeld ? 'Resume' : 'Hold'}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
             </button>
-            {messageQueue.map((t, i) => (
-              <button
-                key={`${i}-${t.slice(0, 12)}`}
-                type="button"
-                className="message-queue__item"
-                title="Remove from queue"
-                onClick={() => removeQueuedMessage(i)}
-              >
-                {t.slice(0, 80)}
-                {t.length > 80 ? '…' : ''}
-              </button>
-            ))}
           </div>
         ) : null}
-        {attachments.length > 0 && (
-          <div className="chat-attachments">
-            {attachments.map((f, i) => (
-              <span key={i} className="chat-attachment">
-                <span className="chat-attachment-name" title={f.name}>
-                  {f.name}
-                </span>
-                <button
-                  type="button"
-                  className="chat-attachment-remove"
-                  aria-label="Remove"
-                  onClick={() => removeAttachment(i)}
-                >
-                  ×
-                </button>
+        {messageQueue.length > 0 ? (
+          <div className="message-queue" role="group" aria-label="Queued follow-ups">
+            <div className="message-queue__head">
+              <svg className="message-queue__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 6h13M3 12h9M3 18h9" />
+                <path d="m16 15 3 3-3 3" />
+              </svg>
+              <span className="message-queue__label">
+                <strong>
+                  {queueHeld ? 'Held' : 'Queued'} ({messageQueue.length})
+                </strong>
+                {queueHeld ? ' — will not auto-send' : ' — runs after this turn'}
               </span>
-            ))}
+              <button
+                type="button"
+                className="message-queue__hold ui-btn ui-btn--sm ui-btn--ghost"
+                onClick={toggleQueueHold}
+              >
+                {queueHeld ? 'Resume' : 'Hold'}
+              </button>
+            </div>
+            <div className="message-queue__items">
+              {messageQueue.map((t, i) => (
+                <button
+                  key={`${i}-${t.slice(0, 12)}`}
+                  type="button"
+                  className="message-queue__item"
+                  title="Remove from queue"
+                  onClick={() => removeQueuedMessage(i)}
+                >
+                  <span className="message-queue__text">
+                    {t.slice(0, 80)}
+                    {t.length > 80 ? '…' : ''}
+                  </span>
+                  <svg className="message-queue__x" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              ))}
+            </div>
           </div>
-        )}
+        ) : null}
         <div className="chat-input-row">
-          <ModeMenu
-            runMode={runMode}
-            onRunMode={async (m) => {
-              try {
-                await setRunMode(m)
-                setRunModeState(m)
-              } catch (e) {
-                alert(e?.message || 'Could not change run mode.')
-              }
-            }}
-          />
-          <div className="chat-add-wrap" ref={addMenuRef}>
-            <button
-              type="button"
-              id="chat-add"
-              className="chat-add-btn"
-              aria-label="Attach files or enable web search"
-              aria-expanded={addMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setAddMenuOpen((o) => !o)}
-            >
-              +
-            </button>
-            {addMenuOpen ? (
-              <div className="chat-add-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="chat-add-menu-item"
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    handleAttach()
-                  }}
-                >
-                  {CLIP_MENU_ICON}
-                  <span className="chat-add-menu-label">Attach</span>
-                  <span className="chat-add-menu-hint">files</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`chat-add-menu-item${webSearchMode ? ' chat-add-menu-item--active' : ''}`}
-                  aria-pressed={webSearchMode}
-                  onClick={toggleWebSearchMode}
-                >
-                  {GLOBE_MENU_ICON}
-                  <span className="chat-add-menu-label">Web search</span>
-                  <span className="chat-add-menu-hint">{webSearchMode ? 'on' : 'off'}</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
-          <input type="file" ref={fileInputRef} style={{ display: 'none' }} multiple onChange={onFileChange} />
+          {attachments.length > 0 && (
+            <div className="chat-attachments">
+              {attachments.map((f, i) => (
+                <span key={i} className="chat-attachment">
+                  <svg className="chat-attachment-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 3v5h5" />
+                  </svg>
+                  <span className="chat-attachment-name" title={f.name}>
+                    {f.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="chat-attachment-remove"
+                    aria-label={`Remove ${f.name}`}
+                    title="Remove"
+                    onClick={() => removeAttachment(i)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                      <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="chat-input-composer">
             {slashMention?.matches?.length ? (
               <div id="chat-slash-mention-list" className="chat-file-mention" role="listbox" aria-label="Slash commands">
@@ -4151,7 +4851,9 @@ function App() {
                         >
                           {picked ? (
                             <span className="chat-file-mention-check" aria-hidden>
-                              ✓
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M20 6 9 17l-5-5" />
+                              </svg>
                             </span>
                           ) : (
                             <span className="chat-file-mention-check-spacer" aria-hidden />
@@ -4170,13 +4872,13 @@ function App() {
               id="chat-input"
               placeholder={
                 voiceLive
-                  ? `${VOICE_PHASE_LABEL[voicePhase] || 'Listening…'}${voiceSessionId ? ` · session ${voiceSessionId}` : ''}`
+                  ? (VOICE_PHASE_LABEL[voicePhase] || 'Listening…')
                   : sending
                   ? 'Prometheus is working — Enter or Tab queues a follow-up'
                   : codingModeEnabled && workspaceSnapshot.trim()
-                    ? 'Message Prometheus… @file — Ctrl+click several, Enter to insert'
+                    ? 'Message Prometheus… Type @ to mention a file'
                     : webSearchMode
-                      ? 'Message Prometheus… (each send uses the web: top results inform the reply)'
+                      ? 'Message Prometheus… This send also searches the web'
                       : 'Message Prometheus…'
               }
               rows={1}
@@ -4223,124 +4925,214 @@ function App() {
                   (fileMention && codingModeEnabled && workspaceRelPaths.length > 0),
               )}
             />
-            <button
-              type="button"
-              className="chat-dictate-btn"
-              title="Hold to dictate"
-              aria-label={listening ? 'Dictating' : 'Hold to dictate'}
-              aria-pressed={listening}
-              disabled={voiceLive}
-              onPointerDown={(e) => {
-                if (e.button != null && e.button !== 0) return
-                e.preventDefault()
-                const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
-                if (!Rec) {
-                  alert('This browser has no speech recognition.')
-                  return
-                }
-                e.currentTarget.setPointerCapture?.(e.pointerId)
-                voiceHeldRef.current = true
-                voicePrefixRef.current = chatInputRef.current?.value || ''
-                const rec = new Rec()
-                rec.lang = 'en-US'
-                rec.continuous = true
-                rec.interimResults = true
-                rec.onresult = (ev) => {
-                  const said = speechTranscript(ev.results)
-                  if (!said) return
-                  setInput(composeTalk(voicePrefixRef.current, said))
-                }
-                rec.onerror = () => {
-                  voiceHeldRef.current = false
-                  setListening(false)
-                }
-                rec.onend = () => {
-                  if (!voiceHeldRef.current) {
-                    setListening(false)
+            </div>
+          </div>
+          <div className="chat-composer-toolbar">
+            <div className="chat-composer-toolbar__start">
+              <ModeMenu
+                runMode={runMode}
+                showAllModes={codingModeEnabled}
+                onRunMode={async (m) => {
+                  try {
+                    await setRunMode(m)
+                    setRunModeState(m)
+                  } catch (e) {
+                    setComposerNotice(e?.message || 'Could not change that mode.')
+                  }
+                }}
+              />
+              <div className="chat-add-wrap" ref={addMenuRef}>
+                <button
+                  type="button"
+                  id="chat-add"
+                  className="chat-add-btn"
+                  aria-label="Attach files or enable web search"
+                  aria-expanded={addMenuOpen}
+                  aria-haspopup="menu"
+                  title="Attach files or turn on web search"
+                  onClick={() => setAddMenuOpen((o) => !o)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                {addMenuOpen ? (
+                  <div className="chat-add-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-add-menu-item"
+                      onClick={() => {
+                        setAddMenuOpen(false)
+                        handleAttach()
+                      }}
+                    >
+                      {CLIP_MENU_ICON}
+                      <span className="chat-add-menu-label">Attach files</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`chat-add-menu-item${webSearchMode ? ' chat-add-menu-item--active' : ''}`}
+                      aria-pressed={webSearchMode}
+                      onClick={toggleWebSearchMode}
+                    >
+                      {GLOBE_MENU_ICON}
+                      <span className="chat-add-menu-label">Web search</span>
+                      <span className="chat-add-menu-hint">{webSearchMode ? 'On' : 'Off'}</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              {webSearchMode ? (
+                <button
+                  type="button"
+                  className="chat-web-chip"
+                  aria-label="Web search is on. Turn it off"
+                  title="Turn off web search"
+                  onClick={toggleWebSearchMode}
+                >
+                  {GLOBE_MENU_ICON}
+                  <span className="chat-web-chip__label">Search</span>
+                  <svg className="chat-web-chip__x" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              ) : null}
+              <input type="file" ref={fileInputRef} style={{ display: 'none' }} multiple onChange={onFileChange} />
+            </div>
+            <div className="chat-composer-toolbar__end">
+              <button
+                type="button"
+                className="chat-dictate-btn"
+                title="Hold to dictate"
+                aria-label={listening ? 'Dictating' : 'Hold to dictate'}
+                aria-pressed={listening}
+                disabled={voiceLive}
+                onPointerDown={(e) => {
+                  if (e.button != null && e.button !== 0) return
+                  e.preventDefault()
+                  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
+                  if (!Rec) {
+                    setComposerNotice('Dictation is not available here. Type your message instead.')
                     return
                   }
+                  e.currentTarget.setPointerCapture?.(e.pointerId)
+                  voiceHeldRef.current = true
+                  voicePrefixRef.current = chatInputRef.current?.value || ''
+                  const rec = new Rec()
+                  rec.lang = 'en-US'
+                  rec.continuous = true
+                  rec.interimResults = true
+                  rec.onresult = (ev) => {
+                    const said = speechTranscript(ev.results)
+                    if (!said) return
+                    setInput(composeTalk(voicePrefixRef.current, said))
+                  }
+                  rec.onerror = () => {
+                    voiceHeldRef.current = false
+                    setListening(false)
+                  }
+                  rec.onend = () => {
+                    if (!voiceHeldRef.current) {
+                      setListening(false)
+                      return
+                    }
+                    try {
+                      rec.start()
+                    } catch {
+                      voiceHeldRef.current = false
+                      setListening(false)
+                    }
+                  }
+                  voiceRecRef.current = rec
+                  setListening(true)
                   try {
                     rec.start()
                   } catch {
                     voiceHeldRef.current = false
                     setListening(false)
                   }
-                }
-                voiceRecRef.current = rec
-                setListening(true)
-                try {
-                  rec.start()
-                } catch {
+                }}
+                onPointerUp={() => {
                   voiceHeldRef.current = false
+                  try {
+                    voiceRecRef.current?.stop()
+                  } catch {
+                    /* ignore */
+                  }
                   setListening(false)
+                }}
+                onPointerCancel={() => {
+                  voiceHeldRef.current = false
+                  try {
+                    voiceRecRef.current?.stop()
+                  } catch {
+                    /* ignore */
+                  }
+                  setListening(false)
+                }}
+              >
+                {MIC_ICON}
+              </button>
+              <span className="sr-only" role="status">
+                {voiceLive ? (VOICE_PHASE_LABEL[voicePhase] || 'Voice is on') : ''}
+              </span>
+              <button
+                type="button"
+                id="chat-send"
+                className={`chat-primary-btn${sending ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !sending ? ' chat-primary-btn--live' : ''}${!sending && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
+                aria-label={
+                  sending
+                    ? 'Stop'
+                    : input.trim()
+                      ? 'Send'
+                      : voiceLive
+                        ? 'End voice'
+                        : 'Start voice'
                 }
-              }}
-              onPointerUp={() => {
-                voiceHeldRef.current = false
-                try {
-                  voiceRecRef.current?.stop()
-                } catch {
-                  /* ignore */
+                title={
+                  sending
+                    ? 'Stop'
+                    : input.trim()
+                      ? voiceLive
+                        ? 'Send this into the voice session'
+                        : 'Send'
+                      : voiceLive
+                        ? 'End voice'
+                        : 'Start voice. Use headphones so the microphone does not hear the reply.'
                 }
-                setListening(false)
-              }}
-              onPointerCancel={() => {
-                voiceHeldRef.current = false
-                try {
-                  voiceRecRef.current?.stop()
-                } catch {
-                  /* ignore */
-                }
-                setListening(false)
-              }}
-            >
-              {MIC_ICON}
-            </button>
-            <span className="sr-only" role="status">
-              {voiceLive
-                ? `${VOICE_PHASE_LABEL[voicePhase] || 'Voice'}. Voice session ${voiceSessionId}`
-                : ''}
-            </span>
+                aria-pressed={voiceLive && !input.trim() && !sending ? true : undefined}
+                onClick={onPrimaryAction}
+              >
+                {sending ? (
+                  STOP_SQUARE_ICON
+                ) : input.trim() ? (
+                  SEND_ARROW_ICON
+                ) : voiceLive ? (
+                  <VoiceBars phase={voicePhase} />
+                ) : (
+                  WAVEFORM_ICON
+                )}
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            id="chat-send"
-            className={`chat-primary-btn${sending ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !sending ? ' chat-primary-btn--live' : ''}${!sending && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
-            aria-label={
-              sending
-                ? 'Stop'
-                : input.trim()
-                  ? 'Send'
-                  : voiceLive
-                    ? 'End voice'
-                    : 'Start voice'
-            }
-            title={
-              sending
-                ? 'Stop'
-                : input.trim()
-                  ? voiceLive
-                    ? 'Send this into the voice session'
-                    : 'Send'
-                  : voiceLive
-                    ? 'End voice'
-                    : 'Start voice. Use headphones so the microphone does not hear the reply.'
-            }
-            aria-pressed={voiceLive && !input.trim() && !sending ? true : undefined}
-            onClick={onPrimaryAction}
-          >
-            {sending ? (
-              STOP_SQUARE_ICON
-            ) : input.trim() ? (
-              SEND_ARROW_ICON
-            ) : voiceLive ? (
-              <VoiceBars phase={voicePhase} />
-            ) : (
-              WAVEFORM_ICON
-            )}
-          </button>
         </div>
+        <p className="chat-composer-hint">
+          {sending ? (
+            <>
+              <kbd className="ui-kbd">Enter</kbd> or <kbd className="ui-kbd">Tab</kbd> queues a follow-up
+            </>
+          ) : (
+            <>
+              <kbd className="ui-kbd">Enter</kbd> to send
+            </>
+          )}
+          <span className="chat-composer-hint__dot" aria-hidden="true">
+            ·
+          </span>
+          <kbd className="ui-kbd">Shift</kbd> + <kbd className="ui-kbd">Enter</kbd> for a new line
+        </p>
       </div>
     </>
   )
@@ -4352,32 +5144,14 @@ function App() {
           <img src="/Prometheus.jpg" alt="" className="navbar-logo" />
           <span className="navbar-title">Prometheus</span>
         </div>
-        <div className="navbar-center">
-          <button
-            type="button"
-            className="navbar-new-chat"
-            title="New chat"
-            aria-label="New chat"
-            onClick={async () => {
-              try {
-                await stopEverything()
-                const chatId = await createNewChat()
-                setCurrentChatIdState(chatId)
-                setMessages([])
-                await setRunMode('ask')
-                setRunModeState('ask')
-                setPanel('chats')
-                await refreshChatList()
-              } catch (e) {
-                console.error(e)
-              }
+        <nav className="navbar-nav" aria-label="Main navigation">
+          <div
+            className="navbar-chats-wrap"
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || (e.target.type === 'search' && e.target.value)) return
+              e.target.blur()
             }}
           >
-            {NAV_NEW_CHAT_ICON}
-          </button>
-        </div>
-        <nav className="navbar-nav" aria-label="Main navigation">
-          <div className="navbar-chats-wrap">
             <button
               type="button"
               className={`navbar-link${panel === 'chats' ? ' navbar-link--active' : ''}`}
@@ -4390,37 +5164,49 @@ function App() {
             <div className="navbar-chats-dropdown" role="region" aria-label="Chat history">
               <div className="navbar-chats-dropdown-inner">
                 <div className="navbar-chats-dropdown-header">Recent chats</div>
-                <input
-                  type="search"
-                  className="navbar-chats-search"
-                  placeholder="Search chats…"
-                  value={chatSearchQ}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    setChatSearchQ(v)
-                    if (chatSearchTimerRef.current) clearTimeout(chatSearchTimerRef.current)
-                    if (!v.trim()) {
-                      setChatSearchHits([])
-                      return
-                    }
-                    chatSearchTimerRef.current = setTimeout(async () => {
-                      try {
-                        const data = await searchChats(v.trim())
-                        setChatSearchHits(Array.isArray(data?.hits) ? data.hits : [])
-                      } catch {
+                <div className="navbar-chats-search">
+                  <svg className="navbar-chats-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+                    <circle cx="11" cy="11" r="6.5" />
+                    <path d="M20 20l-4.4-4.4" />
+                  </svg>
+                  <input
+                    type="search"
+                    className="ui-input navbar-chats-search__input"
+                    placeholder="Search chats…"
+                    spellCheck={false}
+                    autoComplete="off"
+                    value={chatSearchQ}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      setChatSearchQ(v)
+                      if (chatSearchTimerRef.current) clearTimeout(chatSearchTimerRef.current)
+                      if (!v.trim()) {
                         setChatSearchHits([])
+                        return
                       }
-                    }, 250)
-                  }}
-                  aria-label="Search chats"
-                />
+                      chatSearchTimerRef.current = setTimeout(async () => {
+                        try {
+                          const data = await searchChats(v.trim())
+                          setChatSearchHits(Array.isArray(data?.hits) ? data.hits : [])
+                        } catch {
+                          setChatSearchHits([])
+                        }
+                      }, 250)
+                    }}
+                    aria-label="Search chats"
+                  />
+                </div>
                 <div className="navbar-chats-list">
                   {chatSearchHits.length > 0
                     ? chatSearchHits.map((chat) => (
-                        <div key={chat.id} className="chat-history-item-wrap navbar-chats-item">
+                        <div
+                          key={chat.id}
+                          className={`chat-history-item-wrap navbar-chats-item${currentChatId === chat.id ? ' active' : ''}`}
+                        >
                           <button
                             type="button"
                             className="chat-history-item"
+                            aria-current={currentChatId === chat.id ? 'true' : undefined}
                             onClick={() => {
                               selectChat(chat.id)
                               setPanel('chats')
@@ -4435,10 +5221,16 @@ function App() {
                       ))
                     : null}
                   {chatSearchQ.trim() && chatSearchHits.length === 0 ? (
-                    <p className="navbar-chats-empty">No chats match that search.</p>
+                    <div className="navbar-chats-empty">
+                      <p className="navbar-chats-empty__title">No matching chats</p>
+                      <p className="navbar-chats-empty__hint">Try a different word or a shorter phrase.</p>
+                    </div>
                   ) : null}
                   {chatSearchQ.trim() ? null : generalChats.length === 0 ? (
-                    <p className="navbar-chats-empty">No conversations yet.</p>
+                    <div className="navbar-chats-empty">
+                      <p className="navbar-chats-empty__title">No chats yet</p>
+                      <p className="navbar-chats-empty__hint">Start one with New chat and it will show up here.</p>
+                    </div>
                   ) : (
                     generalChats.map((chat) => (
                       <div
@@ -4448,20 +5240,32 @@ function App() {
                         <button
                           type="button"
                           className="chat-history-item"
+                          aria-current={currentChatId === chat.id ? 'true' : undefined}
                           onClick={() => {
                             selectChat(chat.id)
                             setPanel('chats')
                           }}
                         >
-                          {CHAT_ICON}
+                          {chat.parent_id ? (
+                            <svg className="chat-history-icon chat-history-icon--branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                              <path d="M6 3v12" />
+                              <circle cx="18" cy="6" r="3" />
+                              <circle cx="6" cy="18" r="3" />
+                              <path d="M18 9a9 9 0 0 1-9 9" />
+                            </svg>
+                          ) : (
+                            CHAT_ICON
+                          )}
                           <span className="chat-history-title" title={chat.title}>
-                            {chat.parent_id ? `↳ ${chat.title}` : chat.title}
+                            {chat.parent_id ? <span className="sr-only">Branch: </span> : null}
+                            {chat.title}
                           </span>
                         </button>
                         <button
                           type="button"
                           className="chat-history-delete"
                           aria-label="Delete chat"
+                          title="Delete chat"
                           onClick={async (e) => {
                             e.stopPropagation()
                             if (!confirm('Delete this chat?')) return
@@ -4474,11 +5278,13 @@ function App() {
                               await refreshChatList()
                             } catch (err) {
                               console.error(err)
-                              alert(err?.message || 'Could not delete chat.')
+                              setAppNotice(err?.message || 'Could not delete chat.')
                             }
                           }}
                         >
-                          ×
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+                            <path d="M7 7l10 10M17 7L7 17" />
+                          </svg>
                         </button>
                       </div>
                     ))
@@ -4495,6 +5301,60 @@ function App() {
           >
             Activity
           </button>
+          <div
+            className="navbar-chats-wrap"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.target.blur()
+            }}
+          >
+            <button type="button" className="navbar-link navbar-link--menu" aria-haspopup="true">
+              Agents
+              <svg className="navbar-link__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M7 10l5 5 5-5" />
+              </svg>
+            </button>
+            <div className="navbar-chats-dropdown" role="region" aria-label="Custom agents">
+              <div className="navbar-chats-dropdown-inner navbar-agents-panel">
+                <div className="navbar-agents-header">
+                  <span className="navbar-chats-dropdown-header">Your agents</span>
+                  <button
+                    type="button"
+                    className="navbar-agents-plus"
+                    aria-label="New agent"
+                    onClick={() => {
+                      setCreateAgentError('')
+                      setCreateAgentOpen(true)
+                    }}
+                  >
+                    {NAV_NEW_CHAT_ICON}
+                    <span>New agent</span>
+                  </button>
+                </div>
+                {agents.length === 0 ? (
+                  <div className="navbar-chats-empty">
+                    <p className="navbar-chats-empty__title">No agents yet</p>
+                    <p className="navbar-chats-empty__hint">Create one for a job you repeat, like a morning briefing.</p>
+                  </div>
+                ) : (
+                  <div className="navbar-chats-list">
+                    {agents.map((agent) => (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        className="chat-history-item navbar-agent-item"
+                        onClick={() => setAgentEditorId(agent.id)}
+                      >
+                        <span className="navbar-agent-emoji" aria-hidden>
+                          {agent.emoji || (agent.name?.trim() || 'A').charAt(0).toUpperCase()}
+                        </span>
+                        <span className="chat-history-title">{agent.name || 'Agent'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
           <button
             type="button"
             className={`navbar-link${panel === 'settings' ? ' navbar-link--active' : ''}`}
@@ -4504,143 +5364,212 @@ function App() {
             Settings
           </button>
         </nav>
+        <div className="navbar-actions">
+          <button
+            type="button"
+            className="navbar-new-chat"
+            aria-label="New chat"
+            onClick={async () => {
+              try {
+                await stopEverything()
+                const chatId = await createNewChat()
+                setCurrentChatIdState(chatId)
+                setMessages([])
+                await setRunMode('ask')
+                setRunModeState('ask')
+                setPanel('chats')
+                await refreshChatList()
+              } catch (e) {
+                console.error(e)
+              }
+            }}
+          >
+            <span className="navbar-new-chat__badge" aria-hidden>
+              {NAV_NEW_CHAT_ICON}
+            </span>
+            <span className="navbar-new-chat__label">New chat</span>
+          </button>
+        </div>
       </header>
+      {appNotice ? (
+        <div className="app-notice" role="status">
+          <svg className="app-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5.5" />
+            <circle cx="12" cy="7.75" r="1.1" fill="currentColor" stroke="none" />
+          </svg>
+          <p>{appNotice}</p>
+          <button
+            type="button"
+            className="app-notice__dismiss"
+            aria-label="Dismiss notice"
+            title="Dismiss"
+            onClick={() => setAppNotice('')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+              <path d="M7 7l10 10M17 7L7 17" />
+            </svg>
+          </button>
+        </div>
+      ) : null}
       <div
-        className={`app-body${codingModeEnabled && panel === 'chats' ? ' app-body--coding-chats' : ''}`}
+        className={`app-body${codingModeEnabled && panel === 'chats' ? ' app-body--coding-chats' : ''}${agentEditorId ? ' app-body--agent-edit' : ''}`}
       >
         {codingModeEnabled ? (
         <>
         <aside
           className="sidebar sidebar--explorer"
           aria-label="Project explorer"
-          style={{ width: codingLayoutWidths.explorer, flexShrink: 0 }}
+          style={{ width: codingLayoutWidths.explorer }}
         >
           <div className="sidebar-panel sidebar-panel--explorer">
-            <div className="repo-context-card" aria-label="Project context">
-              <div className="repo-context-card__head">
-                <span className="repo-context-card__pulse" aria-hidden />
-                <h2 className="repo-context-card__title">Project context</h2>
+            <input
+              ref={projectFolderInputRef}
+              type="file"
+              style={{ display: 'none' }}
+              onChange={onProjectFolderInputChange}
+              webkitdirectory=""
+              directory=""
+              multiple
+            />
+            {!(workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length) ? (
+              <div className="explorer-empty">
+                <span className="explorer-empty__icon" aria-hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 10v6" />
+                    <path d="M9 13h6" />
+                    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                  </svg>
+                </span>
+                <h2 className="explorer-empty__title">Open a project</h2>
+                <p className="explorer-empty__text">
+                  Choose a folder. Prometheus can read it and will show any edits for you to keep or discard.
+                </p>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--primary explorer-empty__btn"
+                  onClick={() => pickLocalProjectFolder()}
+                  disabled={projectImportBusy || sending}
+                >
+                  {projectImportBusy ? 'Reading folder…' : 'Open folder'}
+                </button>
               </div>
-              <p className="repo-context-card__subtitle">
-                Open a folder on this computer. Desktop Prometheus uses the real path (allowlisted); the browser still builds a local index.
-              </p>
-              <input
-                ref={projectFolderInputRef}
-                type="file"
-                style={{ display: 'none' }}
-                onChange={onProjectFolderInputChange}
-                {...{ webkitdirectory: true, directory: true, multiple: true }}
-              />
-              <div className="repo-context-card__body">
-                {!(workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length) ? (
-                  <div className="repo-context-empty">
-                    <p className="repo-context-empty__hint">
-                      Choose a folder — Prometheus reads files in your browser and sends an index to the model (no path
-                      copy-paste needed).
-                    </p>
+            ) : null}
+            {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length ? (
+              <>
+                <div className="explorer-project">
+                  <div className="explorer-project__head">
+                    <span className="explorer-project__icon" aria-hidden>
+                      {REPO_FOLDER_ICON}
+                    </span>
+                    <div className="explorer-project__meta">
+                      <h2 className="explorer-project__name" title={workspaceLocalLabel}>
+                        {workspaceDisplayLabel() || 'Project'}
+                      </h2>
+                      <span className="explorer-project__path" title={workspaceDiskPath || undefined}>
+                        <span dir="ltr">{workspaceDiskPath ? workspaceDiskPath : 'Indexed in this browser'}</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="explorer-project__toolbar" role="group" aria-label="Project actions">
                     <button
                       type="button"
-                      className="repo-context-btn repo-context-btn--primary"
-                      onClick={() => pickLocalProjectFolder()}
-                      disabled={projectImportBusy || sending}
+                      className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      title="Restore the latest file checkpoint (SWE turn or last write)"
+                      aria-label="Restore checkpoint"
+                      disabled={!latestRestorableCheckpoint}
+                      onClick={() => latestRestorableCheckpoint && restoreCheckpointById(latestRestorableCheckpoint.id)}
                     >
-                      {projectImportBusy ? 'Reading folder…' : 'Open folder'}
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                        <path d="M3 3v5h5" />
+                        <path d="M12 7v5l4 2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      title="Undo the last project file edit"
+                      aria-label="Undo project file edit"
+                      disabled={!workspaceUndoUi.canUndo}
+                      onClick={() => applyWorkspaceUndo()}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M9 14 4 9l5-5" />
+                        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      title="Redo a previously undone project file edit"
+                      aria-label="Redo project file edit"
+                      disabled={!workspaceUndoUi.canRedo}
+                      onClick={() => applyWorkspaceRedo()}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="m15 14 5-5-5-5" />
+                        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+                      </svg>
+                    </button>
+                    <span className="explorer-project__toolbar-gap" aria-hidden />
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      title="Pick another folder"
+                      aria-label="Pick another folder"
+                      onClick={() => pickLocalProjectFolder()}
+                      disabled={projectImportBusy}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm explorer-project__remove"
+                      title="Remove project"
+                      aria-label="Remove project"
+                      onClick={clearProjectContext}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M18 6 6 18" />
+                        <path d="m6 6 12 12" />
+                      </svg>
                     </button>
                   </div>
-                ) : null}
-                {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length ? (
-                  <div className="repo-context-linked">
-                    <div className="repo-context-linked__row" title={workspaceLocalLabel}>
-                      <span className="repo-context-linked__icon-wrap" aria-hidden>
-                        {REPO_FOLDER_ICON}
-                      </span>
-                      <div className="repo-context-linked__meta">
-                        <span className="repo-context-linked__name">{workspaceDisplayLabel() || 'Project'}</span>
-                        <span className="repo-context-linked__path">
-                          {workspaceDiskPath
-                            ? workspaceDiskPath
-                            : 'Index from this browser — folder read locally.'}
-                        </span>
-                      </div>
-                      <div className="repo-context-linked__actions">
-                        <button
-                          type="button"
-                          className="repo-context-icon-btn"
-                          title="Restore the latest file checkpoint (SWE turn or last write)"
-                          aria-label="Restore checkpoint"
-                          disabled={!latestRestorableCheckpoint}
-                          onClick={() => latestRestorableCheckpoint && restoreCheckpointById(latestRestorableCheckpoint.id)}
-                        >
-                          Restore checkpoint
-                        </button>
-                        <button
-                          type="button"
-                          className="repo-context-icon-btn"
-                          title="Undo the last project file edit"
-                          aria-label="Undo project file edit"
-                          disabled={!workspaceUndoUi.canUndo}
-                          onClick={() => applyWorkspaceUndo()}
-                        >
-                          Undo
-                        </button>
-                        <button
-                          type="button"
-                          className="repo-context-icon-btn"
-                          title="Redo a previously undone project file edit"
-                          aria-label="Redo project file edit"
-                          disabled={!workspaceUndoUi.canRedo}
-                          onClick={() => applyWorkspaceRedo()}
-                        >
-                          Redo
-                        </button>
-                        <button
-                          type="button"
-                          className="repo-context-icon-btn"
-                          title="Pick another folder"
-                          aria-label="Pick another folder"
-                          onClick={() => pickLocalProjectFolder()}
-                          disabled={projectImportBusy}
-                        >
-                          Change
-                        </button>
-                        <button
-                          type="button"
-                          className="repo-context-icon-btn"
-                          title="Remove project"
-                          aria-label="Remove project"
-                          onClick={clearProjectContext}
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-                    {workspaceRelPaths.length > 0 ? (
-                      <ProjectFileTree
-                        rootLabel={workspaceLocalLabel || 'Project'}
-                        relPaths={workspaceRelPaths}
-                        onFileOpen={openProjectFile}
-                        activePath={filePreview?.relPath || ''}
-                      />
-                    ) : (
-                      <div className="repo-context-tree-empty">
-                        <p>{projectImportBusy ? 'Reading folder…' : 'Loading the file tree…'}</p>
-                        {!projectImportBusy ? (
-                          <button type="button" className="repo-context-btn repo-context-btn--ghost" onClick={reloadWorkspaceTree}>
-                            Load files
-                          </button>
-                        ) : null}
-                      </div>
-                    )}
+                </div>
+                {workspaceRelPaths.length > 0 ? (
+                  <ProjectFileTree
+                    rootLabel={workspaceLocalLabel || 'Project'}
+                    relPaths={workspaceRelPaths}
+                    onFileOpen={openProjectFile}
+                    activePath={filePreview?.relPath || ''}
+                  />
+                ) : (
+                  <div className="explorer-tree-empty" role="status">
+                    <span className="ui-label">Files</span>
+                    <p className="explorer-tree-empty__text">
+                      {projectImportBusy ? 'Reading folder…' : 'Loading the file tree…'}
+                    </p>
+                    {!projectImportBusy ? (
+                      <button type="button" className="ui-btn ui-btn--sm" onClick={reloadWorkspaceTree}>
+                        Load files
+                      </button>
+                    ) : null}
                   </div>
-                ) : null}
-              </div>
-            </div>
+                )}
+              </>
+            ) : null}
           </div>
         </aside>
         <div
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize project explorer"
+          aria-valuenow={codingLayoutWidths.explorer}
+          aria-valuemin={EXPLORER_PANEL.min}
+          aria-valuemax={EXPLORER_PANEL.max}
           title="Drag to resize explorer"
           tabIndex={0}
           className="panel-resizer"
@@ -4689,10 +5618,62 @@ function App() {
               ) : (
                 <div className="coding-workbench-empty">
                   <div className="coding-workbench-empty__inner">
+                    <span className="coding-workbench-empty__icon" aria-hidden>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m18 16 4-4-4-4" />
+                        <path d="m6 8-4 4 4 4" />
+                        <path d="m14.5 4-5 16" />
+                      </svg>
+                    </span>
                     <h2 className="coding-workbench-empty__title">Coding workspace</h2>
                     <p className="coding-workbench-empty__text">
-                      Open a file from the tree to preview it here, or send a message so Prometheus can propose edits—diffs
-                      appear in this pane for review.
+                      Files you open and edits Prometheus proposes show up here.
+                    </p>
+                    <ul className="coding-workbench-empty__steps">
+                      <li className="coding-workbench-empty__step">
+                        <span className="coding-workbench-empty__step-icon" aria-hidden>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                          </svg>
+                        </span>
+                        <span>
+                          <span className="coding-workbench-empty__step-title">
+                            {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
+                              ? 'Open a file from the explorer'
+                              : 'Open a project folder'}
+                          </span>
+                          <span className="coding-workbench-empty__step-text">
+                            {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
+                              ? 'Preview it here and edit it in place.'
+                              : 'Use Open folder in the explorer to get started.'}
+                          </span>
+                        </span>
+                      </li>
+                      <li className="coding-workbench-empty__step">
+                        <span className="coding-workbench-empty__step-icon" aria-hidden>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                          </svg>
+                        </span>
+                        <span>
+                          <span className="coding-workbench-empty__step-title">Ask Prometheus for a change</span>
+                          <span className="coding-workbench-empty__step-text">
+                            Proposed edits open here as diffs for you to review.
+                          </span>
+                        </span>
+                      </li>
+                    </ul>
+                    <p className="coding-workbench-empty__keys">
+                      <span>
+                        <kbd className="ui-kbd">Ctrl</kbd>
+                        <kbd className="ui-kbd">S</kbd>
+                        Save
+                      </span>
+                      <span>
+                        <kbd className="ui-kbd">F5</kbd>
+                        Run file
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -4702,6 +5683,9 @@ function App() {
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize chat panel"
+              aria-valuenow={codingLayoutWidths.chatRail}
+              aria-valuemin={CHAT_RAIL_PANEL.min}
+              aria-valuemax={CHAT_RAIL_PANEL.max}
               title="Drag to resize chat"
               tabIndex={0}
               className="panel-resizer"
@@ -4718,12 +5702,22 @@ function App() {
             />
             <div
               className="coding-chat-rail"
-              style={{ width: codingLayoutWidths.chatRail, flexShrink: 0 }}
+              style={{ width: codingLayoutWidths.chatRail }}
             >
               <header className="chat-rail-header">
+                <span className="chat-rail-header__icon" aria-hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m18 16 4-4-4-4" />
+                    <path d="m6 8-4 4 4 4" />
+                    <path d="m14.5 4-5 16" />
+                  </svg>
+                </span>
                 <div className="chat-rail-header__titles">
                   <span className="chat-rail-header__kicker">Coding mode</span>
-                  <span className="chat-rail-header__project" title={workspaceDisplayLabel() || ''}>
+                  <span
+                    className={`chat-rail-header__project${workspaceSnapshot.trim() ? '' : ' chat-rail-header__project--idle'}`}
+                    title={workspaceDisplayLabel() || ''}
+                  >
                     {workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : 'No folder linked'}
                   </span>
                 </div>
@@ -4746,8 +5740,8 @@ function App() {
                         {REPO_FOLDER_ICON}
                         <span className="app-context-footer__badge-text">{workspaceDisplayLabel()}</span>
                       </span>
-                      <span className="app-context-footer__path" title="Browser-built index">
-                        Local folder (browser index)
+                      <span className="app-context-footer__path" title={workspaceDiskPath || 'Browser-built index'}>
+                        {workspaceDiskPath ? 'Linked folder' : 'Local folder (browser index)'}
                       </span>
                     </>
                   ) : (
@@ -4755,14 +5749,6 @@ function App() {
                   )}
                 </div>
                 <div className="app-context-footer__actions">
-                  {usageStats ? (
-                    <span
-                      className="app-context-footer__usage"
-                      title="Estimated tokens from recent traces"
-                    >
-                      Tokens ~ {usageStats.token_input || 0} in / {usageStats.token_output || 0} out
-                    </span>
-                  ) : null}
                   <button
                     type="button"
                     className="app-context-footer__linkish"
@@ -4787,604 +5773,1095 @@ function App() {
             colorScheme={colorScheme}
           />
           {chatMainInner}
-          <ChatTerminalPanel ref={terminalRef} />
+          {codingModeEnabled ? <ChatTerminalPanel ref={terminalRef} /> : null}
         </div>
         ) : null}
         {panel === 'activity' ? (
           <div className="main-panel main-panel--activity">
             <div className="main-panel-inner activity-list">
-              {runControlBlock}
-              {messageQueue.length ? (
-                <div className="activity-block">
-                  <h3 className="activity-heading">Queued follow-ups</h3>
-                  <button type="button" className="message-queue__hold" onClick={toggleQueueHold}>
-                    {queueHeld ? 'Resume' : 'Hold'}
-                  </button>
-                  {messageQueue.map((t, i) => (
-                    <button
-                      key={`${i}-${t.slice(0, 12)}`}
-                      type="button"
-                      className="message-queue__item"
-                      title="Remove from queue"
-                      onClick={() => removeQueuedMessage(i)}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              <div className="activity-block">
-                <h3 className="activity-heading">Pinned replies</h3>
-                {bookmarks.length === 0 ? (
-                  <p className="activity-empty">Pin an assistant reply from chat to save it here.</p>
-                ) : (
-                  bookmarks.map((b) => (
-                    <div key={b.id} className="activity-pin">
-                      <button
-                        type="button"
-                        className="activity-pin__open"
-                        onClick={() => {
-                          if (b.chat_id) selectChat(b.chat_id)
-                          setPanel('chats')
-                        }}
-                      >
-                        {b.title || 'Pin'}
-                      </button>
-                      <button
-                        type="button"
-                        className="activity-pin__del"
-                        onClick={async () => {
-                          await deleteBookmark(b.id)
-                          refreshBookmarks()
-                        }}
-                      >
-                        ×
+              <div className="activity-page">
+                <header className="activity-header">
+                  <h1 className="activity-title">Activity</h1>
+                  <p className="activity-subtitle">
+                    Follow what Prometheus is working on, answer its approvals, and find replies you pinned.
+                  </p>
+                </header>
+                <section className="activity-section ui-card" aria-labelledby="activity-runs-title">
+                  <div className="activity-section__head">
+                    <h2 id="activity-runs-title" className="activity-section__title">
+                      Runs and approvals
+                    </h2>
+                    {pendingApprovals.length > 0 ? (
+                      <span className="ui-chip ui-chip--warning">{pendingApprovals.length} waiting on you</span>
+                    ) : null}
+                  </div>
+                  {runControlBlock || (
+                    <div className="activity-empty">
+                      <span className="activity-empty__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                        </svg>
+                      </span>
+                      <div className="activity-empty__body">
+                        <p className="activity-empty__title">Nothing running right now</p>
+                        <p className="activity-empty__text">
+                          When Prometheus works on a task, you can steer it, stop it, and approve its steps here.
+                        </p>
+                      </div>
+                      <button type="button" className="ui-btn ui-btn--sm activity-empty__action" onClick={() => setPanel('chats')}>
+                        Go to chats
                       </button>
                     </div>
-                  ))
-                )}
+                  )}
+                </section>
+                <section className="activity-section ui-card" aria-labelledby="activity-queue-title">
+                  <div className="activity-section__head">
+                    <h2 id="activity-queue-title" className="activity-section__title">
+                      Queued follow-ups
+                    </h2>
+                    {messageQueue.length ? (
+                      <>
+                        <span className="ui-chip">{messageQueue.length}</span>
+                        {queueHeld ? <span className="ui-chip ui-chip--warning">Held</span> : null}
+                        <button type="button" className="ui-btn ui-btn--sm activity-section__action" onClick={toggleQueueHold}>
+                          {queueHeld ? 'Resume' : 'Hold'}
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                  {messageQueue.length ? (
+                    <>
+                      <p className="activity-section__hint">
+                        {queueHeld
+                          ? 'These will not send until you resume.'
+                          : 'These send one at a time after the current reply.'}
+                      </p>
+                      <ul className="activity-rows">
+                        {messageQueue.map((t, i) => (
+                          <li key={`${i}-${t.slice(0, 12)}`} className="activity-row activity-queue-item">
+                            <span className="activity-queue-item__index" aria-hidden="true">
+                              {i + 1}
+                            </span>
+                            <p className="activity-queue-item__text">{t}</p>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm activity-row__remove"
+                              title="Remove from queue"
+                              aria-label="Remove from queue"
+                              onClick={() => removeQueuedMessage(i)}
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+                                <path d="M18 6 6 18M6 6l12 12" />
+                              </svg>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <div className="activity-empty">
+                      <span className="activity-empty__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M16 6H3M11 12H3M16 18H3" />
+                          <path d="M18 9v6M21 12h-6" />
+                        </svg>
+                      </span>
+                      <div className="activity-empty__body">
+                        <p className="activity-empty__title">No queued messages</p>
+                        <p className="activity-empty__text">
+                          While a reply is running, press Enter or Tab to line up your next message.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </section>
+                <section className="activity-section ui-card" aria-labelledby="activity-pins-title">
+                  <div className="activity-section__head">
+                    <h2 id="activity-pins-title" className="activity-section__title">
+                      Pinned replies
+                    </h2>
+                    {bookmarks.length ? <span className="ui-chip">{bookmarks.length}</span> : null}
+                  </div>
+                  {bookmarks.length === 0 ? (
+                    <div className="activity-empty">
+                      <span className="activity-empty__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 17v5" />
+                          <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+                        </svg>
+                      </span>
+                      <div className="activity-empty__body">
+                        <p className="activity-empty__title">No pinned replies yet</p>
+                        <p className="activity-empty__text">Pin an assistant reply in a chat to keep it here.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className="activity-rows">
+                      {bookmarks.map((b) => {
+                        const fromChat = chats.find((c) => c.id === b.chat_id)?.title
+                        return (
+                          <li key={b.id} className="activity-row activity-pin">
+                            <button
+                              type="button"
+                              className="activity-pin__open"
+                              onClick={() => {
+                                if (b.chat_id) selectChat(b.chat_id)
+                                setPanel('chats')
+                              }}
+                            >
+                              <span className="activity-pin__icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M12 17v5" />
+                                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+                                </svg>
+                              </span>
+                              <span className="activity-pin__text">
+                                <span className="activity-pin__title">{b.title || 'Pin'}</span>
+                                {fromChat ? <span className="activity-pin__meta">{fromChat}</span> : null}
+                              </span>
+                              <svg className="activity-pin__go" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                <path d="m9 18 6-6-6-6" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm activity-row__remove"
+                              title="Remove pin"
+                              aria-label={`Remove pin: ${b.title || 'Pin'}`}
+                              onClick={async () => {
+                                await deleteBookmark(b.id)
+                                refreshBookmarks()
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+                                <path d="M18 6 6 18M6 6l12 12" />
+                              </svg>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </section>
               </div>
-              {usageStats?.last?.route ? (
-                <div className="activity-block">
-                  <h3 className="activity-heading">Last run</h3>
-                  <p className="activity-line">
-                    {usageStats.last.route} · in {usageStats.last.token_input ?? '—'} / out{' '}
-                    {usageStats.last.token_output ?? '—'} tokens
-                  </p>
-                </div>
-              ) : null}
             </div>
           </div>
         ) : null}
         {panel === 'settings' ? (
           <div className="main-panel main-panel--settings">
             <div className="main-panel-inner settings-panel">
-              {runControlBlock}
-              <div className="settings-section">
-                <label className="settings-label">Appearance</label>
-                <p className="settings-description">Interface color scheme.</p>
-                <div className="settings-theme-switch" role="group" aria-label="Color scheme">
-                  <button
-                    type="button"
-                    className={`settings-theme-option${colorScheme === 'dark' ? ' settings-theme-option--active' : ''}`}
-                    onClick={() => setColorScheme('dark')}
-                    aria-pressed={colorScheme === 'dark'}
+              <div className="settings-page">
+                <nav className="settings-nav" aria-label="Settings sections">
+                  <a className="settings-nav__link" href="#settings-appearance">Appearance</a>
+                  <a className="settings-nav__link" href="#settings-model">Model</a>
+                  <a className="settings-nav__link" href="#settings-keys">API keys</a>
+                  <a className="settings-nav__link" href="#settings-privacy">Privacy & safety</a>
+                  <a className="settings-nav__link" href="#settings-google">Google</a>
+                  <a className="settings-nav__link" href="#settings-memory">Memory</a>
+                  <a className="settings-nav__link" href="#settings-memory-map">Memory map</a>
+                  <a className="settings-nav__link" href="#settings-checkpoints">Checkpoints</a>
+                  <a
+                    className="settings-nav__link"
+                    href="#settings-advanced"
+                    onClick={() => {
+                      const advanced = document.getElementById('settings-advanced')
+                      if (advanced) advanced.open = true
+                    }}
                   >
-                    Dark
-                  </button>
-                  <button
-                    type="button"
-                    className={`settings-theme-option${colorScheme === 'light' ? ' settings-theme-option--active' : ''}`}
-                    onClick={() => setColorScheme('light')}
-                    aria-pressed={colorScheme === 'light'}
-                  >
-                    Light
-                  </button>
-                </div>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Memory map</label>
-                <MemoryMap />
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Coding mode</label>
-                <p className="settings-description">
-                  When enabled, the project explorer is shown and you can open a folder so each message includes a text
-                  snapshot of that project. The coding agent uses it to propose real file updates: you get a diff review
-                  panel and can apply changes to the linked folder (or clear rejects per hunk). When disabled, chat runs
-                  without project context.
-                </p>
-                <div className="settings-theme-switch" role="group" aria-label="Coding mode">
-                  <button
-                    type="button"
-                    className={`settings-theme-option${codingModeEnabled ? ' settings-theme-option--active' : ''}`}
-                    onClick={() => setCodingModeEnabled(true)}
-                    aria-pressed={codingModeEnabled}
-                  >
-                    On
-                  </button>
-                  <button
-                    type="button"
-                    className={`settings-theme-option${!codingModeEnabled ? ' settings-theme-option--active' : ''}`}
-                    onClick={() => setCodingModeEnabled(false)}
-                    aria-pressed={!codingModeEnabled}
-                  >
-                    Off
-                  </button>
-                </div>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Storage location</label>
-                <p className="settings-description">Where chat logs are saved.</p>
-                <div className="settings-storage-row">
-                  <input
-                    type="text"
-                    readOnly
-                    className="settings-storage-input"
-                    value={storagePath}
-                    aria-label="Chats storage path"
-                  />
-                  <button type="button" className="settings-storage-btn" onClick={handleStorageChange}>
-                    Change
-                  </button>
-                </div>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Model</label>
-                <p className="settings-description">
-                  Prometheus probes GPU, NPU, and RAM on this PC at launch (Windows, macOS, Linux) and picks a local model that fits. Cloud APIs stay optional.
-                </p>
-                <select
-                  className="settings-model-select"
-                  value={modelProvider === 'local' && localModelId ? `local:${localModelId}` : modelProvider}
-                  onChange={handleModelChange}
-                  aria-label="Model provider"
-                >
-                  <option value="openai">OpenAI (GPT)</option>
-                  <option value="xai">xAI (Grok)</option>
-                  <optgroup label="Local (Hugging Face)">
-                    {(localModelsInfo?.catalog || []).map((m) => (
-                      <option key={m.id} value={`local:${m.id}`}>
-                        {m.name}
-                        {m.recommended ? ' — suggested' : ''}
-                        {m.installed ? ' ✓' : ''}
-                        {!m.fits ? ' (large for this machine)' : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-                {localModelsInfo ? (
-                  <div className="settings-hw">
-                    <p className="settings-hw__summary">
-                      {localModelsInfo.hardware?.has_gpu ? 'GPU detected' : 'No dedicated GPU'}
-                      {localModelsInfo.hardware?.has_npu ? ' · NPU detected' : ''}
-                      {localModelsInfo.hardware?.system_ram_gb
-                        ? ` · ${localModelsInfo.hardware.system_ram_gb} GB RAM`
-                        : ''}
-                      {localModelsInfo.hardware?.usable_memory_gb
-                        ? ` · ~${localModelsInfo.hardware.usable_memory_gb} GB usable for weights`
-                        : ''}
+                    Advanced
+                  </a>
+                </nav>
+                <div className="settings-main">
+                  <header className="settings-page__header">
+                    <h1 className="settings-page__title">Settings</h1>
+                    <p className="settings-page__subtitle">
+                      Choose how Prometheus looks, which model it uses, and what it may do on this computer.
                     </p>
-                    <ul className="settings-hw__list">
-                      {(localModelsInfo.devices || []).map((d, i) => (
-                        <li key={`${d.kind}-${d.name}-${i}`}>
-                          <strong>{(d.kind || 'device').toUpperCase()}</strong> {d.name}
-                          {d.memory_gb != null
-                            ? ` · ${d.memory_gb} GB`
-                            : d.memory_gb_estimate != null
-                              ? ` · ~${d.memory_gb_estimate} GB shared`
-                              : ' · shared memory'}
-                          {d.suggested_name ? ` → ${d.suggested_name}` : ''}
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="settings-description">
-                      Suggested: <strong>{localModelsInfo.suggested_name}</strong>
-                      {localModelsInfo.backends?.llama_cpp || localModelsInfo.backends?.llama_server
-                        ? ' · local llama.cpp runtime ready'
-                        : localModelsInfo.backends?.transformers
-                          ? ' · transformers ready'
-                          : ' · first download also fetches a llama.cpp binary for this OS'}
-                    </p>
-                    {(localJob?.status === 'downloading' || localJob?.status === 'loading') && (
-                      <div className="settings-hw__job">
-                        <div className="settings-hw__bar" aria-hidden>
-                          <span style={{ width: `${Math.max(4, localJob.progress || 0)}%` }} />
+                  </header>
+                  <div className="settings-page__runs">{runControlBlock}</div>
+                  <section id="settings-appearance" className="settings-card ui-card" aria-labelledby="settings-appearance-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-appearance-title" className="settings-label">Appearance</h2>
+                      <p className="settings-description">
+                        Pick the look you like. It changes right away and is saved on this computer.
+                      </p>
+                    </div>
+                    <ThemePicker value={themeChoice} onChange={setThemeChoice} />
+                  </section>
+                  <section id="settings-model" className="settings-card ui-card" aria-labelledby="settings-model-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-model-title" className="settings-label">Model</h2>
+                      <p className="settings-description">
+                        Use a cloud model, or download one that runs on this computer. The suggested download is chosen
+                        from the memory on this PC.
+                      </p>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <label className="settings-row__label" htmlFor="settings-model-provider">
+                          Provider
+                        </label>
+                        <p className="settings-row__desc">Cloud models need an API key. Local models run on this PC.</p>
+                      </div>
+                      <div className="settings-row__control settings-row__control--wide">
+                        <select
+                          id="settings-model-provider"
+                          className="ui-input settings-model-select"
+                          value={modelProvider === 'local' && localModelId ? `local:${localModelId}` : modelProvider}
+                          onChange={handleModelChange}
+                          aria-label="Model provider"
+                        >
+                          <option value="openai">OpenAI (GPT)</option>
+                          <option value="xai">xAI (Grok)</option>
+                          <optgroup label="Local (Hugging Face)">
+                            {(localModelsInfo?.catalog || []).map((m) => (
+                              <option key={m.id} value={`local:${m.id}`}>
+                                {m.name}
+                                {m.recommended ? ' · suggested' : ''}
+                                {m.installed ? ' · installed' : ''}
+                                {!m.fits ? ' · large for this PC' : ''}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </div>
+                    </div>
+                    {localModelsInfo ? (
+                      <>
+                        <div className="settings-row settings-row--stack">
+                          <div className="settings-hw">
+                            <div className="settings-hw__head">
+                              <span className="settings-row__label">This computer</span>
+                              <span className="settings-hw__summary">
+                                <span className="ui-chip">
+                                  {localModelsInfo.hardware?.has_gpu ? 'GPU detected' : 'No dedicated GPU'}
+                                </span>
+                                {localModelsInfo.hardware?.has_npu ? <span className="ui-chip">NPU detected</span> : null}
+                                {localModelsInfo.hardware?.system_ram_gb ? (
+                                  <span className="ui-chip">{localModelsInfo.hardware.system_ram_gb} GB RAM</span>
+                                ) : null}
+                                {localModelsInfo.hardware?.usable_memory_gb ? (
+                                  <span className="ui-chip">
+                                    ~{localModelsInfo.hardware.usable_memory_gb} GB usable for weights
+                                  </span>
+                                ) : null}
+                              </span>
+                            </div>
+                            {(localModelsInfo.devices || []).length > 0 ? (
+                              <ul className="settings-hw__list">
+                                {(localModelsInfo.devices || []).map((d, i) => (
+                                  <li key={`${d.kind}-${d.name}-${i}`} className="settings-device">
+                                    <span className="settings-device__kind">{(d.kind || 'device').toUpperCase()}</span>
+                                    <span className="settings-device__body">
+                                      <span className="settings-device__name">{d.name}</span>
+                                      <span className="settings-device__meta">
+                                        {d.memory_gb != null
+                                          ? `${d.memory_gb} GB`
+                                          : d.memory_gb_estimate != null
+                                            ? `~${d.memory_gb_estimate} GB shared`
+                                            : 'Shared memory'}
+                                        {d.suggested_name ? ` · fits ${d.suggested_name}` : ''}
+                                      </span>
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                          </div>
                         </div>
-                        <p className="settings-description">
-                          {localJob.message || localJob.status} ({localJob.progress || 0}%)
+                        <div className="settings-row">
+                          <div className="settings-row__text">
+                            <span className="settings-row__label">Suggested model</span>
+                            <p className="settings-row__desc">
+                              <strong>{localModelsInfo.suggested_name}</strong>
+                              {localModelsInfo.backends?.llama_cpp || localModelsInfo.backends?.llama_server
+                                ? ' · local llama.cpp runtime ready'
+                                : localModelsInfo.backends?.transformers
+                                  ? ' · transformers ready'
+                                  : ' · first download also fetches a llama.cpp binary for this OS'}
+                            </p>
+                          </div>
+                          <div className="settings-row__control">
+                            <button
+                              type="button"
+                              className="ui-btn"
+                              aria-label="Download suggested model"
+                              disabled={localJob?.status === 'downloading' || localJob?.status === 'loading'}
+                              onClick={async () => {
+                                const mid = localModelsInfo.suggested_model_id
+                                if (!mid) return
+                                try {
+                                  await downloadLocalModel(mid)
+                                  setLocalJob({
+                                    status: 'downloading',
+                                    progress: 1,
+                                    model_id: mid,
+                                    message: 'Starting download…',
+                                  })
+                                } catch (err) {
+                                  setAppNotice(err?.message || 'Download failed.')
+                                }
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" />
+                              </svg>
+                              Download
+                            </button>
+                          </div>
+                          {(localJob?.status === 'downloading' || localJob?.status === 'loading') && (
+                            <div className="settings-progress">
+                              <div
+                                className="settings-progress__bar"
+                                role="progressbar"
+                                aria-label="Model download"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={localJob.progress || 0}
+                              >
+                                <span style={{ width: `${Math.max(4, localJob.progress || 0)}%` }} />
+                              </div>
+                              <p className="settings-progress__text">
+                                {localJob.message || localJob.status} ({localJob.progress || 0}%)
+                              </p>
+                            </div>
+                          )}
+                          {localJob?.status === 'error' ? (
+                            <p className="settings-inline-error" role="alert">
+                              {localJob.error || localJob.message}
+                            </p>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="settings-row">
+                        <p className="settings-row__desc">Checking this PC&apos;s GPU and memory…</p>
+                      </div>
+                    )}
+                  </section>
+                  <section id="settings-keys" className="settings-card ui-card" aria-labelledby="settings-keys-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-keys-title" className="settings-label">API keys</h2>
+                      <p className="settings-description">Saved on this computer. They are not inside the installer.</p>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <span className="settings-row__title">
+                          <label className="settings-row__label" htmlFor="settings-key-openai">
+                            OpenAI
+                          </label>
+                          <span className={`ui-chip${keysStatus.openai_set ? ' ui-chip--success' : ''}`}>
+                            {keysStatus.openai_set ? (
+                              <svg className="settings-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M5 12.5l4.5 4.5L19 7.5" />
+                              </svg>
+                            ) : null}
+                            {keysStatus.openai_set ? 'Saved' : 'Not set'}
+                          </span>
+                        </span>
+                        <p className="settings-row__desc">For GPT models.</p>
+                      </div>
+                      <div className="settings-row__control settings-row__control--wide">
+                        <input
+                          id="settings-key-openai"
+                          type="password"
+                          className="ui-input"
+                          placeholder={keysStatus.openai_set ? 'Paste a new key to replace it' : 'Paste your OpenAI API key'}
+                          value={openaiKeyDraft}
+                          onChange={(e) => setOpenaiKeyDraft(e.target.value)}
+                          autoComplete="off"
+                          aria-label="OpenAI API key"
+                        />
+                      </div>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <span className="settings-row__title">
+                          <label className="settings-row__label" htmlFor="settings-key-xai">
+                            xAI
+                          </label>
+                          <span className={`ui-chip${keysStatus.xai_set ? ' ui-chip--success' : ''}`}>
+                            {keysStatus.xai_set ? (
+                              <svg className="settings-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M5 12.5l4.5 4.5L19 7.5" />
+                              </svg>
+                            ) : null}
+                            {keysStatus.xai_set ? 'Saved' : 'Not set'}
+                          </span>
+                        </span>
+                        <p className="settings-row__desc">For Grok models. Voice needs an xAI key.</p>
+                      </div>
+                      <div className="settings-row__control settings-row__control--wide">
+                        <input
+                          id="settings-key-xai"
+                          type="password"
+                          className="ui-input"
+                          placeholder={keysStatus.xai_set ? 'Paste a new key to replace it' : 'Paste your xAI API key'}
+                          value={xaiKeyDraft}
+                          onChange={(e) => setXaiKeyDraft(e.target.value)}
+                          autoComplete="off"
+                          aria-label="xAI API key"
+                        />
+                      </div>
+                    </div>
+                    <div className="settings-card__foot">
+                      <p className="settings-note" role="status">
+                        {settingsNote}
+                      </p>
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--primary"
+                        onClick={async () => {
+                          try {
+                            const st = await saveApiKeys({
+                              openaiApiKey: openaiKeyDraft || undefined,
+                              xaiApiKey: xaiKeyDraft || undefined,
+                            })
+                            setKeysStatus(st)
+                            setOpenaiKeyDraft('')
+                            setXaiKeyDraft('')
+                            setSettingsNote('Keys saved on this computer.')
+                          } catch (e) {
+                            setSettingsNote(e?.message || 'Could not save keys.')
+                          }
+                        }}
+                      >
+                        Save keys
+                      </button>
+                    </div>
+                  </section>
+                  <section id="settings-privacy" className="settings-card ui-card" aria-labelledby="settings-privacy-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-privacy-title" className="settings-label">Privacy & safety</h2>
+                      <p className="settings-description">
+                        Decide how chats are stored and what Prometheus may do on this computer.
+                      </p>
+                    </div>
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <span className="settings-row__label" id="settings-encrypt-label">
+                          Chat encryption
+                        </span>
+                        <p className="settings-row__desc" id="settings-encrypt-desc">
+                          {chatsEncrypted
+                            ? 'Chats on this computer are encrypted.'
+                            : 'Chats on this computer are stored as plain text. Turn this on to encrypt them.'}
+                        </p>
+                      </div>
+                      <div className="settings-row__control">
+                        <button
+                          type="button"
+                          role="switch"
+                          className="settings-switch"
+                          aria-checked={chatsEncrypted}
+                          aria-labelledby="settings-encrypt-label"
+                          aria-describedby="settings-encrypt-desc"
+                          disabled={privacyBusy}
+                          onClick={async () => {
+                            if (!chatsEncrypted) {
+                              setPrivacyBusy(true)
+                              try {
+                                const next = await setChatEncryption(true)
+                                setChatsEncrypted(!!next?.chats_encrypted)
+                              } catch (e) {
+                                setSettingsNote(e?.message || 'Could not encrypt chats.')
+                              } finally {
+                                setPrivacyBusy(false)
+                              }
+                            } else {
+                              setPrivacyBusy(true)
+                              try {
+                                const next = await setChatEncryption(false)
+                                setChatsEncrypted(!!next?.chats_encrypted)
+                              } catch (e) {
+                                setSettingsNote(e?.message || 'Could not turn encryption off.')
+                              } finally {
+                                setPrivacyBusy(false)
+                              }
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {packagedApp ? (
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-shell-label">
+                            Commands on this PC
+                          </span>
+                          <p className="settings-row__desc" id="settings-shell-desc">
+                            Off until you turn it on. Prometheus can then run terminal commands. This is a powerful
+                            switch.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <button
+                            type="button"
+                            role="switch"
+                            className="settings-switch"
+                            aria-checked={shellEnabled}
+                            aria-labelledby="settings-shell-label"
+                            aria-describedby="settings-shell-desc"
+                            onClick={async () => {
+                              if (!shellEnabled) {
+                                try {
+                                  const next = await setShellEnabled(true)
+                                  setShellEnabledState(!!next?.shell_enabled)
+                                } catch (e) {
+                                  setSettingsNote(e?.message || 'Could not turn commands on.')
+                                }
+                              } else {
+                                try {
+                                  const next = await setShellEnabled(false)
+                                  setShellEnabledState(!!next?.shell_enabled)
+                                } catch (e) {
+                                  setSettingsNote(e?.message || 'Could not turn commands off.')
+                                }
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="settings-row">
+                      <div className="settings-row__text">
+                        <span className="settings-row__label" id="settings-desktop-label">
+                          Screen control
+                        </span>
+                        <p className="settings-row__desc" id="settings-desktop-desc">
+                          Off until you turn it on. Prometheus can then see the screen and click or type after you allow
+                          each step.
+                        </p>
+                      </div>
+                      <div className="settings-row__control">
+                        <button
+                          type="button"
+                          role="switch"
+                          className="settings-switch"
+                          aria-checked={desktopArmed}
+                          aria-labelledby="settings-desktop-label"
+                          aria-describedby="settings-desktop-desc"
+                          onClick={async () => {
+                            if (!desktopArmed) {
+                              await setDesktopArmed(true)
+                              setDesktopArmedState(true)
+                            } else {
+                              await setDesktopArmed(false)
+                              setDesktopArmedState(false)
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </section>
+                  <section id="settings-google" className="settings-card ui-card" aria-labelledby="settings-google-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-google-title" className="settings-label">Google Calendar & Gmail</h2>
+                      <p className="settings-description">
+                        {googleAuth.configured
+                          ? 'Connect an account to look at your calendar and mail. Sending and deleting still ask you first.'
+                          : 'Calendar and Gmail are not connected on this computer yet.'}
+                      </p>
+                    </div>
+                    <div className="settings-account">
+                      <span className="settings-account__icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+                          <path d="M3.5 10h17M8 3v4M16 3v4" />
+                        </svg>
+                      </span>
+                      <div className="settings-account__body">
+                        {googleAuth.connected ? (
+                          <>
+                            <div className="settings-auth-row">
+                              <span className="settings-auth-user">
+                                {googleAuth.user?.email || googleAuth.user?.name || 'Google account'}
+                              </span>
+                              <span className="ui-chip ui-chip--success settings-auth-pill">Connected</span>
+                            </div>
+                            {gmailStatus?.ok ? (
+                              <div className="settings-gmail-line">
+                                Gmail · {gmailStatus.emailAddress || 'linked'}
+                                {gmailStatus.messagesTotal != null ? ` · ${gmailStatus.messagesTotal} messages` : ''}
+                              </div>
+                            ) : gmailStatus && !gmailStatus.ok ? (
+                              <div className="settings-gmail-line settings-gmail-line--warn">{gmailStatus.error}</div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            <div className="settings-auth-row">
+                              <span className="settings-auth-user">Google account</span>
+                              <span className="ui-chip settings-auth-pill settings-auth-pill--idle">
+                                {googleAuth.configured ? 'Not connected' : 'Unavailable'}
+                              </span>
+                            </div>
+                            <div className="settings-gmail-line">
+                              {googleAuth.configured
+                                ? 'Sign in to let Prometheus read your calendar and mail.'
+                                : 'Google sign-in is not set up on this computer yet.'}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <div className="settings-auth-actions">
+                        {!googleAuth.connected ? (
+                          <button
+                            type="button"
+                            className={`ui-btn${googleAuth.configured ? ' ui-btn--primary' : ''}`}
+                            disabled={!googleAuth.configured}
+                            title={!googleAuth.configured ? 'Google sign-in is not set up on this computer yet' : undefined}
+                            onClick={() => {
+                              window.location.href = getGoogleAuthLoginUrl('/settings')
+                            }}
+                          >
+                            Sign in with Google
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="ui-btn"
+                              disabled={googleAuthBusy}
+                              onClick={async () => {
+                                setGoogleAuthBusy(true)
+                                try {
+                                  await googleLogout()
+                                  await refreshGoogleAuth()
+                                } finally {
+                                  setGoogleAuthBusy(false)
+                                }
+                              }}
+                            >
+                              Log out
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn ui-btn--danger"
+                              disabled={googleAuthBusy}
+                              onClick={async () => {
+                                if (!confirm('Disconnect Google account and revoke stored access?')) return
+                                setGoogleAuthBusy(true)
+                                try {
+                                  await googleDisconnect()
+                                  await refreshGoogleAuth()
+                                } finally {
+                                  setGoogleAuthBusy(false)
+                                }
+                              }}
+                            >
+                              Disconnect
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                  <section id="settings-memory" className="settings-card ui-card" aria-labelledby="settings-memory-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-memory-title" className="settings-label">Memory</h2>
+                      <p className="settings-description">
+                        How Prometheus knows you. These notes stay in mind on every chat. Say “remember …” in a message
+                        to store a fact.
+                      </p>
+                    </div>
+                    <div className="settings-fields">
+                      <div className="settings-field">
+                        <div className="settings-field__head">
+                          <label className="settings-field__label" htmlFor="settings-identity-soul">
+                            How it should sound
+                          </label>
+                          <span className="settings-field__hint">Tone and personality</span>
+                        </div>
+                        <textarea
+                          id="settings-identity-soul"
+                          className="ui-input settings-identity"
+                          rows={4}
+                          value={identity.soul || ''}
+                          onChange={(e) => setIdentity({ ...identity, soul: e.target.value })}
+                          onBlur={(e) => saveIdentity({ soul: e.target.value })}
+                          aria-label="How it should sound"
+                        />
+                      </div>
+                      <div className="settings-field">
+                        <div className="settings-field__head">
+                          <label className="settings-field__label" htmlFor="settings-identity-user">
+                            About you
+                          </label>
+                          <span className="settings-field__hint">Who you are and what you work on</span>
+                        </div>
+                        <textarea
+                          id="settings-identity-user"
+                          className="ui-input settings-identity"
+                          rows={4}
+                          value={identity.user || ''}
+                          onChange={(e) => setIdentity({ ...identity, user: e.target.value })}
+                          onBlur={(e) => saveIdentity({ user: e.target.value })}
+                          aria-label="About you"
+                        />
+                      </div>
+                      <div className="settings-field">
+                        <div className="settings-field__head">
+                          <label className="settings-field__label" htmlFor="settings-identity-memory">
+                            Things to remember
+                          </label>
+                          <span className="settings-field__hint">Long-term notes for every chat</span>
+                        </div>
+                        <textarea
+                          id="settings-identity-memory"
+                          className="ui-input settings-identity"
+                          rows={4}
+                          value={identity.memory || ''}
+                          onChange={(e) => setIdentity({ ...identity, memory: e.target.value })}
+                          onBlur={(e) => saveIdentity({ memory: e.target.value })}
+                          aria-label="Things to remember"
+                        />
+                      </div>
+                    </div>
+                    <div className="settings-subsection">
+                      <div className="settings-subsection__head">
+                        <div>
+                          <h3 className="settings-subsection__title">Saved facts</h3>
+                          <p className="settings-row__desc">Short facts Prometheus keeps about you.</p>
+                        </div>
+                        <div className="settings-subsection__actions">
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            title="Show what the last add or delete changed"
+                            onClick={async () => {
+                              const data = await previewFactDiff()
+                              setFactDiff(Array.isArray(data?.diff) ? data.diff : [])
+                            }}
+                          >
+                            Show last change
+                          </button>
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            title="Restore the facts from before the last add or delete"
+                            onClick={async () => {
+                              await revertFacts()
+                              setFactDiff([])
+                              refreshMemoryExtras()
+                            }}
+                          >
+                            Undo last change
+                          </button>
+                        </div>
+                      </div>
+                      <div className="settings-fact-add">
+                        <input
+                          className="ui-input"
+                          value={factDraft}
+                          onChange={(e) => setFactDraft(e.target.value)}
+                          placeholder="Add a fact, like “I prefer metric units”"
+                          aria-label="New fact"
+                        />
+                        <button
+                          type="button"
+                          className="ui-btn"
+                          onClick={async () => {
+                            if (!factDraft.trim()) return
+                            await addFact(factDraft.trim())
+                            setFactDraft('')
+                            refreshMemoryExtras()
+                          }}
+                        >
+                          Add
+                        </button>
+                      </div>
+                      {factDiff.length > 0 ? (
+                        <ul className="settings-diff" aria-label="Last change to facts">
+                          {factDiff.map((row) => (
+                            <li key={`${row.op}-${row.id}`} className="settings-diff__row">
+                              <span
+                                className={`ui-chip settings-diff__op${
+                                  row.op === 'add' ? ' ui-chip--success' : row.op === 'remove' ? ' ui-chip--danger' : ' ui-chip--warning'
+                                }`}
+                              >
+                                {row.op === 'add' ? 'Added' : row.op === 'remove' ? 'Removed' : row.op === 'change' ? 'Changed' : row.op}
+                              </span>
+                              <span className="settings-diff__text">
+                                {row.op === 'change' ? (
+                                  <>
+                                    <span className="settings-diff__before">{row.before}</span> → {row.text}
+                                  </>
+                                ) : (
+                                  row.text
+                                )}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {facts.length > 0 ? (
+                        <ul className="settings-fact-list">
+                          {facts.slice(0, 8).map((f) => (
+                            <li key={f.id} className="settings-fact">
+                              <span className="settings-fact__text">{f.text}</span>
+                              <button
+                                type="button"
+                                className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm settings-fact__remove"
+                                aria-label={`Remove fact: ${f.text}`}
+                                title="Remove fact"
+                                onClick={async () => { await deleteFact(f.id); refreshMemoryExtras() }}
+                              >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                                </svg>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="settings-empty">
+                          <p className="settings-empty__title">No saved facts yet</p>
+                          <p className="settings-empty__text">Add one above, or say “remember …” in a chat.</p>
+                        </div>
+                      )}
+                      {facts.length > 8 ? (
+                        <p className="settings-row__desc">Showing 8 of {facts.length} facts.</p>
+                      ) : null}
+                    </div>
+                  </section>
+                  <section id="settings-memory-map" className="settings-card ui-card" aria-labelledby="settings-memory-map-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-memory-map-title" className="settings-label">Memory map</h2>
+                      <p className="settings-description">
+                        Each dot is a stored memory, placed by a local PCA of its embedding, so related memories sit
+                        close together. Click a dot to read it.
+                      </p>
+                    </div>
+                    <MemoryMap />
+                  </section>
+                  <section id="settings-checkpoints" className="settings-card ui-card" aria-labelledby="settings-checkpoints-title">
+                    <div className="settings-card__head">
+                      <h2 id="settings-checkpoints-title" className="settings-label">Checkpoints</h2>
+                      <p className="settings-description">File changes can be restored from here.</p>
+                    </div>
+                    {checkpoints.length > 0 ? (
+                      <ul className="settings-checkpoints">
+                        {checkpoints.slice(0, 12).map((c) => {
+                          const restorable = c.kind === 'workspace_write' || c.kind === 'overlay_turn'
+                          const kindText =
+                            c.kind === 'workspace_write'
+                              ? 'File edit'
+                              : c.kind === 'overlay_turn'
+                                ? 'Coding run'
+                                : String(c.kind || 'checkpoint').replace(/_/g, ' ')
+                          return (
+                            <li key={c.id} className="settings-checkpoint">
+                              <span className="ui-chip settings-checkpoint__kind">
+                                {kindText.charAt(0).toUpperCase() + kindText.slice(1)}
+                              </span>
+                              <span className="settings-checkpoint__summary" title={c.summary}>
+                                {c.summary}
+                              </span>
+                              {restorable ? (
+                                <button
+                                  type="button"
+                                  className="ui-btn ui-btn--sm"
+                                  aria-label={`Restore checkpoint: ${c.summary || c.id}`}
+                                  onClick={() => restoreCheckpointById(c.id)}
+                                >
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+                                    <path d="M4 4.5v4h4" />
+                                  </svg>
+                                  Restore
+                                </button>
+                              ) : null}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : (
+                      <div className="settings-empty">
+                        <p className="settings-empty__title">No checkpoints yet</p>
+                        <p className="settings-empty__text">
+                          When Prometheus changes files in a project, a checkpoint shows up here so you can undo it.
                         </p>
                       </div>
                     )}
-                    {localJob?.status === 'error' ? (
-                      <p className="settings-description settings-hw__err">{localJob.error || localJob.message}</p>
-                    ) : null}
-                    <div className="settings-hw__actions">
-                      <button
-                        type="button"
-                        className="settings-storage-btn"
-                        disabled={localJob?.status === 'downloading' || localJob?.status === 'loading'}
-                        onClick={async () => {
-                          const mid = localModelsInfo.suggested_model_id
-                          if (!mid) return
-                          try {
-                            await downloadLocalModel(mid)
-                            setLocalJob({
-                              status: 'downloading',
-                              progress: 1,
-                              model_id: mid,
-                              message: 'Starting download…',
-                            })
-                          } catch (err) {
-                            alert(err?.message || 'Download failed.')
-                          }
-                        }}
-                      >
-                        Download suggested model
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="settings-description">Detecting GPU/NPU…</p>
-                )}
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">API keys</label>
-                <p className="settings-description">
-                  Stored in your user data folder, never in the installer.
-                  {keysStatus.openai_set ? ' OpenAI is set.' : ' OpenAI is not set.'}
-                  {keysStatus.xai_set ? ' xAI is set.' : ' xAI is not set.'}
-                </p>
-                <input
-                  type="password"
-                  className="settings-storage-input"
-                  placeholder="OpenAI API key"
-                  value={openaiKeyDraft}
-                  onChange={(e) => setOpenaiKeyDraft(e.target.value)}
-                  autoComplete="off"
-                />
-                <input
-                  type="password"
-                  className="settings-storage-input"
-                  placeholder="xAI API key"
-                  value={xaiKeyDraft}
-                  onChange={(e) => setXaiKeyDraft(e.target.value)}
-                  autoComplete="off"
-                  style={{ marginTop: '0.4rem' }}
-                />
-                <button
-                  type="button"
-                  className="settings-storage-btn"
-                  style={{ marginTop: '0.5rem' }}
-                  onClick={async () => {
-                    try {
-                      const st = await saveApiKeys({
-                        openaiApiKey: openaiKeyDraft || undefined,
-                        xaiApiKey: xaiKeyDraft || undefined,
-                      })
-                      setKeysStatus(st)
-                      setOpenaiKeyDraft('')
-                      setXaiKeyDraft('')
-                    } catch (e) {
-                      alert(e?.message || 'Could not save keys.')
-                    }
-                  }}
-                >
-                  Save keys
-                </button>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Autonomy</label>
-                <p className="settings-description">
-                  How much Prometheus may execute without asking when the composer is on Agent. Switch Plan / Draft / Agent next to the chat box. High-impact writes (email, delete, shell, GUI) stay gated by default.
-                </p>
-                <select
-                  className="settings-model-select"
-                  value={autonomyLevel}
-                  onChange={async (e) => {
-                    const v = e.target.value
-                    try {
-                      await setAutonomyLevel(v)
-                      setAutonomyLevelState(v)
-                    } catch (err) {
-                      alert(err?.message || 'Could not save autonomy.')
-                    }
-                  }}
-                  aria-label="Autonomy level"
-                >
-                  <option value="recommend">Recommend only</option>
-                  <option value="draft">Draft, you execute</option>
-                  <option value="low_risk_auto">Low-risk auto (reads)</option>
-                  <option value="gated">Gated writes (recommended)</option>
-                  <option value="limited_auto">Limited auto</option>
-                </select>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Spend cap (tokens / run)</label>
-                <p className="settings-description">
-                  Hard stop when a single run exceeds this estimate. Live meter is above the composer.
-                </p>
-                <input
-                  className="settings-model-select"
-                  type="number"
-                  min={1000}
-                  step={1000}
-                  value={spendLimits.max_tokens_per_run}
-                  onChange={(e) =>
-                    setSpendLimitsState({
-                      ...spendLimits,
-                      max_tokens_per_run: Number(e.target.value) || 80000,
-                    })
-                  }
-                  onBlur={async () => {
-                    try {
-                      const next = await setSpendLimits(spendLimits.max_tokens_per_run, spendLimits.warn_tokens)
-                      setSpendLimitsState(next)
-                    } catch (err) {
-                      alert(err?.message || 'Could not save spend cap.')
-                    }
-                  }}
-                />
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Quiet hours</label>
-                <p className="settings-description">
-                  Scheduled agent routines wait until this window ends (unless the routine opts out).
-                </p>
-                <label className="settings-check">
-                  <input
-                    type="checkbox"
-                    checked={!!quietHours.enabled}
-                    onChange={async (e) => {
-                      const next = { ...quietHours, enabled: e.target.checked }
-                      setQuietHoursState(next)
-                      await setQuietHours(next)
-                    }}
-                  />
-                  Enabled
-                </label>
-                <div className="settings-quiet-row">
-                  <input
-                    type="time"
-                    value={quietHours.start}
-                    onChange={(e) => setQuietHoursState({ ...quietHours, start: e.target.value })}
-                    onBlur={() => setQuietHours(quietHours)}
-                  />
-                  <span>to</span>
-                  <input
-                    type="time"
-                    value={quietHours.end}
-                    onChange={(e) => setQuietHoursState({ ...quietHours, end: e.target.value })}
-                    onBlur={() => setQuietHours(quietHours)}
-                  />
-                </div>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Identity + facts</label>
-                <p className="settings-description">
-                  Always-loaded SOUL / USER / MEMORY files, plus decaying exact facts. Say <code>remember …</code> in chat to add a fact.
-                </p>
-                <p className="settings-description">SOUL.md</p>
-                <textarea
-                  className="settings-identity"
-                  rows={4}
-                  value={identity.soul || ''}
-                  onChange={(e) => setIdentity({ ...identity, soul: e.target.value })}
-                  onBlur={(e) => saveIdentity({ soul: e.target.value })}
-                  aria-label="SOUL.md"
-                />
-                <p className="settings-description">USER.md</p>
-                <textarea
-                  className="settings-identity"
-                  rows={4}
-                  value={identity.user || ''}
-                  onChange={(e) => setIdentity({ ...identity, user: e.target.value })}
-                  onBlur={(e) => saveIdentity({ user: e.target.value })}
-                  aria-label="USER.md"
-                />
-                <p className="settings-description">MEMORY.md</p>
-                <textarea
-                  className="settings-identity"
-                  rows={4}
-                  value={identity.memory || ''}
-                  onChange={(e) => setIdentity({ ...identity, memory: e.target.value })}
-                  onBlur={(e) => saveIdentity({ memory: e.target.value })}
-                  aria-label="MEMORY.md"
-                />
-                <div className="settings-fact-add">
-                  <input
-                    value={factDraft}
-                    onChange={(e) => setFactDraft(e.target.value)}
-                    placeholder="Add a fact"
-                  />
-                  <button
-                    type="button"
-                    className="settings-storage-btn"
-                    onClick={async () => {
-                      if (!factDraft.trim()) return
-                      await addFact(factDraft.trim())
-                      setFactDraft('')
-                      refreshMemoryExtras()
-                    }}
-                  >
-                    Add
-                  </button>
-                </div>
-                <div className="settings-fact-add">
-                  <button
-                    type="button"
-                    className="settings-storage-btn"
-                    onClick={async () => {
-                      const data = await previewFactDiff()
-                      setFactDiff(Array.isArray(data?.diff) ? data.diff : [])
-                    }}
-                  >
-                    Diff
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-storage-btn"
-                    onClick={async () => {
-                      await revertFacts()
-                      setFactDiff([])
-                      refreshMemoryExtras()
-                    }}
-                  >
-                    Revert
-                  </button>
-                </div>
-                {factDiff.length > 0 ? (
-                  <ul className="settings-fact-list">
-                    {factDiff.map((row) => (
-                      <li key={`${row.op}-${row.id}`}>
-                        <span>
-                          {row.op === 'change' ? `${row.before} → ${row.text}` : `${row.op} ${row.text}`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                <ul className="settings-fact-list">
-                  {facts.slice(0, 8).map((f) => (
-                    <li key={f.id}>
-                      <span>{f.text}</span>
-                      <button type="button" onClick={async () => { await deleteFact(f.id); refreshMemoryExtras() }}>
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Checkpoints</label>
-                <p className="settings-description">
-                  File writes and SWE applies are snapshotted. Restore a checkpoint to put those files back.
-                </p>
-                <ul className="settings-fact-list">
-                  {checkpoints.slice(0, 12).map((c) => {
-                    const restorable = c.kind === 'workspace_write' || c.kind === 'overlay_turn'
-                    return (
-                    <li key={c.id}>
-                      <span>{c.kind}: {c.summary}</span>
-                      {restorable ? (
-                        <button
-                          type="button"
-                          onClick={() => restoreCheckpointById(c.id)}
-                        >
-                          Restore checkpoint
-                        </button>
-                      ) : null}
-                    </li>
-                    )
-                  })}
-                </ul>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Desktop GUI control</label>
-                <p className="settings-description">
-                  When Armed, Prometheus may screenshot and click/type. When Off, it will not, and chat will tell you to arm this first.
-                </p>
-                <div className="settings-theme-switch" role="group" aria-label="Desktop armed">
-                  <button
-                    type="button"
-                    className={`settings-theme-option${desktopArmed ? ' settings-theme-option--active' : ''}`}
-                    onClick={async () => {
-                      await setDesktopArmed(true)
-                      setDesktopArmedState(true)
-                    }}
-                    aria-pressed={desktopArmed}
-                  >
-                    Armed
-                  </button>
-                  <button
-                    type="button"
-                    className={`settings-theme-option${!desktopArmed ? ' settings-theme-option--active' : ''}`}
-                    onClick={async () => {
-                      await setDesktopArmed(false)
-                      setDesktopArmedState(false)
-                    }}
-                    aria-pressed={!desktopArmed}
-                  >
-                    Off
-                  </button>
-                </div>
-              </div>
-              <div className="settings-section">
-                <label className="settings-label">Google Calendar + Gmail</label>
-                {googleAuth.connected ? (
-                  <div className="settings-auth-connected settings-auth-connected--col">
-                    <div className="settings-auth-row">
-                      <span className="settings-auth-pill">Connected</span>
-                      <span className="settings-auth-user">
-                        {googleAuth.user?.email || googleAuth.user?.name || 'Google account'}
+                  </section>
+                  <details id="settings-advanced" className="settings-card ui-card settings-advanced">
+                    <summary className="settings-advanced__summary">
+                      <h2 className="settings-label">Advanced</h2>
+                      <span className="settings-description">
+                        Coding mode, autonomy, spend cap, quiet hours, and where chats are stored.
                       </span>
-                    </div>
-                    {gmailStatus?.ok ? (
-                      <div className="settings-gmail-line">
-                        Gmail · {gmailStatus.emailAddress || 'linked'}
-                        {gmailStatus.messagesTotal != null ? ` · ${gmailStatus.messagesTotal} messages` : ''}
+                      <svg className="settings-advanced__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </summary>
+                    <div className="settings-advanced__body">
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-coding-label">
+                            Coding mode
+                          </span>
+                          <p className="settings-row__desc" id="settings-coding-desc">
+                            Turn this on to open a project folder. Prometheus can propose edits, and you choose what to
+                            keep.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <button
+                            type="button"
+                            role="switch"
+                            className="settings-switch"
+                            aria-checked={codingModeEnabled}
+                            aria-labelledby="settings-coding-label"
+                            aria-describedby="settings-coding-desc"
+                            onClick={() => {
+                              if (!codingModeEnabled) {
+                                setCodingModeEnabled(true)
+                              } else {
+                                setCodingModeEnabled(false)
+                              }
+                            }}
+                          />
+                        </div>
                       </div>
-                    ) : gmailStatus && !gmailStatus.ok ? (
-                      <div className="settings-gmail-line settings-gmail-line--warn">{gmailStatus.error}</div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="settings-auth-connected">
-                    <span className="settings-auth-pill settings-auth-pill--idle">
-                      {googleAuth.configured ? 'Not connected' : 'Unavailable'}
-                    </span>
-                  </div>
-                )}
-                <div className="settings-auth-actions">
-                  {!googleAuth.connected ? (
-                    <button
-                      type="button"
-                      className="settings-storage-btn"
-                      disabled={!googleAuth.configured}
-                      title={!googleAuth.configured ? 'OAuth is not configured on the server' : undefined}
-                      onClick={() => {
-                        window.location.href = getGoogleAuthLoginUrl('/settings')
-                      }}
-                    >
-                      Sign in with Google
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="settings-storage-btn"
-                        disabled={googleAuthBusy}
-                        onClick={async () => {
-                          setGoogleAuthBusy(true)
-                          try {
-                            await googleLogout()
-                            await refreshGoogleAuth()
-                          } finally {
-                            setGoogleAuthBusy(false)
-                          }
-                        }}
-                      >
-                        Log out
-                      </button>
-                      <button
-                        type="button"
-                        className="settings-storage-btn"
-                        disabled={googleAuthBusy}
-                        onClick={async () => {
-                          if (!confirm('Disconnect Google account and revoke stored access?')) return
-                          setGoogleAuthBusy(true)
-                          try {
-                            await googleDisconnect()
-                            await refreshGoogleAuth()
-                          } finally {
-                            setGoogleAuthBusy(false)
-                          }
-                        }}
-                      >
-                        Disconnect
-                      </button>
-                    </>
-                  )}
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <label className="settings-row__label" htmlFor="settings-autonomy">
+                            Autonomy
+                          </label>
+                          <p className="settings-row__desc">
+                            Used when the message box is set to Agent. Mail, delete, commands, and screen clicks still
+                            ask you first.
+                          </p>
+                        </div>
+                        <div className="settings-row__control settings-row__control--wide">
+                          <select
+                            id="settings-autonomy"
+                            className="ui-input"
+                            value={autonomyLevel}
+                            onChange={async (e) => {
+                              const v = e.target.value
+                              try {
+                                await setAutonomyLevel(v)
+                                setAutonomyLevelState(v)
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save autonomy.')
+                              }
+                            }}
+                            aria-label="Autonomy level"
+                          >
+                            <option value="recommend">Suggest only</option>
+                            <option value="draft">Prepare it, I will do it</option>
+                            <option value="low_risk_auto">Look things up on its own</option>
+                            <option value="gated">Ask before changing anything</option>
+                            <option value="limited_auto">Do more on its own</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <label className="settings-row__label" htmlFor="settings-spend-cap">
+                            Spend cap
+                          </label>
+                          <p className="settings-row__desc">
+                            Hard stop when a single run goes past this estimate. The live meter is above the message
+                            box.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <input
+                            id="settings-spend-cap"
+                            className="ui-input settings-number"
+                            type="number"
+                            min={1000}
+                            step={1000}
+                            aria-describedby="settings-spend-unit"
+                            value={spendLimits.max_tokens_per_run}
+                            onChange={(e) =>
+                              setSpendLimitsState({
+                                ...spendLimits,
+                                max_tokens_per_run: Number(e.target.value) || 80000,
+                              })
+                            }
+                            onBlur={async () => {
+                              try {
+                                const next = await setSpendLimits(spendLimits.max_tokens_per_run, spendLimits.warn_tokens)
+                                setSpendLimitsState(next)
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save spend cap.')
+                              }
+                            }}
+                          />
+                          <span className="settings-unit" id="settings-spend-unit">
+                            tokens per run
+                          </span>
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-quiet-label">
+                            Quiet hours
+                          </span>
+                          <p className="settings-row__desc" id="settings-quiet-desc">
+                            Scheduled agent routines wait until this window ends (unless the routine opts out).
+                          </p>
+                        </div>
+                        <div className="settings-row__control settings-quiet">
+                          <input
+                            type="time"
+                            className="ui-input settings-time"
+                            aria-label="Quiet hours start"
+                            value={quietHours.start}
+                            onChange={(e) => setQuietHoursState({ ...quietHours, start: e.target.value })}
+                            onBlur={() => setQuietHours(quietHours)}
+                          />
+                          <span className="settings-unit">to</span>
+                          <input
+                            type="time"
+                            className="ui-input settings-time"
+                            aria-label="Quiet hours end"
+                            value={quietHours.end}
+                            onChange={(e) => setQuietHoursState({ ...quietHours, end: e.target.value })}
+                            onBlur={() => setQuietHours(quietHours)}
+                          />
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="settings-switch"
+                            aria-labelledby="settings-quiet-label"
+                            aria-describedby="settings-quiet-desc"
+                            checked={!!quietHours.enabled}
+                            onChange={async (e) => {
+                              const next = { ...quietHours, enabled: e.target.checked }
+                              setQuietHoursState(next)
+                              await setQuietHours(next)
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="settings-row settings-row--stack">
+                        <div className="settings-row__text">
+                          <label className="settings-row__label" htmlFor="settings-storage-path">
+                            Storage location
+                          </label>
+                          <p className="settings-row__desc">Where chat logs are saved.</p>
+                        </div>
+                        <div className="settings-storage-row">
+                          <input
+                            id="settings-storage-path"
+                            type="text"
+                            readOnly
+                            className="ui-input settings-storage-input"
+                            value={storagePath}
+                            aria-label="Chats storage path"
+                          />
+                          <button type="button" className="ui-btn" onClick={handleStorageChange}>
+                            Change
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -5393,7 +6870,13 @@ function App() {
         <footer className="app-context-footer" role="status">
           <div className="app-context-footer__cluster">
             {!codingModeEnabled ? (
-              <span className="app-context-footer__idle">Coding mode is off — turn it on in Settings to use a project.</span>
+              <span className="app-context-footer__idle">
+                <svg className="app-context-footer__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="5" y="11" width="14" height="10" rx="2" />
+                  <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+                </svg>
+                Chats stay on this computer.
+              </span>
             ) : workspaceSnapshot.trim() ? (
               <>
                 <span className="app-context-footer__badge" title={workspaceDisplayLabel()}>
@@ -5409,11 +6892,6 @@ function App() {
             )}
           </div>
           <div className="app-context-footer__actions">
-            {usageStats ? (
-              <span className="app-context-footer__usage" title="Estimated tokens from recent traces">
-                Tokens ~ {usageStats.token_input || 0} in / {usageStats.token_output || 0} out
-              </span>
-            ) : null}
             {codingModeEnabled ? (
               <button
                 type="button"
@@ -5428,7 +6906,40 @@ function App() {
         </footer>
         </div>
         )}
+        {agentEditorId ? (
+          <CustomAgentEditor
+            agentId={agentEditorId}
+            onClose={() => setAgentEditorId(null)}
+            onChanged={refreshAgents}
+            onDeleted={() => {
+              setAgentEditorId(null)
+              refreshAgents()
+            }}
+          />
+        ) : null}
       </div>
+      <CreateAgentModal
+        open={createAgentOpen}
+        busy={createAgentBusy}
+        error={createAgentError}
+        onClose={() => {
+          if (!createAgentBusy) setCreateAgentOpen(false)
+        }}
+        onSubmit={async (brief) => {
+          setCreateAgentBusy(true)
+          setCreateAgentError('')
+          try {
+            const created = await createCustomAgent({ brief })
+            setCreateAgentOpen(false)
+            if (created?.id) setAgentEditorId(created.id)
+            await refreshAgents()
+          } catch (e) {
+            setCreateAgentError(e?.message || 'Could not create that agent.')
+          } finally {
+            setCreateAgentBusy(false)
+          }
+        }}
+      />
     </div>
   )
 }

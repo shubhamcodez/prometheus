@@ -315,6 +315,12 @@ def record_voice_turn(chat_id: Optional[str], user_text: str, assistant_text: st
     if not cid:
         cid = get_current_chat_id() or ""
     schedule_write_back(chat_id=cid, user_message=user, assistant_reply=assistant)
+    try:
+        from custom_agents.memory_log import update_for_chat
+
+        update_for_chat(cid, user, assistant)
+    except Exception:
+        pass
     return cid
 
 

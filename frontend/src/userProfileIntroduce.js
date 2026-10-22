@@ -32,21 +32,12 @@ export const INTRODUCE_STEPS = [
   {
     key: ['identity', 'languages'],
     prompt:
-      '**Languages**\n\nWhich languages do you use with me (natural or programming)? **skip** if N/A.',
-  },
-  {
-    key: ['demographics', 'age_range'],
-    prompt:
-      '**Age or age range** *(only if you are comfortable sharing)*\n\n**skip** if you prefer not to say.',
-  },
-  {
-    key: ['demographics', 'gender'],
-    prompt: '**Gender** *(optional)*\n\n**skip** if you prefer not to say.',
+      '**Languages**\n\nWhich languages should I use with you? **skip** if you want me to follow the language you write in.',
   },
   {
     key: ['demographics', 'timezone'],
     prompt:
-      '**Timezone or region**\n\ne.g. `Europe/Berlin`, “US East Coast” — helps with scheduling context.',
+      '**Timezone or region**\n\nFor example, US East Coast or London. This helps with reminders and times. **skip** if you prefer not to say.',
   },
   {
     key: ['personality', 'communication'],
@@ -61,23 +52,23 @@ export const INTRODUCE_STEPS = [
   {
     key: ['personality', 'risk_tolerance'],
     prompt:
-      '**Risk / boldness**\n\nPrefer safe defaults, or okay with experimental commands and refactors?',
+      '**How bold should I be?**\n\nPrefer careful suggestions, or are you fine with bolder ideas?',
   },
   {
     key: ['preferences', 'tools_stack'],
-    prompt: '**Tools and stack**\n\nFrameworks, languages, or platforms you use most.',
+    prompt: '**What do you use most?**\n\nApps, topics, or tools you want me to keep in mind. **skip** if none.',
   },
   {
     key: ['preferences', 'editor_environment'],
-    prompt: '**Editor / environment**\n\ne.g. VS Code, Cursor, terminal preferences.',
+    prompt: '**Where do you work?**\n\nFor example a notes app, a browser, or a code editor. **skip** if it does not matter.',
   },
   {
     key: ['preferences', 'code_style'],
-    prompt: '**Code style**\n\nTabs vs spaces, formatting, patterns you care about.',
+    prompt: '**How should written work look?**\n\nShort or detailed, formal or casual, any formatting you care about. **skip** if you have no preference.',
   },
   {
     key: ['preferences', 'docs_comments'],
-    prompt: '**Documentation**\n\nHow much commenting and docs do you want in generated code?',
+    prompt: '**How much explanation do you want with changes?**\n\nA brief note, or a fuller explanation. **skip** to leave this open.',
   },
   {
     key: ['goals', 'current_projects'],

@@ -1,4 +1,4 @@
-/* Shell: sidebar, title bar, the sheet that frames every page, and the app notice. */
+/* Shell: sidebar, title bar, the sheet that frames every page, the app notice, and the delete-chat toast. */
 
 /* ── Sidebar ── */
 .app-sidebar {
@@ -1254,5 +1254,127 @@
   from {
     opacity: 0;
     transform: translateY(-4px);
+  }
+}
+
+/* ── Delete chat: a glass confirmation toast at the top of the sheet ── */
+.chat-delete-toast-anchor {
+  position: absolute;
+  top: var(--space-4);
+  left: 0;
+  right: 0;
+  z-index: var(--z-toast);
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  pointer-events: none;
+}
+
+.chat-delete-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(460px, 100%);
+  min-width: 0;
+  padding: var(--space-2-5) var(--space-2-5) var(--space-2-5) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--danger) 32%, var(--composer-border, var(--border)));
+  border-radius: var(--radius-2xl);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--danger) 9%, transparent), transparent 46%),
+    var(--composer-bg, var(--bg-surface));
+  box-shadow: var(--shadow-inset), var(--shadow-lg);
+  -webkit-backdrop-filter: var(--glass-blur, none);
+  backdrop-filter: var(--glass-blur, none);
+  color: var(--text-primary);
+  pointer-events: auto;
+  animation: chat-delete-toast-in var(--dur-slow) var(--ease-out);
+}
+
+.chat-delete-toast__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-width: min(100%, 11rem);
+}
+
+.chat-delete-toast__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--danger) 26%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.chat-delete-toast__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-delete-toast__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.chat-delete-toast__name {
+  margin: 1px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+
+.chat-delete-toast__error {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  color: var(--danger-text);
+}
+
+.chat-delete-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1-5);
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.chat-delete-toast__confirm.ui-btn--danger {
+  background: var(--danger-solid);
+  border-color: transparent;
+  color: var(--on-danger);
+  box-shadow: var(--shadow-xs);
+}
+
+.chat-delete-toast__confirm.ui-btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger-solid) 86%, #000);
+  border-color: transparent;
+  color: var(--on-danger);
+}
+
+@keyframes chat-delete-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

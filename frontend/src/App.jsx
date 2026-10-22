@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo, forwardRef, useImperativeHandle } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, memo, forwardRef, useImperativeHandle, useId } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
@@ -1759,6 +1759,102 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   )
 })
 
+const DELETE_TOAST_FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)'
+
+function ChatDeleteToast({ title, busy, error, onCancel, onConfirm }) {
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+  const onCancelRef = useRef(onCancel)
+  const titleId = useId()
+  const detailId = useId()
+  const errorId = useId()
+  onCancelRef.current = onCancel
+
+  useEffect(() => {
+    const opener = document.activeElement
+    const focusTimer = window.setTimeout(() => cancelRef.current?.focus(), 30)
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onCancelRef.current?.()
+        return
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return
+      const nodes = [...dialogRef.current.querySelectorAll(DELETE_TOAST_FOCUSABLE)]
+      if (!nodes.length) return
+      const first = nodes[0]
+      const last = nodes[nodes.length - 1]
+      const inside = dialogRef.current.contains(document.activeElement)
+      if (!inside || (e.shiftKey && document.activeElement === first)) {
+        e.preventDefault()
+        ;(e.shiftKey ? last : first).focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKey)
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
+  return (
+    <div className="chat-delete-toast-anchor">
+      <div
+        ref={dialogRef}
+        className="chat-delete-toast"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={error ? `${detailId} ${errorId}` : detailId}
+        aria-busy={busy || undefined}
+      >
+        <div className="chat-delete-toast__main">
+          <span className="chat-delete-toast__icon" aria-hidden="true">
+            <ChatGlyph name="trash" />
+          </span>
+          <div className="chat-delete-toast__copy">
+            <p className="chat-delete-toast__title" id={titleId}>
+              Delete this chat?
+            </p>
+            <p className="chat-delete-toast__name" id={detailId} title={title}>
+              {title}
+            </p>
+            {error ? (
+              <p className="chat-delete-toast__error" id={errorId} role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <div className="chat-delete-toast__actions">
+          <button
+            ref={cancelRef}
+            type="button"
+            className="ui-btn ui-btn--sm"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn--sm ui-btn--danger chat-delete-toast__confirm"
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function App() {
   const [themeChoice, setThemeChoice] = useState(readStoredThemeChoice)
   const [prefersDark, setPrefersDark] = useState(systemPrefersDark)
@@ -1905,6 +2001,9 @@ function App() {
   const [settingsNote, setSettingsNote] = useState('')
   const [composerNotice, setComposerNotice] = useState('')
   const [appNotice, setAppNotice] = useState('')
+  const [chatPendingDelete, setChatPendingDelete] = useState(null)
+  const [chatDeleteBusy, setChatDeleteBusy] = useState(false)
+  const [chatDeleteError, setChatDeleteError] = useState('')
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [xaiKeyDraft, setXaiKeyDraft] = useState('')
   const [workspaceDiskPath, setWorkspaceDiskPath] = useState('')
@@ -5498,18 +5597,31 @@ function App() {
     </>
   )
 
-  const deleteChatAfterConfirm = async (chatId) => {
-    if (!chatId || !confirm('Delete this chat?')) return
+  const requestDeleteChat = (chatId) => {
+    if (!chatId || chatDeleteBusy) return
+    const title = (chats || []).find((c) => c.id === chatId)?.title?.trim() || 'New chat'
+    setChatDeleteError('')
+    setChatPendingDelete({ id: chatId, title })
+  }
+
+  const deleteChatAfterConfirm = async () => {
+    const chatId = chatPendingDelete?.id
+    if (!chatId || chatDeleteBusy) return
+    setChatDeleteBusy(true)
+    setChatDeleteError('')
     try {
       await deleteChat(chatId)
       if (currentChatId === chatId) {
         setCurrentChatIdState(null)
         setMessages([])
       }
+      setChatPendingDelete(null)
       await refreshChatList()
     } catch (err) {
       console.error(err)
-      setAppNotice(err?.message || 'Could not delete chat.')
+      setChatDeleteError(err?.message || 'Could not delete chat.')
+    } finally {
+      setChatDeleteBusy(false)
     }
   }
 
@@ -5530,7 +5642,7 @@ function App() {
           if (chatId !== currentChatId) selectChat(chatId)
           setPanel('chats')
         }}
-        onDeleteChat={deleteChatAfterConfirm}
+        onDeleteChat={requestDeleteChat}
         onNewChat={async () => {
           try {
             await stopEverything()
@@ -5599,7 +5711,7 @@ function App() {
           onBranchChat={() => handleForkFrom(messages.length - 1)}
           onCompactChat={() => runChatCommand('/compact')}
           onHandoffChat={() => runChatCommand('/handoff')}
-          onDeleteChat={() => deleteChatAfterConfirm(currentChatId)}
+          onDeleteChat={() => requestDeleteChat(currentChatId)}
           modelName={
             modelProvider === 'local'
               ? (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)?.name || 'Local model'
@@ -5621,6 +5733,18 @@ function App() {
           openFolderDisabled={projectImportBusy || sending}
         />
         <main className="app-sheet">
+      {chatPendingDelete ? (
+        <ChatDeleteToast
+          key={chatPendingDelete.id}
+          title={chatPendingDelete.title}
+          busy={chatDeleteBusy}
+          error={chatDeleteError}
+          onCancel={() => {
+            if (!chatDeleteBusy) setChatPendingDelete(null)
+          }}
+          onConfirm={deleteChatAfterConfirm}
+        />
+      ) : null}
       {appNotice ? (
         <div className="app-notice" role="status">
           <svg className="app-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>

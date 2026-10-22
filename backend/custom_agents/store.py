@@ -1,7 +1,9 @@
 """Persist custom agents under the app data directory."""
 from __future__ import annotations
 
+import copy
 import json
+import os
 import re
 import shutil
 import threading
@@ -13,9 +15,39 @@ from typing import Any, Optional
 from config import data_root
 
 _LOCK = threading.Lock()
+_MEMORY_MAX = 8_000
+_BRIEF_MAX = 8_000
+_FIELD_MAX = {
+    "name": 80,
+    "title": 120,
+    "description": 4_000,
+    "brief": _BRIEF_MAX,
+    "approval_boundary": 2_000,
+    "memory": _MEMORY_MAX,
+}
+_SKILL_BODY_MAX = 16_000
+_SKILL_COUNT_MAX = 20
+_ROUTINE_MAX = 20
+_ROUTINE_PROMPT_MAX = 4_000
+_AGENT_FILE_MAX = 1_000_000
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+_AGENT_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+_CHAT_INDEX: dict[tuple[str, str], str] = {}
 
 DEFAULT_TOOLS = ["coding", "finance"]
+
+
+def _clip_field(key: str, value: str) -> str:
+    text = value or ""
+    if key == "brief":
+        limit = _BRIEF_MAX
+    elif key == "memory":
+        limit = _MEMORY_MAX
+    else:
+        limit = _FIELD_MAX.get(key)
+    if limit and len(text) > limit:
+        return text[:limit]
+    return text
 
 
 def _brief_is_scoped(text: str) -> bool:
@@ -30,9 +62,7 @@ def _brief_is_scoped(text: str) -> bool:
 
 
 def agents_root() -> Path:
-    root = data_root() / "custom_agents"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return data_root() / "custom_agents"
 
 
 def _now() -> str:
@@ -49,13 +79,37 @@ def _agent_path(agent_id: str) -> Path:
 
 def _read(agent_id: str) -> Optional[dict[str, Any]]:
     path = _agent_path(agent_id)
-    if not path.is_file():
+    key = os.path.normcase(str(path))
+    try:
+        st = path.stat()
+    except OSError:
+        _AGENT_CACHE.pop(key, None)
+        return None
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    hit = _AGENT_CACHE.get(key)
+    if hit is not None and hit[0] == stamp[0] and hit[1] == stamp[1]:
+        return copy.deepcopy(hit[2])
+    if st.st_size > _AGENT_FILE_MAX:
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_AGENT_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            return None
+        data = json.loads(text)
     except (OSError, json.JSONDecodeError):
         return None
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    _AGENT_CACHE.pop(key, None)
+    _AGENT_CACHE[key] = (stamp[0], stamp[1], copy.deepcopy(data))
+    while len(_AGENT_CACHE) > 32:
+        _AGENT_CACHE.pop(next(iter(_AGENT_CACHE)))
+    chat_id = str(data.get("chat_id") or "")
+    if chat_id:
+        _CHAT_INDEX[(os.path.normcase(str(agents_root())), chat_id)] = agent_id
+    return copy.deepcopy(data)
 
 
 def _write(agent: dict[str, Any]) -> dict[str, Any]:
@@ -67,6 +121,18 @@ def _write(agent: dict[str, Any]) -> dict[str, Any]:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(agent, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    try:
+        st = path.stat()
+        key = os.path.normcase(str(path))
+        _AGENT_CACHE.pop(key, None)
+        _AGENT_CACHE[key] = (int(st.st_mtime_ns), int(st.st_size), copy.deepcopy(agent))
+        while len(_AGENT_CACHE) > 32:
+            _AGENT_CACHE.pop(next(iter(_AGENT_CACHE)))
+    except OSError:
+        _AGENT_CACHE.pop(os.path.normcase(str(path)), None)
+    chat_id = str(agent.get("chat_id") or "")
+    if chat_id:
+        _CHAT_INDEX[(os.path.normcase(str(agents_root())), chat_id)] = str(agent["id"])
     return agent
 
 
@@ -74,7 +140,11 @@ def list_agents(*, include_hidden: bool = True) -> list[dict[str, Any]]:
     with _LOCK:
         found: list[dict[str, Any]] = []
         root = agents_root()
-        for child in root.iterdir():
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            return []
+        for child in children:
             if not child.is_dir():
                 continue
             agent = _read(child.name)
@@ -99,7 +169,18 @@ def resolve_agent(custom_agent_id: Optional[str], chat_id: Optional[str]) -> Opt
             if found:
                 return found
         if chat_id:
-            for child in agents_root().iterdir():
+            root_key = os.path.normcase(str(agents_root()))
+            cached_id = _CHAT_INDEX.get((root_key, str(chat_id)))
+            if cached_id:
+                found = _read(cached_id)
+                if found and found.get("chat_id") == chat_id:
+                    return found
+            root = agents_root()
+            try:
+                children = list(root.iterdir())
+            except OSError:
+                return None
+            for child in children:
                 if not child.is_dir():
                     continue
                 agent = _read(child.name)
@@ -118,8 +199,8 @@ def create_agent(
 ) -> dict[str, Any]:
     from memory.chat_log import create_new_chat, rename_chat
 
-    label = (name or "").strip() or "New Agent"
-    text = (brief or "").strip()
+    label = _clip_field("name", (name or "").strip() or "New Agent")
+    text = _clip_field("brief", (brief or "").strip())
     if text and label == "New Agent":
         first = text.splitlines()[0].strip()
         label = first[:48].rsplit(" ", 1)[0] if len(first) > 48 else first
@@ -133,8 +214,8 @@ def create_agent(
     agent = {
         "id": agent_id,
         "name": label,
-        "title": (title or "").strip(),
-        "description": (description if description is not None else text).strip(),
+        "title": _clip_field("title", (title or "").strip()),
+        "description": _clip_field("description", (description if description is not None else text).strip()),
         "brief": text,
         "emoji": (emoji or "").strip()[:8],
         "approval_boundary": "",
@@ -183,8 +264,10 @@ def update_agent(agent_id: str, patch: dict[str, Any]) -> Optional[dict[str, Any
                 agent[key] = [str(item) for item in value if str(item).strip()]
             elif key in {"pinned", "hidden", "memory_enabled"}:
                 agent[key] = bool(value)
+            elif key == "memory" and isinstance(value, str):
+                agent[key] = _clip_field("memory", value)
             elif isinstance(value, str) or value is None:
-                agent[key] = value or ""
+                agent[key] = _clip_field(key, value or "")
         if "name" in patch:
             try:
                 from memory.chat_log import rename_chat
@@ -240,6 +323,11 @@ def delete_agent(agent_id: str) -> bool:
             return False
         chat_id = agent.get("chat_id") or ""
         shutil.rmtree(_agent_dir(agent_id), ignore_errors=True)
+        _AGENT_CACHE.pop(os.path.normcase(str(_agent_path(agent_id))), None)
+        root_key = os.path.normcase(str(agents_root()))
+        for index_key, indexed_id in list(_CHAT_INDEX.items()):
+            if index_key[0] == root_key and indexed_id == agent_id:
+                _CHAT_INDEX.pop(index_key, None)
     if chat_id:
         try:
             from memory.chat_log import delete_chat
@@ -259,7 +347,10 @@ def append_memory_note(agent_id: str, note: str) -> Optional[dict[str, Any]]:
         if not agent or not agent.get("memory_enabled", True):
             return agent
         prior = (agent.get("memory") or "").rstrip()
-        agent["memory"] = f"{prior}\n- {text}".strip() if prior else f"- {text}"
+        merged = f"{prior}\n- {text}".strip() if prior else f"- {text}"
+        if len(merged) > _MEMORY_MAX:
+            merged = merged[-_MEMORY_MAX:]
+        agent["memory"] = merged
         return _write(agent)
 
 
@@ -268,7 +359,7 @@ def set_memory(agent_id: str, content: str) -> Optional[dict[str, Any]]:
         agent = _read(agent_id)
         if not agent:
             return None
-        agent["memory"] = content or ""
+        agent["memory"] = (content or "")[-_MEMORY_MAX:]
         return _write(agent)
 
 
@@ -295,11 +386,13 @@ def upsert_skill(agent_id: str, *, name: str, description: str, body: str, skill
                     found = skill
                     break
         if found is None:
+            if len(skills) >= _SKILL_COUNT_MAX:
+                return agent
             found = {"id": uuid.uuid4().hex[:10]}
             skills.append(found)
-        found["name"] = (name or "Skill").strip() or "Skill"
-        found["description"] = description or ""
-        found["body"] = body or ""
+        found["name"] = (name or "Skill").strip()[:80] or "Skill"
+        found["description"] = (description or "")[:1024]
+        found["body"] = (body or "")[:_SKILL_BODY_MAX]
         agent["skills"] = skills
         return _write(agent)
 
@@ -319,6 +412,9 @@ def safe_filename(name: str) -> str:
     return cleaned[:180] or "file"
 
 
+_KNOWLEDGE_MAX = 8 * 1024 * 1024
+
+
 def knowledge_dir(agent_id: str) -> Path:
     dest = _agent_dir(agent_id) / "knowledge"
     dest.mkdir(parents=True, exist_ok=True)
@@ -327,6 +423,8 @@ def knowledge_dir(agent_id: str) -> Path:
 
 def add_knowledge(agent_id: str, filename: str, data: bytes) -> Optional[dict[str, Any]]:
     name = safe_filename(filename)
+    if len(data) > _KNOWLEDGE_MAX:
+        raise ValueError("File exceeds 8 MB limit.")
     textish = _looks_like_text(name, data)
     with _LOCK:
         agent = _read(agent_id)
@@ -360,7 +458,8 @@ def read_knowledge_text(agent_id: str, filename: str, limit: int = 12000) -> str
     if not path.is_file():
         return ""
     try:
-        raw = path.read_bytes()[: limit * 4]
+        with path.open("rb") as handle:
+            raw = handle.read(max(1, int(limit)) * 4)
     except OSError:
         return ""
     if b"\x00" in raw[:512]:
@@ -392,13 +491,15 @@ def upsert_routine(agent_id: str, routine: dict[str, Any], routine_id: Optional[
                     found = item
                     break
         if found is None:
+            if len(routines) >= _ROUTINE_MAX:
+                return agent
             found = {"id": uuid.uuid4().hex[:10], "runs": []}
             routines.append(found)
         schedule = routine.get("schedule") if isinstance(routine.get("schedule"), dict) else {}
         found.update(
             {
-                "name": (routine.get("name") or "Routine").strip() or "Routine",
-                "prompt": routine.get("prompt") or "",
+                "name": ((routine.get("name") or "Routine").strip() or "Routine")[:80],
+                "prompt": (routine.get("prompt") or "")[:_ROUTINE_PROMPT_MAX],
                 "enabled": bool(routine.get("enabled", True)),
                 "skill_id": routine.get("skill_id") or "",
                 "run_mode": routine.get("run_mode") or "isolated",

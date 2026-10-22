@@ -19,12 +19,17 @@ TOOL_GROUPS = [
     {
         "id": "computer",
         "label": "This computer",
-        "tools": ["desktop", "shell"],
+        "tools": ["desktop", "browser", "shell"],
     },
     {
         "id": "google",
         "label": "Google",
         "tools": ["google"],
+    },
+    {
+        "id": "plugins",
+        "label": "Plugins",
+        "tools": ["mcp"],
     },
     {
         "id": "high_impact",
@@ -37,8 +42,10 @@ TOOL_INFO = [
     {"name": "coding", "description": "Read and edit a linked project, and run tests"},
     {"name": "finance", "description": "Quotes and short market comparisons"},
     {"name": "desktop", "description": "Look at the screen and ask before clicking"},
+    {"name": "browser", "description": "Open websites and fill forms in a browser that is not your mouse"},
     {"name": "shell", "description": "Run terminal commands on this PC"},
     {"name": "google", "description": "Calendar and Gmail for the signed-in account"},
+    {"name": "mcp", "description": "Call an enabled personal plugin after you approve each tool"},
     {"name": "send", "description": "Send email or other outbound messages"},
     {"name": "delete", "description": "Delete files, events, or messages"},
 ]
@@ -193,7 +200,9 @@ async def upload_knowledge(agent_id: str, files: list[UploadFile] = File(...)):
     added = []
     latest = None
     for upload in files:
-        data = await upload.read()
+        data = await upload.read(store._KNOWLEDGE_MAX + 1)
+        if len(data) > store._KNOWLEDGE_MAX:
+            raise HTTPException(status_code=413, detail="File exceeds 8 MB limit.")
         latest = store.add_knowledge(agent_id, upload.filename or "file", data)
         if latest and latest.get("added"):
             added.append(latest["added"])

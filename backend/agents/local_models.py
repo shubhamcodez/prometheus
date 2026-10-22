@@ -176,12 +176,21 @@ def _index_path() -> Path:
     return models_dir() / "index.json"
 
 
+_INDEX_MAX = 1_000_000
+
+
 def _read_index() -> dict[str, Any]:
     p = _index_path()
     if not p.exists():
         return {"installed": {}}
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        if p.stat().st_size > _INDEX_MAX:
+            return {"installed": {}}
+        with p.open("r", encoding="utf-8") as handle:
+            text = handle.read(_INDEX_MAX)
+            if handle.read(1):
+                return {"installed": {}}
+        data = json.loads(text)
         if isinstance(data, dict):
             data.setdefault("installed", {})
             return data
@@ -191,7 +200,13 @@ def _read_index() -> dict[str, Any]:
 
 
 def _write_index(data: dict[str, Any]) -> None:
-    _index_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    path = _index_path()
+    try:
+        if path.is_file() and path.stat().st_size > _INDEX_MAX:
+            return
+    except OSError:
+        return
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def installed_record(model_id: str) -> dict[str, Any] | None:

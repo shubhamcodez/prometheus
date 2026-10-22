@@ -87,6 +87,19 @@ def _extract_op_entry(obj: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return op, args
 
 
+def _store_google_result(results: list[dict[str, Any]], op: str, args: dict[str, Any], out: Any) -> None:
+    """Keep a bounded copy so a raw message body is not held for the rest of the run."""
+    from tools.google_workspace import _bound_for_model
+
+    results.append(
+        {
+            "op": op,
+            "args": _bound_for_model(args),
+            "result": _bound_for_model(out),
+        }
+    )
+
+
 def run_google_workspace_agent(
     goal: str,
     google_session_id: Optional[str],
@@ -204,7 +217,7 @@ def run_google_workspace_agent(
             execute=_exec,
             custom_agent_tools=custom_agent_tools,
         )
-        results.append({"op": op, "args": args, "result": out})
+        _store_google_result(results, op, args, out)
         if isinstance(out, dict) and (out.get("pending_approval") or out.get("blocked")):
             break
         if on_step:

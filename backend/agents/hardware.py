@@ -19,25 +19,71 @@ _DETECT_LOCK = threading.Lock()
 _PROBE_LOCK = threading.Lock()
 _PROBE_RUNNING = False
 _CACHE_TTL_SEC = 300.0
+_HARDWARE_FILE_MAX = 256_000
+_PROBE_OUT_MAX = 512_000
+
+
+def _read_probe(stream, sink: list[str], hit: dict[str, bool]) -> None:
+    if stream is None:
+        return
+    chunks: list[str] = []
+    total = 0
+    limit = _PROBE_OUT_MAX
+    try:
+        while total < limit:
+            block = stream.read(8192)
+            if not block:
+                break
+            room = limit - total
+            chunks.append(block[:room])
+            total += min(len(block), room)
+            if len(block) > room:
+                hit["v"] = True
+                while stream.read(8192):
+                    pass
+                break
+    except Exception:
+        hit["v"] = True
+    sink.append("".join(chunks))
 
 
 def _run(cmd: list[str], timeout: float = 12) -> str:
     try:
-        from tools.win_subprocess import run_hidden
+        from tools.win_subprocess import popen_hidden
 
-        p = run_hidden(
+        proc = popen_hidden(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
-            timeout=timeout,
             encoding="utf-8",
             errors="replace",
         )
-        if p.returncode != 0:
-            return ""
-        return (p.stdout or "").strip()
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.SubprocessError):
         return ""
+    sink: list[str] = []
+    hit = {"v": False}
+    thread = threading.Thread(target=_read_probe, args=(proc.stdout, sink, hit), daemon=True)
+    thread.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+        thread.join(timeout=1)
+        return ""
+    thread.join(timeout=2)
+    if proc.stdout is not None:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+    if proc.returncode != 0 or hit["v"]:
+        return ""
+    return (sink[0] if sink else "").strip()
 
 
 def _ps(script: str, timeout: float = 15) -> str:
@@ -549,9 +595,13 @@ def _read_disk_cache() -> dict[str, Any] | None:
         from config import data_root
 
         path = data_root() / "hardware.json"
-        if not path.is_file():
+        if not path.is_file() or path.stat().st_size > _HARDWARE_FILE_MAX:
             return None
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_HARDWARE_FILE_MAX)
+            if handle.read(1):
+                return None
+        data = json.loads(text)
         return data if isinstance(data, dict) and data else None
     except Exception:
         return None

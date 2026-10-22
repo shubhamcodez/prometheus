@@ -16,6 +16,9 @@ def _pointer():
     return data_root() / "cli-agent.txt"
 
 
+_LAUNCH_ID_MAX = 80
+
+
 def launch_named(name: str) -> dict:
     wanted = (name or "").strip().lower()
     for agent in list_agents():
@@ -32,8 +35,15 @@ def clear_launch() -> None:
 
 
 def launched_agent_id() -> str:
+    path = _pointer()
     try:
-        return _pointer().read_text(encoding="utf-8").strip()
+        if not path.is_file() or path.stat().st_size > _LAUNCH_ID_MAX:
+            return ""
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_LAUNCH_ID_MAX)
+            if handle.read(1):
+                return ""
+        return text.strip()
     except OSError:
         return ""
 

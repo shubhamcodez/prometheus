@@ -15,27 +15,51 @@ import httpx
 
 _CAL = "https://www.googleapis.com/calendar/v3"
 _GMAIL = "https://gmail.googleapis.com/gmail/v1"
+_BODY_MAX = 2_000_000
 
 
 def _h(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _json(resp: httpx.Response) -> Any:
-    try:
-        return resp.json()
-    except Exception:
-        return {"raw": (resp.text or "")[:2000]}
+def _exchange(method: str, url: str, **kwargs: Any) -> dict[str, Any]:
+    """Read a Google response up to a fixed size. The rest is not kept."""
+    timeout = kwargs.pop("timeout", 30.0)
+    with httpx.stream(method, url, timeout=timeout, **kwargs) as resp:
+        if resp.status_code == 204:
+            return {"ok": resp.is_success, "status": 204, "body": {}}
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in resp.iter_bytes():
+            if not chunk:
+                continue
+            room = _BODY_MAX - total
+            if room <= 0:
+                break
+            piece = chunk[:room]
+            chunks.append(piece)
+            total += len(piece)
+            if total >= _BODY_MAX:
+                break
+        raw = b"".join(chunks)
+        if resp.status_code == 204 or not raw:
+            body: Any = {}
+        else:
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                body = {"raw": raw.decode("utf-8", errors="replace")[:2000], "truncated": total >= _BODY_MAX}
+        return {"ok": resp.is_success, "status": resp.status_code, "body": body}
 
 
 def calendar_list(token: str) -> dict[str, Any]:
-    r = httpx.get(
+    return _exchange(
+        "GET",
         f"{_CAL}/users/me/calendarList",
         headers=_h(token),
         params={"maxResults": 250},
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def events_list(
@@ -55,13 +79,13 @@ def events_list(
         params["timeMin"] = time_min
     if time_max:
         params["timeMax"] = time_max
-    r = httpx.get(
+    return _exchange(
+        "GET",
         f"{_CAL}/calendars/{cid}/events",
         headers=_h(token),
         params=params,
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def event_create(
@@ -83,13 +107,13 @@ def event_create(
     }
     if attendees:
         body["attendees"] = [{"email": e.strip()} for e in attendees if (e or "").strip()]
-    r = httpx.post(
+    return _exchange(
+        "POST",
         f"{_CAL}/calendars/{cid}/events",
         headers=_h(token),
         json=body,
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def event_update(
@@ -100,50 +124,51 @@ def event_update(
 ) -> dict[str, Any]:
     cid = quote(calendar_id, safe="@")
     eid = quote(event_id, safe="")
-    r = httpx.patch(
+    return _exchange(
+        "PATCH",
         f"{_CAL}/calendars/{cid}/events/{eid}",
         headers=_h(token),
         json=fields,
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def event_delete(token: str, calendar_id: str, event_id: str) -> dict[str, Any]:
     cid = quote(calendar_id, safe="@")
     eid = quote(event_id, safe="")
-    r = httpx.delete(
+    result = _exchange(
+        "DELETE",
         f"{_CAL}/calendars/{cid}/events/{eid}",
         headers=_h(token),
         timeout=30.0,
     )
-    if r.status_code == 204:
+    if result["status"] == 204:
         return {"ok": True, "status": 204, "body": {"deleted": True}}
-    return {"ok": False, "status": r.status_code, "body": _json(r) if r.content else {}}
+    return {"ok": False, "status": result["status"], "body": result["body"]}
 
 
 def gmail_list_messages(token: str, query: str = "", max_results: int = 15) -> dict[str, Any]:
     params: dict[str, Any] = {"maxResults": max(1, min(int(max_results or 15), 30))}
     if (query or "").strip():
         params["q"] = query.strip()
-    r = httpx.get(
+    return _exchange(
+        "GET",
         f"{_GMAIL}/users/me/messages",
         headers=_h(token),
         params=params,
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def gmail_get_message(token: str, message_id: str, fmt: str = "metadata") -> dict[str, Any]:
     mid = quote(message_id, safe="")
-    r = httpx.get(
+    return _exchange(
+        "GET",
         f"{_GMAIL}/users/me/messages/{mid}",
         headers=_h(token),
         params={"format": fmt if fmt in ("minimal", "full", "metadata", "raw") else "metadata"},
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def _encode_mime_raw(to: str, subject: str, body_text: str) -> str:
@@ -156,13 +181,13 @@ def _encode_mime_raw(to: str, subject: str, body_text: str) -> str:
 
 def gmail_send_message(token: str, to: str, subject: str, body_text: str) -> dict[str, Any]:
     raw = _encode_mime_raw(to, subject, body_text)
-    r = httpx.post(
+    return _exchange(
+        "POST",
         f"{_GMAIL}/users/me/messages/send",
         headers=_h(token),
         json={"raw": raw},
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def gmail_modify_labels(
@@ -179,18 +204,17 @@ def gmail_modify_labels(
         body["removeLabelIds"] = [x for x in remove_label_ids if x]
     if not body.get("addLabelIds") and not body.get("removeLabelIds"):
         return {"ok": False, "status": 0, "body": {"error": "add_label_ids or remove_label_ids required"}}
-    r = httpx.post(
+    return _exchange(
+        "POST",
         f"{_GMAIL}/users/me/messages/{mid}/modify",
         headers=_h(token),
         json=body,
         timeout=30.0,
     )
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
 
 
 def gmail_labels_list(token: str) -> dict[str, Any]:
-    r = httpx.get(f"{_GMAIL}/users/me/labels", headers=_h(token), timeout=30.0)
-    return {"ok": r.is_success, "status": r.status_code, "body": _json(r) if r.content else {}}
+    return _exchange("GET", f"{_GMAIL}/users/me/labels", headers=_h(token), timeout=30.0)
 
 
 def run_google_op(token: str, op: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -269,8 +293,27 @@ def run_google_op(token: str, op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": str(e), "op": op}
 
 
+def _bound_for_model(obj: Any, string_limit: int = 4000, depth: int = 0) -> Any:
+    """Clip huge strings before they are serialized for a model."""
+    if depth > 8:
+        return "…"
+    if isinstance(obj, str):
+        if len(obj) <= string_limit:
+            return obj
+        return obj[:string_limit] + "…"
+    if isinstance(obj, list):
+        return [_bound_for_model(item, string_limit, depth + 1) for item in obj[:40]]
+    if isinstance(obj, dict):
+        return {key: _bound_for_model(value, string_limit, depth + 1) for key, value in obj.items()}
+    return obj
+
+
 def truncate_for_llm(obj: Any, max_chars: int = 12000) -> str:
-    s = json.dumps(obj, ensure_ascii=False, default=str)
+    from canonical_json import canonical_json
+    from observability.redact import redact_for_model
+
+    bounded = _bound_for_model(obj)
+    s = redact_for_model(canonical_json(bounded), max(int(max_chars) + 64, 200_000))
     if len(s) <= max_chars:
         return s
     return s[: max_chars - 20] + "\n…[truncated]"

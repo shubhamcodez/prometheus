@@ -6,6 +6,7 @@ import re
 from typing import Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
+from canonical_json import canonical_json
 from tools.finance_data import fetch_finance_bundle
 
 _PLAN_SYSTEM = """You are a finance data planner for Prometheus. The user wants stock/market **data** answered in prose; data will be fetched with **yfinance** (Yahoo Finance). Custom plots, regressions, or heavy Python analysis are handled by the **coding** agent, not here—still plan tickers if this request reached you.
@@ -178,7 +179,7 @@ def run_finance_agent(
         history_interval=interval,
         include_financials=include_fin,
     )
-    bundle_json = json.dumps(bundle, ensure_ascii=False, default=str)
+    bundle_json = canonical_json(bundle)
     if on_step:
         on_step(
             1,

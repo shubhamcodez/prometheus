@@ -17,6 +17,7 @@ import httpx
 from config import data_root
 
 LLAMA_PORT = 8099
+_MARKER_MAX = 64_000
 _GH_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=25"
 _PROC: subprocess.Popen | None = None
 
@@ -124,12 +125,16 @@ def _find_server_exe(root: Path) -> Path | None:
 
 def binary_path() -> Optional[Path]:
     marker = runtime_dir() / "current.json"
-    if marker.exists():
+    if marker.is_file():
         try:
-            data = json.loads(marker.read_text(encoding="utf-8"))
-            exe = Path(data.get("exe") or "")
-            if exe.is_file():
-                return exe
+            if marker.stat().st_size <= _MARKER_MAX:
+                with marker.open("r", encoding="utf-8") as handle:
+                    text = handle.read(_MARKER_MAX)
+                    if not handle.read(1):
+                        data = json.loads(text)
+                        exe = Path(str(data.get("exe") or ""))
+                        if exe.is_file():
+                            return exe
         except (OSError, json.JSONDecodeError):
             pass
     return _find_server_exe(runtime_dir())
@@ -145,17 +150,43 @@ def _safe_extract_member(dest: Path, name: str) -> Path:
     return target
 
 
+_EXTRACT_MEMBER_MAX = 400_000_000
+_EXTRACT_TOTAL_MAX = 800_000_000
+
+
+def _zip_is_too_large(archive: zipfile.ZipFile) -> bool:
+    total = 0
+    for info in archive.infolist():
+        size = int(info.file_size or 0)
+        if size > _EXTRACT_MEMBER_MAX:
+            return True
+        total += size
+        if total > _EXTRACT_TOTAL_MAX:
+            return True
+    return False
+
+
 def _extract(archive: Path, dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     dest = dest.resolve()
     name = archive.name.lower()
     if name.endswith(".zip"):
         with zipfile.ZipFile(archive, "r") as zf:
+            if _zip_is_too_large(zf):
+                raise RuntimeError("The archive is too large to extract.")
             for info in zf.infolist():
                 _safe_extract_member(dest, info.filename)
             zf.extractall(dest)
         return
     with tarfile.open(archive, "r:*") as tf:
+        total = 0
+        for member in tf.getmembers():
+            if not member.isfile():
+                continue
+            size = int(member.size or 0)
+            if size > _EXTRACT_MEMBER_MAX or total + size > _EXTRACT_TOTAL_MAX:
+                raise RuntimeError("The archive is too large to extract.")
+            total += size
         try:
             tf.extractall(dest, filter="data")
         except TypeError:

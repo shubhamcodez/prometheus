@@ -150,7 +150,7 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
                 "custom_agent_tools": [
                     name
                     for name in (agent.get("tools") or [])
-                    if str(name).strip().lower() not in {"desktop", "send", "delete"}
+                    if str(name).strip().lower() not in {"desktop", "browser", "send", "delete", "mcp"}
                 ],
             }
         )

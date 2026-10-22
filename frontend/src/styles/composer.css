@@ -32,10 +32,10 @@
 }
 
 /* ── Input card ── */
+/* Not a stacking context, so its popovers can paint over the hint row, which itself sits over the card's shadow. */
 .chat-input-row {
   --composer-radius: 20px;
   position: relative;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -544,6 +544,36 @@
   box-shadow: var(--shadow-lg);
   transform-origin: bottom center;
   animation: composer-pop-in var(--dur-base) var(--ease-out);
+}
+
+/* Home: the composer sits just above the starter cards with little room over it, so its lists drop down over the
+   cards, and so does the run mode menu in the rail and in a short window. The area lifts above the cards meanwhile. */
+.chat-input-area--home:has(.chat-file-mention, .mode-menu__pop) {
+  z-index: 1;
+}
+
+.chat-input-area--home .chat-file-mention,
+.chat-container--rail .chat-input-area--home .mode-menu__pop {
+  --pop-shift: -4px;
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+  max-height: min(288px, 36vh);
+  transform-origin: top center;
+}
+
+@media (max-height: 860px) {
+  .chat-input-area--home .mode-menu {
+    position: static;
+  }
+
+  .chat-input-area--home .mode-menu__pop {
+    --pop-shift: -4px;
+    top: calc(100% + var(--space-2));
+    bottom: auto;
+    max-height: 36vh;
+    overflow-y: auto;
+    transform-origin: top left;
+  }
 }
 
 .chat-file-mention-item {
@@ -1065,7 +1095,7 @@
 @keyframes composer-pop-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    transform: translateY(var(--pop-shift, 4px)) scale(0.98);
   }
   to {
     opacity: 1;

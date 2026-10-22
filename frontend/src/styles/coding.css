@@ -1262,10 +1262,16 @@
   max-width: 92%;
 }
 
-/* The rail clips overflow and can be 280px wide, so the mode menu must fit inside it. */
+/* The rail clips overflow and can be 280px wide, so the mode menu spans the composer card instead of hanging off
+   the pill. */
+.chat-container--rail .mode-menu {
+  position: static;
+}
+
 .chat-container--rail .mode-menu__pop {
+  right: 0;
   min-width: 0;
-  width: min(16rem, calc(100vw - 1.5rem));
+  width: auto;
   max-height: min(280px, 46vh);
   overflow-y: auto;
 }

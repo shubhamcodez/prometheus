@@ -66,3 +66,7 @@ class AttachmentTextTests(unittest.TestCase):
             body = format_user_content("summarize", [str(path)])
         self.assertIn("hello from the note", body)
         self.assertTrue(body.startswith("summarize"))
+
+
+if __name__ == "__main__":
+    unittest.main()

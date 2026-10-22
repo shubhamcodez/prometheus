@@ -70,6 +70,7 @@ _CHECKOUT_DATA_FILES = (
 )
 _CHECKOUT_MIGRATED = False
 _CHECKOUT_MIGRATING = False
+_DATA_ROOT_RESOLVED: tuple[str, Path] | None = None
 
 
 def _move_if_absent(src: Path, dest: Path) -> None:
@@ -86,11 +87,26 @@ def _rename_hidden_data_dirs(root: Path) -> None:
     _move_if_absent(root / ".voice-logs", root / "voice-logs")
 
 
+_POINTER_MAX = 4_096
+
+
+def _read_pointer(path: Path) -> str:
+    """A short path stored in a pointer file. A large file is left unread."""
+    try:
+        if not path.is_file() or path.stat().st_size > _POINTER_MAX:
+            return ""
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_POINTER_MAX)
+            if handle.read(1):
+                return ""
+        return text.strip()
+    except OSError:
+        return ""
+
+
 def _retarget_chats_pointer(repo: Path, dest: Path) -> None:
     pointer = dest / "prometheus-chats-dir.txt"
-    if not pointer.is_file():
-        return
-    raw = pointer.read_text(encoding="utf-8").strip()
+    raw = _read_pointer(pointer)
     if not raw:
         return
     try:
@@ -129,18 +145,24 @@ def data_root() -> Path:
 
     Checkout: `<repo>/user_data`. Packaged: `%APPDATA%\\Prometheus` (or the
     platform equivalent). Override with `PROMETHEUS_DATA_DIR`.
+    The directory is created once per process for a given override. Later
+    calls reuse that path instead of creating it again on every read.
     """
-    global _CHECKOUT_MIGRATED, _CHECKOUT_MIGRATING
+    global _CHECKOUT_MIGRATED, _CHECKOUT_MIGRATING, _DATA_ROOT_RESOLVED
     env_dir = (os.environ.get("PROMETHEUS_DATA_DIR") or "").strip()
+    if _DATA_ROOT_RESOLVED is not None and _DATA_ROOT_RESOLVED[0] == env_dir:
+        return _DATA_ROOT_RESOLVED[1]
     if env_dir:
         p = Path(env_dir).expanduser()
         p.mkdir(parents=True, exist_ok=True)
         _rename_hidden_data_dirs(p)
+        _DATA_ROOT_RESOLVED = (env_dir, p)
         return p
     if is_packaged():
         p = _packaged_data_dir()
         p.mkdir(parents=True, exist_ok=True)
         _rename_hidden_data_dirs(p)
+        _DATA_ROOT_RESOLVED = (env_dir, p)
         return p
     repo = Path(__file__).resolve().parent.parent
     p = repo / _USER_DATA_DIRNAME
@@ -152,6 +174,7 @@ def data_root() -> Path:
             _CHECKOUT_MIGRATED = True
         finally:
             _CHECKOUT_MIGRATING = False
+    _DATA_ROOT_RESOLVED = (env_dir, p)
     return p
 
 
@@ -206,6 +229,7 @@ _DEFAULTS: dict[str, Any] = {
     "desktop_armed": False,
     "shell_enabled": False,
     "workspace_root": None,
+    "folder_grants": [],
     "run_mode": "ask",
     "spend": {
         "max_tokens_per_run": 80000,
@@ -254,55 +278,86 @@ def _yaml_to_load() -> Path | None:
     return CONFIG_YAML if CONFIG_YAML.exists() else None
 
 
+_SETTINGS_MAX = 256_000
+
+
+def _read_settings(path: Path) -> tuple[bool, dict[str, Any]]:
+    """Read settings. False means the file is too large and must stay on disk."""
+    try:
+        if path.stat().st_size > _SETTINGS_MAX:
+            return False, {}
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_SETTINGS_MAX)
+            if handle.read(1):
+                return False, {}
+        raw = yaml.safe_load(text) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        _LOG.warning("Failed to parse %s: %s", path, exc)
+        return True, {}
+    return True, raw if isinstance(raw, dict) else {}
+
+
+def _load_settings_for_update() -> dict[str, Any] | None:
+    yml = _yaml_to_load()
+    if yml is None:
+        return {}
+    ok, raw = _read_settings(yml)
+    if not ok:
+        return None
+    return raw
+
+
 def _load_raw_user_config() -> dict[str, Any]:
     """YAML file if present; otherwise legacy .txt files at repo root."""
     yml = _yaml_to_load()
     if yml is not None:
-        try:
-            with yml.open(encoding="utf-8") as f:
-                raw = yaml.safe_load(f)
-        except (OSError, yaml.YAMLError) as exc:
-            _LOG.warning("Failed to parse %s: %s", yml, exc)
-            return {}
-        return raw if isinstance(raw, dict) else {}
+        _ok, raw = _read_settings(yml)
+        return raw
 
     legacy: dict[str, Any] = {}
     llm_txt = next((path for path in _LLM_PROVIDER_FILES if path.exists()), None)
     if llm_txt is not None:
-        p = llm_txt.read_text(encoding="utf-8").strip().lower()
+        p = _read_pointer(llm_txt).lower()
         if p in ("openai", "xai"):
             legacy["llm_provider"] = p
     grep_txt = next((path for path in _GREP_ROOT_FILES if path.exists()), None)
     if grep_txt is not None:
-        s = grep_txt.read_text(encoding="utf-8").strip()
+        s = _read_pointer(grep_txt)
         if s:
             legacy.setdefault("grep", {})["default_root"] = s
     return legacy
 
 
 _CONFIG_CACHE: dict[str, Any] | None = None
-_CONFIG_CACHE_MTIME = 0.0
+_CONFIG_CACHE_STAMP: tuple[int, int] | None = None
+_SPEND_CACHE: tuple[tuple[int, int] | None, dict[str, int]] | None = None
 
 
 def _invalidate_config_cache() -> None:
-    global _CONFIG_CACHE, _CONFIG_CACHE_MTIME
+    global _CONFIG_CACHE, _CONFIG_CACHE_STAMP, _SPEND_CACHE
     _CONFIG_CACHE = None
-    _CONFIG_CACHE_MTIME = 0.0
+    _CONFIG_CACHE_STAMP = None
+    _SPEND_CACHE = None
 
 
 def _merged_config() -> dict[str, Any]:
-    global _CONFIG_CACHE, _CONFIG_CACHE_MTIME
+    """Live settings snapshot. Callers read it; they do not mutate it."""
+    global _CONFIG_CACHE, _CONFIG_CACHE_STAMP
     yml = _yaml_to_load()
     try:
-        mtime = float(yml.stat().st_mtime) if yml is not None and yml.exists() else 0.0
+        if yml is not None and yml.exists():
+            st = yml.stat()
+            stamp = (int(st.st_mtime_ns), int(st.st_size))
+        else:
+            stamp = (0, 0)
     except OSError:
-        mtime = 0.0
-    if _CONFIG_CACHE is not None and mtime == _CONFIG_CACHE_MTIME:
-        return copy.deepcopy(_CONFIG_CACHE)
+        stamp = (0, 0)
+    if _CONFIG_CACHE is not None and stamp == _CONFIG_CACHE_STAMP:
+        return _CONFIG_CACHE
     merged = _deep_merge(copy.deepcopy(_DEFAULTS), _load_raw_user_config())
     _CONFIG_CACHE = merged
-    _CONFIG_CACHE_MTIME = mtime
-    return copy.deepcopy(merged)
+    _CONFIG_CACHE_STAMP = stamp
+    return merged
 
 
 _PROVIDERS = ("openai", "xai", "local")
@@ -323,11 +378,9 @@ def set_llm_provider(provider: str) -> None:
     if p not in _PROVIDERS:
         raise ValueError("provider must be 'openai', 'xai', or 'local'")
     CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
     raw["llm_provider"] = p
     _write_merged_yaml(raw)
 
@@ -375,11 +428,9 @@ def get_local_model_id() -> str:
 
 
 def set_local_model_id(model_id: str) -> None:
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
     models = dict(raw.get("models") or {})
     models["local_model_id"] = (model_id or "").strip() or None
     raw["models"] = models
@@ -392,6 +443,11 @@ def _load_raw_for_write() -> dict[str, Any]:
 
 def _write_merged_yaml(raw: dict[str, Any]) -> None:
     with _WRITE_LOCK:
+        try:
+            if CONFIG_YAML.is_file() and CONFIG_YAML.stat().st_size > _SETTINGS_MAX:
+                return
+        except OSError:
+            return
         CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
         merged = _deep_merge(copy.deepcopy(_DEFAULTS), raw)
         tmp = CONFIG_YAML.with_suffix(".yaml.tmp")
@@ -451,21 +507,21 @@ def chats_dir() -> Path:
 
 def _resolve_chats_dir(candidates: tuple[Path, ...]) -> Path:
     for p in candidates:
-        if p.exists():
-            s = p.read_text(encoding="utf-8").strip()
-            if s:
-                d = Path(s).expanduser()
+        s = _read_pointer(p)
+        if not s:
+            continue
+        d = Path(s).expanduser()
+        try:
+            d = d.resolve()
+        except OSError:
+            pass
+        if d.is_dir() or not d.exists():
+            if not d.exists():
                 try:
-                    d = d.resolve()
+                    d.mkdir(parents=True, exist_ok=True)
                 except OSError:
                     pass
-                if d.is_dir() or not d.exists():
-                    if not d.exists():
-                        try:
-                            d.mkdir(parents=True, exist_ok=True)
-                        except OSError:
-                            pass
-                    return d
+            return d
     return data_root() / "chats"
 
 
@@ -545,11 +601,9 @@ def set_autonomy_level(level: str) -> None:
     v = (level or "").strip().lower()
     if v not in _AUTONOMY_LEVELS:
         raise ValueError(f"autonomy must be one of {_AUTONOMY_LEVELS}")
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
     raw["autonomy"] = v
     _write_merged_yaml(raw)
 
@@ -569,22 +623,18 @@ def get_shell_enabled_pref() -> bool:
 
 
 def set_shell_enabled_pref(enabled: bool) -> bool:
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return get_shell_enabled_pref()
     raw["shell_enabled"] = bool(enabled)
     _write_merged_yaml(raw)
     return bool(enabled)
 
 
 def set_desktop_armed(armed: bool) -> None:
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
     raw["desktop_armed"] = bool(armed)
     _write_merged_yaml(raw)
     os.environ["PROMETHEUS_DESKTOP_ARMED"] = "1" if armed else "0"
@@ -595,18 +645,33 @@ def get_workspace_root() -> str:
     if raw:
         return raw
     marker = data_root() / "prometheus-workspace-root.txt"
-    if marker.exists():
-        return marker.read_text(encoding="utf-8").strip()
-    return ""
+    return _read_pointer(marker)
+
+
+def get_folder_grants() -> list[dict[str, Any]]:
+    raw = _merged_config().get("folder_grants") or []
+    if not isinstance(raw, list):
+        return []
+    return [dict(item) for item in raw if isinstance(item, dict)]
+
+
+def set_folder_grants(grants: list[dict[str, Any]]) -> None:
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
+    raw["folder_grants"] = [
+        {"path": str(item.get("path") or ""), "mode": str(item.get("mode") or "read")}
+        for item in grants
+        if isinstance(item, dict) and str(item.get("path") or "").strip()
+    ]
+    _write_merged_yaml(raw)
 
 
 def set_workspace_root(path: str) -> None:
     p = (path or "").strip()
-    raw: dict[str, Any] = {}
-    yml = _yaml_to_load()
-    if yml is not None:
-        with yml.open(encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
     raw["workspace_root"] = p or None
     _write_merged_yaml(raw)
     marker = data_root() / "prometheus-workspace-root.txt"
@@ -659,7 +724,11 @@ def set_run_mode(mode: str) -> str:
 
 
 def get_spend_limits() -> dict[str, int]:
-    spend = _merged_config().get("spend") or {}
+    global _SPEND_CACHE
+    _merged_config()
+    if _SPEND_CACHE is not None and _SPEND_CACHE[0] == _CONFIG_CACHE_STAMP:
+        return dict(_SPEND_CACHE[1])
+    spend = (_CONFIG_CACHE or {}).get("spend") or {}
     try:
         cap = max(1000, min(2_000_000, int(spend.get("max_tokens_per_run") or 80000)))
     except (TypeError, ValueError):
@@ -668,7 +737,9 @@ def get_spend_limits() -> dict[str, int]:
         warn = max(500, min(cap, int(spend.get("warn_tokens") or cap // 2)))
     except (TypeError, ValueError):
         warn = cap // 2
-    return {"max_tokens_per_run": cap, "warn_tokens": warn}
+    result = {"max_tokens_per_run": cap, "warn_tokens": warn}
+    _SPEND_CACHE = (_CONFIG_CACHE_STAMP, result)
+    return dict(result)
 
 
 def set_spend_limits(*, max_tokens_per_run: int | None = None, warn_tokens: int | None = None) -> dict[str, int]:
@@ -753,21 +824,47 @@ def in_quiet_hours(now: datetime | None = None) -> bool:
     return hhmm >= start or hhmm < end
 
 
+_ENV_MAX = 64_000
+
+
+def _read_dotenv(path: Path) -> tuple[dict[str, str], list[str]] | None:
+    """Parse a dev `.env`, or None when the file is too large to rewrite safely."""
+    try:
+        if path.stat().st_size > _ENV_MAX:
+            return None
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_ENV_MAX)
+            more = handle.read(1)
+    except OSError:
+        return {}, []
+    if more:
+        return None
+    existing: dict[str, str] = {}
+    comments: list[str] = []
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            comments.append(line)
+            continue
+        if "=" not in line:
+            comments.append(line)
+            continue
+        k, _, v = line.partition("=")
+        existing[k.strip()] = v.strip().strip('"').strip("'")
+    return existing, comments
+
+
 def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None) -> None:
     """Persist keys in the encrypted store. A checkout `.env` is dev-only and is not user data."""
     env_path = None if is_packaged() else _REPO_ROOT / ".env"
     existing: dict[str, str] = {}
     comments: list[str] = []
+    skip_env = False
     if env_path is not None and env_path.exists():
-        for line in env_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip() or line.lstrip().startswith("#"):
-                comments.append(line)
-                continue
-            if "=" not in line:
-                comments.append(line)
-                continue
-            k, _, v = line.partition("=")
-            existing[k.strip()] = v.strip().strip('"').strip("'")
+        parsed = _read_dotenv(env_path)
+        if parsed is None:
+            skip_env = True
+        else:
+            existing, comments = parsed
     sealed_openai = openai_key
     sealed_xai = xai_key
     if openai_key is not None:
@@ -807,8 +904,8 @@ def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None)
             existing["OPENAI_API_KEY"] = sealed_openai.strip()
         if sealed_xai:
             existing["XAI_API_KEY"] = sealed_xai.strip()
-    if env_path is None:
-        if not sealed_ok:
+    if env_path is None or skip_env:
+        if env_path is None and not sealed_ok:
             raise RuntimeError("Could not store API keys")
         return
     lines = list(comments)

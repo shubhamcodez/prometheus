@@ -74,7 +74,7 @@ Complaints short-circuit the same way. Otherwise the graph runs the supervisor i
 
 **Reply** sections are titled `### Subagent · /skill-name`. **route** is `run_multi_agent` when more than one section ran, otherwise the tool runtime's route when one was used.
 
-There is no embedded Playwright agent. On-screen work uses **desktop** (the real screen) or **chat** (links and instructions). Calendar and Gmail use **google**.
+Website work uses **browser** (`agents/browser_use/`): a text snapshot and element refs, not the desktop mouse. Playwright loads only when a real `http` or `https` page is opened and Playwright is installed. `sandbox://` needs neither. On-screen work still uses **desktop**. Calendar and Gmail use **google**. An enabled connector uses **mcp** (`plugins/runtime.py`). A single browser step is route `run_browser`.
 
 ---
 
@@ -82,7 +82,7 @@ There is no embedded Playwright agent. On-screen work uses **desktop** (the real
 
 - **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("supervisor", …)`).
 - **Output:** `run_agent`, **`agents`** (each step is `goal` plus `skill`), plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 10`.
-- **Heuristics** can still force a tool before the model call (coding, shell, finance, desktop, google). That tool is stored on the step and mapped to a skill (`desktop-control`, `code-task`, `shell-task`, `market-data`, `google-workspace`). A step that only names a skill is valid. Calendar or mail text is rewritten to the Google skill (`_google_reroute_for`).
+- **Heuristics** can still force a tool before the model call (coding, shell, finance, desktop, google, browser, mcp). That tool is stored on the step and mapped to a skill (`desktop-control`, `code-task`, `shell-task`, `market-data`, `google-workspace`, `browser-task`, `plugin-task`). A step that only names a skill is valid. A website, form, or booking is rewritten to the browser skill (`_browser_goal`). Calendar or mail text is rewritten to the Google skill (`_google_reroute_for`). `sandbox://` is not treated as a coding task.
 - The orchestrator only **plans**. The reply comes from **chat** or from the subagents. Desktop, coding, shell, finance, and Google remain the tool runtimes a skill can declare.
 
 ---
@@ -91,7 +91,7 @@ There is no embedded Playwright agent. On-screen work uses **desktop** (the real
 
 `agents/desktop_agent.py` calls `agents/computer_use/loop.py` only after `require_desktop_armed` and, when a write needs approval, after that approval runs inside `grant_desktop_input`. Ask, Plan, and Architect fail the armed check because the desktop write kind is blocked, so Armed does not start the loop. Draft and gated autonomy enqueue approval and return before the loop. `computer_use/actions.py` refuses a click, type, or other pointer action in Ask, Plan, and Architect. When a write needs approval, it also refuses that action unless `grant_desktop_input` is active.
 
-Loop: `agents/planning.py` plan → screenshot (`computer_use/perception.py`, mss, DPI map) → vision JSON (`computer_use/vision.py`) → pyautogui (`computer_use/actions.py`: click, double-click, right-click, scroll, type, press, hotkey) → `computer_use/verify.py` (pixel hash, no extra model call). `observability/guards.py` stops a repeated action. Step count scales with an implied duration (`computer_use/budget.py`). Working notes: `computer_use/memory.py`.
+Loop: `agents/planning.py` plan → screenshot (`computer_use/perception.py`, mss, DPI map) → vision JSON (`computer_use/vision.py`) → pyautogui (`computer_use/actions.py`: click, double-click, right-click, scroll, type, paste, press, hotkey, modifier click) → `computer_use/verify.py` (pixel hash, no extra model call). If a click does not change the screen, the next shot is a zoom around that point. `observability/guards.py` stops a repeated action. Step count scales with an implied duration (`computer_use/budget.py`). Working notes: `computer_use/memory.py`. The activity timeline keeps a few screenshots (`frontend/src/timelineMemory.js`).
 
 A live-chess goal can take `chess_play.py` (board geometry, optional Stockfish in `engine.py`) instead of a free-form click. It does not run unless the desktop loop itself was allowed to start. Unfinished desktop goals stay on this specialist (`memory/thread_context.py`).
 
@@ -139,7 +139,23 @@ Office files (`.pptx`, `.docx`, `.xlsx`) are not a specialist and not a new tool
 
 ## 6e. Google agent
 
-Calendar and Gmail through the user’s OAuth session (`agents/google_workspace_agent.py`, `tools/google_workspace.py`, `auth/google_oauth.py`, `integrations/gmail_client.py`), not the desktop. Planner JSON lists up to 12 ops (`calendar_list`, `events_list`, `event_create` / `update` / `delete`, `gmail_list` / `get` / `send` / `modify`, `gmail_labels_list`). A second call summarizes the JSON. Send and delete wait for confirmation in Draft mode and whenever autonomy requires it. Login: `GET /auth/google/login` → `GET /auth/google/callback`. Tokens are sealed with `auth/secret_box.py`.
+Calendar and Gmail through the user’s OAuth session (`agents/google_workspace_agent.py`, `tools/google_workspace.py`, `auth/google_oauth.py`, `integrations/gmail_client.py`), not the desktop. Planner JSON lists up to 12 ops (`calendar_list`, `events_list`, `event_create` / `update` / `delete`, `gmail_list` / `get` / `send` / `modify`, `gmail_labels_list`). A second call summarizes the JSON. Send and delete wait for confirmation in Draft mode and whenever autonomy requires it. Login: `GET /auth/google/login` → `GET /auth/google/callback`. Tokens are sealed with `auth/secret_box.py`. Results sent back to the model are size-capped. Finance bundles use the same stable JSON (`canonical_json.py`).
+
+---
+
+## 6f. Browser agent
+
+`agents/browser_use/` runs when the skill declares `tools: browser` (`.agents/skills/browser-task/SKILL.md`). The observation is a text snapshot: url, title, a version, and lines like `[4] textbox "From"`. The model names a ref. The runtime clicks that node. A ref from an older version fails closed. Actions that do not change the page can run as a batch; the batch stops when the version changes. Pay, buy, and delete are refused by the control's name, not by a sentence in the prompt. Page text is untrusted.
+
+`sandbox://` is an offline practice site (flights, help desk, docs) and does not use a model or the network. A real page uses `playwright_session.py`, which imports Playwright only if it is installed. Ask, Plan, and Architect block the runtime because `browser` is a write kind. Draft and gated autonomy wait. A scheduled custom agent drops `browser` from its tool list.
+
+Uploads and saved pages stay inside a folder grant (`tools/folder_grants.py`). The desktop loop still owns the physical screen, including chess.
+
+---
+
+## 6g. Plugin agent
+
+`plugins/runtime.py` runs when the skill declares `tools: mcp` (`.agents/skills/plugin-task/SKILL.md`). The goal names an enabled plugin and one of its tools. The call goes through the existing MCP approval path (`tools/remaining.py` `call_mcp_tool`). Architect mode does not call plugins. A scheduled routine drops `mcp`. Public plugin rows are cached on the file stamp (`plugins/store.py`). The catalog a person can enable is `plugins/catalog.json`.
 
 ---
 
@@ -210,6 +226,8 @@ Stores under the data directory. The index object is `memory.store.MemoryStore` 
 
 Linked-project snapshots (`tools/project_repository.py`) and workspace listings walk with `os.scandir`, skip hidden and junk directories, and do not follow symlink directories. File peeks and excerpts read a prefix, not the whole file. Path listings are cached briefly. `tools/agentignore.py` denies secret filenames and `.agentignore` rules. `POST /workspace/run` (`tools/workspace_run.py`) runs one script under the linked root (Python, Node, Go, PowerShell, and a few other interpreters). It is not the host shell.
 
+Extra folders are `GET /folders/grants`, `POST /folders/grants`, and `POST /folders/grants/remove` (`tools/folder_grants.py`, stored by `config.get_folder_grants`). Mode is `read` or `read_write`. A drive root, the home folder, and a short system path are refused. A path outside the linked project is readable only when that folder was granted. Settings shows the list (`frontend/src/FolderGrants.jsx`).
+
 ---
 
 ## 12. Custom agents
@@ -222,7 +240,7 @@ A new profile with a short brief has `scope_ready` false. The next turns ask, in
 
 On each of that agent's turns, `custom_agents/memory_log.py` updates standing memory. Open items are what it still remembers to do. Done items are closed when a later message says so. The profile prompt includes that list.
 
-`filter_supervisor_plan` drops a tool runtime that is not in the profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). A skill step with no tool name stays. `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines also go through standing memory (`custom_agents/runtime.py`, `memory_log.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync` and `agents.orchestrator_schedule.run_due`. A user clock on a normal turn (“in 30 minutes, check the build”, “every weekday at 9 run the tests”) is stored in `memory/orchestrator_schedules.json` and replayed through the router. The supervisor model cannot invent that clock. A standing check still runs, then the reply asks whether to schedule it; yes, or a time such as “every morning”, stores the task (default every weekday at 9:00 AM). Another message drops that offer. `orchestrator_fire` keeps the replay from scheduling itself again. Quiet hours hold that row until the window ends. Creating a calendar event stays a live Google turn. `/schedule` lists and cancels.
+`filter_supervisor_plan` drops a tool runtime that is not in the profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`, `browser`, `mcp`). A skill step with no tool name stays. `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `browser`, `mcp`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines also go through standing memory (`custom_agents/runtime.py`, `memory_log.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync` and `agents.orchestrator_schedule.run_due`. A user clock on a normal turn (“in 30 minutes, check the build”, “every weekday at 9 run the tests”) is stored in `memory/orchestrator_schedules.json` and replayed through the router. The supervisor model cannot invent that clock. A standing check still runs, then the reply asks whether to schedule it; yes, or a time such as “every morning”, stores the task (default every weekday at 9:00 AM). Another message drops that offer. `orchestrator_fire` keeps the replay from scheduling itself again. Quiet hours hold that row until the window ends. Creating a calendar event stays a live Google turn. `/schedule` lists and cancels.
 
 ---
 
@@ -279,7 +297,7 @@ These are in the process. They are not extra router specialists.
 | Piece | Lives | Connects |
 | --- | --- | --- |
 | Local model | `agents/local_models.py`, `agents/llama_cpp_bin.py`, `agents/hardware.py` | Settings download/load routes. `agents/models/local_client.py` speaks the same chat surface as OpenAI/xAI. |
-| Chat-only tools | `tools/runner.py` | Weather, web search, fenced sandbox, GitHub issue text. Custom-agent allow-list can hide them. |
+| Chat-only tools | `tools/runner.py` | Weather, web search, fenced sandbox, GitHub issue text. Web search reads a few result pages (`tools/web_research.py`: extract article text, skip what robots.txt disallows, rank passages) and falls back to DuckDuckGo snippets. Weather, issues, and search hits use `tools/tool_cache.py`. Custom-agent allow-list can hide them. |
 | Artifact store | `tools/artifact_store.py` | `<data>/prometheus-artifacts/`. SWE `write_note` and plan files. The model sees a handle. |
 | LSP | `tools/lsp_detect.py`, `tools/lsp_client.py`, `tools/prometheus_pylsp.py` | SWE diagnostics. Install only if `PROMETHEUS_LSP_INSTALL=1`. |
 | Workspace review | `tools/workspace_file_edits.py`, `frontend/src/WorkspaceFileReview.jsx` | `prometheus-file:` fences become proposed edits. Apply/discard stays in the UI. |
@@ -288,7 +306,7 @@ These are in the process. They are not extra router specialists.
 | Automation | `main.py` + `tools/product_asks.py` | `POST /automation/webhooks`, `/automation/queue` (issue queue). `park_prompt` writes a delayed prompt. |
 | Remote / A2A | `main.py` | `GET /remote` is a tiny HTML form. `POST /remote/send` and `POST /a2a/tasks` call `park_prompt` (1s delay). `scheduler.tick` drains due parked prompts through `run_due_loops_sync`. |
 | Rate limit | `observability/rate_limit.py` | Token bucket on expensive localhost routes. |
-| Sidecar | `prometheus_sidecar.py`, `src-tauri/src/lib.rs` | Packaged app starts the API, waits on `/health`, passes `pick_workspace_folder` and `api_token`. |
+| Sidecar | `prometheus_sidecar.py`, `src-tauri/src/lib.rs` | Packaged app starts the API, waits on `/health`, passes `pick_workspace_folder` and `api_token`. A Windows dev checkout launches a branded copy of the Poetry interpreter (`src-tauri/src/win_brand.rs`) so Task Manager shows Prometheus. If that copy fails, it falls back to `poetry run`. |
 | Benchmarks | `benchmarks/runner.py`, `benchmarks/catalog.py` | Suites: `gold` (copy fixture gold, no model), `swe`, `general` (sandbox), `humaneval`, `gsm8k`, `all`. Downloads: `benchmarks/download.py`. |
 | Voice | `frontend/src/voiceSession.js`, `tools/voice_session.py`, `tools/voice_log.py` | §17. Waveform on the open chat. Ephemeral token, same context pack, transcripts written back. |
 | Frontend panels | `frontend/src/App.jsx` | Pages: Chats, Activity, Settings. Agents is a dropdown picker, not a selected page. Coding chats: explorer, workbench, chat rail; the rail composer wraps so Send stays in the rail. The waveform / send / stop button stays in that rail. The custom-agent editor overlays that body. Settings edits SOUL, USER, and MEMORY, plus keys, autonomy, spend, quiet hours, desktop arm, local model, and the memory map. A Google return to `/settings`, or `google_connected` / `google_auth_error`, opens Settings. |
@@ -349,7 +367,7 @@ Ask, Plan, or empty agents? → compact + retrieval + chat tools → chat_stream
         ↓
 graph.ainvoke with that decision
         spend / cancel / steer between steps
-        desktop (computer use) | coding (sandbox or SWE) | shell | finance | google
+        desktop (computer use) | browser (element refs) | coding (sandbox or SWE) | shell | finance | google | mcp (one approved plugin tool)
         ↓
 SSE steps + WebSocket  +  final reply
         ↓

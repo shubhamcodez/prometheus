@@ -2,11 +2,11 @@
 
 Prometheus is a local desktop assistant. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
 
-This guide is for **version 0.1.3**. You do not need Python, Node, or Rust to use the installer.
+This guide is for **version 0.1.4**. You do not need Python, Node, or Rust to use the installer.
 
 ## Run the installer
 
-1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.3_x64-setup.exe`. Windows ARM is `Prometheus_0.1.3_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.4_x64-setup.exe`. Windows ARM is `Prometheus_0.1.4_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
 2. The installer is for the current Windows user. It does not need administrator rights.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
@@ -29,20 +29,20 @@ Without a key, chat cannot reach a cloud model. You can also download a suggeste
 - **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off unless `PROMETHEUS_ENABLE_SHELL=1` is set in the environment before Prometheus starts. Leave this off unless you want Prometheus to run commands on your PC.
 - **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
 
-## Version 0.1.3
+## Version 0.1.4
 
 | | |
 | --- | --- |
-| Version | 0.1.3 |
+| Version | 0.1.4 |
 | Platform | Windows 64-bit |
-| Installer | `Prometheus_0.1.3_x64-setup.exe` |
+| Installer | `Prometheus_0.1.4_x64-setup.exe` |
 | Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
 
 ## Features
 
 - **Chat.** Start a new conversation, search older ones, and keep going later. Say `remember …` to store a fact Prometheus can use again.
 - **Voice.** With an xAI key saved, the waveform button on an empty message box starts a spoken conversation in the same chat. Prometheus keeps the thread and your saved memory, and writes each spoken turn back so the next message still knows what you said. Use headphones. The microphone icon only dictates into the box.
-- **Ask, Agent, Plan, Architect, and Draft.** Next to the message box: **Ask** answers without editing, **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, or drive the screen, **Architect** writes a proposal and does not copy it onto the project, and **Draft** asks before those actions.
+- **Ask, Agent, Plan, Architect, and Draft.** Next to the message box: **Ask** answers without editing, **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, drive the screen, or drive a website, **Architect** writes a proposal and does not copy it onto the project, and **Draft** asks before those actions.
 - **Autonomy and spend.** Settings control how much Prometheus may do on its own. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
 - **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects. Short scripts can run as Python or JavaScript.
 - **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check means the run is not finished.
@@ -50,7 +50,11 @@ Without a key, chat cannot reach a cloud model. You can also download a suggeste
 - **Subagents.** The orchestrator can launch temporary subagents for one goal. Each one reads a `SKILL.md`. They are not saved as custom agents.
 - **Finance.** Ask for a quote, a P/E, or a short comparison. Charts and heavier number work run in a local Python sandbox.
 - **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting still wait for your confirmation.
-- **Desktop help.** Prometheus can walk through on-screen steps. It asks before it clicks or types for you.
+- **Desktop help.** Prometheus can walk through on-screen steps. It asks before it clicks or types for you. If a click does not change the screen, it looks closer at that spot.
+- **Browser.** A website, form, or booking is driven from the page’s controls, not your mouse. Pay, buy, and delete are refused. A real page needs Playwright installed on this computer. The built-in practice site does not.
+- **Extra folders.** Settings can grant a folder besides the linked project, as read-only or read-write.
+- **Plugins.** Enable a connector in Settings. A request that names it calls one tool you have already approved.
+- **Web lookup.** A search reads a few of the result pages and cites the URL. If a page cannot be read, the short snippet is used instead.
 - **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud. Cloud defaults are OpenAI `gpt-5.4` and xAI `grok-4.7` (`backend/MODELS.md`).
 
 Useful chat commands:
@@ -65,6 +69,15 @@ Useful chat commands:
 | `/usage` | Token totals for recent runs |
 
 ## Changelog
+
+### 0.1.4
+
+- Websites and forms are driven by the controls on the page. Pay, buy, and delete are refused in the app, not only in the prompt.
+- Settings can grant an extra folder, read-only or read-write, besides the linked project.
+- Web search reads result pages when it can, and falls back to snippets.
+- An enabled personal plugin can be called by name after you approve the tool.
+- Desktop control looks closer when a click does not change the screen.
+- Chats, settings, and repeated lookups stay in memory so a turn does not reload whole files.
 
 ### 0.1.3
 

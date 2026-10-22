@@ -51,34 +51,84 @@ def fact_diff(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list
     return rows
 
 
-def preview_fact_diff() -> dict[str, Any]:
-    """Show the last fact change without restoring it."""
+def _last_revision(path) -> tuple[dict[str, Any] | None, int]:
+    """Last revision record and the byte offset of its line. Older lines stay unread."""
     import json
 
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None, 0
+    if size <= 0:
+        return None, 0
+    window = min(size, 65_536)
+    while True:
+        try:
+            with path.open("rb") as fh:
+                fh.seek(size - window)
+                data = fh.read()
+        except OSError:
+            return None, 0
+        base = size - window
+        if base > 0:
+            cut = data.find(b"\n")
+            if cut < 0:
+                if window >= size:
+                    return None, 0
+                window = min(size, window * 4)
+                continue
+            base += cut + 1
+            data = data[cut + 1 :]
+        stripped = data.rstrip(b"\n")
+        if not stripped:
+            return None, base
+        rel = stripped.rfind(b"\n")
+        if rel >= 0:
+            line = stripped[rel + 1 :]
+            start = base + rel + 1
+        else:
+            line = stripped
+            start = base
+        try:
+            item = json.loads(line.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            if window >= size:
+                return None, 0
+            window = min(size, window * 4)
+            continue
+        if not isinstance(item, dict):
+            return None, start
+        return item, start
+
+
+def preview_fact_diff() -> dict[str, Any]:
+    """Show the last fact change without restoring it."""
     path = _revision_path()
     if not path.is_file():
         return {"ok": True, "diff": []}
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if not lines:
+    item, _start = _last_revision(path)
+    if not item:
         return {"ok": True, "diff": []}
-    snap = json.loads(lines[-1]).get("before") or []
+    snap = item.get("before") or []
     return {"ok": True, "diff": fact_diff(snap, list_facts(limit=200))}
 
 
 def revert_last_facts() -> dict[str, Any]:
     """Restore the fact list to the snapshot taken before the last add or delete."""
-    import json
-
     path = _revision_path()
     if not path.is_file():
         return {"ok": False, "error": "no memory revision"}
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if not lines:
+    item, start = _last_revision(path)
+    if not item:
         return {"ok": False, "error": "no memory revision"}
-    snap = json.loads(lines[-1]).get("before") or []
+    snap = item.get("before") or []
     current = list_facts(limit=200)
     diff = fact_diff(snap, current)
-    path.write_text("\n".join(lines[:-1]) + ("\n" if len(lines) > 1 else ""), encoding="utf-8")
+    try:
+        with path.open("r+b") as fh:
+            fh.truncate(start)
+    except OSError:
+        return {"ok": False, "error": "could not update the revision log"}
     current_by_id = {str(item.get("id")): item for item in current}
     wanted = {str(item.get("id")): item for item in snap if item.get("id")}
     for fid in list(current_by_id):
@@ -137,7 +187,45 @@ def delete_fact(fact_id: str) -> bool:
     return removed
 
 
-def retrieve_facts(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
+def _core_sort_key(item: dict[str, Any]) -> tuple[int, str, str]:
+    key = str(item.get("key") or "")
+    return (0 if key else 1, key, str(item.get("id") or ""))
+
+
+def stable_core_facts(limit: int = 5) -> list[dict[str, Any]]:
+    """Facts for the cacheable prompt prefix.
+
+    Order is keyed slots first, then id. It does not follow the query or the
+    retention clock, so two turns with the same fact store share a prefix.
+    The ordered list is reused until the store generation changes, so a chat
+    turn does not rescan every memory row to rebuild the same five facts.
+    """
+    cap = max(1, min(20, int(limit)))
+    store = None
+    gen = None
+    try:
+        store = _store()
+        with store._lock:
+            gen = store._gen
+            cached = getattr(store, "_stable_core_cache", None)
+            if isinstance(cached, tuple) and cached[0] == gen:
+                return [dict(item) for item in cached[1][:cap]]
+    except Exception:
+        store = None
+    rows = list_facts(limit=200)
+    rows.sort(key=_core_sort_key)
+    full = rows[:20]
+    if store is not None and gen is not None:
+        try:
+            with store._lock:
+                if store._gen == gen:
+                    store._stable_core_cache = (gen, [dict(item) for item in full])
+        except Exception:
+            pass
+    return [dict(item) for item in full[:cap]]
+
+
+def retrieve_facts(query: str, *, limit: int = 8, reinforce: bool = True) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:
         return []
@@ -146,7 +234,7 @@ def retrieve_facts(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
         top_k=max(1, min(20, int(limit))),
         query_text=q,
         source_types=["fact"],
-        reinforce=True,
+        reinforce=reinforce,
     )
     views = []
     for hit in hits:
@@ -166,10 +254,14 @@ def retrieve_facts(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
     return views
 
 
-def format_facts_for_prompt(items: list[dict[str, Any]]) -> str:
+def format_facts_for_prompt(
+    items: list[dict[str, Any]],
+    *,
+    heading: str = "KNOWN FACTS (exact; prefer these over guesses):",
+) -> str:
     if not items:
         return ""
-    lines = ["KNOWN FACTS (exact; prefer these over guesses):"]
+    lines = [heading]
     for item in items:
         lines.append(f"- {item.get('text')}")
     return "\n".join(lines)

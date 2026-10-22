@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import threading
-import time
 from collections import OrderedDict
 from typing import List
 
@@ -14,9 +13,8 @@ EMBEDDING_MODEL = "text-embedding-3-small"
 _MAX_CHARS = 24_000
 _CLIENTS: dict[str, OpenAI] = {}
 _CLIENT_LOCK = threading.Lock()
-_EMBED_CACHE: OrderedDict[str, tuple[float, List[float]]] = OrderedDict()
+_EMBED_CACHE: OrderedDict[str, tuple[float, ...]] = OrderedDict()
 _EMBED_LOCK = threading.Lock()
-_EMBED_TTL = 45.0
 _EMBED_MAX = 48
 
 
@@ -71,19 +69,20 @@ def embed_single(api_key: str, text: str) -> List[float]:
     body = (text or "").strip()
     if not body:
         return []
-    cache_key = hashlib.sha256(body.encode("utf-8", errors="ignore")).hexdigest()
-    now = time.monotonic()
+    cache_key = EMBEDDING_MODEL + "\n" + hashlib.sha256(body.encode("utf-8", errors="ignore")).hexdigest()
     with _EMBED_LOCK:
         hit = _EMBED_CACHE.get(cache_key)
-        if hit and now - hit[0] < _EMBED_TTL:
+        if hit is not None:
             _EMBED_CACHE.move_to_end(cache_key)
-            return hit[1]
+            return list(hit)
     vectors = embed_texts(api_key, [body])
     vec = vectors[0] if vectors else []
     if vec:
+        stored = tuple(float(x) for x in vec)
         with _EMBED_LOCK:
-            _EMBED_CACHE[cache_key] = (now, vec)
+            _EMBED_CACHE[cache_key] = stored
             _EMBED_CACHE.move_to_end(cache_key)
             while len(_EMBED_CACHE) > _EMBED_MAX:
                 _EMBED_CACHE.popitem(last=False)
-    return vec
+        return list(stored)
+    return []

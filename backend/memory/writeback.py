@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import time
+from collections import OrderedDict
 from typing import Optional
 
 logger = logging.getLogger("prometheus.memory.writeback")
@@ -24,7 +25,8 @@ _FACT_HINTS = re.compile(
 )
 _SLOT = re.compile(r"(?i)\bmy (name|timezone|editor|stack|goal|project)\b")
 _DEBOUNCE_SEC = 25.0
-_LAST_INGEST: dict[str, float] = {}
+_INGEST_MAX = 400
+_LAST_INGEST: OrderedDict[str, float] = OrderedDict()
 _INGEST_LOCK = threading.Lock()
 _TASKS: set = set()
 
@@ -57,7 +59,8 @@ def _should_ingest(chat_id: str, force: bool) -> bool:
     now = time.time()
     with _INGEST_LOCK:
         last = _LAST_INGEST.get(chat_id, 0.0)
-        if now - last < _DEBOUNCE_SEC:
+        if chat_id in _LAST_INGEST and now - last < _DEBOUNCE_SEC:
+            _LAST_INGEST.move_to_end(chat_id)
             return False
         return True
 
@@ -67,6 +70,9 @@ def _mark_ingested(chat_id: str) -> None:
         return
     with _INGEST_LOCK:
         _LAST_INGEST[chat_id] = time.time()
+        _LAST_INGEST.move_to_end(chat_id)
+        while len(_LAST_INGEST) > _INGEST_MAX:
+            _LAST_INGEST.popitem(last=False)
 
 
 def write_back_turn(
@@ -142,10 +148,9 @@ def _refresh_summary_checkpoint(chat_id: str) -> None:
 
     Rewriting the chat header is infrequent. The next append is still one JSONL line.
     """
-    from memory.chat_log import get_summary_checkpoint, read_chat_log, set_summary_checkpoint
-    from memory.compaction import dialogue_prefix_summary
+    from memory.chat_log import dialogue_prefix_for_checkpoint, get_summary_checkpoint, set_summary_checkpoint
 
-    through, text = dialogue_prefix_summary(read_chat_log(chat_id))
+    through, text = dialogue_prefix_for_checkpoint(chat_id)
     if not text:
         return
     prev = get_summary_checkpoint(chat_id) or {}

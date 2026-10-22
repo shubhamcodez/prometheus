@@ -10,26 +10,38 @@ from config import data_root
 
 _LEGACY_PROFILE_PATH = Path(__file__).resolve().parent / "user_profile.json"
 _LOCK = threading.Lock()
+_PROFILE_FILE_MAX = 256_000
 _PROFILE_CACHE: dict | None = None
-_PROFILE_MTIME: int | None = None
+_PROFILE_STAMP: tuple[str, int, int] | None = None
+_FORMAT_CACHE: tuple[tuple, str] | None = None
+_EMPTY_PROFILE: dict | None = None
 
 
-_PROFILE_PATH: Path | None = None
-
-
-def _profile_path() -> Path:
-    global _PROFILE_PATH
-    if _PROFILE_PATH is not None:
-        return _PROFILE_PATH
+def _profile_path(*, create: bool = False) -> Path:
     dest = data_root() / "memory" / "user_profile.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists() and _LEGACY_PROFILE_PATH.is_file():
-        try:
-            dest.write_bytes(_LEGACY_PROFILE_PATH.read_bytes())
-        except OSError:
-            return _LEGACY_PROFILE_PATH
-    _PROFILE_PATH = dest
+    if dest.is_file():
+        return dest
+    if _LEGACY_PROFILE_PATH.is_file():
+        if create:
+            try:
+                if _LEGACY_PROFILE_PATH.stat().st_size > _PROFILE_FILE_MAX:
+                    return _LEGACY_PROFILE_PATH
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(_LEGACY_PROFILE_PATH.read_bytes())
+                return dest
+            except OSError:
+                return _LEGACY_PROFILE_PATH
+        return _LEGACY_PROFILE_PATH
+    if create:
+        dest.parent.mkdir(parents=True, exist_ok=True)
     return dest
+
+
+def _empty_profile() -> dict:
+    global _EMPTY_PROFILE
+    if _EMPTY_PROFILE is None:
+        _EMPTY_PROFILE = deep_merge_defaults(None)
+    return _EMPTY_PROFILE
 
 _DEFAULT: dict = {
     "identity": {"name": None, "pronouns": None, "languages": None},
@@ -77,25 +89,44 @@ def deep_merge_defaults(data: dict | None) -> dict:
 
 def _read_profile_shared() -> dict:
     """Cached profile object. Callers must not mutate it."""
-    global _PROFILE_CACHE, _PROFILE_MTIME
+    global _PROFILE_CACHE, _PROFILE_STAMP
     path = _profile_path()
     if not path.is_file():
-        return deep_merge_defaults(None)
+        stamp = (str(path), 0, 0)
+        if _PROFILE_CACHE is not None and _PROFILE_STAMP == stamp:
+            return _PROFILE_CACHE
+        _PROFILE_CACHE = _empty_profile()
+        _PROFILE_STAMP = stamp
+        return _PROFILE_CACHE
+    too_big = False
     try:
-        mt = path.stat().st_mtime_ns
+        st = path.stat()
+        stamp = (str(path), int(st.st_mtime_ns), int(st.st_size))
+        too_big = st.st_size > _PROFILE_FILE_MAX
     except OSError:
-        mt = None
-    if _PROFILE_CACHE is not None and mt is not None and mt == _PROFILE_MTIME:
+        stamp = (str(path), 0, 0)
+    if _PROFILE_CACHE is not None and stamp == _PROFILE_STAMP:
+        return _PROFILE_CACHE
+    if too_big:
+        _PROFILE_CACHE = _empty_profile()
+        _PROFILE_STAMP = stamp
         return _PROFILE_CACHE
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PROFILE_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            _PROFILE_CACHE = _empty_profile()
+            _PROFILE_STAMP = stamp
+            return _PROFILE_CACHE
+        raw = json.loads(text)
     except (json.JSONDecodeError, OSError):
-        return deep_merge_defaults(None)
+        return _empty_profile()
     if not isinstance(raw, dict):
-        return deep_merge_defaults(None)
+        return _empty_profile()
     merged = deep_merge_defaults(raw)
     _PROFILE_CACHE = merged
-    _PROFILE_MTIME = mt
+    _PROFILE_STAMP = stamp
     return merged
 
 
@@ -104,9 +135,14 @@ def read_user_profile() -> dict:
 
 
 def write_user_profile(data: dict) -> None:
-    global _PROFILE_CACHE, _PROFILE_MTIME
+    global _PROFILE_CACHE, _PROFILE_STAMP, _FORMAT_CACHE
+    path = _profile_path(create=True)
+    try:
+        if path.is_file() and path.stat().st_size > _PROFILE_FILE_MAX:
+            return
+    except OSError:
+        return
     merged = deep_merge_defaults(data)
-    path = _profile_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.json")
     with _LOCK:
@@ -116,15 +152,21 @@ def write_user_profile(data: dict) -> None:
         )
         tmp.replace(path)
         _PROFILE_CACHE = merged
+        _FORMAT_CACHE = None
         try:
-            _PROFILE_MTIME = path.stat().st_mtime_ns
+            st = path.stat()
+            _PROFILE_STAMP = (str(path), int(st.st_mtime_ns), int(st.st_size))
         except OSError:
-            _PROFILE_MTIME = None
+            _PROFILE_STAMP = None
 
 
 def format_user_profile_for_prompt(max_chars: int = 1200) -> str:
     """Stable, compact profile block for the system prefix."""
+    global _FORMAT_CACHE
     data = _read_profile_shared()
+    key = (_PROFILE_STAMP, int(max_chars))
+    if _FORMAT_CACHE is not None and _FORMAT_CACHE[0] == key:
+        return _FORMAT_CACHE[1]
     lines: list[str] = []
     for section in ("identity", "demographics", "personality", "preferences", "goals", "boundaries"):
         block = data.get(section) or {}
@@ -140,8 +182,9 @@ def format_user_profile_for_prompt(max_chars: int = 1200) -> str:
     if isinstance(extra, dict) and extra:
         lines.append("extra: " + "; ".join(f"{k}={v}" for k, v in list(extra.items())[:6] if v))
     text = "\n".join(lines).strip()
-    if not text:
-        return ""
-    if len(text) > max_chars:
-        text = text[: max_chars - 1] + "…"
-    return "USER PROFILE:\n" + text
+    if text:
+        if len(text) > max_chars:
+            text = text[: max_chars - 1] + "…"
+        text = "USER PROFILE:\n" + text
+    _FORMAT_CACHE = (key, text)
+    return text

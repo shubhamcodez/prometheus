@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import time
 
-from .chat_log import read_chat_log
+from .chat_log import stored_messages
 from .embeddings import embed_texts
 from .schemas import Chunk
 from .store import MemoryStore
 
 CHAT_WINDOW_SIZE = 4
 CHAT_WINDOW_STRIDE = 2
+_WINDOW_MSG_CHARS = 4_000
+_WINDOW_CHARS = 12_000
 _KEEP_ON_REFRESH = ("strength", "uses", "last_used", "created_at")
 
 
@@ -51,8 +53,12 @@ def _chunk_messages(chat_id: str, messages: list[dict]) -> list[Chunk]:
             role = (m.get("role") or "user").strip()
             content = (m.get("content") or "").strip()
             if content:
+                if len(content) > _WINDOW_MSG_CHARS:
+                    content = content[:_WINDOW_MSG_CHARS]
                 parts.append(f"{role}: {content}")
         content = "\n".join(parts)
+        if len(content) > _WINDOW_CHARS:
+            content = content[:_WINDOW_CHARS]
         if not content.strip():
             continue
         # Stable id: the tail grows into this same row instead of leaving a shorter copy behind.
@@ -93,7 +99,7 @@ def ingest_chat(
     """
     Chunk the chat, embed new windows, upsert. Returns chunks embedded this call.
     """
-    messages = read_chat_log(chat_id)
+    messages = [m for m in stored_messages(chat_id) if isinstance(m, dict)]
     chunks = _chunk_messages(chat_id, messages) if messages else []
     existing = {row["id"]: row for row in store.rows_for_source("chat", chat_id)} if hasattr(store, "rows_for_source") else {}
     current_by_start = {int(c.metadata.get("turn_start") or 0): c.chunk_id for c in chunks}

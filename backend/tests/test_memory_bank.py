@@ -69,6 +69,51 @@ class MemoryStoreTests(unittest.TestCase):
             self.assertEqual(hits[0].chunk_id, "ep1")
             self.assertEqual(hits[0].raw_content, "alpha episodic note")
 
+    def test_a_huge_index_line_is_not_kept(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            path.write_text(
+                '{"id":"bad","text":"' + ("A" * 80) + 'SECRET-TAIL"}\n'
+                + '{"id":"ok","text":"KEEP"}\n',
+                encoding="utf-8",
+            )
+            seen = {"max": 0}
+            real_open = Path.open
+
+            class _Cap:
+                def __init__(self, raw):
+                    self.raw = raw
+
+                def readline(self, limit=-1):
+                    data = self.raw.readline(limit)
+                    seen["max"] = max(seen["max"], len(data))
+                    return data
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.raw.close()
+                    return False
+
+            def wrapped(self, *args, **kwargs):
+                raw = real_open(self, *args, **kwargs)
+                if self.name == "items.jsonl":
+                    return _Cap(raw)
+                return raw
+
+            with (
+                patch("memory.store._items_path", return_value=path),
+                patch("memory.store._JSONL_LINE_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                store = MemoryStore()
+                self.assertEqual(store.load(), 1)
+        texts = [chunk.content for chunk in store._plain]
+        self.assertIn("KEEP", texts)
+        self.assertNotIn("SECRET-TAIL", " ".join(texts))
+        self.assertLessEqual(seen["max"], 40)
+
     def test_migrates_legacy_vector_store_and_facts(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -127,6 +172,38 @@ class MemoryStoreTests(unittest.TestCase):
             facts = store.list_facts()
             self.assertTrue(any("tea" in fact["text"] for fact in facts))
 
+    def test_a_huge_legacy_facts_file_is_not_loaded(self):
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "facts.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            items = root / "items.jsonl"
+            facts = root / "facts.json"
+            facts.write_text(
+                '[{"id":"f","text":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}]',
+                encoding="utf-8",
+            )
+            with (
+                patch("memory.store._items_path", return_value=items),
+                patch("memory.store._legacy_vector_path", return_value=root / "missing-vector.jsonl"),
+                patch("memory.store._legacy_facts_path", return_value=facts),
+                patch("memory.store._LEGACY_FACTS_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                store = MemoryStore()
+                n = store.load()
+        self.assertEqual(n, 0)
+        self.assertEqual(reads, [])
+        self.assertEqual(store.list_facts(), [])
+        self.assertNotIn("SECRET-TAIL", str(store.list_facts()))
+
     def test_fact_without_embedding_is_still_retrievable(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "items.jsonl"
@@ -179,6 +256,31 @@ class MemoryStoreTests(unittest.TestCase):
                     float(store._chunks[0].metadata["last_used"]),
                 )
 
+    def test_a_huge_strength_file_is_not_loaded(self):
+        from memory.store import _read_strength_file
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "strength.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "strength.json"
+            path.write_text('{"c":{"strength":1,"note":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}}', encoding="utf-8")
+            with (
+                patch("memory.store._strength_path", return_value=path),
+                patch("memory.store._STRENGTH_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                data = _read_strength_file()
+        self.assertEqual(data, {})
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(data))
+
     def test_neighbor_link_follows_cosine(self):
         store = MemoryStore()
         store.add(Chunk(chunk_id="c0", content="a", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
@@ -204,6 +306,31 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertAlmostEqual(plotted["points"][0]["y"], round(float(coords[0, 1]), 4))
         self.assertAlmostEqual(plotted["points"][1]["x"], round(float(coords[1, 0]), 4))
         self.assertTrue(all(-1.0 <= point["x"] <= 1.0 and -1.0 <= point["y"] <= 1.0 for point in plotted["points"]))
+
+    def test_map_edit_does_not_change_the_cached_plot(self):
+        import json as json_mod
+
+        store = MemoryStore()
+        store.add(Chunk(chunk_id="a", content="alpha SECRET-TAIL", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
+        store.add(Chunk(chunk_id="b", content="beta", source_type="note", source_id="s"), [0.0, 1.0, 0.0])
+        first = store.embedding_map()
+        first["points"][0]["label"] = "CHANGED"
+        first["points"][0]["links"].append("nope")
+        first["count"] = 99
+        dumps = {"n": 0}
+        real_dumps = json_mod.dumps
+
+        def wrapped_dumps(*args, **kwargs):
+            dumps["n"] += 1
+            return real_dumps(*args, **kwargs)
+
+        with patch("memory.store.json.dumps", wrapped_dumps):
+            second = store.embedding_map()
+        self.assertEqual(dumps["n"], 0)
+        self.assertEqual(second["count"], 2)
+        self.assertNotEqual(second["points"][0]["label"], "CHANGED")
+        self.assertNotIn("nope", second["points"][0]["links"])
+        self.assertIn("SECRET-TAIL", second["points"][0]["text"])
 
 
 class ChatCheckpointTests(unittest.TestCase):
@@ -307,7 +434,7 @@ class IngestWindowTests(unittest.TestCase):
                     {"role": "user", "content": "falcon one", "ts": 1_700_000_000.0},
                     {"role": "assistant", "content": "falcon two", "ts": 1_700_000_050.0},
                 ]
-                with patch("memory.ingest.read_chat_log", return_value=messages), patch(
+                with patch("memory.ingest.stored_messages", return_value=messages), patch(
                     "memory.ingest.embed_texts", return_value=[[0.2, 0.9, 0.0]]
                 ):
                     added = ingest_chat(store, "key", "cwin", persist=False)
@@ -320,10 +447,31 @@ class IngestWindowTests(unittest.TestCase):
                 self.assertEqual(rows[0]["metadata"]["ts_start"], 1_700_000_000.0)
                 self.assertEqual(rows[0]["metadata"]["ts_end"], 1_700_000_050.0)
                 self.assertGreater(float(rows[0]["metadata"]["strength"]), 1.0)
-                with patch("memory.ingest.read_chat_log", return_value=messages), patch(
+                with patch("memory.ingest.stored_messages", return_value=messages), patch(
                     "memory.ingest.embed_texts", side_effect=AssertionError("unchanged window must not be embedded again")
                 ):
                     self.assertEqual(ingest_chat(store, "key", "cwin", persist=False), 0)
+
+    def test_a_huge_turn_is_not_stored_whole(self):
+        from memory.ingest import _WINDOW_MSG_CHARS, ingest_chat
+
+        messages = [
+            {"role": "user", "content": "KEEP " + ("A" * 8000) + "SECRET-TAIL", "ts": 10.0},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
+                store = MemoryStore()
+                with patch("memory.ingest.stored_messages", return_value=messages), patch(
+                    "memory.ingest.embed_texts", return_value=[[0.1, 0.2, 0.3]]
+                ) as embed:
+                    added = ingest_chat(store, "key", "huge", persist=False)
+                rows = store.rows_for_source("chat", "huge")
+        self.assertEqual(added, 1)
+        self.assertIn("KEEP", rows[0]["content"])
+        self.assertNotIn("SECRET-TAIL", rows[0]["content"])
+        self.assertLessEqual(len(rows[0]["content"]), _WINDOW_MSG_CHARS + len("user: "))
+        sent = embed.call_args.args[1][0]
+        self.assertNotIn("SECRET-TAIL", sent)
 
 
 class RetrievalTimeTests(unittest.TestCase):
@@ -422,6 +570,26 @@ class WritebackSlotTests(unittest.TestCase):
             self.assertTrue(any("tea" in text for text in texts))
             self.assertTrue(any("dark mode" in text for text in texts))
             self.assertEqual(len(texts), 3)
+
+    def test_ingest_times_drop_the_oldest_chat(self):
+        from collections import OrderedDict
+
+        from memory import writeback
+
+        saved = OrderedDict(writeback._LAST_INGEST)
+        writeback._LAST_INGEST.clear()
+        try:
+            for i in range(writeback._INGEST_MAX + 2):
+                writeback._mark_ingested(f"c{i}")
+            self.assertEqual(len(writeback._LAST_INGEST), writeback._INGEST_MAX)
+            self.assertNotIn("c0", writeback._LAST_INGEST)
+            newest = f"c{writeback._INGEST_MAX + 1}"
+            self.assertIn(newest, writeback._LAST_INGEST)
+            self.assertTrue(writeback._should_ingest("c0", force=False))
+            self.assertFalse(writeback._should_ingest(newest, force=False))
+        finally:
+            writeback._LAST_INGEST.clear()
+            writeback._LAST_INGEST.update(saved)
 
 
 if __name__ == "__main__":

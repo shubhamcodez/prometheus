@@ -9,7 +9,7 @@ import time
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from config import chats_dir
 
@@ -30,8 +30,37 @@ _CHATS_ROOT: Optional[Path] = None
 _CHATS_ROOT_KEY: Optional[str] = None
 _CHAT_DATA_CACHE: OrderedDict[str, tuple[int, dict]] = OrderedDict()
 _CHAT_CACHE_MAX = 80
+_HEADER_CACHE: OrderedDict[str, tuple[int, dict]] = OrderedDict()
+_HEADER_CACHE_MAX = 400
 _LIST_CACHE: Optional[tuple[str, int, int, list]] = None
-_JSONL_PATHS: set[str] = set()
+_JSONL_PATHS: OrderedDict[str, None] = OrderedDict()
+_JSONL_MAX = 400
+_DIALOGUE_TOTALS: OrderedDict[str, tuple[int, int]] = OrderedDict()
+_DIALOGUE_MAX = 400
+_JSONL_SCAN: OrderedDict[str, tuple[int, int, dict, int, int]] = OrderedDict()
+_JSONL_SCAN_MAX = 64
+_PEEK_MAX = 64_000
+_CHAT_FILE_MAX = 8_000_000
+_TAIL_BYTES = 1_000_000
+_TAIL_LINE_MAX = 64_000
+
+
+def _remember_jsonl(path_key: str) -> None:
+    _JSONL_PATHS[path_key] = None
+    _JSONL_PATHS.move_to_end(path_key)
+    while len(_JSONL_PATHS) > _JSONL_MAX:
+        _JSONL_PATHS.popitem(last=False)
+
+
+def _forget_jsonl(path_key: str) -> None:
+    _JSONL_PATHS.pop(path_key, None)
+
+
+def _remember_dialogue(key: str, value: tuple[int, int]) -> None:
+    _DIALOGUE_TOTALS[key] = value
+    _DIALOGUE_TOTALS.move_to_end(key)
+    while len(_DIALOGUE_TOTALS) > _DIALOGUE_MAX:
+        _DIALOGUE_TOTALS.popitem(last=False)
 
 
 def _chats_root() -> Path:
@@ -180,41 +209,143 @@ def _parse_chat_text(path: Path, text: str) -> dict:
 
 def _file_is_jsonl(path: Path) -> bool:
     try:
-        with path.open("r", encoding="utf-8") as fh:
-            fh.readline()
-            second = fh.readline()
+        with path.open("rb") as fh:
+            first = fh.readline(_PEEK_MAX)
+            if len(first) >= _PEEK_MAX and not first.endswith((b"\n", b"\r")):
+                return False
+            second = fh.readline(_PEEK_MAX)
     except OSError:
         return False
-    return second.lstrip().startswith("{")
+    return second.lstrip().startswith(b"{")
+
+
+def _header_view(data: dict) -> dict:
+    """A listing can edit this copy without changing the cached chat."""
+    title = data.get("title") or ""
+    messages = data.get("messages") if isinstance(data.get("messages"), list) else []
+    ids = data.get("agent_session_ids")
+    return {
+        "id": data.get("id"),
+        "title": title,
+        "messages": [] if title else list(messages),
+        "parent_id": data.get("parent_id") or "",
+        "branch_label": data.get("branch_label") or "",
+        "fork_from_index": data.get("fork_from_index"),
+        "agent_session_ids": list(ids) if isinstance(ids, list) else [],
+    }
+
+
+def _json_string_field(text: str, key: str) -> str:
+    match = re.search(rf'"{re.escape(key)}"\s*:\s*"((?:\\.|[^"\\])*)"', text)
+    if not match:
+        return ""
+    try:
+        return json.loads('"' + match.group(1) + '"')
+    except json.JSONDecodeError:
+        return match.group(1)
+
+
+def _header_from_prefix(path: Path, raw: bytes) -> dict:
+    """Title fields from the start of a chat file that is too large to load."""
+    text = raw.decode("utf-8", errors="replace")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        data = {
+            "id": path.stem,
+            "title": _json_string_field(text, "title"),
+            "parent_id": _json_string_field(text, "parent_id"),
+            "branch_label": _json_string_field(text, "branch_label"),
+            "messages": [],
+        }
+        fork = re.search(r'"fork_from_index"\s*:\s*(-?\d+)', text)
+        if fork:
+            data["fork_from_index"] = int(fork.group(1))
+    else:
+        data.pop("messages", None)
+        data["messages"] = []
+    return _normalize_chat(path, data)
+
+
+def _remember_header(key: str, mt: Optional[int], data: dict) -> dict:
+    if mt is not None:
+        with _CACHE_LOCK:
+            _HEADER_CACHE[key] = (mt, data)
+            _HEADER_CACHE.move_to_end(key)
+            while len(_HEADER_CACHE) > _HEADER_CACHE_MAX:
+                _HEADER_CACHE.popitem(last=False)
+    return _header_view(data)
 
 
 def _peek_header(path: Path) -> dict:
-    """Title and branch fields. Does not parse message bodies and does not fill the full-text cache."""
+    """Title and branch fields. Does not parse message bodies and does not fill the full-text cache.
+
+    The header is reused until the file's modification time changes, so listing
+    chats again does not reread every unchanged log. A chat file larger than the
+    peek cap is not loaded just to show its title.
+    """
     key = str(path)
     try:
-        mt = path.stat().st_mtime_ns
+        st = path.stat()
+        mt = st.st_mtime_ns
+        size = int(st.st_size)
     except OSError:
         mt = None
+        size = None
     cached = _cache_get(key, mt)
     if cached is not None:
-        return cached
+        return _header_view(cached)
+    if mt is not None:
+        with _CACHE_LOCK:
+            hit = _HEADER_CACHE.get(key)
+            if hit and hit[0] == mt:
+                _HEADER_CACHE.move_to_end(key)
+                return _header_view(hit[1])
+    limited = False
+    prefix = b""
+    sample = b""
     try:
-        with path.open("r", encoding="utf-8") as fh:
-            first = fh.readline()
-            second = fh.readline()
+        with path.open("rb") as handle:
+            first = handle.readline(_PEEK_MAX)
+            line_cut = False
+            if len(first) >= _PEEK_MAX and not first.endswith((b"\n", b"\r")):
+                line_cut = bool(handle.read(1))
+            if line_cut:
+                prefix = first
+                limited = True
+            else:
+                # The next line is the first message. Only its opening byte is needed
+                # to tell a JSONL log from one JSON object.
+                sample = handle.read(64)
+                if not sample.lstrip().startswith(b"{") and size is not None and size > _PEEK_MAX:
+                    budget = _PEEK_MAX - len(first) - len(sample)
+                    rest = handle.read(budget) if budget > 0 else b""
+                    prefix = first + sample + rest
+                    limited = True
     except OSError:
         return _empty_chat(path)
-    if not second.lstrip().startswith("{"):
-        return _load(path)
+    if limited:
+        return _remember_header(key, mt, _header_from_prefix(path, prefix))
+    if not sample.lstrip().startswith(b"{"):
+        return _header_view(_load(path))
     try:
-        data = json.loads(first)
-    except json.JSONDecodeError:
-        return _load(path)
+        data = json.loads(first.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _header_view(_load(path))
     if not isinstance(data, dict):
-        return _load(path)
+        return _header_view(_load(path))
     data.pop("messages", None)
     data["messages"] = []
-    return _normalize_chat(path, data)
+    data = _normalize_chat(path, data)
+    if mt is not None:
+        with _CACHE_LOCK:
+            _HEADER_CACHE[key] = (mt, data)
+            _HEADER_CACHE.move_to_end(key)
+            while len(_HEADER_CACHE) > _HEADER_CACHE_MAX:
+                _HEADER_CACHE.popitem(last=False)
+    return _header_view(data)
 
 
 def _encryption_flag_path():
@@ -223,8 +354,13 @@ def _encryption_flag_path():
     return data_root() / "chat-encryption.txt"
 
 
+_ENCRYPT_CACHE: tuple[str, int, int, bool] | None = None
+_ENCRYPT_FLAG_MAX = 64
+
+
 def set_chat_encryption(enabled: bool) -> dict:
     """Turn chat encryption on or off and rewrite the files already on disk."""
+    global _ENCRYPT_CACHE
     flag = _encryption_flag_path()
     flag.parent.mkdir(parents=True, exist_ok=True)
     if enabled:
@@ -233,6 +369,7 @@ def set_chat_encryption(enabled: bool) -> dict:
     else:
         os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
         flag.unlink(missing_ok=True)
+    _ENCRYPT_CACHE = None
     root = _chats_root()
     rewritten = 0
     if root.is_dir():
@@ -246,15 +383,37 @@ def set_chat_encryption(enabled: bool) -> dict:
 
 
 def _chats_encrypted() -> bool:
+    global _ENCRYPT_CACHE
     env = os.environ.get("PROMETHEUS_ENCRYPT_CHATS", "").strip().lower()
     if env in ("0", "false", "no", "off"):
         return False
     if env in ("1", "true", "yes", "on"):
         return True
+    path = _encryption_flag_path()
     try:
-        return _encryption_flag_path().read_text(encoding="utf-8").strip() == "1"
+        st = path.stat()
     except OSError:
+        _ENCRYPT_CACHE = None
         return False
+    key = os.path.normcase(str(path))
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if (
+        _ENCRYPT_CACHE is not None
+        and _ENCRYPT_CACHE[0] == key
+        and _ENCRYPT_CACHE[1] == stamp[0]
+        and _ENCRYPT_CACHE[2] == stamp[1]
+    ):
+        return _ENCRYPT_CACHE[3]
+    if int(st.st_size) > _ENCRYPT_FLAG_MAX:
+        _ENCRYPT_CACHE = (key, stamp[0], stamp[1], False)
+        return False
+    try:
+        enabled = path.read_text(encoding="utf-8").strip() == "1"
+    except OSError:
+        _ENCRYPT_CACHE = None
+        return False
+    _ENCRYPT_CACHE = (key, stamp[0], stamp[1], enabled)
+    return enabled
 
 
 def _decode_chat_file(text: str) -> str:
@@ -278,6 +437,11 @@ def _decode_chat_file(text: str) -> str:
 def _load(path: Path) -> dict:
     """Read a chat file. Safe to call from several threads; writes stay atomic via replace."""
     if not path.exists():
+        return _empty_chat(path)
+    try:
+        if path.stat().st_size > _CHAT_FILE_MAX:
+            return _empty_chat(path)
+    except OSError:
         return _empty_chat(path)
     key = str(path)
     for _attempt in range(2):
@@ -330,6 +494,11 @@ def _fsync_handle(handle) -> None:
 
 
 def _save(path: Path, data: dict) -> None:
+    try:
+        if path.is_file() and path.stat().st_size > _CHAT_FILE_MAX:
+            return
+    except OSError:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     body = _chat_text(data)
@@ -344,9 +513,9 @@ def _save(path: Path, data: dict) -> None:
         _fsync_handle(fh)
     tmp.replace(path)
     if sealed or not data.get("messages"):
-        _JSONL_PATHS.discard(str(path))
+        _forget_jsonl(str(path))
     else:
-        _JSONL_PATHS.add(str(path))
+        _remember_jsonl(str(path))
     _remember_saved(path, data)
 
 
@@ -402,8 +571,12 @@ def append_chat_log(
             message["files"] = clean_files
         message["content"] = (content or "").strip()
         title_before = data.get("title") or ""
-        data.setdefault("messages", []).append(message)
-        first_user = role == "user" and sum(1 for m in data["messages"] if m.get("role") == "user") == 1
+        messages = data.setdefault("messages", [])
+        messages.append(message)
+        _bump_dialogue_total(path, messages, message)
+        first_user = False
+        if role == "user" and _is_placeholder_title(title_before):
+            first_user = sum(1 for item in messages if (item or {}).get("role") == "user") == 1
         if first_user and _is_placeholder_title(title_before):
             generated = _title_from_messages(data["messages"])
             if generated and generated != title_before:
@@ -417,7 +590,7 @@ def append_chat_log(
             and not _is_placeholder_title(title_before)
             and (path_key in _JSONL_PATHS or (path.is_file() and _file_is_jsonl(path)))
         ):
-            _JSONL_PATHS.add(path_key)
+            _remember_jsonl(path_key)
             _append_message_line(path, message, data)
         else:
             _save(path, data)
@@ -425,24 +598,33 @@ def append_chat_log(
 
 def list_chats() -> list[dict]:
     global _LIST_CACHE
-    t0 = time.perf_counter()
     root = chats_dir()
     if not root.is_dir():
         return []
     entries = []
-    cached = False
     with _LOCK:
-        paths = [p for p in root.glob(f"*.{CHAT_EXT}")]
-        stamp_n = len(paths)
-        stamp_m = 0
-        for p in paths:
+        paths: list[Path] = []
+        stamp_n = 0
+        stamp_mix = 0
+        suffix = f".{CHAT_EXT}"
+        try:
+            scanned = list(os.scandir(root))
+        except OSError:
+            scanned = []
+        for ent in scanned:
+            if not ent.name.endswith(suffix):
+                continue
             try:
-                stamp_m = max(stamp_m, p.stat().st_mtime_ns)
+                if not ent.is_file(follow_symlinks=False):
+                    continue
+                modified = ent.stat(follow_symlinks=False).st_mtime_ns
             except OSError:
                 continue
+            stamp_n += 1
+            stamp_mix ^= hash((ent.name, modified))
+            paths.append(Path(ent.path))
         root_key = str(root.resolve()) if root.exists() else str(root)
-        if _LIST_CACHE and _LIST_CACHE[0] == root_key and _LIST_CACHE[1] == stamp_n and _LIST_CACHE[2] == stamp_m:
-            cached = True
+        if _LIST_CACHE and _LIST_CACHE[0] == root_key and _LIST_CACHE[1] == stamp_n and _LIST_CACHE[2] == stamp_mix:
             entries = list(_LIST_CACHE[3])
         else:
             from parallel_work import map_concurrent
@@ -450,21 +632,8 @@ def list_chats() -> list[dict]:
             loaded = map_concurrent(_chat_list_entry, paths)
             entries = [entry for entry in loaded if entry]
             entries.sort(key=lambda e: e["id"], reverse=True)
-            _LIST_CACHE = (root_key, stamp_n, stamp_m, entries)
-    # #region agent log
-    try:
-        from _perf_log import perf_log
-
-        perf_log(
-            "chat_log.py:list_chats",
-            "list_chats",
-            {"n": len(entries), "cache": cached, "ms": round((time.perf_counter() - t0) * 1000, 2)},
-            "A",
-        )
-    except Exception:
-        pass
-    # #endregion
-    return list(entries)
+            _LIST_CACHE = (root_key, stamp_n, stamp_mix, entries)
+    return [dict(entry) for entry in entries]
 
 
 def _chat_list_entry(path: Path) -> Optional[dict]:
@@ -556,15 +725,160 @@ def clear_current_chat() -> None:
         _current_path = None
 
 
-def read_chat_log(chat_id: str) -> list[dict]:
-    path = _chat_path(chat_id)
+def _view_messages(messages: list) -> list:
+    """Shallow copies so a reader cannot edit the cached chat."""
+    out = []
+    for message in messages:
+        if not isinstance(message, dict):
+            out.append(message)
+            continue
+        row = dict(message)
+        files = row.get("files")
+        if isinstance(files, list):
+            row["files"] = list(files)
+        out.append(row)
+    return out
+
+
+def stored_messages(chat_id: str) -> list:
+    """Messages already in the cache. Callers may read them and must not change them."""
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return []
     if not path.exists():
         return []
     data = _load(path)
     messages = data.get("messages") or []
+    if not isinstance(messages, list):
+        return []
+    return _view_messages(messages)
+
+
+def _tail_jsonl_messages(path: Path, limit: int) -> list[dict] | None:
+    """Last JSONL message lines. None when the file is one JSON object."""
+    cap = max(1, int(limit))
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(_PEEK_MAX)
+            if len(first) >= _PEEK_MAX and not first.endswith((b"\n", b"\r")):
+                return []
+            sample = handle.read(64)
+            if not sample.lstrip().startswith(b"{"):
+                return None
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            data = b""
+            pos = size
+            aligned = False
+            while pos > 0 and data.count(b"\n") <= cap and len(data) < _TAIL_BYTES:
+                room = _TAIL_BYTES - len(data)
+                step = min(65536, pos, room)
+                pos -= step
+                handle.seek(pos)
+                data = handle.read(step) + data
+                first_nl = data.find(b"\n")
+                if first_nl < 0 and len(data) > _TAIL_LINE_MAX:
+                    data = b""
+                    aligned = True
+                    break
+                if first_nl > _TAIL_LINE_MAX:
+                    data = data[first_nl + 1 :]
+                    aligned = True
+                    break
+            if not aligned and pos > 0:
+                newline = data.find(b"\n")
+                if newline >= 0:
+                    data = data[newline + 1 :]
+            elif not aligned:
+                newline = data.find(b"\n")
+                if newline >= 0:
+                    data = data[newline + 1 :]
+    except OSError:
+        return []
+    lines = [line for line in data.splitlines() if line.strip()]
+    out: list[dict] = []
+    for line in lines[-cap:]:
+        if len(line) > _TAIL_LINE_MAX:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict):
+            out.append(message)
+    return out
+
+
+def recent_stored_messages(chat_id: str, limit: int = 80) -> list:
+    """The last `limit` stored messages. A JSONL log is not read from the start."""
+    cap = max(1, int(limit))
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return []
+    if not path.exists():
+        return []
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        messages = cached.get("messages") or []
+        if not isinstance(messages, list):
+            return []
+        window = messages[-cap:] if len(messages) > cap else messages
+        return _view_messages(window)
+    tail = _tail_jsonl_messages(path, cap)
+    if tail is not None:
+        return tail
+    messages = stored_messages(chat_id)
+    return messages[-cap:] if len(messages) > cap else messages
+
+
+def read_chat_log(chat_id: str) -> list[dict]:
+    """Full messages for the open chat. Model history is clipped elsewhere."""
+    return stored_messages(chat_id)
+
+
+def recent_chat_turns(chat_id: str, limit: int = 8) -> list[dict]:
+    """Copy the last `limit` turns. `limit` 0 copies the whole log.
+
+    A cached chat reuses the rows already in memory. A cold JSONL log reads
+    only the tail. Earlier messages stay on disk.
+    """
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return []
+    if not path.exists():
+        return []
+    cap = int(limit or 0)
+    messages: list[dict] | None = None
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+    elif cap > 0 and not _chats_encrypted():
+        tail = _tail_jsonl_messages(path, cap)
+        if tail is not None:
+            scanned = _jsonl_scan(path) if len(tail) < cap else None
+            dicts = scanned[1] if scanned is not None else len(tail)
+            if len(tail) >= cap or dicts <= len(tail):
+                messages = tail
+    if messages is None:
+        data = _load(path)
+        messages = [m for m in (data.get("messages") or []) if isinstance(m, dict)]
+    if cap > 0 and len(messages) > cap:
+        messages = messages[-cap:]
     out = []
     for m in messages:
-        row = {"role": m.get("role", "user"), "content": m.get("content", "")}
+        row = {"role": m.get("role", "user"), "content": _history_content(m.get("content", ""))}
         if m.get("ts") is not None:
             row["ts"] = m.get("ts")
         names = _clean_file_names(m.get("files"))
@@ -572,6 +886,28 @@ def read_chat_log(chat_id: str) -> list[dict]:
             row["files"] = names
         out.append(row)
     return out
+
+
+def _jsonl_header(path: Path) -> Optional[dict]:
+    """First line of a JSONL chat. Message lines are not read."""
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(_PEEK_MAX)
+            if not first or (len(first) >= _PEEK_MAX and not first.endswith((b"\n", b"\r"))):
+                return None
+            sample = handle.read(64)
+    except OSError:
+        return None
+    if not sample.lstrip().startswith(b"{"):
+        return None
+    try:
+        header = json.loads(first.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(header, dict):
+        return None
+    header.pop("messages", None)
+    return header
 
 
 def get_summary_checkpoint(chat_id: str) -> Optional[dict]:
@@ -582,15 +918,18 @@ def get_summary_checkpoint(chat_id: str) -> Optional[dict]:
         return None
     if not path.exists():
         return None
-    data = _load(path)
-    raw = data.get("summary_checkpoint")
-    if not isinstance(raw, dict) or not str(raw.get("text") or "").strip():
-        return None
-    return {
-        "through_count": int(raw.get("through_count") or 0),
-        "text": str(raw.get("text") or ""),
-        "updated_at": raw.get("updated_at"),
-    }
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        return _checkpoint_from(cached)
+    if not _chats_encrypted():
+        header = _jsonl_header(path)
+        if header is not None:
+            return _checkpoint_from(header)
+    return _checkpoint_from(_load(path))
 
 
 def set_summary_checkpoint(chat_id: str, through_count: int, text: str) -> bool:
@@ -617,37 +956,231 @@ def set_summary_checkpoint(chat_id: str, through_count: int, text: str) -> bool:
     return True
 
 
+_ROLE_IN_PREFIX = re.compile(br'"role"\s*:\s*"([^"\\]{0,40})"')
+
+
+def _prefix_role(prefix: bytes) -> str:
+    match = _ROLE_IN_PREFIX.search(prefix[:512])
+    if not match:
+        return ""
+    return match.group(1).decode("utf-8", errors="replace")
+
+
+def _prefix_is_dialogue(prefix: bytes) -> bool:
+    """Role at the start of a message line. A missing role counts as the user."""
+    match = _ROLE_IN_PREFIX.search(prefix[:512])
+    if not match:
+        return True
+    return match.group(1) in (b"user", b"assistant")
+
+
+def _read_capped_line(handle, limit: int) -> Optional[tuple[bytes, bool]]:
+    """One line, keeping at most `limit` bytes. The rest of a longer line is discarded."""
+    chunk = handle.readline(limit)
+    if not chunk:
+        return None
+    truncated = len(chunk) >= limit and not chunk.endswith((b"\n", b"\r"))
+    if truncated:
+        while True:
+            more = handle.readline(limit)
+            if not more or more.endswith((b"\n", b"\r")):
+                break
+    return chunk, truncated
+
+
+def _checkpoint_from(header: dict) -> Optional[dict]:
+    raw = header.get("summary_checkpoint")
+    if not isinstance(raw, dict):
+        return None
+    text = str(raw.get("text") or "").strip()
+    if not text:
+        return None
+    try:
+        through = int(raw.get("through_count") or 0)
+    except (TypeError, ValueError):
+        through = 0
+    return {"through_count": through, "text": text, "updated_at": raw.get("updated_at")}
+
+
+def _jsonl_scan(path: Path) -> Optional[tuple[dict, int, int]]:
+    """Header plus how many message rows and dialogue turns are in a JSONL log.
+
+    The rows themselves are not kept. A repeat call reuses the count until the
+    file's time or size changes.
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = str(path)
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    hit = _JSONL_SCAN.get(key)
+    if hit is not None and hit[0] == stamp[0] and hit[1] == stamp[1]:
+        _JSONL_SCAN.move_to_end(key)
+        return hit[2], hit[3], hit[4]
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(_PEEK_MAX)
+            if not first or (len(first) >= _PEEK_MAX and not first.endswith((b"\n", b"\r"))):
+                return None
+            sample = handle.read(64)
+            if not sample.lstrip().startswith(b"{"):
+                return None
+            try:
+                header = json.loads(first.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None
+            if not isinstance(header, dict):
+                return None
+            header.pop("messages", None)
+            dicts = 0
+            dialogue = 0
+            handle.seek(0)
+            handle.readline(_PEEK_MAX)
+            while True:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if not chunk.strip():
+                    continue
+                stripped = chunk.lstrip()
+                if not stripped.startswith(b"{"):
+                    continue
+                if truncated:
+                    dicts += 1
+                    if _prefix_is_dialogue(stripped):
+                        dialogue += 1
+                    continue
+                try:
+                    message = json.loads(chunk)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                dicts += 1
+                if _dialogue_role(message):
+                    dialogue += 1
+    except OSError:
+        return None
+    _JSONL_SCAN[key] = (stamp[0], stamp[1], header, dicts, dialogue)
+    _JSONL_SCAN.move_to_end(key)
+    while len(_JSONL_SCAN) > _JSONL_SCAN_MAX:
+        _JSONL_SCAN.popitem(last=False)
+    return header, dicts, dialogue
+
+
+def _history_from_loaded(path: Path, data: dict, limit: int) -> tuple[list[dict], Optional[dict], int]:
+    checkpoint = _checkpoint_from(data)
+    messages = data.get("messages") or []
+    if not isinstance(messages, list):
+        messages = []
+    cap = int(limit or 0)
+    if cap <= 0:
+        return [_history_row(m) for m in messages if isinstance(m, dict)], checkpoint, 0
+    kept_rev: list[dict] = []
+    index = len(messages)
+    while index > 0 and len(kept_rev) < cap:
+        index -= 1
+        message = messages[index]
+        if isinstance(message, dict):
+            kept_rev.append(message)
+    offset = 0
+    kept_rev.reverse()
+    if len(kept_rev) == cap and index > 0:
+        offset = _dialogue_total(path, messages) - sum(1 for message in kept_rev if _dialogue_role(message))
+    return [_history_row(m) for m in kept_rev], checkpoint, offset
+
+
 def prompt_history(chat_id: str, limit: int) -> tuple[list[dict], Optional[dict], int]:
-    """Tail of the log for the model, plus the checkpoint and how many dialogue turns were sliced off."""
+    """Tail of the log for the model, plus the checkpoint and how many dialogue turns were sliced off.
+
+    A cached chat reuses the rows already in memory. A cold JSONL log reads the
+    tail and counts the earlier turns without keeping those messages.
+    """
     try:
         path = _chat_path(chat_id)
     except InvalidChatId:
         return [], None, 0
     if not path.exists():
         return [], None, 0
-    data = _load(path)
-    messages = []
-    for m in data.get("messages") or []:
-        if not isinstance(m, dict):
-            continue
-        row = {"role": m.get("role", "user"), "content": m.get("content", "")}
-        if m.get("ts") is not None:
-            row["ts"] = m.get("ts")
-        messages.append(row)
-    raw = data.get("summary_checkpoint")
-    checkpoint = None
-    if isinstance(raw, dict) and str(raw.get("text") or "").strip():
-        checkpoint = {
-            "through_count": int(raw.get("through_count") or 0),
-            "text": str(raw.get("text") or ""),
-            "updated_at": raw.get("updated_at"),
-        }
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        return _history_from_loaded(path, cached, limit)
     cap = int(limit or 0)
-    if cap > 0 and len(messages) > cap:
-        omitted = messages[:-cap]
-        offset = sum(1 for m in omitted if (m.get("role") or "") in ("user", "assistant"))
-        return messages[-cap:], checkpoint, offset
-    return messages, checkpoint, 0
+    if cap > 0 and not _chats_encrypted():
+        scanned = _jsonl_scan(path)
+        if scanned is not None:
+            header, dicts, dialogue = scanned
+            tail = _tail_jsonl_messages(path, cap)
+            if tail is not None and not (len(tail) < cap and len(tail) < dicts):
+                offset = 0
+                if len(tail) == cap and dicts > cap:
+                    offset = dialogue - sum(1 for message in tail if _dialogue_role(message))
+                    if offset < 0:
+                        offset = 0
+                return [_history_row(message) for message in tail], _checkpoint_from(header), offset
+    return _history_from_loaded(path, _load(path), limit)
+
+
+def _dialogue_role(message: dict) -> bool:
+    """Same role rule as a copied history row: a missing role counts as the user."""
+    return (message.get("role", "user") or "") in ("user", "assistant")
+
+
+def _dialogue_total(path: Path, messages: list) -> int:
+    """How many user and assistant turns are stored. Reused until the length changes."""
+    key = str(path)
+    count = len(messages)
+    hit = _DIALOGUE_TOTALS.get(key)
+    if hit is not None and hit[0] == count:
+        _DIALOGUE_TOTALS.move_to_end(key)
+        return hit[1]
+    total = 0
+    for message in messages:
+        if isinstance(message, dict) and _dialogue_role(message):
+            total += 1
+    _remember_dialogue(key, (count, total))
+    return total
+
+
+def _bump_dialogue_total(path: Path, messages: list, added: dict) -> None:
+    key = str(path)
+    count = len(messages)
+    hit = _DIALOGUE_TOTALS.get(key)
+    extra = 1 if _dialogue_role(added) else 0
+    if hit is not None and hit[0] == count - 1:
+        _remember_dialogue(key, (count, hit[1] + extra))
+        return
+    _dialogue_total(path, messages)
+
+
+_HISTORY_CHARS = 8000
+
+
+def _history_content(content: str) -> str:
+    text = content if isinstance(content, str) else str(content or "")
+    if len(text) <= _HISTORY_CHARS:
+        return text
+    return text[: _HISTORY_CHARS - 1] + "…"
+
+
+def _clip_text(text: str, limit: int) -> str:
+    raw = text.strip() if isinstance(text, str) else str(text or "").strip()
+    if len(raw) <= limit:
+        return raw
+    return raw[: limit - 1] + "…"
+
+
+def _history_row(message: dict) -> dict:
+    row = {"role": message.get("role", "user"), "content": _history_content(message.get("content", ""))}
+    if message.get("ts") is not None:
+        row["ts"] = message.get("ts")
+    return row
 
 
 def rename_chat(chat_id: str, title: str = "") -> dict:
@@ -694,35 +1227,719 @@ def export_chat_markdown(chat_id: str) -> dict:
     }
 
 
+def _prefix_from_messages(messages: list, keep_recent: int, max_lines: int) -> tuple[int, str]:
+    count = sum(1 for m in messages if isinstance(m, dict) and (m.get("role") or "") in ("user", "assistant"))
+    if count <= keep_recent + 8:
+        return 0, ""
+    older_count = count - keep_recent
+    lines: list[str] = []
+    seen = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role") or ""
+        if role not in ("user", "assistant"):
+            continue
+        if seen >= max_lines:
+            break
+        text = (message.get("content") or "").replace("\n", " ").strip()
+        if text:
+            lines.append(f"- {role}: {text[:180]}")
+        seen += 1
+        if seen >= older_count:
+            break
+    extra = older_count - max_lines
+    if extra > 0:
+        lines.append(f"- … {extra} older lines omitted")
+    if not lines:
+        return 0, ""
+    return older_count, "\n".join(lines)
+
+
+def _prefix_from_jsonl(path: Path, keep_recent: int, max_lines: int) -> Optional[tuple[int, str]]:
+    """Older-dialogue excerpt for a cold JSONL log. Later message text is not kept."""
+    if _jsonl_header(path) is None:
+        return None
+    dialogue = 0
+    excerpts: list[str] = []
+    try:
+        with path.open("rb") as handle:
+            handle.readline(_PEEK_MAX)
+            while True:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if not chunk.strip():
+                    continue
+                stripped = chunk.lstrip()
+                if not stripped.startswith(b"{"):
+                    continue
+                if truncated:
+                    role = _prefix_role(stripped)
+                    if role not in ("user", "assistant"):
+                        continue
+                    dialogue += 1
+                    if len(excerpts) < max_lines:
+                        return None
+                    continue
+                try:
+                    message = json.loads(chunk)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                role = message.get("role") or ""
+                if role not in ("user", "assistant"):
+                    continue
+                dialogue += 1
+                if len(excerpts) < max_lines:
+                    text = (message.get("content") or "").replace("\n", " ").strip()
+                    excerpts.append(f"- {role}: {text[:180]}" if text else "")
+    except OSError:
+        return None
+    if dialogue <= keep_recent + 8:
+        return 0, ""
+    older_count = dialogue - keep_recent
+    lines = [line for line in excerpts[:older_count] if line]
+    extra = older_count - max_lines
+    if extra > 0:
+        lines.append(f"- … {extra} older lines omitted")
+    if not lines:
+        return 0, ""
+    return older_count, "\n".join(lines)
+
+
+def dialogue_prefix_for_checkpoint(chat_id: str, *, keep_recent: int = 12, max_lines: int = 40) -> tuple[int, str]:
+    """Summary of the older dialogue. Short chats return no text and copy no message bodies."""
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return 0, ""
+    if not path.exists():
+        return 0, ""
+    keep = max(0, int(keep_recent))
+    cap = max(0, int(max_lines))
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = raw if isinstance(raw, list) else []
+        return _prefix_from_messages(messages, keep, cap)
+    if not _chats_encrypted():
+        found = _prefix_from_jsonl(path, keep, cap)
+        if found is not None:
+            return found
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = raw if isinstance(raw, list) else []
+    return _prefix_from_messages(messages, keep, cap)
+
+
+def _assistant_from_messages(messages: list, idx: int) -> dict:
+    seen = 0
+    chosen = ""
+    for message in reversed(messages):
+        if not isinstance(message, dict) or (message.get("role") or "") != "assistant":
+            continue
+        seen += 1
+        if seen == idx:
+            chosen = message.get("content") or ""
+    if seen == 0:
+        return {"ok": False, "error": "no assistant replies"}
+    if idx > seen:
+        return {"ok": False, "error": f"only {seen} assistant replies"}
+    return {"ok": True, "text": chosen, "nth": idx, "total": seen}
+
+
+def _assistant_from_jsonl(path: Path, nth: int) -> Optional[dict]:
+    """Latest assistant replies and the full count. Older reply text is not kept."""
+    if _jsonl_header(path) is None:
+        return None
+    total = 0
+    recent: list[tuple[bool, str]] = []
+    try:
+        with path.open("rb") as handle:
+            handle.readline(_PEEK_MAX)
+            while True:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if not chunk.strip():
+                    continue
+                stripped = chunk.lstrip()
+                if not stripped.startswith(b"{"):
+                    continue
+                if truncated:
+                    if _prefix_role(stripped) != "assistant":
+                        continue
+                    total += 1
+                    recent.append((True, ""))
+                else:
+                    try:
+                        message = json.loads(chunk)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(message, dict) or (message.get("role") or "") != "assistant":
+                        continue
+                    total += 1
+                    recent.append((False, message.get("content") or ""))
+                if len(recent) > nth:
+                    del recent[:-nth]
+    except OSError:
+        return None
+    if total == 0:
+        return {"ok": False, "error": "no assistant replies"}
+    if nth > total:
+        return {"ok": False, "error": f"only {total} assistant replies"}
+    cut, text = recent[-nth]
+    if cut:
+        return None
+    return {"ok": True, "text": text, "nth": nth, "total": total}
+
+
 def last_assistant_text(chat_id: str, nth: int = 1) -> dict:
-    """nth=1 is the latest assistant reply."""
-    msgs = read_chat_log(chat_id)
-    assistants = [m.get("content") or "" for m in msgs if m.get("role") == "assistant"]
-    if not assistants:
+    """nth=1 is the latest assistant reply. Earlier replies are counted, not copied."""
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return {"ok": False, "error": "no assistant replies"}
+    if not path.exists():
         return {"ok": False, "error": "no assistant replies"}
     idx = max(1, int(nth or 1))
-    if idx > len(assistants):
-        return {"ok": False, "error": f"only {len(assistants)} assistant replies"}
-    return {"ok": True, "text": assistants[-idx], "nth": idx, "total": len(assistants)}
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+        return _assistant_from_messages(messages, idx)
+    if not _chats_encrypted():
+        found = _assistant_from_jsonl(path, idx)
+        if found is not None:
+            return found
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+    return _assistant_from_messages(messages, idx)
+
+
+def _dialogue_tail(messages: list, cap: int) -> tuple[list[dict[str, str]], bool]:
+    kept: list[dict[str, str]] = []
+    filled = False
+    for message in reversed(messages):
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "")
+        if role not in {"user", "assistant"}:
+            continue
+        kept.append({"role": role, "content": str(message.get("content") or "")[:4000]})
+        if len(kept) >= cap:
+            filled = True
+            break
+    kept.reverse()
+    return kept, filled
+
+
+def recent_dialogue_turns(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
+    """Last user and assistant lines. Older lines and tool rows are not copied.
+
+    A cached chat reuses the rows already in memory. A cold JSONL log reads
+    the tail until enough dialogue lines are found.
+    """
+    cap = max(1, int(limit or 1))
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return []
+    if not path.exists():
+        return []
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = raw if isinstance(raw, list) else []
+        return _dialogue_tail(messages, cap)[0]
+    need = cap + 16
+    if not _chats_encrypted():
+        tail = _tail_jsonl_messages(path, need)
+        if tail is not None:
+            scanned = _jsonl_scan(path) if len(tail) < need else None
+            dicts = scanned[1] if scanned is not None else len(tail)
+            if len(tail) >= need or dicts <= len(tail):
+                rows, filled = _dialogue_tail(tail, cap)
+                if filled or dicts <= len(tail):
+                    return rows
+    data = _load(path)
+    return _dialogue_tail(data.get("messages") or [], cap)[0]
+
+
+def _file_markers(content: str) -> list[str]:
+    found = []
+    for line in content.splitlines():
+        if "```prometheus-file:" in line:
+            found.append(line.split("-file:", 1)[-1].strip())
+    return found
+
+
+def _recap_from_messages(messages: list) -> dict[str, Any]:
+    users = 0
+    assistants = 0
+    last_user = ""
+    last_assistant = ""
+    for message in messages:
+        role = message.get("role") or ""
+        text = (message.get("content") or "").strip()
+        if role == "user" and text:
+            users += 1
+            last_user = text[:800]
+        elif role == "assistant" and text:
+            assistants += 1
+            last_assistant = text[:1200]
+    files: list[str] = []
+    for message in messages[-40:]:
+        files.extend(_file_markers(message.get("content") or ""))
+    return {
+        "total": len(messages),
+        "users": users,
+        "assistants": assistants,
+        "last_user": last_user,
+        "last_assistant": last_assistant,
+        "files": list(dict.fromkeys(files))[:12],
+    }
+
+
+def _stream_recap(path: Path) -> Optional[dict[str, Any]]:
+    """Count a cold JSONL log without keeping message bodies.
+
+    A long line in the recent window, or a long line that is still the latest
+    user or assistant text, makes this return None so the caller can load the file.
+    """
+    if _jsonl_header(path) is None:
+        return None
+    users = 0
+    assistants = 0
+    total = 0
+    last_user = ""
+    last_assistant = ""
+    last_user_cut = False
+    last_assistant_cut = False
+    recent: list[tuple[bool, list[str]]] = []
+    try:
+        with path.open("rb") as handle:
+            handle.readline(_PEEK_MAX)
+            while True:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if not chunk.strip():
+                    continue
+                stripped = chunk.lstrip()
+                if not stripped.startswith(b"{"):
+                    continue
+                if truncated:
+                    total += 1
+                    role = _prefix_role(stripped)
+                    if role == "user":
+                        users += 1
+                        last_user_cut = True
+                    elif role == "assistant":
+                        assistants += 1
+                        last_assistant_cut = True
+                    recent.append((True, []))
+                else:
+                    try:
+                        message = json.loads(chunk)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(message, dict):
+                        continue
+                    total += 1
+                    role = message.get("role") or ""
+                    text = (message.get("content") or "").strip()
+                    if role == "user" and text:
+                        users += 1
+                        last_user = text[:800]
+                        last_user_cut = False
+                    elif role == "assistant" and text:
+                        assistants += 1
+                        last_assistant = text[:1200]
+                        last_assistant_cut = False
+                    recent.append((False, _file_markers(message.get("content") or "")))
+                if len(recent) > 40:
+                    del recent[:-40]
+    except OSError:
+        return None
+    if last_user_cut or last_assistant_cut or any(flag for flag, _names in recent):
+        return None
+    files: list[str] = []
+    for _flag, names in recent:
+        files.extend(names)
+    return {
+        "total": total,
+        "users": users,
+        "assistants": assistants,
+        "last_user": last_user,
+        "last_assistant": last_assistant,
+        "files": list(dict.fromkeys(files))[:12],
+    }
+
+
+def recap_snapshot(chat_id: str) -> dict[str, Any]:
+    """Counts and the latest lines for /recap. Other message bodies are not copied."""
+    empty = {
+        "total": 0,
+        "users": 0,
+        "assistants": 0,
+        "last_user": "",
+        "last_assistant": "",
+        "files": [],
+    }
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return empty
+    if not path.exists():
+        return empty
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+        return _recap_from_messages(messages)
+    if not _chats_encrypted():
+        streamed = _stream_recap(path)
+        if streamed is not None:
+            return streamed
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+    return _recap_from_messages(messages)
+
+
+def _compact_from_messages(messages: list, keep_recent: int) -> dict[str, Any]:
+    rows = [m for m in messages if isinstance(m, dict)]
+    if not rows:
+        return {"empty": True, "older_count": 0, "older_lines": [], "omitted": 0, "recent_count": 0, "recent": []}
+    keep = max(0, int(keep_recent))
+    older = rows[:-keep] if keep and len(rows) > keep else []
+    recent = rows[-keep:] if keep else rows
+    older_lines: list[str] = []
+    condensed = 0
+    omitted = 0
+    for message in older:
+        role = message.get("role") or "user"
+        text = (message.get("content") or "").replace("\n", " ").strip()
+        if not text or role == "tool":
+            continue
+        older_lines.append(f"- **{role}:** {text[:180]}")
+        condensed += 1
+        if condensed >= 40:
+            omitted = len(older) - condensed
+            break
+    recent_rows: list[tuple[str, str]] = []
+    for message in recent:
+        role = message.get("role") or "user"
+        if role == "tool":
+            continue
+        text = (message.get("content") or "").strip()
+        if text:
+            recent_rows.append((role, text[:400]))
+    return {
+        "empty": False,
+        "older_count": len(older),
+        "older_lines": older_lines,
+        "omitted": omitted,
+        "recent_count": len(recent),
+        "recent": recent_rows,
+    }
+
+
+def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]]:
+    """Older excerpts and the recent tail. The middle of a cold log is not kept."""
+    scanned = _jsonl_scan(path)
+    if scanned is None:
+        return None
+    dicts = scanned[1]
+    keep = max(0, int(keep_recent))
+    if keep <= 0 or dicts <= keep:
+        return None
+    tail = _tail_jsonl_messages(path, keep)
+    if tail is None or len(tail) < keep:
+        return None
+    older_count = dicts - keep
+    older_lines: list[str] = []
+    seen = 0
+    condensed = 0
+    try:
+        with path.open("rb") as handle:
+            handle.readline(_PEEK_MAX)
+            while seen < older_count and condensed < 40:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if not chunk.strip():
+                    continue
+                stripped = chunk.lstrip()
+                if not stripped.startswith(b"{"):
+                    continue
+                if truncated:
+                    return None
+                try:
+                    message = json.loads(chunk)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                seen += 1
+                role = message.get("role") or "user"
+                text = (message.get("content") or "").replace("\n", " ").strip()
+                if not text or role == "tool":
+                    continue
+                older_lines.append(f"- **{role}:** {text[:180]}")
+                condensed += 1
+    except OSError:
+        return None
+    recent_rows: list[tuple[str, str]] = []
+    for message in tail:
+        role = message.get("role") or "user"
+        if role == "tool":
+            continue
+        text = (message.get("content") or "").strip()
+        if text:
+            recent_rows.append((role, text[:400]))
+    omitted = older_count - condensed if condensed >= 40 else 0
+    return {
+        "empty": False,
+        "older_count": older_count,
+        "older_lines": older_lines,
+        "omitted": omitted,
+        "recent_count": len(tail),
+        "recent": recent_rows,
+    }
+
+
+def compact_sections(chat_id: str, keep_recent: int = 8) -> dict[str, Any]:
+    """Excerpt for /compact. Only the condensed prefix and the recent tail are copied."""
+    empty = {"empty": True, "older_count": 0, "older_lines": [], "omitted": 0, "recent_count": 0, "recent": []}
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return empty
+    if not path.exists():
+        return empty
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = raw if isinstance(raw, list) else []
+        return _compact_from_messages(messages, keep_recent)
+    if not _chats_encrypted():
+        found = _compact_from_jsonl(path, keep_recent)
+        if found is not None:
+            return found
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = raw if isinstance(raw, list) else []
+    return _compact_from_messages(messages, keep_recent)
+
+
+def _feedback_from_messages(
+    messages: list,
+    turn_cap: int,
+    tool_cap: int,
+) -> tuple[dict[str, Any], bool]:
+    if not messages:
+        return {
+            "empty": True,
+            "last_role": "",
+            "last_content": "",
+            "dialogue": [],
+            "tools": [],
+            "trigger_user": None,
+            "bad_assistant": None,
+        }, True
+    last = messages[-1]
+    dialogue: list[dict[str, str]] = []
+    tools: list[dict[str, str]] = []
+    bad_assistant: Optional[str] = None
+    trigger_user: Optional[str] = None
+    filled = False
+    for message in reversed(messages[:-1]):
+        role = message.get("role") or ""
+        if role in ("user", "assistant"):
+            content = message.get("content") or ""
+            if bad_assistant is None and role == "assistant":
+                bad_assistant = _clip_text(content, 12000)
+            elif trigger_user is None and bad_assistant is not None and role == "user":
+                trigger_user = _clip_text(content, 12000)
+            if len(dialogue) < turn_cap:
+                text = content.strip()
+                if len(text) > 8000:
+                    text = text[:7997] + "…"
+                dialogue.append({"role": role, "content": text})
+        elif role == "tool" and len(tools) < tool_cap:
+            tools.append({"role": "tool", "content": (message.get("content") or "")[:2000]})
+        if (
+            len(dialogue) >= turn_cap
+            and len(tools) >= tool_cap
+            and bad_assistant is not None
+            and trigger_user is not None
+        ):
+            filled = True
+            break
+    dialogue.reverse()
+    tools.reverse()
+    return {
+        "empty": False,
+        "last_role": last.get("role") or "",
+        "last_content": _clip_text(last.get("content") or "", 400),
+        "dialogue": dialogue,
+        "tools": tools,
+        "trigger_user": trigger_user,
+        "bad_assistant": bad_assistant,
+    }, filled
+
+
+def feedback_window(chat_id: str, *, transcript_turns: int = 50, tool_tail: int = 5) -> dict[str, Any]:
+    """The complaint, the dialogue before it, and the latest tool rows.
+
+    A cached chat reuses the rows already in memory. A cold JSONL log reads
+    the tail until those rows are filled. Older message bodies stay on disk.
+    """
+    turn_cap = max(1, int(transcript_turns))
+    tool_cap = max(0, int(tool_tail))
+    need = turn_cap + tool_cap + 8
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return _feedback_from_messages([], turn_cap, tool_cap)[0]
+    if not path.exists():
+        return _feedback_from_messages([], turn_cap, tool_cap)[0]
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+        return _feedback_from_messages(messages, turn_cap, tool_cap)[0]
+    if not _chats_encrypted():
+        tail = _tail_jsonl_messages(path, need)
+        if tail is not None:
+            scanned = _jsonl_scan(path) if len(tail) < need else None
+            dicts = scanned[1] if scanned is not None else len(tail)
+            if len(tail) >= need or dicts <= len(tail):
+                window, filled = _feedback_from_messages(tail, turn_cap, tool_cap)
+                if filled or dicts <= len(tail):
+                    return window
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+    return _feedback_from_messages(messages, turn_cap, tool_cap)[0]
+
+
+def _stats_from_messages(messages: list) -> dict:
+    from memory.tokens import estimate_tokens
+
+    by_role: dict[str, int] = {}
+    total = 0
+    count = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        count += 1
+        role = message.get("role") or "user"
+        n = estimate_tokens(message.get("content") or "")
+        by_role[role] = by_role.get(role, 0) + n
+        total += n
+    return {"ok": True, "messages": count, "tokens": total, "by_role": by_role}
+
+
+def _stats_from_jsonl(path: Path) -> Optional[dict]:
+    """Token totals for a cold JSONL log. Message text is not kept.
+
+    A line too long to parse exactly returns None so the caller can load the file.
+    """
+    from memory.tokens import estimate_tokens
+
+    if _jsonl_header(path) is None:
+        return None
+    by_role: dict[str, int] = {}
+    total = 0
+    count = 0
+    try:
+        with path.open("rb") as handle:
+            handle.readline(_PEEK_MAX)
+            while True:
+                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                if got is None:
+                    break
+                chunk, truncated = got
+                if truncated:
+                    return None
+                if not chunk.strip():
+                    continue
+                if not chunk.lstrip().startswith(b"{"):
+                    continue
+                try:
+                    message = json.loads(chunk)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                count += 1
+                role = message.get("role") or "user"
+                n = estimate_tokens(message.get("content") or "")
+                by_role[role] = by_role.get(role, 0) + n
+                total += n
+    except OSError:
+        return None
+    return {"ok": True, "messages": count, "tokens": total, "by_role": by_role}
 
 
 def chat_context_stats(chat_id: str) -> dict:
-    from memory.tokens import estimate_tokens
-
-    msgs = read_chat_log(chat_id)
-    by_role: dict[str, int] = {}
-    total = 0
-    for m in msgs:
-        role = m.get("role") or "user"
-        n = estimate_tokens(m.get("content") or "")
-        by_role[role] = by_role.get(role, 0) + n
-        total += n
-    return {
-        "ok": True,
-        "messages": len(msgs),
-        "tokens": total,
-        "by_role": by_role,
-    }
+    try:
+        path = _chat_path(chat_id)
+    except InvalidChatId:
+        return _stats_from_messages([])
+    if not path.exists():
+        return _stats_from_messages([])
+    try:
+        modified = path.stat().st_mtime_ns
+    except OSError:
+        modified = None
+    cached = _cache_get(str(path), modified)
+    if cached is not None:
+        raw = cached.get("messages") or []
+        messages = raw if isinstance(raw, list) else []
+        return _stats_from_messages(messages)
+    if not _chats_encrypted():
+        stats = _stats_from_jsonl(path)
+        if stats is not None:
+            return stats
+    data = _load(path)
+    raw = data.get("messages") or []
+    messages = raw if isinstance(raw, list) else []
+    return _stats_from_messages(messages)
 
 
 def get_chat_meta(chat_id: str) -> dict:
@@ -730,7 +1947,26 @@ def get_chat_meta(chat_id: str) -> dict:
     with _LOCK:
         if not path.exists():
             return {"ok": False, "error": "unknown chat"}
-        data = _load(path)
+        try:
+            modified = path.stat().st_mtime_ns
+        except OSError:
+            modified = None
+        cached = _cache_get(str(path), modified)
+        if cached is not None:
+            data = cached
+            count = len(data.get("messages") or [])
+        elif not _chats_encrypted():
+            scanned = _jsonl_scan(path)
+            if scanned is None:
+                data = _load(path)
+                count = len(data.get("messages") or [])
+            else:
+                data, count, _dialogue = scanned
+        else:
+            data = _load(path)
+            count = len(data.get("messages") or [])
+    branches = data.get("branches") or []
+    plan = data.get("plan") or []
     return {
         "ok": True,
         "id": data.get("id") or chat_id,
@@ -738,10 +1974,10 @@ def get_chat_meta(chat_id: str) -> dict:
         "parent_id": data.get("parent_id") or "",
         "branch_label": data.get("branch_label") or "",
         "fork_from_index": data.get("fork_from_index"),
-        "branches": list(data.get("branches") or []),
-        "message_count": len(data.get("messages") or []),
+        "branches": list(branches) if isinstance(branches, list) else [],
+        "message_count": count,
         "goal_condition": data.get("goal_condition") or "",
-        "plan": list(data.get("plan") or []),
+        "plan": [dict(item) if isinstance(item, dict) else item for item in plan] if isinstance(plan, list) else [],
     }
 
 

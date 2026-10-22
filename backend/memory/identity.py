@@ -7,7 +7,9 @@ from typing import Optional
 from config import data_root
 
 _CACHE: Optional[dict[str, str]] = None
-_CACHE_KEY: Optional[tuple[int, int, int]] = None
+_CACHE_KEY: Optional[tuple] = None
+_FORMAT_CACHE: Optional[tuple] = None
+_IDENTITY_FILE_MAX = 256_000
 
 _DEFAULT_SOUL = """# SOUL
 
@@ -44,7 +46,8 @@ Curated long-term notes. Facts that must stay exact also live in the fact store.
 
 def identity_dir() -> Path:
     d = data_root() / "identity"
-    d.mkdir(parents=True, exist_ok=True)
+    if not d.is_dir():
+        d.mkdir(parents=True, exist_ok=True)
     return d
 
 
@@ -55,55 +58,102 @@ def _ensure(name: str, default: str) -> Path:
     return path
 
 
-def _mtime_key() -> tuple[int, int, int]:
+def _mtime_key() -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
     d = identity_dir()
-    keys: list[int] = []
+    keys: list[tuple[int, int]] = []
     for name in ("SOUL.md", "USER.md", "MEMORY.md"):
         p = d / name
         try:
-            keys.append(p.stat().st_mtime_ns)
+            st = p.stat()
+            keys.append((int(st.st_mtime_ns), int(st.st_size)))
         except OSError:
-            keys.append(0)
+            keys.append((0, 0))
     return (keys[0], keys[1], keys[2])
+
+
+def _identity_too_big(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > _IDENTITY_FILE_MAX
+    except OSError:
+        return True
+
+
+def _read_identity_text(path: Path) -> str:
+    if _identity_too_big(path):
+        return ""
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_IDENTITY_FILE_MAX)
+            if handle.read(1):
+                return ""
+        return text
+    except OSError:
+        return ""
 
 
 def read_identity() -> dict[str, str]:
     global _CACHE, _CACHE_KEY
     key = _mtime_key()
     if _CACHE is not None and _CACHE_KEY == key:
-        return _CACHE
-    soul = _ensure("SOUL.md", _DEFAULT_SOUL).read_text(encoding="utf-8")
-    user = _ensure("USER.md", _DEFAULT_USER).read_text(encoding="utf-8")
-    memory = _ensure("MEMORY.md", _DEFAULT_MEMORY).read_text(encoding="utf-8")
+        return dict(_CACHE)
+    soul = _read_identity_text(_ensure("SOUL.md", _DEFAULT_SOUL))
+    user = _read_identity_text(_ensure("USER.md", _DEFAULT_USER))
+    memory = _read_identity_text(_ensure("MEMORY.md", _DEFAULT_MEMORY))
     _CACHE = {"soul": soul, "user": user, "memory": memory}
     _CACHE_KEY = _mtime_key()
-    return _CACHE
+    return dict(_CACHE)
 
 
 def write_identity(*, soul: str | None = None, user: str | None = None, memory: str | None = None) -> dict[str, str]:
-    global _CACHE, _CACHE_KEY
+    global _CACHE, _CACHE_KEY, _FORMAT_CACHE
     if soul is not None:
-        _ensure("SOUL.md", _DEFAULT_SOUL).write_text(soul, encoding="utf-8")
+        path = _ensure("SOUL.md", _DEFAULT_SOUL)
+        if not _identity_too_big(path):
+            path.write_text(soul, encoding="utf-8")
     if user is not None:
-        _ensure("USER.md", _DEFAULT_USER).write_text(user, encoding="utf-8")
+        path = _ensure("USER.md", _DEFAULT_USER)
+        if not _identity_too_big(path):
+            path.write_text(user, encoding="utf-8")
     if memory is not None:
-        _ensure("MEMORY.md", _DEFAULT_MEMORY).write_text(memory, encoding="utf-8")
+        path = _ensure("MEMORY.md", _DEFAULT_MEMORY)
+        if not _identity_too_big(path):
+            path.write_text(memory, encoding="utf-8")
     _CACHE = None
     _CACHE_KEY = None
+    _FORMAT_CACHE = None
     return read_identity()
 
 
+def _read_capped(path: Path, limit: int) -> str:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(max(1, int(limit)))
+    except OSError:
+        return ""
+
+
 def format_identity_for_prompt(max_chars: int = 8000) -> str:
-    data = read_identity()
+    global _FORMAT_CACHE
+    key = _mtime_key()
+    limit = int(max_chars)
+    if _FORMAT_CACHE is not None and _FORMAT_CACHE[0] == key and _FORMAT_CACHE[1] == limit:
+        return _FORMAT_CACHE[2]
+    folder = identity_dir()
+    _ensure("SOUL.md", _DEFAULT_SOUL)
+    _ensure("USER.md", _DEFAULT_USER)
+    _ensure("MEMORY.md", _DEFAULT_MEMORY)
     parts = []
-    if data.get("soul"):
-        parts.append(data["soul"].strip())
-    if data.get("user"):
-        parts.append(data["user"].strip())
-    mem = (data.get("memory") or "").strip()
+    soul = _read_capped(folder / "SOUL.md", limit).strip()
+    user = _read_capped(folder / "USER.md", limit).strip()
+    mem = _read_capped(folder / "MEMORY.md", limit).strip()
+    if soul:
+        parts.append(soul)
+    if user:
+        parts.append(user)
     if mem and mem != _DEFAULT_MEMORY.strip():
         parts.append(mem)
     text = "\n\n".join(parts).strip()
-    if len(text) > max_chars:
-        text = text[: max_chars - 1] + "…"
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    _FORMAT_CACHE = (key, limit, text)
     return text

@@ -29,6 +29,7 @@ import math
 import re
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, List, Optional, Set
 
@@ -55,6 +56,9 @@ _IMPORTANCE = {
     "chat": 0.4,
 }
 _LINK_MIN = 0.25
+_JSONL_LINE_MAX = 2_000_000
+_LEGACY_FACTS_MAX = 2_000_000
+_STRENGTH_MAX = 2_000_000
 _MAX_LINKS = 3
 
 
@@ -91,15 +95,58 @@ def _strength_record(meta: dict) -> dict[str, Any]:
     }
 
 
+# path -> (mtime_ns, size, records). Reinforce rewrites this file; the next
+# read should not parse it again. Size is part of the key so a same-tick
+# rewrite still misses. Values are copied on the way out.
+_STRENGTH_CACHE: "OrderedDict[str, tuple[int, int, dict[str, Any]]]" = OrderedDict()
+_STRENGTH_LOCK = threading.Lock()
+
+
+def _copy_strength(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        out[str(key)] = dict(value) if isinstance(value, dict) else value
+    return out
+
+
+def _remember_strength(path: Path, mtime_ns: int, size: int, data: dict[str, Any]) -> None:
+    key = str(path)
+    with _STRENGTH_LOCK:
+        _STRENGTH_CACHE[key] = (mtime_ns, size, _copy_strength(data))
+        _STRENGTH_CACHE.move_to_end(key)
+        while len(_STRENGTH_CACHE) > 4:
+            _STRENGTH_CACHE.popitem(last=False)
+
+
 def _read_strength_file() -> dict[str, Any]:
     path = _strength_path()
-    if not path.exists():
+    key = str(path)
+    try:
+        st = path.stat()
+    except OSError:
+        with _STRENGTH_LOCK:
+            _STRENGTH_CACHE.pop(key, None)
+        return {}
+    with _STRENGTH_LOCK:
+        hit = _STRENGTH_CACHE.get(key)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            _STRENGTH_CACHE.move_to_end(key)
+            return _copy_strength(hit[2])
+    if st.st_size > _STRENGTH_MAX:
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_STRENGTH_MAX)
+            more = handle.read(1)
+        if more:
+            return {}
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    _remember_strength(path, st.st_mtime_ns, st.st_size, data)
+    return _copy_strength(data)
 
 
 def _write_strength_file(data: dict[str, Any]) -> None:
@@ -112,6 +159,11 @@ def _write_strength_file(data: dict[str, Any]) -> None:
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
+    try:
+        st = path.stat()
+        _remember_strength(path, st.st_mtime_ns, st.st_size, data)
+    except OSError:
+        pass
 
 
 def _legacy_vector_path() -> Path:
@@ -143,6 +195,41 @@ def _kind_for(source_type: str, metadata: dict) -> str:
     return "episodic"
 
 
+def _copy_embedding_map(payload: dict[str, Any]) -> dict[str, Any]:
+    points: list[dict[str, Any]] = []
+    for point in payload.get("points") or []:
+        if not isinstance(point, dict):
+            continue
+        row = dict(point)
+        links = row.get("links")
+        if isinstance(links, list):
+            row["links"] = list(links)
+        points.append(row)
+    return {
+        "method": payload.get("method"),
+        "points": points,
+        "unprojected": payload.get("unprojected"),
+        "count": payload.get("count"),
+    }
+
+
+def _embedding_list(row: np.ndarray) -> list:
+    return np.round(row, 6).tolist()
+
+
+def _persist_line(fields: tuple[Any, ...], embedding: list | None) -> str:
+    rec = {
+        "id": fields[0],
+        "text": fields[1],
+        "summary": fields[2],
+        "source_type": fields[3],
+        "source_id": fields[4],
+        "metadata": fields[5],
+        "embedding": embedding,
+    }
+    return json.dumps(rec, ensure_ascii=False) + "\n"
+
+
 class MemoryStore:
     """
     Upserts by chunk_id. Embeddings live in one float64 matrix.
@@ -167,28 +254,77 @@ class MemoryStore:
         self._strength: Optional[np.ndarray] = None
         self._importance: Optional[np.ndarray] = None
         self._last_used: Optional[np.ndarray] = None
+        self._source: Optional[np.ndarray] = None
+        self._source_ids: dict[str, int] = {}
         self._postings: dict[str, list[int]] = {}
         self._plain: List[Chunk] = []
         self._plain_lex: List[Set[str]] = []
         self._plain_index: dict[str, int] = {}
+        self._plain_postings: dict[str, list[int]] = {}
+        self._by_source: dict[tuple[str, str], list[str]] = {}
+        self._ids_by_type: dict[str, list[str]] = {}
         self._proj_gen = -1
         self._proj: Optional[dict[str, Any]] = None
+
+    def _chunk(self, chunk_id: str) -> Optional[Chunk]:
+        index = self._index.get(chunk_id)
+        if index is not None and index < len(self._chunks):
+            return self._chunks[index]
+        plain_i = self._plain_index.get(chunk_id)
+        if plain_i is not None and plain_i < len(self._plain):
+            return self._plain[plain_i]
+        return None
+
+    def _index_source(self, chunk: Chunk) -> None:
+        key = (chunk.source_type or "", chunk.source_id or "")
+        bucket = self._by_source.setdefault(key, [])
+        if chunk.chunk_id not in bucket:
+            bucket.append(chunk.chunk_id)
+        typed = self._ids_by_type.setdefault(chunk.source_type or "", [])
+        if chunk.chunk_id not in typed:
+            typed.append(chunk.chunk_id)
+
+    def _unindex_source(self, chunk: Chunk) -> None:
+        key = (chunk.source_type or "", chunk.source_id or "")
+        bucket = self._by_source.get(key)
+        if bucket:
+            try:
+                bucket.remove(chunk.chunk_id)
+            except ValueError:
+                pass
+            if not bucket:
+                del self._by_source[key]
+        typed = self._ids_by_type.get(chunk.source_type or "")
+        if typed:
+            try:
+                typed.remove(chunk.chunk_id)
+            except ValueError:
+                pass
+            if not typed:
+                del self._ids_by_type[chunk.source_type or ""]
 
     def _lex_for(self, chunk: Chunk) -> Set[str]:
         return _lex_tokens(f"{chunk.content} {chunk.summary or ''}")
 
     def _grow(self, needed: int) -> None:
         dim = self._dim or 0
-        if self._mat is not None and needed <= int(self._mat.shape[0]) and int(self._mat.shape[1]) == dim:
+        source_ok = self._source is not None and int(self._source.shape[0]) >= needed
+        if (
+            self._mat is not None
+            and needed <= int(self._mat.shape[0])
+            and int(self._mat.shape[1]) == dim
+            and source_ok
+        ):
             return
         cap = 32 if self._mat is None else int(self._mat.shape[0])
         while cap < needed:
             cap = max(needed, int(cap * 1.5) + 1)
-        mat = np.empty((cap, dim), dtype=np.float64)
+        mat = np.empty((cap, dim), dtype=np.float32)
         norms = np.empty((cap,), dtype=np.float64)
         strength = np.empty((cap,), dtype=np.float64)
         importance = np.empty((cap,), dtype=np.float64)
         last_used = np.empty((cap,), dtype=np.float64)
+        source = np.empty((cap,), dtype=np.int32)
         n = self._count
         if n and self._mat is not None and self._norms is not None:
             mat[:n] = self._mat[:n]
@@ -196,22 +332,28 @@ class MemoryStore:
             strength[:n] = self._strength[:n]
             importance[:n] = self._importance[:n]
             last_used[:n] = self._last_used[:n]
+            if self._source is not None:
+                source[:n] = self._source[:n]
         self._mat = mat
         self._norms = norms
         self._strength = strength
         self._importance = importance
         self._last_used = last_used
+        self._source = source
 
     def _write_row(self, index: int, vec: np.ndarray, chunk: Chunk) -> None:
         assert self._mat is not None and self._norms is not None
         assert self._strength is not None and self._importance is not None and self._last_used is not None
         meta = chunk.metadata or {}
-        self._mat[index] = vec
-        self._norms[index] = float(np.linalg.norm(vec))
+        stored = np.asarray(vec, dtype=np.float32)
+        self._mat[index] = stored
+        self._norms[index] = float(np.linalg.norm(np.asarray(stored, dtype=np.float64)))
         self._strength[index] = float(meta.get("strength") or 1.0)
         self._importance[index] = float(meta.get("importance") if meta.get("importance") is not None else _IMPORTANCE.get(chunk.source_type, 0.4))
         used = meta.get("last_used") or meta.get("ingested_at") or 0.0
         self._last_used[index] = float(used or 0.0)
+        assert self._source is not None
+        self._source[index] = self._source_code(chunk.source_type)
 
     def _prepare(self, chunk: Chunk) -> None:
         meta = dict(chunk.metadata or {})
@@ -258,16 +400,34 @@ class MemoryStore:
         self._proj = None
         self._proj_gen = -1
 
+    def _dots(self, query: np.ndarray) -> np.ndarray:
+        """Float64 dots against the stored float32 rows, in small blocks.
+
+        The index stays half the size of a float64 matrix. A search does not
+        allocate a second full copy of it.
+        """
+        n = self._count
+        out = np.empty((n,), dtype=np.float64)
+        mat = self._mat
+        if mat is None or n == 0:
+            return out
+        q = np.asarray(query, dtype=np.float64)
+        step = 256
+        for start in range(0, n, step):
+            stop = min(n, start + step)
+            out[start:stop] = np.asarray(mat[start:stop], dtype=np.float64) @ q
+        return out
+
     def _relink(self, index: int) -> None:
         if self._count < 2 or self._mat is None or self._norms is None:
             return
         norm = float(self._norms[index])
         if norm == 0.0:
             return
-        vec = self._mat[index]
+        vec = np.asarray(self._mat[index], dtype=np.float64)
         denom = self._norms[: self._count] * norm
         sims = np.divide(
-            self._mat[: self._count] @ vec,
+            self._dots(vec),
             denom,
             out=np.full(self._count, -1.0, dtype=np.float64),
             where=denom > 0.0,
@@ -285,6 +445,7 @@ class MemoryStore:
         overflow = (self._count + len(self._plain)) - self._max_chunks
         if overflow <= 0:
             return
+        dropped_plain = False
         # Drop unembedded episodic rows first. Semantic facts stay until the
         # embedded pool itself has to shrink.
         while overflow > 0 and self._plain:
@@ -297,10 +458,14 @@ class MemoryStore:
                 break
             drop_at = min(episodic, key=lambda i: float((self._plain[i].metadata or {}).get("ingested_at") or 0.0))
             gone = self._plain.pop(drop_at)
+            self._unindex_source(gone)
             self._plain_lex.pop(drop_at)
             self._plain_index.pop(gone.chunk_id, None)
             self._plain_index = {c.chunk_id: i for i, c in enumerate(self._plain)}
+            dropped_plain = True
             overflow -= 1
+        if dropped_plain:
+            self._rebuild_plain_postings()
         if overflow <= 0 or self._count == 0 or self._importance is None or self._last_used is None or self._strength is None:
             return
         n = self._count
@@ -321,6 +486,9 @@ class MemoryStore:
 
     def _apply_keep(self, keep: np.ndarray) -> None:
         keep_idx = np.flatnonzero(keep)
+        for index in np.flatnonzero(~keep):
+            if int(index) < len(self._chunks):
+                self._unindex_source(self._chunks[int(index)])
         self._chunks = [self._chunks[i] for i in keep_idx]
         self._lex = [self._lex[i] for i in keep_idx]
         self._count = len(self._chunks)
@@ -330,6 +498,8 @@ class MemoryStore:
             self._strength[: self._count] = self._strength[keep_idx].copy()
             self._importance[: self._count] = self._importance[keep_idx].copy()
             self._last_used[: self._count] = self._last_used[keep_idx].copy()
+            if self._source is not None:
+                self._source[: self._count] = self._source[keep_idx].copy()
         self._index = {c.chunk_id: i for i, c in enumerate(self._chunks)}
         self._rebuild_postings()
 
@@ -342,9 +512,11 @@ class MemoryStore:
         index = self._plain_index.get(chunk_id)
         if index is None:
             return False
+        self._unindex_source(self._plain[index])
         self._plain.pop(index)
         self._plain_lex.pop(index)
         self._plain_index = {c.chunk_id: i for i, c in enumerate(self._plain)}
+        self._rebuild_plain_postings()
         return True
 
     def _journal_strength(self, chunk_id: str) -> None:
@@ -441,11 +613,13 @@ class MemoryStore:
             lex = self._lex_for(chunk)
             existing = self._index.get(chunk.chunk_id)
             if existing is not None:
+                self._unindex_source(self._chunks[existing])
                 self._remove_postings(existing, self._lex[existing])
                 self._chunks[existing] = chunk
                 self._lex[existing] = lex
                 self._add_postings(existing, lex)
                 self._write_row(existing, vec, chunk)
+                self._index_source(chunk)
                 if relink:
                     self._relink(existing)
             else:
@@ -457,6 +631,7 @@ class MemoryStore:
                 self._add_postings(index, lex)
                 self._write_row(index, vec, chunk)
                 self._count += 1
+                self._index_source(chunk)
                 if relink:
                     self._relink(index)
             if self._count + len(self._plain) > self._max_chunks:
@@ -469,12 +644,46 @@ class MemoryStore:
         lex = self._lex_for(chunk)
         existing = self._plain_index.get(chunk.chunk_id)
         if existing is not None:
+            self._unindex_source(self._plain[existing])
+            self._remove_plain_postings(existing, self._plain_lex[existing])
             self._plain[existing] = chunk
             self._plain_lex[existing] = lex
+            self._add_plain_postings(existing, lex)
+            self._index_source(chunk)
             return
-        self._plain_index[chunk.chunk_id] = len(self._plain)
+        index = len(self._plain)
+        self._plain_index[chunk.chunk_id] = index
         self._plain.append(chunk)
         self._plain_lex.append(lex)
+        self._add_plain_postings(index, lex)
+        self._index_source(chunk)
+
+    def _add_plain_postings(self, index: int, tokens: Set[str]) -> None:
+        postings = self._plain_postings
+        for token in tokens:
+            bucket = postings.get(token)
+            if bucket is None:
+                postings[token] = [index]
+            else:
+                bucket.append(index)
+
+    def _remove_plain_postings(self, index: int, tokens: Set[str]) -> None:
+        postings = self._plain_postings
+        for token in tokens:
+            bucket = postings.get(token)
+            if not bucket:
+                continue
+            try:
+                bucket.remove(index)
+            except ValueError:
+                continue
+            if not bucket:
+                del postings[token]
+
+    def _rebuild_plain_postings(self) -> None:
+        self._plain_postings = {}
+        for index, tokens in enumerate(self._plain_lex):
+            self._add_plain_postings(index, tokens)
 
     def has(self, chunk_id: str) -> bool:
         with self._lock:
@@ -484,8 +693,9 @@ class MemoryStore:
         """Id, text, and metadata for one source. Used to refresh episodic windows in place."""
         with self._lock:
             rows = []
-            for chunk in list(self._chunks) + list(self._plain):
-                if chunk.source_type != source_type or chunk.source_id != source_id:
+            for chunk_id in self._by_source.get((source_type, source_id), ()):
+                chunk = self._chunk(chunk_id)
+                if chunk is None:
                     continue
                 rows.append(
                     {
@@ -551,6 +761,39 @@ class MemoryStore:
         importance = float(meta.get("importance") if meta.get("importance") is not None else _IMPORTANCE.get(chunk.source_type, 0.4))
         return 0.55 * lex + 0.20 * retention + 0.25 * importance
 
+    def _source_code(self, source_type: str) -> int:
+        name = source_type or ""
+        code = self._source_ids.get(name)
+        if code is None:
+            code = len(self._source_ids) + 1
+            self._source_ids[name] = code
+        return code
+
+    def _source_mask(
+        self,
+        n: int,
+        source_types: Optional[List[str]],
+        exclude: Optional[List[str]],
+    ) -> Optional[np.ndarray]:
+        """Rows the source filter keeps. None means the filter is off."""
+        if source_types is None and not exclude:
+            return None
+        if n == 0 or self._source is None:
+            return np.zeros((n,), dtype=bool)
+        row = self._source[:n]
+        if source_types is None:
+            mask = np.ones((n,), dtype=bool)
+        else:
+            allowed = [self._source_ids[name] for name in source_types if name in self._source_ids]
+            if not allowed:
+                return np.zeros((n,), dtype=bool)
+            mask = np.isin(row, np.asarray(allowed, dtype=np.int32))
+        if exclude:
+            banned = [self._source_ids[name] for name in exclude if name in self._source_ids]
+            if banned:
+                mask = mask & ~np.isin(row, np.asarray(banned, dtype=np.int32))
+        return mask
+
     def _allow(self, chunk: Chunk, source_types: Optional[List[str]], exclude: Optional[List[str]]) -> bool:
         if source_types is not None and chunk.source_type not in source_types:
             return False
@@ -578,14 +821,13 @@ class MemoryStore:
                 if has_query:
                     q = _as_vec(query_embedding)
                     q_norm = float(np.linalg.norm(q))
-                    mat = self._mat[:n]
                     norms = self._norms[:n]
                     if q_norm == 0.0:
                         cosine = np.zeros(n, dtype=np.float64)
                     else:
                         denom = norms * q_norm
                         cosine = np.divide(
-                            mat @ q,
+                            self._dots(q),
                             denom,
                             out=np.zeros(n, dtype=np.float64),
                             where=denom > 0.0,
@@ -615,9 +857,9 @@ class MemoryStore:
                     )
                 else:
                     scores = np.where(lex > 0.0, 0.55 * lex + 0.20 * retention + 0.25 * importance, np.nan)
-                for i, chunk in enumerate(self._chunks):
-                    if not self._allow(chunk, source_types, exclude_source_types):
-                        scores[i] = np.nan
+                mask = self._source_mask(n, source_types, exclude_source_types)
+                if mask is not None:
+                    scores = np.where(mask, scores, np.nan)
                 if min_score is not None:
                     scores = np.where(scores >= float(min_score), scores, np.nan)
             chosen: list[int] = []
@@ -632,15 +874,22 @@ class MemoryStore:
                 for i in chosen:
                     out.append(self._result(self._chunks[i], float(scores[i])))
             plain_hits: List[tuple[float, int]] = []
-            for i, chunk in enumerate(self._plain):
-                if not self._allow(chunk, source_types, exclude_source_types):
-                    continue
-                score = self._plain_score(i, q_words, now)
-                if math.isnan(score):
-                    continue
-                if min_score is not None and score < float(min_score):
-                    continue
-                plain_hits.append((score, i))
+            if q_words and self._plain:
+                candidates: set[int] = set()
+                for token in q_words:
+                    candidates.update(self._plain_postings.get(token, ()))
+                for i in sorted(candidates):
+                    if i >= len(self._plain):
+                        continue
+                    chunk = self._plain[i]
+                    if not self._allow(chunk, source_types, exclude_source_types):
+                        continue
+                    score = self._plain_score(i, q_words, now)
+                    if math.isnan(score):
+                        continue
+                    if min_score is not None and score < float(min_score):
+                        continue
+                    plain_hits.append((score, i))
             if plain_hits:
                 plain_hits.sort(key=lambda row: row[0], reverse=True)
                 for score, i in plain_hits:
@@ -828,8 +1077,11 @@ class MemoryStore:
         cid = _fact_id(key, body)
         with self._lock:
             drop_ids = []
-            for chunk in list(self._chunks) + list(self._plain):
-                if chunk.source_type != "fact" or chunk.chunk_id == cid:
+            for fact_id in list(self._ids_by_type.get("fact", ())):
+                if fact_id == cid:
+                    continue
+                chunk = self._chunk(fact_id)
+                if chunk is None or chunk.source_type != "fact":
                     continue
                 meta = chunk.metadata or {}
                 same_key = bool(key) and str(meta.get("key") or "") == key
@@ -878,7 +1130,11 @@ class MemoryStore:
         cap = max(1, min(200, int(limit)))
         now = time.time()
         with self._lock:
-            rows = [c for c in self._chunks + self._plain if c.source_type == "fact"]
+            rows = []
+            for chunk_id in self._ids_by_type.get("fact", ()):
+                chunk = self._chunk(chunk_id)
+                if chunk is not None and chunk.source_type == "fact":
+                    rows.append(chunk)
         rows.sort(
             key=lambda c: self._retention(
                 float((c.metadata or {}).get("strength") or 1.0),
@@ -892,15 +1148,13 @@ class MemoryStore:
 
     def fact_count(self) -> int:
         with self._lock:
-            return sum(1 for c in self._chunks if c.source_type == "fact") + sum(
-                1 for c in self._plain if c.source_type == "fact"
-            )
+            return sum(1 for fact_id in self._ids_by_type.get("fact", ()) if self._chunk(fact_id) is not None)
 
     def embedding_map(self) -> dict[str, Any]:
         """PCA coordinates of embedded items. Unembedded facts are counted, not plotted."""
         with self._lock:
             if self._proj is not None and self._proj_gen == self._gen:
-                return json.loads(json.dumps(self._proj))
+                return _copy_embedding_map(self._proj)
             points: list[dict[str, Any]] = []
             if self._count and self._mat is not None:
                 coords = project_pca(np.array(self._mat[: self._count], dtype=np.float64, copy=True))
@@ -931,22 +1185,7 @@ class MemoryStore:
             }
             self._proj = payload
             self._proj_gen = self._gen
-            return json.loads(json.dumps(payload))
-
-    def _record(self, index: int, *, plain: bool) -> dict[str, Any]:
-        chunk = self._plain[index] if plain else self._chunks[index]
-        embedding = None
-        if not plain and self._mat is not None:
-            embedding = np.round(self._mat[index], 6).tolist()
-        return {
-            "id": chunk.chunk_id,
-            "text": chunk.content,
-            "summary": chunk.summary,
-            "source_type": chunk.source_type,
-            "source_id": chunk.source_id,
-            "metadata": chunk.metadata,
-            "embedding": embedding,
-        }
+            return _copy_embedding_map(payload)
 
     def persist(self) -> None:
         with self._lock:
@@ -954,13 +1193,36 @@ class MemoryStore:
                 return
             gen = self._gen
             path = _items_path()
-            rows = [self._record(i, plain=False) for i in range(self._count)]
-            rows.extend(self._record(i, plain=True) for i in range(len(self._plain)))
+            count = self._count
+            embedded: list[tuple[Any, ...]] = []
+            for chunk in self._chunks[:count]:
+                meta = dict(chunk.metadata or {})
+                links = meta.get("links")
+                if isinstance(links, list):
+                    meta["links"] = list(links)
+                embedded.append(
+                    (chunk.chunk_id, chunk.content, chunk.summary, chunk.source_type, chunk.source_id, meta)
+                )
+            plain_rows: list[tuple[Any, ...]] = []
+            for chunk in self._plain:
+                meta = dict(chunk.metadata or {})
+                links = meta.get("links")
+                if isinstance(links, list):
+                    meta["links"] = list(links)
+                plain_rows.append(
+                    (chunk.chunk_id, chunk.content, chunk.summary, chunk.source_type, chunk.source_id, meta)
+                )
+            mat = None
+            if count and self._mat is not None:
+                mat = self._mat[:count].copy()
         tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
         try:
             with tmp.open("w", encoding="utf-8") as handle:
-                for rec in rows:
-                    handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                for index, fields in enumerate(embedded):
+                    embedding = _embedding_list(mat[index]) if mat is not None else None
+                    handle.write(_persist_line(fields, embedding))
+                for fields in plain_rows:
+                    handle.write(_persist_line(fields, None))
                 handle.flush()
                 try:
                     import os
@@ -1000,8 +1262,14 @@ class MemoryStore:
             n += self._read_jsonl(vector_path, legacy_wrapper=True)
         facts_path = _legacy_facts_path()
         if facts_path.exists():
+            data = []
             try:
-                data = json.loads(facts_path.read_text(encoding="utf-8"))
+                if facts_path.stat().st_size <= _LEGACY_FACTS_MAX:
+                    with facts_path.open("r", encoding="utf-8") as handle:
+                        raw = handle.read(_LEGACY_FACTS_MAX)
+                        more = handle.read(1)
+                    if not more:
+                        data = json.loads(raw)
             except (OSError, json.JSONDecodeError):
                 data = []
             if isinstance(data, list):
@@ -1035,47 +1303,63 @@ class MemoryStore:
     def _read_jsonl(self, path: Path, *, legacy_wrapper: bool) -> int:
         n = 0
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            handle = path.open("r", encoding="utf-8")
         except OSError:
             return 0
-        for line in lines:
-            if not line.strip():
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(rec, dict):
-                continue
-            if legacy_wrapper:
-                raw = rec.get("chunk") or {}
-                emb = rec.get("embedding") or []
-                chunk_id = raw.get("chunk_id")
-                content = raw.get("content") or ""
-                source_type = raw.get("source_type") or "chat"
-                source_id = raw.get("source_id") or ""
-                summary = raw.get("summary")
-                metadata = dict(raw.get("metadata") or {})
-            else:
-                emb = rec.get("embedding") or []
-                chunk_id = rec.get("id")
-                content = rec.get("text") or ""
-                source_type = rec.get("source_type") or "chat"
-                source_id = rec.get("source_id") or ""
-                summary = rec.get("summary")
-                metadata = dict(rec.get("metadata") or {})
-            if not chunk_id:
-                continue
-            chunk = Chunk(
-                chunk_id=str(chunk_id),
-                content=str(content or ""),
-                source_type=str(source_type or "chat"),
-                source_id=str(source_id or ""),
-                summary=summary,
-                metadata=metadata,
-            )
-            self.add(chunk, list(emb) if emb else [], relink=False, journal=False)
-            n += 1
+        with handle:
+            while True:
+                try:
+                    line = handle.readline(_JSONL_LINE_MAX)
+                except OSError:
+                    break
+                if not line:
+                    break
+                if len(line) >= _JSONL_LINE_MAX and not line.endswith(("\n", "\r")):
+                    while True:
+                        try:
+                            extra = handle.readline(_JSONL_LINE_MAX)
+                        except OSError:
+                            extra = ""
+                        if not extra or len(extra) < _JSONL_LINE_MAX or extra.endswith(("\n", "\r")):
+                            break
+                    continue
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                if legacy_wrapper:
+                    raw = rec.get("chunk") or {}
+                    emb = rec.get("embedding") or []
+                    chunk_id = raw.get("chunk_id")
+                    content = raw.get("content") or ""
+                    source_type = raw.get("source_type") or "chat"
+                    source_id = raw.get("source_id") or ""
+                    summary = raw.get("summary")
+                    metadata = dict(raw.get("metadata") or {})
+                else:
+                    emb = rec.get("embedding") or []
+                    chunk_id = rec.get("id")
+                    content = rec.get("text") or ""
+                    source_type = rec.get("source_type") or "chat"
+                    source_id = rec.get("source_id") or ""
+                    summary = rec.get("summary")
+                    metadata = dict(rec.get("metadata") or {})
+                if not chunk_id:
+                    continue
+                chunk = Chunk(
+                    chunk_id=str(chunk_id),
+                    content=str(content or ""),
+                    source_type=str(source_type or "chat"),
+                    source_id=str(source_id or ""),
+                    summary=summary,
+                    metadata=metadata,
+                )
+                self.add(chunk, list(emb) if emb else [], relink=False, journal=False)
+                n += 1
         return n
 
     def __len__(self) -> int:

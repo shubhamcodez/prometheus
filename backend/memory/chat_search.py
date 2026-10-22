@@ -1,16 +1,28 @@
 """Search chat titles and message bodies (Codex/Cursor “find that conversation”)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from memory.chat_log import list_chats, read_chat_log
+from memory.chat_log import list_chats, recent_chat_turns, recent_stored_messages
+
+
+def _find_lower(body: str, needle: str) -> int:
+    """Index of needle in body, ignoring case. ASCII needles do not copy body."""
+    if not needle:
+        return -1
+    if needle.isascii():
+        match = re.search(re.escape(needle), body, re.IGNORECASE)
+        return match.start() if match else -1
+    lowered = body.lower()
+    return lowered.find(needle)
 
 
 def _score_chat(chat: dict[str, Any], q: str) -> dict[str, Any] | None:
     title = chat.get("title") or ""
     cid = chat.get("id") or ""
     try:
-        msgs = read_chat_log(cid)[-80:]
+        messages = recent_stored_messages(cid, 80)
     except Exception:
         return None
     snippet = ""
@@ -19,18 +31,17 @@ def _score_chat(chat: dict[str, Any], q: str) -> dict[str, Any] | None:
     if q in title_l:
         score += 5
         snippet = title
-    for m in msgs:
-        if (m.get("role") or "") == "tool":
+    for m in messages:
+        if not isinstance(m, dict) or (m.get("role") or "") == "tool":
             continue
         body = m.get("content") or ""
         if len(body) > 4000:
             body = body[:4000]
-        body_l = body.lower()
-        if q in body_l:
+        found = _find_lower(body, q)
+        if found >= 0:
             score += 1
             if not snippet:
-                idx = body_l.find(q)
-                start = max(0, idx - 40)
+                start = max(0, found - 40)
                 snippet = body[start : start + 160].replace("\n", " ")
             if score >= 12:
                 break
@@ -59,67 +70,46 @@ def search_chats(query: str, limit: int = 30) -> list[dict[str, Any]]:
 
 def extractive_compact(chat_id: str, keep_recent: int = 8) -> str:
     """Visible compact summary without requiring a second model call."""
-    msgs = read_chat_log(chat_id)
-    if not msgs:
-        return "Nothing to compact — this chat is empty."
-    older = msgs[:-keep_recent] if len(msgs) > keep_recent else []
-    recent = msgs[-keep_recent:]
-    lines = ["# Compacted context (visible summary)", ""]
-    if older:
-        lines.append(f"## Earlier ({len(older)} messages, condensed)")
-        condensed = 0
-        for m in older:
-            role = m.get("role") or "user"
-            text = (m.get("content") or "").replace("\n", " ").strip()
-            if not text or role == "tool":
-                continue
-            lines.append(f"- **{role}:** {text[:180]}")
-            condensed += 1
-            if condensed >= 40:
-                lines.append(f"- … {len(older) - condensed} older messages omitted")
-                break
-        lines.append("")
-    # The visible markdown is a view. The durable checkpoint covers only the
-    # prefix so the raw JSONL log is never truncated (MemGPT recall storage).
-    try:
-        from memory.chat_log import set_summary_checkpoint
-        from memory.compaction import dialogue_prefix_summary
+    from memory.chat_log import compact_sections, dialogue_prefix_for_checkpoint, set_summary_checkpoint
 
-        covered, prefix = dialogue_prefix_summary(msgs, keep_recent=keep_recent)
+    parts = compact_sections(chat_id, keep_recent)
+    if parts["empty"]:
+        return "Nothing to compact — this chat is empty."
+    lines = ["# Compacted context (visible summary)", ""]
+    older_lines = parts["older_lines"]
+    if parts["older_count"]:
+        lines.append(f"## Earlier ({parts['older_count']} messages, condensed)")
+        lines.extend(older_lines)
+        if parts["omitted"]:
+            lines.append(f"- … {parts['omitted']} older messages omitted")
+        lines.append("")
+    try:
+        covered, prefix = dialogue_prefix_for_checkpoint(chat_id, keep_recent=keep_recent)
         if prefix:
             set_summary_checkpoint(chat_id, covered, prefix)
     except Exception:
         pass
-    lines.append(f"## Recent ({len(recent)} messages kept verbatim in the log)")
-    for m in recent:
-        role = m.get("role") or "user"
-        text = (m.get("content") or "").strip()
-        if role == "tool":
-            continue
-        lines.append(f"**{role}:** {text[:400]}")
+    recent = parts["recent"]
+    lines.append(f"## Recent ({parts['recent_count']} messages kept verbatim in the log)")
+    for role, text in recent:
+        lines.append(f"**{role}:** {text}")
         lines.append("")
     return "\n".join(lines).strip()
 
 
 def recap_markdown(chat_id: str, extra: str = "") -> str:
     """Codex/Claude-style /recap: structured recovery, not a transcript dump."""
-    msgs = read_chat_log(chat_id)
-    users = [m for m in msgs if (m.get("role") == "user" and (m.get("content") or "").strip())]
-    bots = [m for m in msgs if (m.get("role") == "assistant" and (m.get("content") or "").strip())]
-    last_user = (users[-1].get("content") or "").strip() if users else "(none)"
-    last_bot = (bots[-1].get("content") or "").strip() if bots else "(none)"
-    files = []
-    for m in msgs[-40:]:
-        text = m.get("content") or ""
-        for line in text.splitlines():
-            if "```prometheus-file:" in line:
-                files.append(line.split("-file:", 1)[-1].strip())
-    files = list(dict.fromkeys(files))[:12]
+    from memory.chat_log import recap_snapshot
+
+    snap = recap_snapshot(chat_id)
+    last_user = snap["last_user"] or "(none)"
+    last_bot = snap["last_assistant"] or "(none)"
+    files = snap["files"]
     lines = [
         "# Recap",
         "",
         f"**chat_id:** `{chat_id}`",
-        f"**turns:** {len(msgs)}  (user {len(users)} / assistant {len(bots)})",
+        f"**turns:** {snap['total']}  (user {snap['users']} / assistant {snap['assistants']})",
         "",
         "## Current task",
         last_user[:800] or "(none)",
@@ -140,7 +130,7 @@ def recap_markdown(chat_id: str, extra: str = "") -> str:
 
 
 def handoff_markdown(chat_id: str, extra: str = "") -> str:
-    msgs = read_chat_log(chat_id)
+    msgs = recent_chat_turns(chat_id, 24)
     lines = [
         "# Prometheus session handoff",
         "",

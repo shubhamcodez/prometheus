@@ -11,11 +11,61 @@ from config import data_root
 
 _LOCK = threading.Lock()
 _CACHE: list[dict[str, Any]] | None = None
+_CACHE_STAMP: tuple[str, int, int] | None = None
 _CACHE_MAX = 1500
+_REACTION_LINE_MAX = 4_000
 
 
 def _path() -> Path:
-    dest = data_root() / "prometheus-observability" / "reactions.jsonl"
+    return data_root() / "prometheus-observability" / "reactions.jsonl"
+
+
+def _file_stamp(path: Path) -> tuple[str, int, int]:
+    try:
+        st = path.stat()
+        return (str(path), int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return (str(path), 0, 0)
+
+
+def _tail_records(path: Path, limit: int) -> list[dict[str, Any]]:
+    """Parse the newest reaction lines without reading the older part of the file."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return []
+    if size <= 0:
+        return []
+    window = min(size, max(1, limit) * 1200)
+    try:
+        with path.open("rb") as fh:
+            if size > window:
+                fh.seek(size - window)
+            data = fh.read()
+    except OSError:
+        return []
+    if size > window:
+        cut = data.find(b"\n")
+        if cut >= 0:
+            data = data[cut + 1 :]
+    out: list[dict[str, Any]] = []
+    for line in data.decode("utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or len(line) > _REACTION_LINE_MAX:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    if len(out) > limit:
+        del out[:-limit]
+    return out
+
+
+def _ensure_path() -> Path:
+    dest = _path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     return dest
 
@@ -30,6 +80,7 @@ def _norm_vote(vote: str) -> str:
 
 
 def add_reaction(chat_id: str, vote: str, excerpt: str = "", message_id: str = "") -> dict[str, Any]:
+    global _CACHE_STAMP
     v = _norm_vote(vote)
     if not v:
         return {"ok": False, "error": "vote must be up or down"}
@@ -41,12 +92,13 @@ def add_reaction(chat_id: str, vote: str, excerpt: str = "", message_id: str = "
         "excerpt": (excerpt or "")[:400],
     }
     with _LOCK:
-        with _path().open("a", encoding="utf-8") as f:
+        with _ensure_path().open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         if _CACHE is not None:
             _CACHE.append(rec)
             if len(_CACHE) > _CACHE_MAX:
                 del _CACHE[: len(_CACHE) - _CACHE_MAX]
+            _CACHE_STAMP = _file_stamp(_path())
     if v == "down":
         try:
             from memory.facts import add_fact
@@ -63,33 +115,19 @@ def add_reaction(chat_id: str, vote: str, excerpt: str = "", message_id: str = "
 
 
 def _iter_records() -> list[dict[str, Any]]:
-    global _CACHE
-    if _CACHE is not None:
-        return _CACHE
+    global _CACHE, _CACHE_STAMP
     path = _path()
+    stamp = _file_stamp(path)
+    if _CACHE is not None and _CACHE_STAMP == stamp:
+        return list(_CACHE)
     if not path.is_file():
         _CACHE = []
-        return _CACHE
-    out: list[dict[str, Any]] = []
-    try:
-        with path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(rec, dict):
-                    out.append(rec)
-    except OSError:
-        _CACHE = []
-        return _CACHE
-    if len(out) > _CACHE_MAX:
-        out = out[-_CACHE_MAX:]
+        _CACHE_STAMP = stamp
+        return []
+    out = _tail_records(path, _CACHE_MAX)
     _CACHE = out
-    return _CACHE
+    _CACHE_STAMP = _file_stamp(path)
+    return list(_CACHE)
 
 
 def votes_for_chat(chat_id: str) -> dict[str, str]:

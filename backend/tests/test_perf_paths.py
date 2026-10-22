@@ -134,6 +134,25 @@ class VectorStoreTests(unittest.TestCase):
         self.assertTrue(all(hit.source_type != "fact" for hit in excluded))
         self.assertEqual(store.search(query, top_k=5, query_text="shared", source_types=[]), [])
 
+    def test_a_search_hit_does_not_change_stored_links(self):
+        store = MemoryStore()
+        store.add(
+            Chunk(
+                chunk_id="c1",
+                content="alpha falcon note",
+                source_type="chat",
+                source_id="s",
+                metadata={"links": ["c0"]},
+            ),
+            [],
+        )
+        hits = store.search([], top_k=3, query_text="falcon")
+        hits[0].metadata["links"].append("CHANGED")
+        hits[0].metadata["kind"] = "CHANGED"
+        stored = store._plain[store._plain_index["c1"]].metadata
+        self.assertEqual(stored["links"], ["c0"])
+        self.assertEqual(stored["kind"], "episodic")
+
     def test_keyed_fact_replaces_without_counting_chat_rows(self):
         store = MemoryStore()
         store.add(

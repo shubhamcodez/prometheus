@@ -28,11 +28,10 @@ if _dotenv_override:
     load_dotenv(Path(_dotenv_override).expanduser(), encoding="utf-8")
 else:
     try:
-        from config import data_root
+        from config import is_packaged
 
-        load_dotenv(data_root() / ".env", encoding="utf-8")
-        if data_root() != _REPO_ROOT:
-            load_dotenv(_REPO_ROOT / ".env", encoding="utf-8", override=False)
+        if not is_packaged():
+            load_dotenv(_REPO_ROOT / ".env", encoding="utf-8")
     except Exception:
         load_dotenv(_REPO_ROOT / ".env", encoding="utf-8")
 

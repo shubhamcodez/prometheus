@@ -17,7 +17,7 @@ Close Prometheus before you install an update. Setup stops the app so it can rep
 
 1. Open **Settings**.
 2. Paste an **OpenAI** key, an **xAI** key, or both, then choose **Save keys**.
-3. Keys stay in `%APPDATA%\Prometheus\.env` on this PC. They are not inside the installer.
+3. Keys stay in the encrypted store on this PC (`%APPDATA%\Prometheus\secrets`). They are not inside the installer, and the installed app does not use a `.env` file.
 4. Go back to chat and send a message.
 
 Without a key, chat cannot reach a cloud model. You can also download a suggested local model from Settings if you want replies to stay on this machine.
@@ -35,7 +35,7 @@ Uninstalling the app does not delete that folder. Copy it if you want a backup.
 
 - **SmartScreen or antivirus warning.** Unsigned builds and the bundled assistant runtime are often flagged. You can continue if you trust the file you downloaded.
 - **Window opens, then nothing answers.** Open Settings and confirm a key is saved, or that a local model finished downloading.
-- **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off until you set `PROMETHEUS_ENABLE_SHELL=1` in `%APPDATA%\Prometheus\.env` and restart Prometheus. Leave this off unless you want Prometheus to run commands on your PC.
+- **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off unless `PROMETHEUS_ENABLE_SHELL=1` is set in the environment before Prometheus starts. Leave this off unless you want Prometheus to run commands on your PC.
 - **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
 
 ## Version 0.1.0

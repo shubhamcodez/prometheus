@@ -32,7 +32,7 @@ Each installer is built on the operating system and CPU it runs on. The Python s
 
 `-Arch` defaults to the CPU of the Windows machine you are on. GitHub Actions workflow `Desktop installers` builds all six (Windows x64, Windows ARM, Linux x64, Linux ARM, macOS Intel, macOS ARM) on `workflow_dispatch` or a `v*` tag.
 
-The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys. On Windows they are stored in `%APPDATA%\Prometheus\.env`. On macOS that folder is `~/Library/Application Support/Prometheus`. On Linux it is `~/.local/share/Prometheus` (or `$XDG_DATA_HOME/Prometheus`).
+The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys. They are stored in the encrypted key file under the data folder (`secrets/llm-keys.json`), not in a `.env`. On Windows that folder is `%APPDATA%\Prometheus`. On macOS it is `~/Library/Application Support/Prometheus`. On Linux it is `~/.local/share/Prometheus` (or `$XDG_DATA_HOME/Prometheus`).
 
 Unsigned Windows builds may show SmartScreen — **More info → Run anyway**. Code signing is a follow-on.
 

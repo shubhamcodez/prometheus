@@ -1,7 +1,7 @@
 # LLM models (OpenAI)
 
 - **Default (reasoning):** `gpt-5.4` for chat, stream, classify, vision (desktop), and all agent LLM calls when `<data>/prometheus-config.yaml` has `llm_provider: openai` (`user_data/prometheus-config.yaml` in a checkout).
-- **Override:** set in `user_data/.env` or the environment:
+- **Override:** set in the repo-root `.env` (dev checkouts) or the environment:
   - `OPENAI_CHAT_MODEL` — e.g. `gpt-5-mini`, `o4-mini`, `gpt-4o`
   - `OPENAI_VISION_MODEL` — vision / screenshot steps (defaults to same as chat if unset)
 

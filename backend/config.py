@@ -56,7 +56,6 @@ _CHECKOUT_DATA_DIRS = (
 )
 _CHECKOUT_DATA_FILES = (
     "hardware.json",
-    ".env",
     "prometheus-chats-dir.txt",
     "prometheus-workspace-root.txt",
     "prometheus-llm-provider.txt",
@@ -159,10 +158,9 @@ def data_root() -> Path:
 # Repo root (parent of backend/) — in a frozen sidecar this is still next to the exe bundle.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DATA_ROOT = data_root()
-load_dotenv(_DATA_ROOT / ".env")
-if _DATA_ROOT != _REPO_ROOT:
-    load_dotenv(_REPO_ROOT / ".env", override=False)
-else:
+# `.env` is a checkout file for local development. Packaged installs have none;
+# saved keys live in the encrypted store under data_root/secrets.
+if not is_packaged():
     load_dotenv(_REPO_ROOT / ".env")
 
 def _config_yaml_path() -> Path:
@@ -739,11 +737,11 @@ def in_quiet_hours(now: datetime | None = None) -> bool:
 
 
 def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None) -> None:
-    """Persist keys to the data-root .env (never log them). Reload process env."""
-    env_path = data_root() / ".env"
+    """Persist keys in the encrypted store. A checkout `.env` is dev-only and is not user data."""
+    env_path = None if is_packaged() else _REPO_ROOT / ".env"
     existing: dict[str, str] = {}
     comments: list[str] = []
-    if env_path.exists():
+    if env_path is not None and env_path.exists():
         for line in env_path.read_text(encoding="utf-8").splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 comments.append(line)
@@ -792,6 +790,10 @@ def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None)
             existing["OPENAI_API_KEY"] = sealed_openai.strip()
         if sealed_xai:
             existing["XAI_API_KEY"] = sealed_xai.strip()
+    if env_path is None:
+        if not sealed_ok:
+            raise RuntimeError("Could not store API keys")
+        return
     lines = list(comments)
     for k, v in existing.items():
         if not v:

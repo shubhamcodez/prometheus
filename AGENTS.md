@@ -6,7 +6,7 @@ Prometheus is a local desktop assistant (FastAPI + LangGraph + Tauri/Vite).
 
 - Backend: `cd backend` then Poetry/uvicorn on port 8000 (`main:app`). The packaged process is `prometheus_sidecar.py` (localhost only).
 - Frontend: Vite on 5173. `npm run dev:all` runs API + web. `npm run tauri:dev` opens the desktop window (`src-tauri` spawns the backend and reads the local API token).
-- Secrets in `user_data/.env` (`OPENAI_API_KEY` / `XAI_API_KEY`) — never commit them. A repo-root `.env` still loads as a fallback. At rest, `auth/key_store.py` and `auth/secret_box.py` (DPAPI on Windows).
+- A checkout `.env` at the repo root (`OPENAI_API_KEY` / `XAI_API_KEY`) is for local development only — never commit it. Installed apps have no `.env`. Keys saved in Settings live in `<data>/secrets/llm-keys.json` (`auth/key_store.py`, DPAPI on Windows via `auth/secret_box.py`).
 - Providers: OpenAI, xAI, or a downloaded local GGUF (`openai` / `xai` / `local`). Clients: `agents/models/`. Download/load: `agents/local_models.py`, `agents/llama_cpp_bin.py`. Hardware hint: `agents/hardware.py`. See `backend/MODELS.md`.
 - Writable data: `user_data/` in a checkout (`user_data/memory`, `user_data/identity`, `user_data/secrets`, chats, harness, and the other runtime files), `%APPDATA%\Prometheus` when packaged (`config.data_root()`). Override with `PROMETHEUS_DATA_DIR`. Settings file: `<data>/prometheus-config.yaml`. Python packages stay in `backend/`.
 

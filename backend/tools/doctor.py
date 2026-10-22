@@ -47,7 +47,7 @@ def run_doctor() -> dict[str, Any]:
     ok = all(c["ok"] for c in checks if c["name"] in {"python", "workspace", "chats_dir"})
     # usable if at least one LLM key exists
     has_key = bool(keys.get("openai_set") or keys.get("xai_set"))
-    add("llm_ready", has_key, "at least one provider key" if has_key else "add OPENAI_API_KEY or XAI_API_KEY to .env")
+    add("llm_ready", has_key, "at least one provider key" if has_key else "save a key in Settings, or set OPENAI_API_KEY / XAI_API_KEY in the repo .env")
     return {"ok": ok and has_key, "checks": checks}
 
 

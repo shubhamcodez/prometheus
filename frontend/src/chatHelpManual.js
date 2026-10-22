@@ -31,6 +31,7 @@ export const CHAT_HELP_MANUAL_MARKDOWN = `
 | \`/plan [task]\` | Switch to Plan mode (no writes). With a task, start that planning turn. |
 | \`/notify\` | Ask the browser for desktop alerts when a run finishes or needs approval (background tab). |
 | \`/loop [5m] [prompt]\` | Repeat a short check-in while the backend is up (\`/loop stop\`). Mentions of tests run workspace tests read-only. |
+| \`/schedule [in 30m task]\` | Run that turn later (\`/schedule\` lists, \`/schedule stop\` cancels). A clock in the message does the same. A standing check offers to repeat it; **yes** schedules it (weekdays at 9:00 AM unless you name a time). |
 | \`/tasks\` or \`/bashes\` | Durable tasks plus in-flight runs. |
 | \`/goal [condition]\` | Pin a done-condition; the critic runs once after each turn (\`/goal clear\`). |
 | Type \`/\` | Autocomplete built-in, workspace, and skill commands. |
@@ -72,19 +73,11 @@ Settings → **Model** lists OpenAI, xAI, and local open-source weights. Prometh
 
 ## Chats
 
-- Open and switch conversations from the chats list; each chat keeps its own history on disk (via the backend).
+- Open and switch conversations from the chats list. Each chat is a separate transcript with Prometheus. The orchestrator launches subagents when a turn needs work, and those subagents read `SKILL.md` playbooks from the project.
 
-## Custom agents
+## Skills
 
-The **Agents** menu in the navbar lists Prometheus plus your custom agents. Hover it to switch agents. The **+** button opens a modal — describe the job, and Prometheus creates the agent (memory, starter skill, tools).
-
-- **Memory** — \`MEMORY.md\` (say \`remember …\` in chat to append a note)
-- **Skills** — \`SKILL.md\` playbooks (description + steps; matching skills load on a turn)
-- **Tools** — allowlist from Prometheus’s tool registry
-- **Knowledge** — uploadable files (small files in context; larger ones searched)
-- **Schedule** — routines that run at a time of day while the backend is up (drafts into the agent’s chat; test run from Configure)
-
-Use **Configure** on an agent to edit those. Hide/pin/duplicate from Profile. Agent chats are kept out of the general Chats menu.
+A skill is a `SKILL.md` file under `.agents/skills/` (also `.prometheus/skills/`, `.cursor/skills/`, `.claude/skills/`). The orchestrator can name one on a subagent. Otherwise the subagent loads the playbook whose name or description matches the goal. `/skill-name` in a message does the same.
 
 ## Coding mode
 

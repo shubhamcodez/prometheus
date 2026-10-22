@@ -1,12 +1,12 @@
 # Prometheus
 
-Prometheus is a local desktop assistant for Windows. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
+Prometheus is a local desktop assistant. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
 
 This guide is for **version 0.1.0**. You do not need Python, Node, or Rust to use the installer.
 
 ## Run the installer
 
-1. Double-click `Prometheus_0.1.0_x64-setup.exe`. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.0_x64-setup.exe`. Windows ARM is `Prometheus_0.1.0_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
 2. The installer is for the current Windows user. It does not need administrator rights.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
@@ -128,7 +128,7 @@ To produce the installer:
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-The setup file is written under `src-tauri/target/release/bundle/nsis/` and copied to `dist/`.
+Windows installers are copied to `releases/`. On Linux or macOS, `bash scripts/build-desktop.sh` writes the `.deb`, `.AppImage`, or `.dmg` there. `.github/workflows/desktop-release.yml` builds Windows, Linux, and macOS for Intel and ARM.
 
 Checks that should pass before you open a pull request:
 

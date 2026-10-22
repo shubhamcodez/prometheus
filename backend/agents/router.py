@@ -77,10 +77,19 @@ def apply_supervisor_gates(
     if (
         not agents
         and out.get("run_agent")
-        and out.get("agent")
         and str(out.get("goal") or "").strip()
+        and (out.get("agent") or out.get("skill") or out.get("tool"))
     ):
-        agents = [{"agent": out.get("agent"), "goal": str(out.get("goal")).strip()}]
+        from agents.supervisor import _sanitize_plan_entry
+
+        ent = _sanitize_plan_entry(
+            out.get("tool") or out.get("agent"),
+            str(out.get("goal")).strip(),
+            str(out.get("goal")).strip(),
+            skill=out.get("skill"),
+        )
+        if ent:
+            agents = [ent]
     mode_name = mode_label(mode)
     if resume_agents is not None and mode_name not in ("ask", "plan"):
         agents = [item for item in resume_agents if isinstance(item, dict)]
@@ -91,7 +100,7 @@ def apply_supervisor_gates(
     out["agents"] = agents
     out["run_agent"] = bool(agents)
     if agents:
-        out["agent"] = agents[0].get("agent")
+        out["agent"] = agents[0].get("tool") or agents[0].get("agent") or agents[0].get("skill")
         out["goal"] = agents[0].get("goal")
     else:
         out["agent"] = None
@@ -99,7 +108,38 @@ def apply_supervisor_gates(
     return out
 
 
+async def _scheduled_node(state: RouterState) -> RouterState:
+    """The user named a time. The plan waits on the scheduler instead of running now."""
+    return {
+        "reply": state.get("reply") or "Scheduled.",
+        "route": "scheduled",
+        "supervisor_decision": state.get("supervisor_decision") or {},
+    }
+
+
 async def _supervisor_node(state: RouterState) -> RouterState:
+    from .orchestrator_schedule import schedule_from_turn
+
+    deferred = schedule_from_turn(state)
+    if deferred:
+        return {
+            "supervisor_decision": {
+                "run_agent": False,
+                "agents": [],
+                "agent": None,
+                "goal": None,
+                "reasoning": "The user named a time, so the orchestrator scheduled the turn.",
+                "next_steps": "",
+                "scheduled": {
+                    "id": deferred.get("id"),
+                    "next_run_at": deferred.get("next_run_at"),
+                },
+            },
+            "goal": deferred.get("task") or (state.get("message") or ""),
+            "reply": deferred.get("reply") or "Scheduled.",
+            "route": "scheduled",
+        }
+
     from .supervisor import compute_supervisor_decision
 
     message = (state.get("message") or "").strip()
@@ -367,12 +407,8 @@ def _wrap_on_step_for_plan(
 
 
 async def _run_agent_plan_node(state: RouterState) -> RouterState:
-    """Run one or more specialist agents in order; later steps see truncated prior outputs."""
-    from .coding_agent import run_coding_agent
-    from .desktop_agent import run_desktop_agent
-    from .finance_agent import run_finance_agent
-    from .google_workspace_agent import run_google_workspace_agent
-    from .shell_agent import run_shell_agent
+    """Launch one or more subagents. Each one reads a skill and does that goal."""
+    from agents.skill_subagent import run_subagent
     from tools.web_search import augment_goal_with_web_search
 
     decision = state.get("supervisor_decision") or {}
@@ -415,17 +451,19 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
         if halt:
             sections.append(f"_{halt}_")
             break
-        agent = item.get("agent")
+        tool = str(item.get("tool") or item.get("agent") or "").strip()
+        skill_name = str(item.get("skill") or "").strip()
         base_goal = (item.get("goal") or "").strip()
-        if not agent or not base_goal:
+        if not base_goal or not (tool or skill_name):
             continue
         steer = pop_steer(run_id)
         if steer:
             base_goal = f"{base_goal}\n\nUser steer (follow this): {steer}"
+        child_name = skill_name or tool or "subagent"
         child_id = register_child(
             run_id,
-            name=str(agent),
-            agent=str(agent),
+            name=child_name,
+            agent=tool or skill_name,
             line=" ".join(base_goal.split())[:180],
         )
 
@@ -446,76 +484,30 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
             goal_run = full_goal
             ws_tool = None
 
-        wrapped = _wrap_on_step_for_plan(on_step, idx, str(agent))
+        loaded_skills = [skill_name] if skill_name else []
+        wrapped = _wrap_on_step_for_plan(on_step, idx, tool or skill_name or "subagent")
 
         from .agent_state import mark_plan_step, record_action_signature, record_error
         from observability.spans import span
 
         ast = state.get("agent_state") or {}
+        agent = tool or skill_name or "subagent"
         try:
-            with span("specialist", agent=str(agent), index=idx, run_id=run_id or ""):
-                if agent == "desktop":
-                    from agents.computer_use.budget import implied_duration, parse_duration, steps_for_budget
-
-                    dur = parse_duration(goal_run) or implied_duration(goal_run)
-                    steps = steps_for_budget(dur, 25)
-                    reply = await asyncio.to_thread(
-                        run_desktop_agent,
-                        goal_run,
-                        steps,
-                        wrapped,
-                        api_key=api_key,
-                        provider=provider,
-                        duration_sec=dur,
-                        run_id=run_id,
-                        chat_id=state.get("chat_id"),
-                    )
-                    tu = None
-                elif agent == "coding":
-                    reply, tu = await asyncio.to_thread(
-                        run_coding_agent,
-                        goal_run,
-                        wrapped,
-                        api_key,
-                        provider,
-                        project_context=state.get("coding_project_context") or None,
-                        run_id=run_id,
-                    )
-                elif agent == "shell":
-                    reply, tu = await asyncio.to_thread(
-                        run_shell_agent,
-                        goal_run,
-                        wrapped,
-                        api_key,
-                        provider,
-                        chat_id=state.get("chat_id"),
-                        run_id=run_id,
-                    )
-                elif agent == "finance":
-                    reply, tu = await asyncio.to_thread(
-                        run_finance_agent,
-                        goal_run,
-                        wrapped,
-                        api_key,
-                        provider,
-                        run_id,
-                    )
-                elif agent == "google":
-                    reply, tu = await asyncio.to_thread(
-                        run_google_workspace_agent,
-                        goal_run,
-                        state.get("google_session_id"),
-                        wrapped,
-                        api_key,
-                        provider,
-                        state.get("chat_id"),
-                        run_id,
-                        state.get("custom_agent_tools"),
-                    )
-                else:
-                    finish_child(run_id, child_id, "skipped")
-                    ast = record_error(ast, f"unknown agent: {agent}")
-                    continue
+            with span("subagent", skill=skill_name, tool=tool, index=idx, run_id=run_id or ""):
+                reply, tu = await asyncio.to_thread(
+                    run_subagent,
+                    goal_run,
+                    skill_name,
+                    tool=tool,
+                    api_key=api_key,
+                    provider=provider,
+                    on_step=wrapped,
+                    run_id=run_id,
+                    chat_id=state.get("chat_id"),
+                    project_context=state.get("coding_project_context") or None,
+                    google_session_id=state.get("google_session_id"),
+                    custom_agent_tools=state.get("custom_agent_tools"),
+                )
         except Exception as e:
             reply = f"**{agent}** failed: {e}"
             tu = None
@@ -541,7 +533,7 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
             from .agent_state import record_thread_turn
 
             unfinished = step_status != "complete"
-            if agent == "desktop":
+            if tool == "desktop":
                 unfinished = unfinished or desktop_unfinished(reply or "")
             ast = record_thread_turn(
                 ast,
@@ -558,13 +550,17 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
         elif ws_tool and last_tool is None:
             last_tool = ws_tool
 
-        title = {
+        runtime = {
             "desktop": "Desktop",
             "coding": "Coding",
             "shell": "Shell",
             "finance": "Finance",
             "google": "Google",
-        }.get(agent, agent)
+        }.get(agent, str(agent))
+        if loaded_skills:
+            title = "Subagent · " + ", ".join(f"/{name}" for name in loaded_skills)
+        else:
+            title = f"Subagent · {runtime}"
         sections.append(f"### {title}\n\n{reply}")
         prev_snippets.append(f"**{title}:**\n{(reply or '')[:8000]}")
         last_route = route_by_agent.get(str(agent), last_route)
@@ -620,8 +616,10 @@ def _route_after_start(state: RouterState) -> Literal["chat", "supervisor"]:
     return "supervisor"
 
 
-def _route_after_supervisor(state: RouterState) -> Literal["chat", "run_agent_plan"]:
+def _route_after_supervisor(state: RouterState) -> Literal["chat", "run_agent_plan", "scheduled"]:
     decision = state.get("supervisor_decision") or {}
+    if decision.get("scheduled"):
+        return "scheduled"
     if not decision.get("run_agent"):
         return "chat"
     agents = decision.get("agents") or []
@@ -631,7 +629,7 @@ def _route_after_supervisor(state: RouterState) -> Literal["chat", "run_agent_pl
 
 
 def create_router_graph():
-    """Build the graph: start → [chat | supervisor] → [chat | run_agent_plan] → END."""
+    """Build the graph: start → [chat | supervisor] → [chat | run_agent_plan | scheduled] → END."""
     from langgraph.graph import END, StateGraph
 
     builder = StateGraph(RouterState)
@@ -639,6 +637,7 @@ def create_router_graph():
     builder.add_node("supervisor", _supervisor_node)
     builder.add_node("chat", _chat_node)
     builder.add_node("run_agent_plan", _run_agent_plan_node)
+    builder.add_node("scheduled", _scheduled_node)
 
     builder.add_conditional_edges(
         "__start__",
@@ -648,9 +647,10 @@ def create_router_graph():
     builder.add_conditional_edges(
         "supervisor",
         _route_after_supervisor,
-        path_map={"chat": "chat", "run_agent_plan": "run_agent_plan"},
+        path_map={"chat": "chat", "run_agent_plan": "run_agent_plan", "scheduled": "scheduled"},
     )
     builder.add_edge("chat", END)
     builder.add_edge("run_agent_plan", END)
+    builder.add_edge("scheduled", END)
 
     return builder.compile()

@@ -3,7 +3,7 @@ Host shell execution for the shell agent (enabled by default — dangerous).
 
 Shell is **on** unless explicitly turned off with `PROMETHEUS_ENABLE_SHELL=0` / `false`, or
 `PROMETHEUS_DISABLE_SHELL=1`. Commands run under a configurable
-working directory (default: <repo>/prometheus-shell-work). On Windows, uses Git Bash when it is a real
+working directory (default: <data>/prometheus-shell-work). On Windows, uses Git Bash when it is a real
 bash, otherwise PowerShell. The System32 WSL stub is not used. Override with PROMETHEUS_SHELL=bash|powershell|sh.
 
 This is NOT a security boundary. Anyone who can reach the API can wipe data.
@@ -48,18 +48,17 @@ def is_shell_enabled() -> bool:
     return True
 
 
-def _repo_root() -> Path:
-    # backend/tools/shell_runner.py -> parents[2] = backend, [3] = repo — wait:
-    # shell_runner is at backend/tools/shell_runner.py -> parent=tools, parent.parent=backend, parent.parent.parent=repo root
-    return Path(__file__).resolve().parent.parent.parent
-
-
 def get_shell_workdir() -> Path:
     raw = _getenv("PROMETHEUS_SHELL_WORKDIR").strip()
     if raw:
         p = Path(raw).expanduser()
     else:
-        p = _repo_root() / "prometheus-shell-work"
+        try:
+            from config import data_root
+
+            p = data_root() / "prometheus-shell-work"
+        except Exception:
+            p = Path(__file__).resolve().parents[2] / "user_data" / "prometheus-shell-work"
     return p.resolve()
 
 

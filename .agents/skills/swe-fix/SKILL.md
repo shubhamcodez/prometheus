@@ -1,6 +1,7 @@
 ---
 name: swe-fix
 description: Fix a repo bug with localize, unique patch, tests, then critic. Use for failing tests, GitHub issues, regressions.
+tools: coding
 ---
 
 1. Read AGENTS.md and the failing test.

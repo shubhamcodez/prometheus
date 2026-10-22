@@ -1,5 +1,6 @@
-# PyInstaller spec for the Prometheus FastAPI sidecar (Windows).
+# PyInstaller spec for the Prometheus FastAPI sidecar.
 # Run from backend/: poetry run pyinstaller prometheus-backend.spec
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -81,7 +82,7 @@ exe = EXE(
     upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=sys.platform != "win32",
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

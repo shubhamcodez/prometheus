@@ -1,5 +1,13 @@
-# Build Prometheus_x.y.z_x64-setup.exe (NSIS). Requires: Node, Poetry, Rust, Python 3.11+.
-# Usage (from repo root):  powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+# Build Prometheus_<version>_<arch>-setup.exe (NSIS).
+# Requires: Node, Poetry, Rust, Python 3.11+ matching the target architecture.
+# Usage (from repo root):
+#   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64
+#   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64
+param(
+  [ValidateSet("native", "x64", "arm64")]
+  [string]$Arch = "native"
+)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -9,25 +17,97 @@ if (-not (Get-Command poetry -ErrorAction SilentlyContinue) -and (Test-Path (Joi
   $env:Path = "$venvScripts;$env:Path"
 }
 
-Write-Host "==> Poetry deps"
-Push-Location "$Root\backend"
-poetry install --no-interaction --with dev --no-root
-Pop-Location
-
-$iconIco = Join-Path $Root "src-tauri\icons\icon.ico"
-if (-not (Test-Path $iconIco)) {
-  Write-Host "==> Icons"
-  Push-Location "$Root\backend"
-  poetry run python "$Root\scripts\make_tauri_icons.py"
-  Pop-Location
-} else {
-  Write-Host "==> Icons (already present)"
+function Get-RustTriple([string]$Name) {
+  switch ($Name) {
+    "x64" { "x86_64-pc-windows-msvc" }
+    "arm64" { "aarch64-pc-windows-msvc" }
+    default { (rustc --print host-tuple).Trim() }
+  }
 }
 
-Write-Host "==> PyInstaller sidecar"
+function Get-PeMachine([string]$Path) {
+  $fs = [IO.File]::OpenRead($Path)
+  try {
+    $buf = New-Object byte[] 512
+    $n = $fs.Read($buf, 0, $buf.Length)
+    if ($n -lt 64) { return 0 }
+    $pe = [BitConverter]::ToInt32($buf, 0x3C)
+    if ($pe -lt 0 -or ($pe + 6) -gt $n) { return 0 }
+    return [BitConverter]::ToUInt16($buf, $pe + 4)
+  } finally {
+    $fs.Close()
+  }
+}
+
+function Find-PythonForTriple([string]$Triple) {
+  # 0x8664 = AMD64, 0xAA64 = ARM64. platform.machine() follows the parent
+  # process on Windows ARM and mislabels an x64 interpreter.
+  $want = $(if ($Triple -like "aarch64*") { 0xAA64 } else { 0x8664 })
+  $candidates = @()
+  if (Get-Command py -ErrorAction SilentlyContinue) {
+    py -0p 2>$null | ForEach-Object {
+      if ($_ -match '([A-Za-z]:\\.*python\.exe)') { $candidates += $Matches[1] }
+    }
+  }
+  $candidates += Get-ChildItem "$env:LOCALAPPDATA\Programs\Python" -Recurse -Filter python.exe -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -notmatch '\\Scripts\\' } |
+    Select-Object -ExpandProperty FullName
+  foreach ($exe in ($candidates | Select-Object -Unique)) {
+    if (-not (Test-Path $exe)) { continue }
+    if ((Get-PeMachine $exe) -eq $want) { return $exe }
+  }
+  return $null
+}
+
+$triple = Get-RustTriple $Arch
+$hostTriple = Get-RustTriple "native"
+Write-Host "==> Target $triple"
+if ($triple -ne $hostTriple) {
+  rustup target add $triple
+  if ($LASTEXITCODE -ne 0) { throw "rustup target add $triple failed with exit code $LASTEXITCODE" }
+}
+
+Write-Host "==> Poetry deps"
+$previousPython = ""
 Push-Location "$Root\backend"
-poetry run pyinstaller --noconfirm prometheus-backend.spec
+try {
+  $previousPython = (poetry env info -e 2>$null)
+  if ($previousPython) { $previousPython = "$previousPython".Trim() }
+} catch {
+  $previousPython = ""
+}
 Pop-Location
+$python = Find-PythonForTriple $triple
+if (-not $python) {
+  throw "No Python matching $triple. Install a 3.11+ interpreter for that architecture and rerun."
+}
+$switchedPoetry = $false
+try {
+  Push-Location "$Root\backend"
+  poetry env use $python
+  if ($LASTEXITCODE -ne 0) { throw "poetry env use failed with exit code $LASTEXITCODE" }
+  $switchedPoetry = $true
+  poetry install --no-interaction --with dev --no-root
+  if ($LASTEXITCODE -ne 0) { throw "poetry install failed with exit code $LASTEXITCODE" }
+  Pop-Location
+
+  $iconIco = Join-Path $Root "src-tauri\icons\icon.ico"
+  $iconIcns = Join-Path $Root "src-tauri\icons\icon.icns"
+  if (-not (Test-Path $iconIco) -or -not (Test-Path $iconIcns)) {
+    Write-Host "==> Icons"
+    Push-Location "$Root\backend"
+    poetry run python "$Root\scripts\make_tauri_icons.py"
+    if ($LASTEXITCODE -ne 0) { throw "icon generation failed with exit code $LASTEXITCODE" }
+    Pop-Location
+  } else {
+    Write-Host "==> Icons (already present)"
+  }
+
+  Write-Host "==> PyInstaller sidecar"
+  Push-Location "$Root\backend"
+  poetry run pyinstaller --noconfirm prometheus-backend.spec
+  if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed with exit code $LASTEXITCODE" }
+  Pop-Location
 
 $sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
 if (-not (Test-Path $sidecar)) {
@@ -35,38 +115,53 @@ if (-not (Test-Path $sidecar)) {
 }
 $binDir = Join-Path $Root "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-Copy-Item $sidecar (Join-Path $binDir "prometheus-backend.exe") -Force
-Write-Host "Sidecar copied to src-tauri/binaries/prometheus-backend.exe"
+$named = Join-Path $binDir "prometheus-backend-$triple.exe"
+Copy-Item $sidecar $named -Force
+Write-Host "Sidecar copied to src-tauri/binaries/prometheus-backend-$triple.exe"
 
 Write-Host "==> Frontend + Tauri NSIS"
 npm install
 if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
 npm install --prefix frontend
 if ($LASTEXITCODE -ne 0) { throw "frontend npm install failed with exit code $LASTEXITCODE" }
-npm run tauri:build
+if ($triple -eq $hostTriple) {
+  npm run tauri:build
+} else {
+  npm run tauri:build -- --target $triple
+}
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+} finally {
+  if ($switchedPoetry -and $previousPython) {
+    Push-Location "$Root\backend"
+    poetry env use $previousPython | Out-Host
+    Pop-Location
+  }
+}
 
+$archTag = "x64"
+if ($triple -like "aarch64*") { $archTag = "arm64" }
 $search = @(
   (Join-Path $Root "src-tauri\target\release\bundle\nsis"),
+  (Join-Path $Root "src-tauri\target\$triple\release\bundle\nsis"),
   (Join-Path $Root "dist")
 )
 if ($env:CARGO_TARGET_DIR) {
   $search += (Join-Path $env:CARGO_TARGET_DIR "release\bundle\nsis")
+  $search += (Join-Path $env:CARGO_TARGET_DIR "$triple\release\bundle\nsis")
 }
 $nsis = $search | ForEach-Object {
   if (Test-Path $_) {
-    Get-ChildItem -Recurse -Path $_ -Filter "Prometheus_*setup.exe" -ErrorAction SilentlyContinue
+    Get-ChildItem -Recurse -Path $_ -Filter "Prometheus_*${archTag}-setup.exe" -ErrorAction SilentlyContinue
   }
 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $nsis) {
-  $nsis = Get-ChildItem -Recurse -Path "$Root\src-tauri" -Filter "Prometheus_*setup.exe" -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-}
 $distDir = Join-Path $Root "dist"
+$releaseDir = Join-Path $Root "releases"
 if ($nsis) {
   New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+  New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
   Copy-Item $nsis.FullName (Join-Path $distDir $nsis.Name) -Force
-  Write-Host "Installer: $(Join-Path $distDir $nsis.Name)"
+  Copy-Item $nsis.FullName (Join-Path $releaseDir $nsis.Name) -Force
+  Write-Host "Installer: $(Join-Path $releaseDir $nsis.Name)"
 } else {
-  Write-Host "Tauri build finished. Look under src-tauri/target/release/bundle/nsis/"
+  throw "Tauri build finished without Prometheus_*${archTag}-setup.exe"
 }

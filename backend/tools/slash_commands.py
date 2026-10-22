@@ -145,6 +145,7 @@ BUILTIN_SLASH = [
     {"name": "decision", "description": "Append one line to DECISIONS.md", "argument_hint": "text"},
     {"name": "hook", "description": "Rewrite a tool call and optionally ask first", "argument_hint": "write_file ask Confirm"},
     {"name": "loop", "description": "Repeat a check-in", "argument_hint": "8h batch prompt"},
+    {"name": "schedule", "description": "Run a turn later, or list and cancel scheduled runs", "argument_hint": "in 30m check the build"},
     {"name": "facts", "description": "List facts, or /facts revert", "argument_hint": "revert"},
     {"name": "queue", "description": "List or add issue-queue items", "argument_hint": "fix login | fix logout"},
     {"name": "profile", "description": "Save or switch a settings profile", "argument_hint": "save work"},

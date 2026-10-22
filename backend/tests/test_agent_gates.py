@@ -92,7 +92,9 @@ class SupervisorGateTests(unittest.TestCase):
             mode="agent",
         )
         self.assertEqual(out["agent"], "finance")
-        self.assertEqual(out["agents"], [{"agent": "finance", "goal": "quote AAPL"}])
+        self.assertEqual(out["agents"][0]["goal"], "quote AAPL")
+        self.assertEqual(out["agents"][0]["skill"], "market-data")
+        self.assertEqual(out["agents"][0]["tool"], "finance")
 
     def test_finished_resume_replaces_a_new_plan(self):
         from agents.router import apply_supervisor_gates

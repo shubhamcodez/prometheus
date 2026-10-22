@@ -2,7 +2,7 @@
 
 End-to-end flow from user message to reply: routing, supervisor, desktop / coding / shell / finance / **google** specialists, **voice** on the open chat, **memory**, run control, and the self-improving harness.
 
-Data root (`config.data_root()`): the git repo in a checkout, `%APPDATA%\Prometheus` when packaged, or `PROMETHEUS_DATA_DIR`.
+Data root (`config.data_root()`): `user_data/` in a checkout, `%APPDATA%\Prometheus` when packaged, or `PROMETHEUS_DATA_DIR`. Memory, identity, secrets, chats, harness, and the other runtime files live there. Python packages stay in `backend/`.
 
 ---
 
@@ -14,11 +14,11 @@ Data root (`config.data_root()`): the git repo in a checkout, `%APPDATA%\Prometh
 - **POST `/chat/slash`**: local commands (`tools/slash_runtime.py`) that do not start a specialist unless the command returns a prompt.
 - **Voice** (`POST /voice/session`, `/voice/turn`, `/voice/recall`, `/voice/remember`): speech-to-speech on the open chat. It does not call the supervisor or the graph. See §17.
 
-The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`prometheus-config.yaml`; keys stay in `.env` / `auth/key_store.py`). A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
+The **provider** (`openai`, `xai`, or `local`) and **API key** come from Settings (`<data>/prometheus-config.yaml`; keys stay in `<data>/.env` / `auth/key_store.py`). A turn may also carry a **custom agent** id. That profile supplies an extra system prompt and an allow-list of specialists. `python -m custom_agents.launch --agent <name>` pins that id for the next turn.
 
 **Run mode** in the composer menu is Ask, Agent, Plan, Architect, or Draft (`frontend/src/ControlPlane.jsx`). The menu loads `GET /settings/runtime` at startup, before the first send. Config default is `ask` (`_DEFAULTS["run_mode"]`, `get_run_mode`). Ask and Plan empty the specialist plan, including a `resume_task_id`, and do not mark that task active. They block shell, workspace writes, Google writes, and desktop input. Agent, Draft, and Architect replace the plan with the leftover task, then the custom-agent allow-list filters it. Architect uses the write gate and does **not** clear the plan; the SWE loop still writes `.prometheus/architect-proposal.md` and does not copy the overlay onto the project. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop GUI control must be Armed, and that is not enough to start a click: Ask, Plan, and Architect refuse first; Draft and gated autonomy wait for approval.
 
-Loopback routes expect the per-install token from `auth/local_token.py` (`<data>/.secrets/prometheus-api-token`). Vite and Tauri attach it. The token is not served over HTTP.
+Loopback routes expect the per-install token from `auth/local_token.py` (`<data>/secrets/prometheus-api-token`). Vite and Tauri attach it. The token is not served over HTTP.
 
 ---
 
@@ -127,7 +127,7 @@ Office files (`.pptx`, `.docx`, `.xlsx`) are not a specialist and not a new tool
 
 ## 6c. Shell agent
 
-`agents/shell_agent.py` + `tools/shell_runner.py`. On in a dev checkout. Off when packaged unless `PROMETHEUS_ENABLE_SHELL=1`. Also off when `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1`. Multi-turn JSON `{"done", "command", "thought"}` under `PROMETHEUS_SHELL_WORKDIR` (default `<repo>/prometheus-shell-work`). Windows uses Git Bash when `bash` is on PATH, else PowerShell (`PROMETHEUS_SHELL=bash|powershell|sh`). This is not a security boundary. Ask, Plan, and Architect block it; Draft asks first. `agents/hitl.py` `classify_shell_command` escalates write-like commands.
+`agents/shell_agent.py` + `tools/shell_runner.py`. On in a dev checkout. Off when packaged unless `PROMETHEUS_ENABLE_SHELL=1`. Also off when `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1`. Multi-turn JSON `{"done", "command", "thought"}` under `PROMETHEUS_SHELL_WORKDIR` (default `<data>/prometheus-shell-work`). Windows uses Git Bash when `bash` is on PATH, else PowerShell (`PROMETHEUS_SHELL=bash|powershell|sh`). This is not a security boundary. Ask, Plan, and Architect block it; Draft asks first. `agents/hitl.py` `classify_shell_command` escalates write-like commands.
 
 ---
 
@@ -214,7 +214,7 @@ Linked-project snapshots (`tools/project_repository.py`) and workspace listings 
 
 ## 12. Custom agents
 
-Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines append a profile note (`custom_agents/runtime.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync`.
+Profiles live in the data dir under `custom_agents/<id>/` (`agent.json`, `knowledge/`, skills inside the profile). HTTP: `/custom-agents` (`custom_agents/api.py`). On a turn, `filter_supervisor_plan` keeps only specialists named in that profile’s tool list (`coding`, `finance`, `desktop`, `shell`, `google`). `send` and `delete` are flags, not router specialists: `maybe_gate_google` refuses those ops unless the profile lists the matching flag. A normal chat passes no tool list, so that check does not apply. The profile system prompt and a short skill excerpt are added to the chat system message (`custom_agents/context.py`). `custom_agents/draft.py` turns a brief into a profile. The scheduler (`custom_agents/scheduler.py`) fires a routine on its cadence and drops `desktop`, `send`, and `delete` from that run’s tool list. `run_mode: continue` writes the open chat, or the agent’s own chat if none is open. Quiet hours set `next_run_at` to the end of that window (`quiet_hours_end`), not the next daily or interval slot. If that clock time has already passed, the stamp is the next occurrence of the window end. Explicit “remember” lines append a profile note (`custom_agents/runtime.py`). The process lifespan starts `scheduler_loop`; each `tick` also calls `run_due_loops_sync` and `agents.orchestrator_schedule.run_due`. A user clock on a normal turn (“in 30 minutes, check the build”, “every weekday at 9 run the tests”) is stored in `memory/orchestrator_schedules.json` and replayed through the router. The supervisor model cannot invent that clock. A standing check still runs, then the reply asks whether to schedule it; yes, or a time such as “every morning”, stores the task (default every weekday at 9:00 AM). Another message drops that offer. `orchestrator_fire` keeps the replay from scheduling itself again. Quiet hours hold that row until the window ends. Creating a calendar event stays a live Google turn. `/schedule` lists and cancels.
 
 ---
 
@@ -235,6 +235,7 @@ The client (`frontend/src/App.jsx`) handles these itself and does not call `slas
 | `/undo` | Restore the latest run checkpoint. |
 | `/rewind` | Drop messages from the end of this chat. |
 | `/loop` | Stores a chat-only check-in in `memory/session_loops.json` (`tools/session_loops.py`). `/loop stop` deletes it. The lifespan scheduler calls `run_due_loops_sync`, which fires due loops and drains parked prompts. Quiet hours skip a loop tick. |
+| `/schedule` | Lists or cancels orchestrator schedules, or stores one (`/schedule in 30m check the build`). The same clock phrases work as a normal message. Due rows run through the router. |
 | `/goal` | Condition stored on the chat; the critic checks it after a turn. |
 | `/effort` | Set the per-run token cap. |
 | `/model` | `openai`, `xai`, or `local`. |
@@ -315,7 +316,7 @@ The browser opens `wss://api.x.ai/v1/realtime?model=grok-voice-latest` with prot
 
 **Write-back.** On `response.done`, after the user transcript is in (or about two seconds), `POST /voice/turn` calls `record_voice_turn`: `append_chat_log` for the user line and the assistant line, then `schedule_write_back` (same fact heuristic and debounced ingest as a text turn). Switching chats calls `stop`, which flushes the open exchange first. The next text send or voice start reads those lines through `prompt_history`.
 
-**Logs.** `POST /voice/log` and `POST /api/voice/log` (`tools/voice_log.py`) append `.voice-logs/<sessionId>.ndjson` under `data_root()`. `sessionId` must match `^[a-z0-9]{4,64}$`. Audio deltas are byte counts. Token-like fields are dropped. Dev checkouts accept the post. A packaged install returns 404 unless `VOICE_LOG=1`. `python -m tools.voice_log <sessionId>` prints a short summary. `python -m tests.test_voice` covers the context pack, the token parse, and the sink.
+**Logs.** `POST /voice/log` and `POST /api/voice/log` (`tools/voice_log.py`) append `voice-logs/<sessionId>.ndjson` under `data_root()`. `sessionId` must match `^[a-z0-9]{4,64}$`. Audio deltas are byte counts. Token-like fields are dropped. Dev checkouts accept the post. A packaged install returns 404 unless `VOICE_LOG=1`. `python -m tools.voice_log <sessionId>` prints a short summary. `python -m tests.test_voice` covers the context pack, the token parse, and the sink.
 
 Use headphones. On speakers the mic hears the reply and the model answers itself.
 

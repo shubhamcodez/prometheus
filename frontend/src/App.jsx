@@ -84,12 +84,8 @@ import {
   getLocalModelJob,
   downloadLocalModel,
   loadLocalModel,
-  listCustomAgents,
-  createCustomAgent,
 } from './api'
-import { CustomAgentEditor } from './CustomAgentEditor'
 import { MemoryMap } from './MemoryMap'
-import { CreateAgentModal } from './CreateAgentModal'
 import { ControlPlane, ModeMenu } from './ControlPlane'
 import {
   buildSnapshotFromDirectoryHandle,
@@ -373,17 +369,6 @@ const NAV_NEW_CHAT_ICON = (
     <path d="M12 5v14M5 12h14" />
   </svg>
 )
-
-function nextAgentRunLabel(iso) {
-  if (!iso) return ''
-  try {
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return ''
-    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-  } catch {
-    return ''
-  }
-}
 
 /** Sidebar / footer folder mark (stroke, matches other UI icons). */
 const REPO_FOLDER_ICON = (
@@ -1134,12 +1119,6 @@ function App() {
   const [messageVotes, setMessageVotes] = useState({})
   const [reactionBusyKey, setReactionBusyKey] = useState('')
   const [usageStats, setUsageStats] = useState(null)
-  const [customAgents, setCustomAgents] = useState([])
-  const [activeAgentId, setActiveAgentId] = useState(null)
-  const [agentEditorId, setAgentEditorId] = useState(null)
-  const [creatingAgent, setCreatingAgent] = useState(false)
-  const [createAgentOpen, setCreateAgentOpen] = useState(false)
-  const [createAgentError, setCreateAgentError] = useState('')
   const abortRef = useRef(null)
   const workspaceTreeStampRef = useRef('')
   const lastRunIdRef = useRef(null)
@@ -1522,35 +1501,7 @@ function App() {
     }
   }, [])
 
-  const refreshCustomAgents = useCallback(async () => {
-    try {
-      const data = await listCustomAgents(true)
-      setCustomAgents(Array.isArray(data?.agents) ? data.agents : [])
-    } catch {
-      setCustomAgents([])
-    }
-  }, [])
-
-  const agentChatIds = useMemo(
-    () => new Set((customAgents || []).map((a) => a.chat_id).filter(Boolean)),
-    [customAgents],
-  )
-  const generalChats = useMemo(
-    () => (chats || []).filter((c) => !agentChatIds.has(c.id)),
-    [chats, agentChatIds],
-  )
-  const activeAgent = useMemo(
-    () => (customAgents || []).find((a) => a.id === activeAgentId) || null,
-    [customAgents, activeAgentId],
-  )
-  const visibleAgents = useMemo(
-    () => (customAgents || []).filter((a) => !a.hidden),
-    [customAgents],
-  )
-  const hiddenAgents = useMemo(
-    () => (customAgents || []).filter((a) => a.hidden),
-    [customAgents],
-  )
+  const generalChats = useMemo(() => chats || [], [chats])
 
   const refreshStoragePath = useCallback(async () => {
     try {
@@ -1783,53 +1734,6 @@ function App() {
     }
   }, [stopEverything])
 
-  const selectCustomAgent = useCallback(
-    async (agent) => {
-      if (!agent) return
-      setActiveAgentId(agent.id)
-      setPanel('chats')
-      if (agent.chat_id) {
-        await selectChat(agent.chat_id)
-      }
-    },
-    [selectChat],
-  )
-
-  const selectPrometheus = useCallback(async () => {
-    setAgentEditorId(null)
-    setPanel('chats')
-    const owner = (customAgents || []).find((a) => a.chat_id && a.chat_id === currentChatId)
-    if (owner) {
-      try {
-        const chatId = await createNewChat()
-        setCurrentChatIdState(chatId)
-        setMessages([])
-        await setRunMode('ask')
-        setRunModeState('ask')
-        await refreshChatList()
-      } catch (e) {
-        console.error(e)
-      }
-    }
-  }, [customAgents, currentChatId, refreshChatList])
-
-  const handleCreateAgentFromBrief = useCallback(async (brief) => {
-    setCreatingAgent(true)
-    setCreateAgentError('')
-    try {
-      const created = await createCustomAgent({ brief })
-      await refreshCustomAgents()
-      setCreateAgentOpen(false)
-      setAgentEditorId(null)
-      setActiveAgentId(created.id)
-      setPanel('chats')
-      if (created.chat_id) await selectChat(created.chat_id)
-    } catch (e) {
-      setCreateAgentError(e?.message || 'Could not create agent.')
-    }
-    setCreatingAgent(false)
-  }, [refreshCustomAgents, selectChat])
-
   useEffect(() => {
     refreshLocalModels()
   }, [refreshLocalModels])
@@ -1870,7 +1774,6 @@ function App() {
       }
       if (cancelled) return
       refreshChatList()
-      refreshCustomAgents()
       try {
         const id = await getCurrentChatId()
         if (cancelled) return
@@ -1883,12 +1786,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [refreshChatList, refreshCustomAgents, selectChat, refreshRuntime])
-
-  useEffect(() => {
-    const owner = (customAgents || []).find((a) => a.chat_id && a.chat_id === currentChatId)
-    setActiveAgentId(owner ? owner.id : null)
-  }, [currentChatId, customAgents])
+  }, [refreshChatList, selectChat, refreshRuntime])
 
   useEffect(() => {
     let cancelled = false
@@ -3272,7 +3170,7 @@ function App() {
           extraWs.trim() || null,
           projectContextActive,
           projectContextActive ? cSnap || null : null,
-          activeAgentId || null,
+          null,
           ac.signal,
           opts.resumeTaskId || null,
         )
@@ -3326,7 +3224,7 @@ function App() {
             webSearchQuery: extraWs.trim() || null,
             codingMode: projectContextActive,
             codingProjectSnapshot: projectContextActive ? cSnap || null : null,
-            customAgentId: activeAgentId || null,
+            customAgentId: null,
             resumeTaskId: opts.resumeTaskId || null,
             onUsage: (u) => setLiveUsage(u),
             onChunk: (delta) => {
@@ -3476,7 +3374,7 @@ function App() {
     setListening(false)
     const session = createVoiceSession({
       chatId: currentChatIdRef.current || '',
-      customAgentId: activeAgentId || '',
+      customAgentId: '',
       webSearch: webSearchMode,
       onPhase: (phase) => setVoicePhase(phase || ''),
       onSession: (id) => setVoiceSessionId(id || ''),
@@ -3829,22 +3727,6 @@ function App() {
           </button>
           <button type="button" className="agent-chat-banner__btn" onClick={handleMergeBranch}>
             Merge back
-          </button>
-        </div>
-      ) : null}
-      {activeAgent ? (
-        <div className="agent-chat-banner">
-          <span className="agent-chat-banner__id">
-            <span aria-hidden>{activeAgent.emoji || '✦'}</span>
-            <strong>{activeAgent.name}</strong>
-            {activeAgent.title ? <span className="agent-chat-banner__title">{activeAgent.title}</span> : null}
-          </span>
-          <button
-            type="button"
-            className="agent-chat-banner__btn"
-            onClick={() => setAgentEditorId(activeAgent.id)}
-          >
-            Configure
           </button>
         </div>
       ) : null}
@@ -4291,8 +4173,6 @@ function App() {
                   ? `${VOICE_PHASE_LABEL[voicePhase] || 'Listening…'}${voiceSessionId ? ` · session ${voiceSessionId}` : ''}`
                   : sending
                   ? 'Prometheus is working — Enter or Tab queues a follow-up'
-                  : activeAgent
-                    ? `Message ${activeAgent.name}…`
                   : codingModeEnabled && workspaceSnapshot.trim()
                     ? 'Message Prometheus… @file — Ctrl+click several, Enter to insert'
                     : webSearchMode
@@ -4481,7 +4361,6 @@ function App() {
             onClick={async () => {
               try {
                 await stopEverything()
-                setAgentEditorId(null)
                 const chatId = await createNewChat()
                 setCurrentChatIdState(chatId)
                 setMessages([])
@@ -4608,118 +4487,6 @@ function App() {
               </div>
             </div>
           </div>
-          <div className="navbar-chats-wrap">
-            <button
-              type="button"
-              className="navbar-link"
-              onClick={() => setPanel('chats')}
-              aria-haspopup="true"
-            >
-              Agents
-            </button>
-            <div className="navbar-chats-dropdown" role="region" aria-label="Custom agents">
-              <div className="navbar-chats-dropdown-inner">
-                <div className="navbar-chats-dropdown-header navbar-agents-header">
-                  <span>Your agents</span>
-                  <button
-                    type="button"
-                    className="navbar-agents-plus"
-                    title="Create agent"
-                    aria-label="Create agent"
-                    onClick={() => {
-                      setCreateAgentError('')
-                      setCreateAgentOpen(true)
-                    }}
-                  >
-                    {NAV_NEW_CHAT_ICON}
-                  </button>
-                </div>
-                <div className="navbar-chats-list">
-                  <div className={`chat-history-item-wrap navbar-chats-item${!activeAgentId ? ' active' : ''}`}>
-                    <button
-                      type="button"
-                      className="chat-history-item"
-                      onClick={() => {
-                        selectPrometheus()
-                        setPanel('chats')
-                      }}
-                    >
-                      <span className="navbar-agent-emoji" aria-hidden>
-                        A
-                      </span>
-                      <span className="chat-history-title">Prometheus</span>
-                    </button>
-                  </div>
-                  {visibleAgents.length === 0 ? (
-                    <p className="navbar-chats-empty">No custom agents yet. Use + to describe one.</p>
-                  ) : (
-                    visibleAgents.map((agent) => {
-                      const when = nextAgentRunLabel(agent.next_run_at)
-                      return (
-                        <div
-                          key={agent.id}
-                          className={`chat-history-item-wrap navbar-chats-item ${activeAgentId === agent.id ? 'active' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="chat-history-item"
-                            onClick={() => {
-                              selectCustomAgent(agent)
-                              setPanel('chats')
-                            }}
-                          >
-                            <span className="navbar-agent-emoji" aria-hidden>
-                              {agent.emoji || '✦'}
-                            </span>
-                            <span className="chat-history-title" title={agent.title || agent.name}>
-                              {agent.pinned ? '📌 ' : ''}
-                              {agent.name}
-                              {when ? ` · ${when}` : ''}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            className="chat-history-delete"
-                            aria-label={`Configure ${agent.name}`}
-                            title="Configure"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setAgentEditorId(agent.id)
-                              selectCustomAgent(agent)
-                            }}
-                          >
-                            ⚙
-                          </button>
-                        </div>
-                      )
-                    })
-                  )}
-                  {hiddenAgents.length > 0
-                    ? hiddenAgents.map((agent) => (
-                        <div
-                          key={agent.id}
-                          className={`chat-history-item-wrap navbar-chats-item ${activeAgentId === agent.id ? 'active' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="chat-history-item"
-                            onClick={() => {
-                              selectCustomAgent(agent)
-                              setPanel('chats')
-                            }}
-                          >
-                            <span className="navbar-agent-emoji" aria-hidden>
-                              {agent.emoji || '✦'}
-                            </span>
-                            <span className="chat-history-title">{agent.name} (hidden)</span>
-                          </button>
-                        </div>
-                      ))
-                    : null}
-                </div>
-              </div>
-            </div>
-          </div>
           <button
             type="button"
             className={`navbar-link${panel === 'activity' ? ' navbar-link--active' : ''}`}
@@ -4739,7 +4506,7 @@ function App() {
         </nav>
       </header>
       <div
-        className={`app-body${codingModeEnabled && panel === 'chats' ? ' app-body--coding-chats' : ''}${agentEditorId ? ' app-body--agent-edit' : ''}`}
+        className={`app-body${codingModeEnabled && panel === 'chats' ? ' app-body--coding-chats' : ''}`}
       >
         {codingModeEnabled ? (
         <>
@@ -5661,46 +5428,7 @@ function App() {
         </footer>
         </div>
         )}
-        {agentEditorId ? (
-          <CustomAgentEditor
-            agentId={agentEditorId}
-            onClose={() => setAgentEditorId(null)}
-            onChanged={async () => {
-              await refreshCustomAgents()
-              if (currentChatId) {
-                try {
-                  const msgs = await readChatLog(currentChatId)
-                  setMessages(msgs || [])
-                } catch {
-                  /* ignore */
-                }
-              }
-            }}
-            onDeleted={async () => {
-              setAgentEditorId(null)
-              await refreshCustomAgents()
-              const chatId = await createNewChat()
-              setCurrentChatIdState(chatId)
-              setMessages([])
-              await setRunMode('ask')
-              setRunModeState('ask')
-              await refreshChatList()
-            }}
-          />
-        ) : null}
       </div>
-      <CreateAgentModal
-        open={createAgentOpen}
-        busy={creatingAgent}
-        error={createAgentError}
-        onClose={() => {
-          if (!creatingAgent) {
-            setCreateAgentOpen(false)
-            setCreateAgentError('')
-          }
-        }}
-        onSubmit={handleCreateAgentFromBrief}
-      />
     </div>
   )
 }

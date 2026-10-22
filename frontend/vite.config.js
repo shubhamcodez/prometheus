@@ -8,8 +8,11 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 function prometheusTokenPath() {
-  const root = path.resolve(__dirname, '..', '.secrets')
-  return path.join(root, 'prometheus-api-token')
+  const next = path.resolve(__dirname, '..', 'user_data', 'secrets', 'prometheus-api-token')
+  const legacy = path.resolve(__dirname, '..', '.secrets', 'prometheus-api-token')
+  if (fs.existsSync(next)) return next
+  if (fs.existsSync(legacy)) return legacy
+  return next
 }
 
 function ensurePrometheusToken() {

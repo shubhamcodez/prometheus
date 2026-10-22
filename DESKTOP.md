@@ -1,4 +1,4 @@
-# Prometheus desktop (Windows)
+# Prometheus desktop
 
 Prometheus is a **desktop app**: a Tauri window around the existing React UI, with the Python agent runtime as a localhost sidecar (`127.0.0.1:8000`).
 
@@ -19,21 +19,22 @@ npm run tauri:dev
 
 Browser-only (no Tauri): `npm run dev:all` then open http://localhost:5173.
 
-## Installer (`Prometheus_*_x64-setup.exe`)
+## Installers
 
-On a Windows build machine:
+Each installer is built on the operating system and CPU it runs on. The Python sidecar cannot be cross-compiled. Windows on ARM can also build the Windows Intel installer when an x64 Python and the MSVC x64 tools are installed.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
-```
+| Computer | Command | File in `releases/` |
+| --- | --- | --- |
+| Windows Intel | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64` | `Prometheus_0.1.0_x64-setup.exe` |
+| Windows ARM | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64` | `Prometheus_0.1.0_arm64-setup.exe` |
+| Linux Intel or ARM | `bash scripts/build-desktop.sh` | `.deb` and `.AppImage` |
+| Mac Intel or Apple silicon | `bash scripts/build-desktop.sh` | `.dmg` |
 
-Output: `src-tauri/target/release/bundle/nsis/Prometheus_0.1.0_x64-setup.exe`
+`-Arch` defaults to the CPU of the Windows machine you are on. GitHub Actions workflow `Desktop installers` builds all six (Windows x64, Windows ARM, Linux x64, Linux ARM, macOS Intel, macOS ARM) on `workflow_dispatch` or a `v*` tag.
 
-The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys (stored in `%APPDATA%\Prometheus\.env`).
+The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys. On Windows they are stored in `%APPDATA%\Prometheus\.env`. On macOS that folder is `~/Library/Application Support/Prometheus`. On Linux it is `~/.local/share/Prometheus` (or `$XDG_DATA_HOME/Prometheus`).
 
-Unsigned builds may show SmartScreen — **More info → Run anyway**. Code signing is a follow-on.
-
-This repo’s Tauri crate compiles on both x64 and ARM64 Windows (`rustc` target triple is whatever `rustup` detects).
+Unsigned Windows builds may show SmartScreen — **More info → Run anyway**. Code signing is a follow-on.
 
 **Packaged safety:** host shell is **off** unless `PROMETHEUS_ENABLE_SHELL=1`. Google OAuth uses loopback `http://127.0.0.1:8000/auth/google/callback` (add that URI in GCP; JS origin `https://tauri.localhost`).
 

@@ -14,9 +14,9 @@ def _path() -> Path:
     try:
         from config import data_root
 
-        return data_root() / ".secrets" / "llm-keys.json"
+        return data_root() / "secrets" / "llm-keys.json"
     except Exception:
-        return Path(__file__).resolve().parents[2] / ".secrets" / "llm-keys.json"
+        return Path(__file__).resolve().parents[2] / "user_data" / "secrets" / "llm-keys.json"
 
 
 def _load() -> dict[str, Any]:

@@ -18,8 +18,8 @@ def filter_supervisor_plan(agents: list[dict], tools: list[str]) -> list[dict]:
     for item in agents or []:
         if not isinstance(item, dict):
             continue
-        name = str(item.get("agent") or "").strip().lower()
-        if name in allowed:
+        name = str(item.get("tool") or item.get("agent") or "").strip().lower()
+        if not name or name in allowed:
             kept.append(item)
     return kept
 

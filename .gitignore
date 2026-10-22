@@ -18,11 +18,15 @@ src-tauri/target/
 *.rpm
 *.msi
 
-# Custom agent data (uploads, memory, schedules) at the repo root.
-# Source lives in backend/custom_agents/ and must stay tracked.
-/custom_agents/
+# Checkout user data. Python packages stay in backend/.
+# Packaged installs use %APPDATA%\Prometheus instead.
+/user_data/
 
-# Chat logs (dev data root is the repo)
+# Leftovers from when these lived at the repo root.
+/custom_agents/
+/identity/
+/memory/
+/hardware.json
 chats/
 harness/
 harness-library/

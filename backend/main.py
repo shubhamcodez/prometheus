@@ -897,6 +897,18 @@ async def send_message(body: SendMessageRequest, request: Request):
             route = result.get("route") or "chat"
             tool_used = result.get("tool_used")
             reply = _maybe_append_goal_critic(chat_id, message, reply, tool_used)
+            if (result.get("route") or "chat") != "scheduled":
+                from agents.orchestrator_schedule import attach_schedule_offer
+
+                reply = attach_schedule_offer(
+                    message,
+                    reply,
+                    chat_id=chat_id or "",
+                    coding_mode=bool(body.coding_mode),
+                    custom_agent_id=custom_profile["id"] if custom_profile else "",
+                    custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+                    google_session_id=_google_session_cookie(request) or "",
+                )
             if tool_used and chat_id:
                 set_current_chat(chat_id)
                 append_chat_log("tool", json.dumps(tool_used), chat_id=chat_id)
@@ -1065,6 +1077,18 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 yield _sse_data({"type": "usage", **usage})
         reply, file_edits = _strip_workspace_edits_from_reply("".join(full))
         cancelled = bool(run_id_ and is_cancelled(run_id_))
+        if not cancelled:
+            from agents.orchestrator_schedule import attach_schedule_offer
+
+            reply = attach_schedule_offer(
+                trace_user_message_ or msg_ or "",
+                reply,
+                chat_id=chat_id_ or "",
+                coding_mode=bool(body.coding_mode),
+                custom_agent_id=custom_profile["id"] if custom_profile else "",
+                custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+                google_session_id=google_session_id or "",
+            )
         if provider_ is not None and trace_user_message_ is not None:
             trace_log(
                 provider=provider_,
@@ -1278,6 +1302,47 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             finish_run(stream_run_id, "cancelled")
             yield _sse_data({"done": True, "ok": False, "error": "empty message"})
             return
+
+        if not has_attachments and not (getattr(body, "resume_task_id", None) or "").strip():
+            from agents.orchestrator_schedule import schedule_from_turn
+
+            try:
+                deferred = schedule_from_turn(
+                    {
+                        "message": message,
+                        "chat_id": chat_id or "",
+                        "coding_mode": bool(body.coding_mode),
+                        "custom_agent_id": custom_profile["id"] if custom_profile else "",
+                        "custom_agent_tools": list(custom_profile.get("tools") or []) if custom_profile else None,
+                        "google_session_id": google_session_id or "",
+                    }
+                )
+            except Exception:
+                deferred = None
+            if deferred:
+                reply = deferred.get("reply") or "Scheduled."
+                trace_log(
+                    provider=provider,
+                    route="scheduled",
+                    message=message,
+                    reply=reply,
+                    success=True,
+                    duration_sec=0,
+                )
+                schedule_post_turn_observability()
+                _schedule_turn_writeback(chat_id, message, reply)
+                finish_run(stream_run_id)
+                yield _sse_data(
+                    {
+                        "type": "status",
+                        "phase": "supervisor_done",
+                        "message": "Supervisor → scheduled" if deferred.get("id") else "No schedule saved",
+                        "agent": None,
+                        "agents": [],
+                    }
+                )
+                yield _sse_data({"done": True, "reply": reply, "run_id": stream_run_id, "route": "scheduled"})
+                return
 
         yield _sse_data({"type": "status", "phase": "supervisor", "message": "Running supervisor…"})
         recent_turns = []
@@ -1542,6 +1607,18 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 route = result.get("route") or "chat"
                 tool_used = result.get("tool_used")
                 reply = _maybe_append_goal_critic(chat_id, message, reply, tool_used)
+                if route != "scheduled":
+                    from agents.orchestrator_schedule import attach_schedule_offer
+
+                    reply = attach_schedule_offer(
+                        message,
+                        reply,
+                        chat_id=chat_id or "",
+                        coding_mode=bool(body.coding_mode),
+                        custom_agent_id=custom_profile["id"] if custom_profile else "",
+                        custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+                        google_session_id=google_session_id or "",
+                    )
                 if tool_used and chat_id:
                     append_chat_log("tool", json.dumps(tool_used), chat_id=chat_id)
                 extra = _trace_extra(result)

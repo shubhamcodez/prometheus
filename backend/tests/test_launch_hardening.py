@@ -500,16 +500,57 @@ class BrandEnvAliasTests(unittest.TestCase):
                 {"PROMETHEUS_SHELL_WORKDIR": ""},
                 clear=False,
             ):
-                with patch("tools.shell_runner._repo_root", return_value=root):
+                with patch("config.data_root", return_value=root):
                     from tools.shell_runner import get_shell_workdir
 
                     wd = get_shell_workdir()
-                    self.assertTrue(str(wd).replace("\\", "/").endswith("prometheus-shell-work"))
+                    self.assertEqual(wd, (root / "prometheus-shell-work").resolve())
 
     def test_chats_config_path_is_prometheus(self):
         from config import chats_config_path
 
         self.assertTrue(str(chats_config_path()).replace("\\", "/").endswith("prometheus-chats-dir.txt"))
+
+    def test_checkout_user_data_migration(self):
+        from config import _migrate_checkout_user_data
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "memory").mkdir()
+            (repo / "memory" / "strength.json").write_text("{}", encoding="utf-8")
+            (repo / "identity").mkdir()
+            (repo / "identity" / "USER.md").write_text("hi", encoding="utf-8")
+            (repo / ".secrets").mkdir()
+            (repo / ".secrets" / "prometheus-api-token").write_text("tok", encoding="utf-8")
+            (repo / ".voice-logs").mkdir()
+            (repo / "backend").mkdir()
+            (repo / "backend" / "prometheus-config.yaml").write_text(
+                "llm_provider: xai\n", encoding="utf-8"
+            )
+            (repo / ".env").write_text("X=1\n", encoding="utf-8")
+            (repo / "hardware.json").write_text("{}\n", encoding="utf-8")
+            dest = repo / "user_data"
+            dest.mkdir()
+            _migrate_checkout_user_data(repo, dest)
+            self.assertEqual((dest / "memory" / "strength.json").read_text(encoding="utf-8"), "{}")
+            self.assertFalse((repo / "memory").exists())
+            self.assertTrue((dest / "identity" / "USER.md").is_file())
+            self.assertEqual(
+                (dest / "secrets" / "prometheus-api-token").read_text(encoding="utf-8"), "tok"
+            )
+            self.assertFalse((repo / ".secrets").exists())
+            self.assertTrue((dest / "voice-logs").is_dir())
+            self.assertFalse((repo / ".voice-logs").exists())
+            self.assertIn("xai", (dest / "prometheus-config.yaml").read_text(encoding="utf-8"))
+            self.assertFalse((repo / "backend" / "prometheus-config.yaml").exists())
+            self.assertTrue((repo / "backend").is_dir())
+            self.assertTrue((dest / ".env").is_file())
+            self.assertTrue((dest / "hardware.json").is_file())
+            (dest / "memory" / "strength.json").write_text('{"kept":1}', encoding="utf-8")
+            (repo / "memory").mkdir()
+            (repo / "memory" / "strength.json").write_text("{}", encoding="utf-8")
+            _migrate_checkout_user_data(repo, dest)
+            self.assertIn("kept", (dest / "memory" / "strength.json").read_text(encoding="utf-8"))
 
 
 class WorkspaceWriteTests(unittest.TestCase):

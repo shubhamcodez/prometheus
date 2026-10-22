@@ -1,6 +1,6 @@
 """Per-install API token so loopback is not an open shell/HITL/keys API.
 
-The token lives in data_root/.secrets/prometheus-api-token (0600). Vite injects it on
+The token lives in data_root/secrets/prometheus-api-token (0600). Vite injects it on
 the dev proxy; Tauri reads the same file. Nothing HTTP-serves the token.
 """
 from __future__ import annotations
@@ -21,9 +21,9 @@ def token_path() -> Path:
     try:
         from config import data_root
 
-        root = data_root() / ".secrets"
+        root = data_root() / "secrets"
     except Exception:
-        root = Path(__file__).resolve().parents[2] / ".secrets"
+        root = Path(__file__).resolve().parents[2] / "user_data" / "secrets"
     return root / "prometheus-api-token"
 
 

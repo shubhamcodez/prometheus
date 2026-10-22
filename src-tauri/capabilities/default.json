@@ -9,6 +9,16 @@
     "core:window:default",
     "allow-pick-workspace-folder",
     "allow-backend-health-hint",
-    "allow-api-token"
+    "allow-api-token",
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "binaries/prometheus-backend",
+          "sidecar": true,
+          "args": false
+        }
+      ]
+    }
   ]
 }

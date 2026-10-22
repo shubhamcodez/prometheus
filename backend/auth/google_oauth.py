@@ -36,7 +36,7 @@ else:
     except Exception:
         load_dotenv(_REPO_ROOT / ".env", encoding="utf-8")
 
-_DEFAULT_STORE_PATH = _REPO_ROOT / ".secrets" / "google-oauth-store.json"
+_DEFAULT_STORE_PATH = _REPO_ROOT / "user_data" / "secrets" / "google-oauth-store.json"
 _LOCK = threading.Lock()
 _PENDING_TTL_SEC = 10 * 60
 _SESSION_TTL_SEC = 30 * 24 * 60 * 60
@@ -56,19 +56,19 @@ def _store_path() -> Path:
     raw = (os.environ.get("GOOGLE_OAUTH_STORE_PATH") or "").strip()
     if raw:
         return Path(raw).expanduser()
-    if _is_packaged():
-        try:
-            from config import data_root
+    try:
+        from config import data_root
 
-            return data_root() / ".secrets" / "google-oauth-store.json"
-        except Exception:
+        return data_root() / "secrets" / "google-oauth-store.json"
+    except Exception:
+        if _is_packaged():
             appdata = (
                 os.environ.get("PROMETHEUS_DATA_DIR")
                 or os.environ.get("APPDATA")
             )
             if appdata:
-                return Path(appdata) / ".secrets" / "google-oauth-store.json"
-    return _DEFAULT_STORE_PATH
+                return Path(appdata) / "secrets" / "google-oauth-store.json"
+        return _DEFAULT_STORE_PATH
 
 
 def _cookie_secure() -> bool:

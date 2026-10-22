@@ -33,3 +33,4 @@ class RouterState(TypedDict, total=False):
     custom_agent_tools: Optional[list]
     resume_task_id: Optional[str]
     task_id: Optional[str]
+    orchestrator_fire: bool  # scheduled run: do not parse another clock from the task

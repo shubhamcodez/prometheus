@@ -577,6 +577,47 @@ def run_slash(
         if not result.get("ok"):
             return {"ok": False, "kind": "local", "markdown": result.get("error") or "Could not add the hook."}
         return {"ok": True, "kind": "local", "markdown": f"Hook added for `{result.get('tool')}`."}
+    if cmd == "schedule":
+        from agents.orchestrator_schedule import defer_message, schedules_markdown, stop_schedules
+
+        if not chat_id:
+            return {"ok": False, "kind": "local", "markdown": "No active chat."}
+        low = extra.lower()
+        if low in {"", "list", "ls"}:
+            return {"ok": True, "kind": "local", "markdown": schedules_markdown(chat_id)}
+        if low in {"stop", "clear", "off"}:
+            n = stop_schedules(chat_id)
+            return {"ok": True, "kind": "local", "markdown": f"Stopped {n} schedule(s) for this chat."}
+        if low.startswith("stop "):
+            n = stop_schedules(chat_id, low.split(None, 1)[1].strip())
+            if not n:
+                return {"ok": False, "kind": "local", "markdown": "No matching schedule in this chat."}
+            return {"ok": True, "kind": "local", "markdown": "Stopped that schedule."}
+        phrase = extra
+        first, _, rest = extra.partition(" ")
+        token = first.lower()
+        if (
+            rest
+            and len(token) >= 2
+            and token[-1] in "smh"
+            and token[:-1].replace(".", "", 1).isdigit()
+        ):
+            phrase = f"in {first} {rest}"
+        saved = defer_message(
+            phrase,
+            chat_id=chat_id,
+            coding_mode=False,
+        )
+        if not saved:
+            return {
+                "ok": False,
+                "kind": "local",
+                "markdown": (
+                    "Say when to run it. Examples: `/schedule in 30m check the build`, "
+                    "`/schedule every day at 8am run the tests`."
+                ),
+            }
+        return {"ok": True, "kind": "local", "markdown": saved.get("reply") or "Scheduled."}
     if cmd in {"loop", "proactive"}:
         from tools.session_loops import list_loops, loops_markdown, parse_interval, start_loop, stop_loops
 

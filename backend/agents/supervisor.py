@@ -8,65 +8,64 @@ from typing import Any, Optional
 from agents.models import chat_completion_limit_kwargs, get_llm_client
 from tools.shell_runner import is_shell_enabled
 
-MAX_AGENTS_PER_PLAN = 5
+MAX_AGENTS_PER_PLAN = 10
 
-_SUPERVISOR_SYSTEM = """You are the Prometheus supervisor. You decide how to handle each user message.
+_TOOL_SKILLS = {
+    "desktop": "desktop-control",
+    "coding": "code-task",
+    "shell": "shell-task",
+    "finance": "market-data",
+    "google": "google-workspace",
+}
 
-You can assign **one specialist** or **several in sequence** when the task naturally splits (e.g. fetch market data then plot it; run shell prep then coding; desktop navigation then a summary — use your judgment).
+_SUPERVISOR_SYSTEM = """You are the only Prometheus orchestrator. The user has one conversation with you. You do not assign a standing specialist. When a turn needs work, launch one or more subagents. A subagent can do the task because it reads a SKILL.md playbook. Adding a skill is what adds a kind of work. There is no fixed list of agents.
 
-Specialists:
-1. **chat** – Conversation only (questions, explain, summarize). No code execution or GUI. For web Q&A in prose (there is no separate Playwright browser agent).
-2. **desktop** – **GUI** control: mouse and keyboard on the user’s screen (apps, taskbar, visible browser windows). On-screen games and sites included — not coding.
-3. **coding** – **Python sandbox** (numpy/pandas/matplotlib, plots) **or linked-repo SWE**: localize files, apply patches, run tests, critic retry. Use coding for bugs, refactors, failing tests, and new project files — not desktop automation.
-4. **shell** – **Host terminal** (git, npm, mkdir, PowerShell, bash). Only when they need the real machine shell. If shell is disabled on the server, do not choose **shell**.
-5. **finance** – **yfinance + short prose**: quotes, P/E, comparisons without custom code/plots.
-6. **google** – **Google Calendar + Gmail** (API): list/create/update/delete calendar events; list/read/send email; labels. Uses the user’s Google sign-in from the app (not desktop GUI).
-
-Reply with ONLY a JSON object, no markdown. Prefer this shape when **multiple** steps are needed:
+Reply with ONLY a JSON object, no markdown. Launch several subagents when the work splits, including parallel parts of one investigation:
 {
   "run_agent": true,
   "agents": [
-    { "agent": "finance", "goal": "concise subtask for this agent" },
-    { "agent": "coding", "goal": "next subtask; may refer to prior results" }
+    { "skill": "code-task", "goal": "what this subagent should finish" },
+    { "skill": "market-data", "goal": "what the other subagent should finish" }
   ],
   "reasoning": "one sentence",
-  "next_steps": "ordered plan across agents"
+  "next_steps": "how you will combine their results"
 }
 
-For a **single** specialist you may use either `agents` with one element **or** the compact form:
+One subagent:
 {
   "run_agent": true,
-  "agent": "desktop" or "coding" or "shell" or "finance" or "google",
-  "goal": "one clear sentence",
+  "agents": [ { "skill": "name-from-the-catalog", "goal": "one clear sentence" } ],
   "reasoning": "...",
   "next_steps": "..."
 }
 
-When **no** agent is needed:
+When you can answer in conversation and no subagent is needed:
 {
   "run_agent": false,
   "agents": [],
-  "agent": null,
-  "goal": null,
   "reasoning": "...",
   "next_steps": ""
 }
 
 Rules:
-- Use **multiple** `agents` when steps are sequential and need different capabilities (data fetch → code/chart; shell → code; desktop → chat follow-up is usually one desktop goal unless they asked for two phases).
-- **Programming / matplotlib / pandas / sandbox** → **coding** (not desktop).
-- **mkdir / git / npm / terminal** → **shell** (not desktop), only if appropriate.
-- **Ticker quote + plot** → often **finance** then **coding** in two entries.
-- **Calendar / schedule / Gmail / inbox / send email** → **google** (not desktop).
-- **Click / play a site or game / chess.com / control the screen** → **desktop**. Never send that to chat.
-- Short follow-ups after a Desktop task ("try again", "keep going", "you were just doing that") → **desktop** with the same goal.
-- Be decisive. Output only valid JSON."""
+- `skill` is a SKILL.md name from the catalog below. Omit it only when no playbook matches. The subagent still reads the catalog and follows the playbook that fits.
+- Do not invent agent types. Do not output desktop, coding, shell, finance, or google as the step. Those words are tools a skill may declare, not agents you assign.
+- Use several subagents when the user asks for parallel work or the task splits into independent parts. Ten is allowed.
+- A screen, click, or chess goal uses the desktop-control skill. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix.
+- Be decisive. Output only valid JSON.
+
+"""
 
 
 def _supervisor_system() -> str:
     from harness.store import route_system
+    from tools.skills import catalog_text, discover_skills
 
-    return route_system("supervisor", _SUPERVISOR_SYSTEM)
+    base = route_system("supervisor", _SUPERVISOR_SYSTEM)
+    catalog = catalog_text(discover_skills())
+    if catalog:
+        return base + "\n\n" + catalog
+    return base
 
 
 def _decision_with_agents(
@@ -74,7 +73,22 @@ def _decision_with_agents(
     reasoning: str = "",
     next_steps: str = "",
 ) -> dict:
-    if not agents:
+    cleaned: list[dict] = []
+    for item in agents or []:
+        if not isinstance(item, dict):
+            continue
+        ent = _sanitize_plan_entry(
+            item.get("tool") or item.get("agent"),
+            str(item.get("goal") or ""),
+            str(item.get("goal") or ""),
+            skill=item.get("skill"),
+        )
+        if not ent:
+            continue
+        if isinstance(item.get("index"), int):
+            ent["index"] = item["index"]
+        cleaned.append(ent)
+    if not cleaned:
         return {
             "run_agent": False,
             "agents": [],
@@ -83,12 +97,12 @@ def _decision_with_agents(
             "reasoning": (reasoning or "").strip(),
             "next_steps": (next_steps or "").strip(),
         }
-    a0 = agents[0]
+    first = cleaned[0]
     return {
         "run_agent": True,
-        "agents": agents,
-        "agent": a0.get("agent"),
-        "goal": a0.get("goal"),
+        "agents": cleaned,
+        "agent": first.get("tool") or first.get("skill"),
+        "goal": first.get("goal"),
         "reasoning": (reasoning or "").strip(),
         "next_steps": (next_steps or "").strip(),
     }
@@ -139,28 +153,59 @@ def _shell_reroute_for(low: str) -> bool:
     )
 
 
-def _sanitize_plan_entry(agent: Optional[str], goal: str, signal_text: str) -> Optional[dict[str, str]]:
-    """Return {agent, goal} or None. signal_text drives desktop→coding/shell/finance→coding reroutes."""
-    a = agent
-    if a == "browser":
-        return None
-    if a not in ("desktop", "coding", "shell", "finance", "google"):
-        return None
+def _sanitize_plan_entry(
+    agent: Optional[str],
+    goal: str,
+    signal_text: str,
+    skill: Optional[str] = None,
+) -> Optional[dict[str, str]]:
+    """A step is a subagent goal plus a skill. A tool name is not required.
+
+    Older plans still pass desktop, coding, shell, finance, or google. Those
+    map to the skill that declares that tool. Mail and calendar goals use the
+    Google skill even if a different tool was named.
+    """
     g = (goal or "").strip()
     if not g:
         return None
-    low = (signal_text or "").lower()
-    if a != "google" and _google_reroute_for(low):
-        a = "google"
-    elif a == "desktop" and _coding_override_for(low):
-        a = "coding"
-    elif a == "desktop" and is_shell_enabled() and _shell_reroute_for(low):
-        a = "shell"
-    elif a == "finance" and _finance_quant_coding_signals(low):
-        a = "coding"
-    if a == "shell" and not is_shell_enabled():
+    skill_name = str(skill or "").strip().lstrip("/")[:80]
+    named = str(agent or "").strip().lower()
+    if named == "browser":
+        named = ""
+    if named not in {"desktop", "coding", "shell", "finance", "google"}:
+        named = ""
+    low = (signal_text or g).lower()
+    if _google_reroute_for(low):
+        named = "google"
+    elif named == "desktop" and _coding_override_for(low):
+        named = "coding"
+    elif named == "desktop" and is_shell_enabled() and _shell_reroute_for(low):
+        named = "shell"
+    elif named == "finance" and _finance_quant_coding_signals(low):
+        named = "coding"
+    if not named and skill_name:
+        from agents.skill_subagent import tool_for_skill
+
+        declared = tool_for_skill(skill_name)
+        if declared:
+            named = declared
+            if _google_reroute_for(low):
+                named = "google"
+    if named == "shell" and not is_shell_enabled():
         return None
-    return {"agent": a, "goal": g}
+    if not named and not skill_name:
+        return None
+    if named and not skill_name:
+        skill_name = _TOOL_SKILLS.get(named, "")
+    if named == "google":
+        skill_name = _TOOL_SKILLS["google"]
+    out: dict[str, str] = {"goal": g}
+    if skill_name:
+        out["skill"] = skill_name
+    if named:
+        out["tool"] = named
+        out["agent"] = named
+    return out
 
 
 def _finance_quant_coding_signals(low: str) -> bool:
@@ -592,10 +637,13 @@ def _parse_agents_array(out: dict[str, Any], user_message: str) -> list[dict[str
     for item in raw[:MAX_AGENTS_PER_PLAN]:
         if not isinstance(item, dict):
             continue
-        a = item.get("agent")
+        a = item.get("tool") or item.get("agent")
+        skill = item.get("skill")
         g = (item.get("goal") or "").strip() or user_message
-        ent = _sanitize_plan_entry(a, g, g)
+        ent = _sanitize_plan_entry(a, g, g, skill=skill)
         if ent:
+            if isinstance(item.get("index"), int):
+                ent["index"] = item["index"]
             seen.append(ent)
     return seen
 
@@ -715,10 +763,11 @@ def supervisor_decision(
             agent = None
             run_agent = False
         goal = (out.get("goal") or "").strip() or None
-        if run_agent and agent:
+        skill = out.get("skill")
+        if run_agent and (agent or skill):
             if not goal:
                 goal = user_message
-            ent = _sanitize_plan_entry(agent, goal, user_message)
+            ent = _sanitize_plan_entry(agent, goal, user_message, skill=skill)
             if ent:
                 agents_out.append(ent)
 

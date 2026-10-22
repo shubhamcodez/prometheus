@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import shutil
 import sys
 import threading
 import time
@@ -32,23 +33,131 @@ def _packaged_data_dir() -> Path:
     return base / "Prometheus"
 
 
+# Checkout runtime files live here. Python packages stay in backend/.
+_USER_DATA_DIRNAME = "user_data"
+
+# Repo-root names from when data_root() was the git repo. Moved once into user_data/.
+_CHECKOUT_DATA_DIRS = (
+    "memory",
+    "identity",
+    "chats",
+    "custom_agents",
+    "harness",
+    "harness-library",
+    "harness-runs",
+    "models",
+    "prometheus-observability",
+    "prometheus-artifacts",
+    "prometheus-shell-work",
+    "profiles",
+    "a2a",
+    "automation",
+    "batch-outbox",
+)
+_CHECKOUT_DATA_FILES = (
+    "hardware.json",
+    ".env",
+    "prometheus-chats-dir.txt",
+    "prometheus-workspace-root.txt",
+    "prometheus-llm-provider.txt",
+    "prometheus-grep-root.txt",
+    "chat-encryption.txt",
+    "cli-agent.txt",
+    "memory-revisions.jsonl",
+    "issue-queue.json",
+    "agentignore",
+    "jarvis-chats-dir.txt",
+    "ada-chats-dir.txt",
+)
+_CHECKOUT_MIGRATED = False
+_CHECKOUT_MIGRATING = False
+
+
+def _move_if_absent(src: Path, dest: Path) -> None:
+    """Move src to dest. Leave both alone when dest is already there."""
+    if not src.exists() or dest.exists():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+
+
+def _rename_hidden_data_dirs(root: Path) -> None:
+    """`.secrets` and `.voice-logs` become `secrets` and `voice-logs`."""
+    _move_if_absent(root / ".secrets", root / "secrets")
+    _move_if_absent(root / ".voice-logs", root / "voice-logs")
+
+
+def _retarget_chats_pointer(repo: Path, dest: Path) -> None:
+    pointer = dest / "prometheus-chats-dir.txt"
+    if not pointer.is_file():
+        return
+    raw = pointer.read_text(encoding="utf-8").strip()
+    if not raw:
+        return
+    try:
+        target = Path(raw).expanduser().resolve()
+        old = (repo / "chats").resolve()
+    except OSError:
+        return
+    if target == old:
+        pointer.write_text(str((dest / "chats").resolve()), encoding="utf-8")
+
+
+def _migrate_checkout_user_data(repo: Path, dest: Path) -> None:
+    """Move checkout user files from the git repo into `user_data/`.
+
+    Does not touch `backend/` except `prometheus-config.yaml`, which is settings.
+    Skips a name when the destination already exists.
+    """
+    try:
+        if dest.resolve() == repo.resolve():
+            return
+    except OSError:
+        return
+    for name in _CHECKOUT_DATA_DIRS:
+        _move_if_absent(repo / name, dest / name)
+    for name in _CHECKOUT_DATA_FILES:
+        _move_if_absent(repo / name, dest / name)
+    _move_if_absent(repo / ".secrets", dest / "secrets")
+    _move_if_absent(repo / ".voice-logs", dest / "voice-logs")
+    _move_if_absent(repo / "backend" / "prometheus-config.yaml", dest / "prometheus-config.yaml")
+    _rename_hidden_data_dirs(dest)
+    _retarget_chats_pointer(repo, dest)
+
+
 def data_root() -> Path:
-    """Writable app data: AppData\\Prometheus when packaged, otherwise the git repo root."""
+    """Writable app data.
+
+    Checkout: `<repo>/user_data`. Packaged: `%APPDATA%\\Prometheus` (or the
+    platform equivalent). Override with `PROMETHEUS_DATA_DIR`.
+    """
+    global _CHECKOUT_MIGRATED, _CHECKOUT_MIGRATING
     env_dir = (os.environ.get("PROMETHEUS_DATA_DIR") or "").strip()
     if env_dir:
         p = Path(env_dir).expanduser()
         p.mkdir(parents=True, exist_ok=True)
+        _rename_hidden_data_dirs(p)
         return p
     if is_packaged():
         p = _packaged_data_dir()
         p.mkdir(parents=True, exist_ok=True)
+        _rename_hidden_data_dirs(p)
         return p
-    return Path(__file__).resolve().parent.parent
+    repo = Path(__file__).resolve().parent.parent
+    p = repo / _USER_DATA_DIRNAME
+    p.mkdir(parents=True, exist_ok=True)
+    if not _CHECKOUT_MIGRATED and not _CHECKOUT_MIGRATING:
+        _CHECKOUT_MIGRATING = True
+        try:
+            _migrate_checkout_user_data(repo, p)
+            _CHECKOUT_MIGRATED = True
+        finally:
+            _CHECKOUT_MIGRATING = False
+    return p
 
 
 # Repo root (parent of backend/) — in a frozen sidecar this is still next to the exe bundle.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_BACKEND_ROOT = Path(__file__).resolve().parent
 _DATA_ROOT = data_root()
 load_dotenv(_DATA_ROOT / ".env")
 if _DATA_ROOT != _REPO_ROOT:
@@ -57,16 +166,20 @@ else:
     load_dotenv(_REPO_ROOT / ".env")
 
 def _config_yaml_path() -> Path:
-    if is_packaged():
-        return data_root() / "prometheus-config.yaml"
-    return _BACKEND_ROOT / "prometheus-config.yaml"
+    return data_root() / "prometheus-config.yaml"
 
 
 CONFIG_YAML = _config_yaml_path()
 
-# Legacy paths at repo root (used only if no yaml)
-_LLM_PROVIDER_FILES = (_REPO_ROOT / "prometheus-llm-provider.txt",)
-_GREP_ROOT_FILES = (_REPO_ROOT / "prometheus-grep-root.txt",)
+# Legacy .txt settings, checked after the yaml. Prefer the data root.
+_LLM_PROVIDER_FILES = (
+    _DATA_ROOT / "prometheus-llm-provider.txt",
+    _REPO_ROOT / "prometheus-llm-provider.txt",
+)
+_GREP_ROOT_FILES = (
+    _DATA_ROOT / "prometheus-grep-root.txt",
+    _REPO_ROOT / "prometheus-grep-root.txt",
+)
 
 
 _DEFAULTS: dict[str, Any] = {
@@ -113,7 +226,7 @@ _WRITE_LOCK = threading.Lock()
 
 
 def _seed_packaged_config() -> None:
-    if not is_packaged() or CONFIG_YAML.exists():
+    if CONFIG_YAML.exists():
         return
     try:
         CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)

@@ -22,6 +22,15 @@ SKILL_DIRS = (
 _FRONT = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 
+def _declared_tool(meta: dict[str, str]) -> str:
+    raw = (meta.get("tools") or meta.get("tool") or "").replace("|", ",")
+    for part in raw.split(","):
+        name = part.strip().lower()
+        if name in {"desktop", "coding", "shell", "finance", "google"}:
+            return name
+    return ""
+
+
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     meta: dict[str, str] = {}
     body = text
@@ -74,12 +83,14 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
             if key in seen:
                 continue
             seen.add(key)
+            declared = _declared_tool(meta)
             found.append(
                 {
                     "name": name,
                     "description": meta.get("description") or (body.splitlines()[0] if body else name),
                     "path": str(path.relative_to(root)).replace("\\", "/"),
                     "body": body,
+                    "tool": declared,
                 }
             )
             if len(found) >= max_skills:

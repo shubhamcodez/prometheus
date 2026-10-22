@@ -35,7 +35,7 @@ def voice_log_enabled() -> bool:
 def voice_log_dir() -> Path:
     from config import data_root
 
-    return data_root() / ".voice-logs"
+    return data_root() / "voice-logs"
 
 
 def _redact(value: Any, depth: int = 0) -> Any:

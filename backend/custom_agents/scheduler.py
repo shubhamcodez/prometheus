@@ -198,6 +198,12 @@ async def tick() -> None:
         await asyncio.to_thread(run_due_loops_sync)
     except Exception:
         pass
+    try:
+        from agents.orchestrator_schedule import run_due
+
+        await run_due()
+    except Exception:
+        pass
 
 
 async def scheduler_loop() -> None:

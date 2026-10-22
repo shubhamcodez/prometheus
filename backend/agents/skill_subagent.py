@@ -1,0 +1,164 @@
+"""A subagent the orchestrator launches. It reads SKILL.md, then does that task."""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from tools.skills import catalog_text, discover_skills, format_selected, select_skills
+
+_RUNTIMES = {"desktop", "coding", "shell", "finance", "google"}
+
+
+def read_skill(name: str, workspace_root: Optional[str] = None) -> Optional[dict]:
+    """Return one SKILL.md record, or None when that name is not installed."""
+    key = (name or "").strip().lstrip("/").lower()
+    if not key:
+        return None
+    for skill in discover_skills(workspace_root):
+        if str(skill.get("name") or "").lower() == key:
+            return skill
+    return None
+
+
+def tool_for_skill(name: str, workspace_root: Optional[str] = None) -> str:
+    skill = read_skill(name, workspace_root)
+    if not skill:
+        return ""
+    tool = str(skill.get("tool") or "").strip().lower()
+    return tool if tool in _RUNTIMES else ""
+
+
+def brief_for_subagent(
+    goal: str,
+    skill_name: Optional[str] = None,
+    workspace_root: Optional[str] = None,
+) -> tuple[str, list[str]]:
+    """Attach the skill catalog and the playbooks this goal should follow."""
+    skills = discover_skills(workspace_root)
+    chosen: list[dict] = []
+    named = read_skill(skill_name or "", workspace_root) if skill_name else None
+    if named:
+        chosen = [named]
+    elif skills:
+        chosen = select_skills(skills, goal)
+    names = [str(item.get("name")) for item in chosen if item.get("name")]
+    parts = [(goal or "").strip()]
+    catalog = catalog_text(skills)
+    body = format_selected(chosen)
+    if catalog:
+        parts.append(catalog)
+    if body:
+        parts.append(body)
+    if catalog or body:
+        parts.append(
+            "You are a subagent. Do this goal by following the skill playbooks above. "
+            "Read another listed skill before improvising a procedure that one of them already covers."
+        )
+    return "\n\n".join(part for part in parts if part), names
+
+
+def _follow_skill_text(brief: str, api_key: str, provider: str) -> str:
+    """A skill with no declared tool is still work: the subagent follows the markdown."""
+    from agents.models import chat_completion_limit_kwargs, get_llm_client
+    from config import get_routing_model
+
+    mod = get_llm_client(provider)
+    client = mod._client(api_key)
+    model = get_routing_model(provider) or getattr(mod, "CHAT_MODEL", "gpt-4o")
+    resp = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a subagent launched by the orchestrator. "
+                    "Follow the skill playbook in the user message and finish the goal. "
+                    "Reply in markdown."
+                ),
+            },
+            {"role": "user", "content": brief},
+        ],
+        **chat_completion_limit_kwargs(provider, model, 900),
+    )
+    return (resp.choices[0].message.content or "").strip()
+
+
+def run_subagent(
+    goal: str,
+    skill_name: str = "",
+    *,
+    tool: str = "",
+    api_key: str,
+    provider: str = "openai",
+    on_step: Any = None,
+    run_id: Optional[str] = None,
+    chat_id: Optional[str] = None,
+    project_context: Optional[str] = None,
+    google_session_id: Optional[str] = None,
+    custom_agent_tools: Optional[list] = None,
+    workspace_root: Optional[str] = None,
+) -> tuple[str, Optional[dict]]:
+    """Do one goal by reading a skill. The skill's tool, when it declares one, is how the work runs."""
+    brief, names = brief_for_subagent(goal, skill_name or None, workspace_root)
+    chosen = (skill_name or (names[0] if names else "")).strip()
+    runtime = (tool or "").strip().lower()
+    if runtime not in _RUNTIMES:
+        runtime = tool_for_skill(chosen, workspace_root) if chosen else ""
+        if not runtime and names:
+            runtime = tool_for_skill(names[0], workspace_root)
+    if runtime == "desktop":
+        from agents.computer_use.budget import implied_duration, parse_duration, steps_for_budget
+        from agents.desktop_agent import run_desktop_agent
+
+        dur = parse_duration(brief) or implied_duration(brief)
+        reply = run_desktop_agent(
+            brief,
+            steps_for_budget(dur, 25),
+            on_step,
+            api_key=api_key,
+            provider=provider,
+            duration_sec=dur,
+            run_id=run_id,
+            chat_id=chat_id,
+        )
+        return reply or "", None
+    if runtime == "coding":
+        from agents.coding_agent import run_coding_agent
+
+        return run_coding_agent(
+            brief,
+            on_step,
+            api_key,
+            provider,
+            project_context=project_context,
+            run_id=run_id,
+        )
+    if runtime == "shell":
+        from agents.shell_agent import run_shell_agent
+
+        return run_shell_agent(
+            brief,
+            on_step,
+            api_key,
+            provider,
+            chat_id=chat_id,
+            run_id=run_id,
+        )
+    if runtime == "finance":
+        from agents.finance_agent import run_finance_agent
+
+        return run_finance_agent(brief, on_step, api_key, provider, run_id)
+    if runtime == "google":
+        from agents.google_workspace_agent import run_google_workspace_agent
+
+        return run_google_workspace_agent(
+            brief,
+            google_session_id,
+            on_step,
+            api_key,
+            provider,
+            chat_id,
+            run_id,
+            custom_agent_tools,
+        )
+    reply = _follow_skill_text(brief, api_key, provider)
+    return reply, None

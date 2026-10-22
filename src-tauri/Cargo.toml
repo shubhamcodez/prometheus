@@ -19,12 +19,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.15"
 
-# One codegen unit plus full LTO compiles each crate on a single thread.
-# Sixteen units and thin LTO keep the size-optimized release build and
-# let LLVM use every core, the same idea as a C++ build with many workers.
+# Sixteen units and thin LTO let LLVM use every core. Incremental keeps the
+# previous object files, so a later release build recompiles only what changed.
+# Full LTO with one codegen unit is smaller and slower to compile.
 [profile.release]
 panic = "abort"
 codegen-units = 16
 lto = "thin"
+incremental = true
 opt-level = "s"
 strip = true

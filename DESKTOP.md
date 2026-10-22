@@ -30,7 +30,7 @@ Each installer is built on the operating system and CPU it runs on. The Python s
 | Linux Intel or ARM | `bash scripts/build-desktop.sh` | `.deb` and `.AppImage` |
 | Mac Intel or Apple silicon | `bash scripts/build-desktop.sh` | `.dmg` |
 
-`-Arch` defaults to the CPU of the Windows machine you are on. GitHub Actions workflow `Desktop installers` builds all six (Windows x64, Windows ARM, Linux x64, Linux ARM, macOS Intel, macOS ARM) on `workflow_dispatch` or a `v*` tag.
+`-Arch` defaults to the CPU of the Windows machine you are on. A repeat build skips Poetry, PyInstaller, and npm when their inputs are unchanged, and Rust reuses `src-tauri/target`. Pass `-Rebuild` on Windows, or `--rebuild` on Linux and macOS, to force those three steps. That does not delete the Rust cache. GitHub Actions workflow `Desktop installers` builds all six (Windows x64, Windows ARM, Linux x64, Linux ARM, macOS Intel, macOS ARM) on `workflow_dispatch` or a `v*` tag, and caches the Rust and npm directories between runs.
 
 The installer does **not** require Python, Poetry, or Node. First launch: Settings → paste API keys. They are stored in the encrypted key file under the data folder (`secrets/llm-keys.json`), not in a `.env`. On Windows that folder is `%APPDATA%\Prometheus`. On macOS it is `~/Library/Application Support/Prometheus`. On Linux it is `~/.local/share/Prometheus` (or `$XDG_DATA_HOME/Prometheus`).
 

@@ -30,6 +30,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -37,6 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
 
       - name: Linux packages
         if: runner.os == 'Linux'

@@ -4,9 +4,11 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64
+#   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Rebuild
 param(
   [ValidateSet("native", "x64", "arm64")]
-  [string]$Arch = "native"
+  [string]$Arch = "native",
+  [switch]$Rebuild
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -59,6 +61,59 @@ function Find-PythonForTriple([string]$Triple) {
   return $null
 }
 
+function Get-BuildStamp([string]$Kind, [string]$Extra) {
+  $script = Join-Path $Root "scripts\build_stamp.py"
+  if ($Extra) {
+    $out = & $python $script $Kind $Root $Extra
+  } else {
+    $out = & $python $script $Kind $Root
+  }
+  if ($LASTEXITCODE -ne 0 -or -not $out) { return "" }
+  return ("$out" | Select-Object -Last 1).Trim()
+}
+
+function Test-SavedStamp([string]$Path, [string]$Stamp) {
+  if ($Rebuild -or -not $Stamp) { return $false }
+  if (-not (Test-Path -LiteralPath $Path)) { return $false }
+  $saved = (Get-Content -LiteralPath $Path -Raw).Trim()
+  return $saved -eq $Stamp
+}
+
+function Save-Stamp([string]$Path, [string]$Stamp) {
+  if (-not $Stamp) { return }
+  $parent = Split-Path -Parent $Path
+  New-Item -ItemType Directory -Force -Path $parent | Out-Null
+  Set-Content -LiteralPath $Path -Value $Stamp -Encoding ascii -NoNewline
+}
+
+function Get-VenvHome([string]$VenvPython) {
+  if (-not $VenvPython) { return "" }
+  $cfg = Join-Path (Split-Path (Split-Path $VenvPython)) "pyvenv.cfg"
+  if (-not (Test-Path -LiteralPath $cfg)) { return "" }
+  foreach ($line in Get-Content -LiteralPath $cfg) {
+    if ($line -like "home = *") { return $line.Substring(7).Trim().TrimEnd("\") }
+  }
+  return ""
+}
+
+function Install-NpmLocked([string]$Prefix, [string]$LockRel) {
+  $dir = if ($Prefix) { Join-Path $Root $Prefix } else { $Root }
+  $modules = Join-Path $dir "node_modules"
+  $stampPath = Join-Path $modules ".install.stamp"
+  $stamp = Get-BuildStamp "npm" $LockRel
+  if ((Test-Path -LiteralPath $modules) -and (Test-SavedStamp $stampPath $stamp)) {
+    Write-Host "==> npm $LockRel (unchanged)"
+    return
+  }
+  if ($Prefix) {
+    npm install --prefix $Prefix
+  } else {
+    npm install
+  }
+  if ($LASTEXITCODE -ne 0) { throw "npm install failed for $LockRel" }
+  Save-Stamp $stampPath $stamp
+}
+
 $triple = Get-RustTriple $Arch
 $hostTriple = Get-RustTriple "native"
 Write-Host "==> Target $triple"
@@ -81,15 +136,25 @@ $python = Find-PythonForTriple $triple
 if (-not $python) {
   throw "No Python matching $triple. Install a 3.11+ interpreter for that architecture and rerun."
 }
+$poetryStampPath = Join-Path $Root "backend\dist\poetry.stamp"
+$poetryStamp = Get-BuildStamp "poetry" ""
+$samePython = (Get-VenvHome $previousPython) -ieq (Split-Path $python).TrimEnd("\")
 $switchedPoetry = $false
 try {
-  Push-Location "$Root\backend"
-  poetry env use $python
-  if ($LASTEXITCODE -ne 0) { throw "poetry env use failed with exit code $LASTEXITCODE" }
-  $switchedPoetry = $true
-  poetry install --no-interaction --with dev --no-root
-  if ($LASTEXITCODE -ne 0) { throw "poetry install failed with exit code $LASTEXITCODE" }
-  Pop-Location
+  if ($samePython -and (Test-SavedStamp $poetryStampPath $poetryStamp)) {
+    Write-Host "==> Poetry deps (unchanged)"
+  } else {
+    Push-Location "$Root\backend"
+    if (-not $samePython) {
+      poetry env use $python
+      if ($LASTEXITCODE -ne 0) { throw "poetry env use failed with exit code $LASTEXITCODE" }
+      $switchedPoetry = $true
+    }
+    poetry install --no-interaction --with dev --no-root
+    if ($LASTEXITCODE -ne 0) { throw "poetry install failed with exit code $LASTEXITCODE" }
+    Pop-Location
+    Save-Stamp $poetryStampPath $poetryStamp
+  }
 
   $iconIco = Join-Path $Root "src-tauri\icons\icon.ico"
   $iconIcns = Join-Path $Root "src-tauri\icons\icon.icns"
@@ -103,16 +168,22 @@ try {
     Write-Host "==> Icons (already present)"
   }
 
-  Write-Host "==> PyInstaller sidecar"
-  Push-Location "$Root\backend"
-  poetry run pyinstaller --noconfirm prometheus-backend.spec
-  if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed with exit code $LASTEXITCODE" }
-  Pop-Location
-
-$sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
-if (-not (Test-Path $sidecar)) {
-  throw "PyInstaller did not produce backend/dist/prometheus-backend.exe"
-}
+  $sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
+  $sidecarStampPath = Join-Path $Root "backend\dist\sidecar.stamp"
+  $sidecarStamp = Get-BuildStamp "sidecar" ""
+  if ((Test-Path -LiteralPath $sidecar) -and (Test-SavedStamp $sidecarStampPath $sidecarStamp)) {
+    Write-Host "==> PyInstaller sidecar (unchanged)"
+  } else {
+    Write-Host "==> PyInstaller sidecar"
+    Push-Location "$Root\backend"
+    poetry run pyinstaller --noconfirm prometheus-backend.spec
+    if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed with exit code $LASTEXITCODE" }
+    Pop-Location
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+      throw "PyInstaller did not produce backend/dist/prometheus-backend.exe"
+    }
+    Save-Stamp $sidecarStampPath $sidecarStamp
+  }
 $binDir = Join-Path $Root "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 $named = Join-Path $binDir "prometheus-backend-$triple.exe"
@@ -122,13 +193,18 @@ Write-Host "Sidecar copied to src-tauri/binaries/prometheus-backend-$triple.exe"
 if (-not $env:CARGO_BUILD_JOBS) {
   $env:CARGO_BUILD_JOBS = [string][Environment]::ProcessorCount
 }
+if (-not $env:CARGO_INCREMENTAL) {
+  $env:CARGO_INCREMENTAL = "1"
+}
+if ((Get-Command sccache -ErrorAction SilentlyContinue) -and -not $env:RUSTC_WRAPPER) {
+  $env:RUSTC_WRAPPER = "sccache"
+  Write-Host "==> sccache on"
+}
 Write-Host "==> Rust compile jobs $($env:CARGO_BUILD_JOBS)"
 
 Write-Host "==> Frontend + Tauri NSIS"
-npm install
-if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
-npm install --prefix frontend
-if ($LASTEXITCODE -ne 0) { throw "frontend npm install failed with exit code $LASTEXITCODE" }
+Install-NpmLocked "" "package-lock.json"
+Install-NpmLocked "frontend" "frontend/package-lock.json"
 if ($triple -eq $hostTriple) {
   npm run tauri:build
 } else {

@@ -15,20 +15,27 @@ _PENDING: dict[str, dict[str, Any]] = {}
 _LOADED = False
 
 
-def _pending_path():
+def _pending_path(*, create: bool = False):
     p = data_root() / "memory" / "pending_approvals.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
+    if create:
+        p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
 
 def _persist_pending_locked() -> None:
+    path = _pending_path()
+    try:
+        if path.is_file() and path.stat().st_size > _PENDING_FILE_MAX:
+            return
+    except OSError:
+        return
     rows = []
     for rec in _PENDING.values():
         if rec.get("status") != "pending":
             continue
         rows.append({k: v for k, v in rec.items() if k != "_execute"})
     try:
-        tmp = _pending_path().with_suffix(".tmp")
+        tmp = _pending_path(create=True).with_suffix(".tmp")
         tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(_pending_path())
     except OSError:
@@ -44,7 +51,14 @@ def _ensure_pending_loaded() -> None:
     if not path.exists():
         return
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > _PENDING_FILE_MAX:
+            return
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PENDING_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            return
+        raw = json.loads(text)
     except (OSError, ValueError):
         return
     if not isinstance(raw, list):
@@ -193,6 +207,7 @@ def enqueue_approval(
 
 _PENDING_TTL_SEC = 6 * 60 * 60
 _PENDING_MAX = 80
+_PENDING_FILE_MAX = 1_000_000
 
 
 def _prune_pending_locked() -> None:

@@ -6,25 +6,71 @@ import logging
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
 
 from config import chats_dir
 
 _STATE_LOCK = threading.Lock()
-_STATE_MEM: dict[str, dict[str, Any]] = {}
+_STATE_MEM: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _STATE_MEM_MAX = 24
+_STATE_MAX = 1_000_000
+_LIST_FIELDS = (
+    "plan",
+    "findings",
+    "tool_results",
+    "artifacts",
+    "errors",
+    "unresolved",
+    "hitl",
+    "action_signatures",
+)
+
+
+def _copy_row(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    row = dict(item)
+    for key, value in row.items():
+        if isinstance(value, list):
+            row[key] = list(value)
+        elif isinstance(value, dict):
+            row[key] = dict(value)
+    return row
+
+
+def _detach_state(state: dict[str, Any]) -> dict[str, Any]:
+    """A caller can edit this copy without changing the cached state."""
+    out = dict(state)
+    for key in _LIST_FIELDS:
+        value = out.get(key)
+        if isinstance(value, list):
+            out[key] = [_copy_row(item) for item in value]
+    budget = out.get("budget")
+    if isinstance(budget, dict):
+        out["budget"] = dict(budget)
+    spec = out.get("task_spec")
+    if isinstance(spec, dict):
+        out["task_spec"] = dict(spec)
+    return out
 
 
 def _state_dir() -> Path:
-    d = Path(chats_dir()) / "agent-state"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return Path(chats_dir()) / "agent-state"
 
 
 def _path_for(chat_id: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in (chat_id or "default"))
     return _state_dir() / f"{safe}.json"
+
+
+def _remember_state(chat_id: str, state: dict[str, Any]) -> dict[str, Any]:
+    _STATE_MEM[chat_id] = state
+    _STATE_MEM.move_to_end(chat_id)
+    while len(_STATE_MEM) > _STATE_MEM_MAX:
+        _STATE_MEM.popitem(last=False)
+    return state
 
 
 def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, Any]:
@@ -57,26 +103,27 @@ def load_state(chat_id: Optional[str]) -> dict[str, Any]:
     with _STATE_LOCK:
         cached = _STATE_MEM.get(chat_id)
         if cached is not None:
-            return cached
-    path = _path_for(chat_id)
-    with _STATE_LOCK:
-        cached = _STATE_MEM.get(chat_id)
-        if cached is not None:
-            return cached
-        if not path.exists():
-            return empty_state(chat_id)
+            _STATE_MEM.move_to_end(chat_id)
+            return _detach_state(cached)
+        path = _path_for(chat_id)
+        if not path.is_file():
+            return _detach_state(_remember_state(chat_id, empty_state(chat_id)))
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                base = empty_state(chat_id)
-                base.update(data)
-                _STATE_MEM[chat_id] = base
-                if len(_STATE_MEM) > _STATE_MEM_MAX:
-                    _STATE_MEM.pop(next(iter(_STATE_MEM)))
-                return base
+            if path.stat().st_size > _STATE_MAX:
+                return _detach_state(empty_state(chat_id))
+            with path.open("r", encoding="utf-8") as handle:
+                raw = handle.read(_STATE_MAX)
+                more = handle.read(1)
+            if more:
+                return _detach_state(empty_state(chat_id))
+            data = json.loads(raw)
         except (OSError, json.JSONDecodeError):
-            pass
-    return empty_state(chat_id)
+            data = None
+        if isinstance(data, dict):
+            base = empty_state(chat_id)
+            base.update(data)
+            return _detach_state(_remember_state(chat_id, base))
+        return _detach_state(_remember_state(chat_id, empty_state(chat_id)))
 
 
 def save_state(state: dict[str, Any]) -> None:
@@ -85,14 +132,18 @@ def save_state(state: dict[str, Any]) -> None:
         return
     state["updated_at"] = time.time()
     path = _path_for(chat_id)
+    try:
+        if path.is_file() and path.stat().st_size > _STATE_MAX:
+            return
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     with _STATE_LOCK:
         tmp.write_text(payload, encoding="utf-8")
         tmp.replace(path)
-        _STATE_MEM[chat_id] = state
-        if len(_STATE_MEM) > _STATE_MEM_MAX:
-            _STATE_MEM.pop(next(iter(_STATE_MEM)))
+        _remember_state(chat_id, state)
 
 
 def begin_run(
@@ -127,7 +178,9 @@ def begin_run(
                 "goal": item.get("goal") or "",
                 "status": "pending",
                 "depends_on": [i] if i else [],
-                "agent": item.get("agent"),
+                "agent": item.get("agent") or item.get("tool"),
+                "tool": item.get("tool") or item.get("agent"),
+                "skill": item.get("skill") or "",
             }
         )
     if plan:

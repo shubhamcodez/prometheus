@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import uuid
@@ -17,7 +18,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 _LOCK = threading.Lock()
+_SCHEDULE_MAX = 1_000_000
+_OFFER_MAX = 256_000
 _LOG = logging.getLogger("prometheus.schedule")
+_SCHEDULE_CACHE: tuple[str, int, int, list[dict[str, Any]]] | None = None
+_OFFER_CACHE: tuple[str, int, int, dict[str, Any]] | None = None
 _MIN_ONCE_SEC = 30
 _MAX_ONCE_SEC = 14 * 24 * 3600
 _MIN_INTERVAL_SEC = 5 * 60
@@ -172,31 +177,78 @@ _EXPLICIT = re.compile(
 def _path() -> Path:
     from config import data_root
 
-    dest = data_root() / "memory"
-    dest.mkdir(parents=True, exist_ok=True)
-    return dest / "orchestrator_schedules.json"
+    return data_root() / "memory" / "orchestrator_schedules.json"
+
+
+def _copy_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    copied: list[dict[str, Any]] = []
+    for row in items:
+        item = dict(row)
+        if isinstance(item.get("weekdays"), list):
+            item["weekdays"] = list(item["weekdays"])
+        if isinstance(item.get("custom_agent_tools"), list):
+            item["custom_agent_tools"] = list(item["custom_agent_tools"])
+        copied.append(item)
+    return copied
 
 
 def _load() -> list[dict[str, Any]]:
+    global _SCHEDULE_CACHE
     path = _path()
-    if not path.exists():
+    key = os.path.normcase(str(path))
+    try:
+        st = path.stat()
+    except OSError:
+        if _SCHEDULE_CACHE is not None and _SCHEDULE_CACHE[0] == key:
+            _SCHEDULE_CACHE = None
+        return []
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if (
+        _SCHEDULE_CACHE is not None
+        and _SCHEDULE_CACHE[0] == key
+        and _SCHEDULE_CACHE[1] == stamp[0]
+        and _SCHEDULE_CACHE[2] == stamp[1]
+    ):
+        return _copy_rows(_SCHEDULE_CACHE[3])
+    if st.st_size > _SCHEDULE_MAX:
         return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_SCHEDULE_MAX)
+            more = handle.read(1)
+        if more:
+            return []
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return []
     if isinstance(data, list):
-        return [row for row in data if isinstance(row, dict)]
-    if isinstance(data, dict) and isinstance(data.get("schedules"), list):
-        return [row for row in data["schedules"] if isinstance(row, dict)]
-    return []
+        items = [row for row in data if isinstance(row, dict)]
+    elif isinstance(data, dict) and isinstance(data.get("schedules"), list):
+        items = [row for row in data["schedules"] if isinstance(row, dict)]
+    else:
+        items = []
+    _SCHEDULE_CACHE = (key, stamp[0], stamp[1], _copy_rows(items))
+    return _copy_rows(items)
 
 
 def _save(items: list[dict[str, Any]]) -> None:
+    global _SCHEDULE_CACHE
     path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    try:
+        st = path.stat()
+    except OSError:
+        _SCHEDULE_CACHE = None
+        return
+    _SCHEDULE_CACHE = (
+        os.path.normcase(str(path)),
+        int(st.st_mtime_ns),
+        int(st.st_size),
+        _copy_rows(items),
+    )
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -567,22 +619,73 @@ def _offers_path() -> Path:
     return _path().with_name("schedule_offers.json")
 
 
+def _copy_offers(data: dict[str, Any]) -> dict[str, Any]:
+    copied: dict[str, Any] = {}
+    for key, row in data.items():
+        if not isinstance(row, dict):
+            continue
+        item = dict(row)
+        tools = item.get("custom_agent_tools")
+        if isinstance(tools, list):
+            item["custom_agent_tools"] = list(tools)
+        copied[str(key)] = item
+    return copied
+
+
 def _read_offers() -> dict[str, Any]:
+    global _OFFER_CACHE
     path = _offers_path()
-    if not path.exists():
+    key = os.path.normcase(str(path))
+    try:
+        st = path.stat()
+    except OSError:
+        if _OFFER_CACHE is not None and _OFFER_CACHE[0] == key:
+            _OFFER_CACHE = None
+        return {}
+    stamp = (int(st.st_mtime_ns), int(st.st_size))
+    if (
+        _OFFER_CACHE is not None
+        and _OFFER_CACHE[0] == key
+        and _OFFER_CACHE[1] == stamp[0]
+        and _OFFER_CACHE[2] == stamp[1]
+    ):
+        return _copy_offers(_OFFER_CACHE[3])
+    if st.st_size > _OFFER_MAX:
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_OFFER_MAX)
+            more = handle.read(1)
+        if more:
+            return {}
+        data = json.loads(raw)
     except (OSError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        data = {}
+    stored = _copy_offers(data)
+    _OFFER_CACHE = (key, stamp[0], stamp[1], stored)
+    return _copy_offers(stored)
 
 
 def _write_offers(data: dict[str, Any]) -> None:
+    global _OFFER_CACHE
     path = _offers_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    try:
+        st = path.stat()
+    except OSError:
+        _OFFER_CACHE = None
+        return
+    _OFFER_CACHE = (
+        os.path.normcase(str(path)),
+        int(st.st_mtime_ns),
+        int(st.st_size),
+        _copy_offers(data),
+    )
 
 
 def _offer_fresh(row: dict[str, Any]) -> bool:
@@ -949,7 +1052,7 @@ async def _fire_one(row: dict[str, Any]) -> None:
                 tools = [
                     name
                     for name in (agent.get("tools") or [])
-                    if str(name).strip().lower() not in {"desktop", "send", "delete"}
+                    if str(name).strip().lower() not in {"desktop", "browser", "send", "delete"}
                 ]
             state["custom_agent_id"] = agent_id
             state["custom_agent_tools"] = list(tools)

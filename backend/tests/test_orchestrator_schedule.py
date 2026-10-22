@@ -151,6 +151,79 @@ class StoreAndFireTests(unittest.TestCase):
                 nxt = datetime.fromisoformat(row["next_run_at"])
                 self.assertGreater(nxt, datetime.now(timezone.utc))
 
+    def test_schedule_file_is_read_once_until_it_changes(self):
+        import json
+
+        from agents import orchestrator_schedule as sched
+
+        sched._SCHEDULE_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "memory" / "orchestrator_schedules.json"
+            with patch("config.data_root", return_value=Path(td)):
+                sched._save([{"id": "s1", "task": "check the build", "enabled": True}])
+                sched._SCHEDULE_CACHE = None
+                reads = {"n": 0}
+                real_open = Path.open
+
+                def wrapped(self, *args, **kwargs):
+                    mode = args[0] if args else kwargs.get("mode", "r")
+                    if self.name == "orchestrator_schedules.json" and "w" not in str(mode) and "a" not in str(mode):
+                        reads["n"] += 1
+                    return real_open(self, *args, **kwargs)
+
+                with patch.object(Path, "open", wrapped):
+                    first = sched._load()
+                    after_first = reads["n"]
+                    first[0]["task"] = "mutated in memory"
+                    second = sched._load()
+                    after_second = reads["n"]
+                    path.write_text(
+                        json.dumps(
+                            [{"id": "s1", "task": "check the deploy later", "enabled": True}],
+                            indent=2,
+                        ),
+                        encoding="utf-8",
+                    )
+                    third = sched._load()
+        sched._SCHEDULE_CACHE = None
+        self.assertEqual(after_first, 1)
+        self.assertEqual(after_second, after_first)
+        self.assertEqual(second[0]["task"], "check the build")
+        self.assertEqual(third[0]["task"], "check the deploy later")
+        self.assertEqual(reads["n"], 2)
+
+    def test_a_huge_schedule_file_is_not_loaded(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._SCHEDULE_CACHE = None
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "orchestrator_schedules.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "orchestrator_schedules.json"
+            path.write_text(
+                '[{"id":"s1","task":"KEEP' + ("A" * 80) + 'SECRET-TAIL","enabled":true}]',
+                encoding="utf-8",
+            )
+            with (
+                patch("config.data_root", return_value=root),
+                patch("agents.orchestrator_schedule._SCHEDULE_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                rows = sched._load()
+        sched._SCHEDULE_CACHE = None
+        self.assertEqual(rows, [])
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(rows))
+
 
 class RouterScheduleTests(unittest.TestCase):
     def test_supervisor_defers_before_a_model_call(self):
@@ -274,6 +347,76 @@ class ScheduleOfferTests(unittest.TestCase):
                 self.assertIsNone(get_offer("c1"))
                 self.assertIsNone(schedule_from_turn({"message": "yes", "chat_id": "c1"}))
 
+    def test_offer_file_is_read_once_until_it_changes(self):
+        import json
+
+        from agents import orchestrator_schedule as sched
+
+        sched._OFFER_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "memory" / "schedule_offers.json"
+            with patch("config.data_root", return_value=Path(td)):
+                sched.remember_offer("check the build", chat_id="c1")
+                sched._OFFER_CACHE = None
+                reads = {"n": 0}
+                real_open = Path.open
+
+                def wrapped(self, *args, **kwargs):
+                    mode = args[0] if args else kwargs.get("mode", "r")
+                    if self.name == "schedule_offers.json" and "w" not in str(mode) and "a" not in str(mode):
+                        reads["n"] += 1
+                    return real_open(self, *args, **kwargs)
+
+                with patch.object(Path, "open", wrapped):
+                    first = sched.get_offer("c1")
+                    after_first = reads["n"]
+                    first["task"] = "mutated"
+                    second = sched.get_offer("c1")
+                    after_second = reads["n"]
+                    path.write_text(
+                        json.dumps({"c1": {"chat_id": "c1", "task": "check the deploy", "offered_at": first["offered_at"]}}),
+                        encoding="utf-8",
+                    )
+                    third = sched.get_offer("c1")
+        sched._OFFER_CACHE = None
+        self.assertEqual(after_first, 1)
+        self.assertEqual(after_second, after_first)
+        self.assertEqual(second["task"], "check the build")
+        self.assertEqual(third["task"], "check the deploy")
+        self.assertEqual(reads["n"], 2)
+
+    def test_a_huge_offer_file_is_not_loaded(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._OFFER_CACHE = None
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "schedule_offers.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "schedule_offers.json"
+            path.write_text(
+                '{"c1":{"chat_id":"c1","task":"KEEP' + ("A" * 80) + 'SECRET-TAIL","offered_at":1}}',
+                encoding="utf-8",
+            )
+            with (
+                patch("config.data_root", return_value=root),
+                patch("agents.orchestrator_schedule._OFFER_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                offer = sched.get_offer("c1")
+        sched._OFFER_CACHE = None
+        self.assertIsNone(offer)
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(offer))
+
 
 class SlashScheduleTests(unittest.TestCase):
     def test_schedule_list_and_stop(self):
@@ -293,6 +436,92 @@ class SlashScheduleTests(unittest.TestCase):
                 self.assertIn("Stopped 1", stopped["markdown"])
                 empty = run_slash("schedule", "", chat_id="c1")
                 self.assertIn("No scheduled runs", empty["markdown"])
+
+
+class SessionLoopCacheTests(unittest.TestCase):
+    def test_loops_are_read_once_until_the_file_changes(self):
+        import json
+
+        from tools import session_loops as loops
+
+        loops._LOOP_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("tools.session_loops.data_root", return_value=root),
+                patch("tools.session_loops.chats_dir", return_value=root / "chats"),
+            ):
+                saved = loops.start_loop("c1", 60, "check deploy")
+                loops._LOOP_CACHE = None
+                reads = {"n": 0}
+                real_open = Path.open
+
+                def wrapped(self, *args, **kwargs):
+                    mode = args[0] if args else kwargs.get("mode", "r")
+                    if self.name == "session_loops.json" and "w" not in str(mode) and "a" not in str(mode):
+                        reads["n"] += 1
+                    return real_open(self, *args, **kwargs)
+
+                with patch.object(Path, "open", wrapped):
+                    first = loops.list_loops("c1")
+                    after_first = reads["n"]
+                    first[0]["prompt"] = "mutated"
+                    second = loops.list_loops("c1")
+                    after_second = reads["n"]
+                    (root / "memory" / "session_loops.json").write_text(
+                        json.dumps(
+                            [
+                                {
+                                    "id": "lp_new",
+                                    "chat_id": "c1",
+                                    "prompt": "check the deploy later",
+                                    "interval_sec": 60,
+                                }
+                            ]
+                        ),
+                        encoding="utf-8",
+                    )
+                    third = loops.list_loops("c1")
+        loops._LOOP_CACHE = None
+        self.assertTrue(saved["ok"])
+        self.assertEqual(after_first, 1)
+        self.assertEqual(after_second, after_first)
+        self.assertEqual(second[0]["prompt"], "check deploy")
+        self.assertEqual(third[0]["prompt"], "check the deploy later")
+        self.assertEqual(reads["n"], 2)
+
+    def test_a_huge_loop_file_is_not_loaded(self):
+        from tools import session_loops as loops
+
+        loops._LOOP_CACHE = None
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "session_loops.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "session_loops.json"
+            path.write_text(
+                '[{"id":"lp","chat_id":"c1","prompt":"KEEP' + ("A" * 80) + 'SECRET-TAIL","interval_sec":60}]',
+                encoding="utf-8",
+            )
+            with (
+                patch("tools.session_loops.data_root", return_value=root),
+                patch("tools.session_loops.chats_dir", return_value=root / "chats"),
+                patch("tools.session_loops._LOOP_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                listed = loops.list_loops("c1")
+        loops._LOOP_CACHE = None
+        self.assertEqual(listed, [])
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(listed))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -11,23 +12,37 @@ from typing import Any, Optional
 from config import chats_dir, data_root
 
 _LOCK = threading.Lock()
+_TASKS_MAX = 2_000_000
 _CACHE: dict[str, Any] | None = None
-_CACHE_MTIME: int | None = None
+_CACHE_STAMP: tuple[str, int, int] | None = None
+_PATH: tuple[str, Path] | None = None
 
 _OPEN = frozenset({"pending", "active", "blocked", "waiting_approval", "paused"})
 _STATUSES = _OPEN | frozenset({"complete", "completed", "error", "cancelled", "canceled", "skipped"})
 
 
-def _path() -> Path:
-    d = data_root() / "memory"
-    d.mkdir(parents=True, exist_ok=True)
-    dest = d / "tasks.json"
+def _path(*, create: bool = False) -> Path:
+    """Memory tasks file. Listing does not create the directory."""
+    global _PATH
+    root = data_root()
+    key = os.path.normcase(str(root))
+    if _PATH is not None and _PATH[0] == key:
+        dest = _PATH[1]
+    else:
+        dest = root / "memory" / "tasks.json"
+        _PATH = (key, dest)
+    if create:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def _read_path() -> Path:
+    dest = _path()
+    if dest.is_file():
+        return dest
     legacy = Path(chats_dir()) / "tasks.json"
-    if not dest.exists() and legacy.exists():
-        try:
-            dest.write_bytes(legacy.read_bytes())
-        except OSError:
-            pass
+    if legacy.is_file():
+        return legacy
     return dest
 
 
@@ -36,46 +51,77 @@ def _empty() -> dict[str, Any]:
 
 
 def _load() -> dict[str, Any]:
-    global _CACHE, _CACHE_MTIME
-    path = _path()
-    if not path.exists():
-        _CACHE = _empty()
-        _CACHE_MTIME = None
-        return _CACHE
+    global _CACHE, _CACHE_STAMP
+    path = _read_path()
+    key = os.path.normcase(str(path))
     try:
-        mt = path.stat().st_mtime_ns
+        st = path.stat()
     except OSError:
-        mt = None
-    if _CACHE is not None and mt is not None and mt == _CACHE_MTIME:
+        if _CACHE_STAMP is not None and _CACHE_STAMP[0] == key:
+            _CACHE = None
+            _CACHE_STAMP = None
+        return _empty()
+    stamp = (key, int(st.st_mtime_ns), int(st.st_size))
+    if _CACHE is not None and stamp == _CACHE_STAMP:
         return _CACHE
+    if st.st_size > _TASKS_MAX:
+        return {"tasks": []}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_TASKS_MAX)
+            more = handle.read(1)
+        if more:
+            return {"tasks": []}
+        data = json.loads(raw)
         if isinstance(data, dict) and isinstance(data.get("tasks"), list):
             _CACHE = data
-            _CACHE_MTIME = mt
+            _CACHE_STAMP = stamp
             return data
     except (OSError, json.JSONDecodeError):
         pass
     _CACHE = _empty()
-    _CACHE_MTIME = mt
+    _CACHE_STAMP = stamp
     return _CACHE
 
 
 def _save(data: dict[str, Any]) -> None:
-    global _CACHE, _CACHE_MTIME
-    path = _path()
+    global _CACHE, _CACHE_STAMP
+    path = _path(create=True)
+    try:
+        if path.is_file() and path.stat().st_size > _TASKS_MAX:
+            return
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(path)
     _CACHE = data
     try:
-        _CACHE_MTIME = path.stat().st_mtime_ns
+        st = path.stat()
+        _CACHE_STAMP = (os.path.normcase(str(path)), int(st.st_mtime_ns), int(st.st_size))
     except OSError:
-        _CACHE_MTIME = None
+        _CACHE_STAMP = None
+
+
+def _public_step(step: Any) -> Any:
+    if not isinstance(step, dict):
+        return step
+    row = dict(step)
+    for key, value in row.items():
+        if isinstance(value, list):
+            row[key] = list(value)
+        elif isinstance(value, dict):
+            row[key] = dict(value)
+    return row
 
 
 def _public(task: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in task.items() if not str(k).startswith("_")}
+    out = {k: v for k, v in task.items() if not str(k).startswith("_")}
+    plan = out.get("plan")
+    if isinstance(plan, list):
+        out["plan"] = [_public_step(step) for step in plan]
+    return out
 
 
 def create_task(
@@ -106,6 +152,12 @@ def create_task(
         "updated_at": now,
     }
     with _LOCK:
+        existing = _read_path()
+        try:
+            if existing.is_file() and existing.stat().st_size > _TASKS_MAX:
+                return {"id": "", "error": "The task file is too large."}
+        except OSError:
+            pass
         data = _load()
         data["tasks"].insert(0, task)
         data["tasks"] = data["tasks"][:200]
@@ -182,12 +234,12 @@ def list_tasks(
     limit: int = 40,
 ) -> list[dict[str, Any]]:
     with _LOCK:
-        items = list(_load().get("tasks") or [])
+        items = [_public(t) for t in (_load().get("tasks") or [])]
     if chat_id:
         items = [t for t in items if t.get("chat_id") == chat_id]
     if open_only:
         items = [t for t in items if t.get("status") in _OPEN]
-    return [_public(t) for t in items[: max(1, min(200, int(limit)))]]
+    return items[: max(1, min(200, int(limit)))]
 
 
 def pause_inflight() -> int:
@@ -266,9 +318,13 @@ def remaining_plan(task: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for i, step in enumerate(task.get("plan") or []):
         if step.get("status") in ("pending", "active", "error", "blocked"):
-            out.append({
-                "index": i,
-                "agent": step.get("agent"),
-                "goal": step.get("goal") or task.get("goal"),
-            })
+            out.append(
+                {
+                    "index": i,
+                    "agent": step.get("agent"),
+                    "tool": step.get("tool") or step.get("agent"),
+                    "skill": step.get("skill") or "",
+                    "goal": step.get("goal") or task.get("goal"),
+                }
+            )
     return [x for x in out if x.get("agent") and x.get("goal")]

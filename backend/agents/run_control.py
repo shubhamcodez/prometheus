@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -15,6 +16,11 @@ _LOCK = threading.Lock()
 _RUNS: dict[str, dict[str, Any]] = {}
 _CURRENT_RUN: ContextVar[Optional[str]] = ContextVar("prometheus_run_id", default=None)
 _CURRENT_CHAT: ContextVar[Optional[str]] = ContextVar("prometheus_chat_id", default=None)
+# (root, run filter, limit, file count, newest mtime) -> public rows.
+# The poll reads this instead of parsing checkpoint payloads again.
+_CP_LIST_CACHE: tuple | None = None
+_CP_CACHE_LOCK = threading.Lock()
+_CP_WRITES: dict[str, int] = {}
 
 
 def set_current_ids(*, run_id: Optional[str] = None, chat_id: Optional[str] = None) -> None:
@@ -81,15 +87,12 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
 
 
 def _prune_runs_locked() -> None:
-    if len(_RUNS) < 80:
+    """Keep every running run and only the newest finished runs."""
+    finished = [rid for rid, rec in _RUNS.items() if rec.get("status") != "running"]
+    if len(finished) <= 8:
         return
-    now = time.time()
-    stale = [
-        rid
-        for rid, rec in _RUNS.items()
-        if rec.get("status") != "running" and now - float(rec.get("updated_at") or 0) > 3600
-    ]
-    for rid in stale:
+    finished.sort(key=lambda rid: float(_RUNS[rid].get("updated_at") or 0))
+    for rid in finished[:-8]:
         _RUNS.pop(rid, None)
 
 
@@ -114,7 +117,10 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         "started_at": rec.get("started_at"),
         "updated_at": rec.get("updated_at"),
         "children": children,
-        "checkpoints": list(rec.get("checkpoints") or [])[-12:],
+        "checkpoints": [
+            dict(item) if isinstance(item, dict) else item
+            for item in list(rec.get("checkpoints") or [])[-12:]
+        ],
         "stop_reason": rec.get("stop_reason") or "",
         "cancelled": bool(rec.get("cancel") and rec["cancel"].is_set()),
     }
@@ -280,6 +286,7 @@ def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict
         if rec.get("status") == "running":
             rec["status"] = status
         rec["updated_at"] = time.time()
+        _prune_runs_locked()
         pub = public_run(rec)
         if pub.get("status") == "complete" and int(pub.get("tokens_used") or 0) > 0:
             _RECENT_COSTS.append(
@@ -394,6 +401,9 @@ def record_checkpoint(
         path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         return None
+    _CP_WRITES[path.parent.name] = _CP_WRITES.get(path.parent.name, 0) + 1
+    if len(_CP_WRITES) > 200:
+        _CP_WRITES.pop(next(iter(_CP_WRITES)))
     public = {k: rec[k] for k in ("id", "run_id", "kind", "summary", "created_at")}
     with _LOCK:
         live = _RUNS.get(rid)
@@ -403,24 +413,99 @@ def record_checkpoint(
     return public
 
 
+def _checkpoint_folders(root: Path, run_id: Optional[str]) -> list[Path]:
+    if run_id:
+        folder = root / "".join(c if c.isalnum() or c in "-_" else "_" for c in run_id)
+        return [folder] if folder.is_dir() else []
+    try:
+        return [path for path in root.iterdir() if path.is_dir()]
+    except OSError:
+        return []
+
+
+def _checkpoint_stamp(folders: list[Path]) -> tuple:
+    """One row per run directory. A new file usually changes the directory time.
+
+    Two checkpoints saved in the same instant may not, so the in-process write
+    count is part of the stamp too. The idle poll does not list the files.
+    """
+    rows = []
+    for folder in folders:
+        try:
+            modified = folder.stat().st_mtime_ns
+        except OSError:
+            continue
+        rows.append((folder.name, int(modified), int(_CP_WRITES.get(folder.name, 0))))
+    rows.sort()
+    return tuple(rows)
+
+
+_CP_HEAD = 8_192
+
+
+def _checkpoint_header(path: Path, size: int) -> dict[str, Any] | None:
+    """Public checkpoint fields. A large payload is not loaded for the list."""
+    keys = ("id", "run_id", "kind", "summary", "created_at")
+    try:
+        if size <= _CP_HEAD:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return None
+            return {key: data.get(key) for key in keys}
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_CP_HEAD)
+    except (OSError, json.JSONDecodeError):
+        return None
+    out: dict[str, Any] = {}
+    for name in ("id", "run_id", "kind", "summary"):
+        match = re.search(rf'"{name}"\s*:\s*"((?:\\.|[^"\\])*)"', text)
+        if not match:
+            return None
+        try:
+            out[name] = json.loads(f'"{match.group(1)}"')
+        except json.JSONDecodeError:
+            return None
+    created = re.search(r'"created_at"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)', text)
+    if not created:
+        return None
+    out["created_at"] = float(created.group(1))
+    return out
+
+
 def list_checkpoints(run_id: Optional[str] = None, limit: int = 30) -> list[dict[str, Any]]:
+    """Public checkpoint rows. Payloads stay on disk until a restore reads one file.
+
+    An idle refresh only stats the run directories. The JSON is opened when a
+    directory's time or file count changes.
+    """
+    global _CP_LIST_CACHE
     root = Path(chats_dir()) / "checkpoints"
     if not root.is_dir():
         return []
-    files: list[Path] = []
-    if run_id:
-        d = root / "".join(c if c.isalnum() or c in "-_" else "_" for c in run_id)
-        files = sorted(d.glob("cp_*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []
-    else:
-        files = sorted(root.glob("*/*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    out = []
-    for p in files[: max(1, min(80, int(limit)))]:
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            out.append({k: data.get(k) for k in ("id", "run_id", "kind", "summary", "created_at")})
-        except (OSError, json.JSONDecodeError):
-            continue
-    return out
+    cap = max(1, min(80, int(limit)))
+    folders = _checkpoint_folders(root, run_id)
+    stamp = _checkpoint_stamp(folders)
+    key = (str(root), run_id or "", cap, stamp)
+    with _CP_CACHE_LOCK:
+        if _CP_LIST_CACHE is not None and _CP_LIST_CACHE[0] == key:
+            return [dict(row) for row in _CP_LIST_CACHE[1]]
+    stamped: list[tuple[int, Path]] = []
+    for folder in folders:
+        for path in folder.glob("cp_*.json"):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            stamped.append((st.st_mtime_ns, st.st_size, path))
+    stamped.sort(key=lambda item: item[0], reverse=True)
+    out: list[dict[str, Any]] = []
+    for _mtime, size, path in stamped[:cap]:
+        header = _checkpoint_header(path, size)
+        if header is not None:
+            out.append(header)
+    with _CP_CACHE_LOCK:
+        _CP_LIST_CACHE = (key, [dict(row) for row in out])
+    return [dict(row) for row in out]
 
 
 def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
@@ -450,6 +535,8 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
     payload = data.get("payload") or {}
     kind = data.get("kind")
     if kind == "workspace_write":
+        if payload.get("skipped"):
+            return {"ok": False, "error": "That file was too large to snapshot.", "id": cid, "kind": kind}
         rel = payload.get("path") or ""
         before = payload.get("before")
         if rel is None or before is None:
@@ -476,6 +563,8 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
         restored: list[str] = []
         for rel, rec in files.items():
             if not isinstance(rec, dict):
+                continue
+            if rec.get("skipped"):
                 continue
             try:
                 target = resolve_under_root(str(rel))
@@ -523,12 +612,23 @@ def _checkpoint_records_since(since_ts: float) -> list[dict[str, Any]]:
     if not root.is_dir():
         return []
     out: list[dict[str, Any]] = []
+    cutoff = float(since_ts or 0)
     for path in root.glob("*/*.json"):
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size > _CP_HEAD:
+            header = _checkpoint_header(path, size)
+            if header is None:
+                continue
+            if float(header.get("created_at") or 0) + 0.001 < cutoff:
+                continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if float(data.get("created_at") or 0) + 0.001 < float(since_ts or 0):
+        if float(data.get("created_at") or 0) + 0.001 < cutoff:
             continue
         out.append(data)
     out.sort(key=lambda rec: float(rec.get("created_at") or 0))
@@ -549,6 +649,10 @@ def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
         payload = rec.get("payload") or {}
         if kind == "workspace_write" and isinstance(payload, dict):
             rel = str(payload.get("path") or "")
+            if payload.get("skipped"):
+                if rel:
+                    skipped.append(rel[:160])
+                continue
             if rel and rel not in earliest:
                 earliest[rel] = (created, payload.get("before"), False)
         elif kind == "overlay_turn" and isinstance(payload, dict):

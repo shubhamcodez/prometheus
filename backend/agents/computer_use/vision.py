@@ -12,8 +12,10 @@ _ACTION_SYSTEM = """You are Prometheus's computer-use controller. You see a scre
 You operate in an observe → ground → act → verify loop:
 - Ground: name the exact on-screen target (button label, icon, square) before clicking.
 - Prefer keyboard shortcuts when they are reliable (Ctrl+T, Enter, Win+S).
+- "click" may include "modifiers", such as ctrl or shift, to add to a selection or select a range. Those keys are released after the click.
 - Use "wait" when the UI is loading or you are waiting for an opponent / animation.
 - Use "drag" only when click-click is wrong (sliders, dragging a piece).
+- "scroll_amount" is a number of wheel notches. Positive scrolls down, negative scrolls up. Put x and y on the window that should receive the wheel.
 - "note": report what you see to the user (no mouse). Use "text".
 - "analyze_chess": optional engine check AFTER you yourself read a position from the screenshot. Pass "fen" or "ranks" (8 rows, rank 8 first) and "side_to_move".
 - "done" ONLY if the FULL user goal is already complete on screen.
@@ -21,8 +23,45 @@ You operate in an observe → ground → act → verify loop:
 {coord_rule}
 
 Reply with ONLY JSON:
-{{"action":"click"|"double_click"|"right_click"|"type"|"press"|"scroll"|"hotkey"|"wait"|"drag"|"move"|"note"|"analyze_chess"|"done","x":null,"y":null,"x2":null,"y2":null,"text":null,"key":null,"keys":null,"scroll_amount":null,"seconds":null,"fen":null,"ranks":null,"side_to_move":null,"description":"...","thought":"what you see + why"}}
+{{"action":"click"|"double_click"|"right_click"|"type"|"press"|"scroll"|"hotkey"|"wait"|"drag"|"move"|"note"|"analyze_chess"|"done","x":null,"y":null,"x2":null,"y2":null,"text":null,"key":null,"keys":null,"modifiers":null,"scroll_amount":null,"seconds":null,"fen":null,"ranks":null,"side_to_move":null,"description":"...","thought":"what you see + why"}}
 """
+
+
+_COORD_STABLE = (
+    "Coordinates are pixels. (0,0) is top-left. "
+    "The user message states the exact image width and height. "
+    "Click inside that range, at the CENTER of the target."
+)
+
+
+def desktop_prompt(
+    goal: str,
+    step: int,
+    last_result: Optional[str],
+    image_width: int,
+    image_height: int,
+    memory_text: str = "",
+) -> tuple[str, str]:
+    """Stable desktop instructions, with the screenshot size only in the user turn."""
+    from harness.store import route_system
+    from tools.product_asks import with_decisions
+
+    system = with_decisions(
+        route_system("desktop", _ACTION_SYSTEM, include_decisions=False, coord_rule=_COORD_STABLE)
+    )
+    width = max(1, int(image_width))
+    height = max(1, int(image_height))
+    user = (
+        f"Goal: {goal}\nStep: {step}\n"
+        f"The image is exactly {width}×{height} pixels. "
+        f"Click x in [0,{width - 1}], y in [0,{height - 1}].\n"
+    )
+    if last_result:
+        user += f"Last result: {last_result}\n"
+    if memory_text:
+        user += f"Working memory:\n{memory_text}\n"
+    user += "Reply with ONLY the JSON object."
+    return system, user
 
 
 def _parse_json(raw: str) -> dict[str, Any]:
@@ -107,20 +146,7 @@ def ask_desktop_action(
     image_height: int,
     memory_text: str = "",
 ) -> dict[str, Any]:
-    coord_rule = (
-        f"The image is exactly {image_width}×{image_height} pixels. "
-        f"Click x in [0,{image_width - 1}], y in [0,{image_height - 1}]. (0,0) is top-left. "
-        "Click the CENTER of the target."
-    )
-    from harness.store import route_system
-
-    system = route_system("desktop", _ACTION_SYSTEM, coord_rule=coord_rule)
-    user = f"Goal: {goal}\nStep: {step}\n"
-    if last_result:
-        user += f"Last result: {last_result}\n"
-    if memory_text:
-        user += f"Working memory:\n{memory_text}\n"
-    user += "Reply with ONLY the JSON object."
+    system, user = desktop_prompt(goal, step, last_result, image_width, image_height, memory_text)
     out = ask_vision_json(api_key, provider, image_b64, system, user, max_tokens=700)
     act = str(out.get("action") or "wait").strip().lower()
     out["action"] = act

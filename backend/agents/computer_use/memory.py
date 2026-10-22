@@ -13,6 +13,7 @@ class WorkingMemory:
     last_hashes: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     stuck: int = 0
+    zoom_at: tuple[int, int] | None = None
 
     def remember_action(self, act: str, result: str | None = None) -> None:
         line = act if not result else f"{act} → {result}"
@@ -33,6 +34,13 @@ class WorkingMemory:
                 break
             n += 1
         return n
+
+    def add_note(self, text: str) -> None:
+        line = (text or "").strip()
+        if not line:
+            return
+        self.notes.append(line[:200])
+        del self.notes[:-12]
 
     def prompt_block(self) -> str:
         parts = [f"Phase: {self.phase}"]

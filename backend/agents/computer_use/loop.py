@@ -6,14 +6,49 @@ import sys
 import time
 from typing import Callable, Optional
 
-from observability.guards import action_fingerprint, should_stop_streak
+from observability.guards import remember_desktop_action, should_stop_streak
 
 from .actions import execute_action
 from .chess_play import looks_like_live_game, maybe_live_game_action
 from .memory import WorkingMemory
-from .perception import capture_screen, pixel_hash, resize_for_vision
+from .perception import capture_screen, shot_hash, vision_from_image, vision_from_shot, vision_to_shot, zoom_view
 from .verify import after_action_hash, expects_visual_change
 from .vision import ask_desktop_action
+
+
+def _clip_trace(text: str, limit: int) -> str:
+    flat = " ".join(str(text or "").split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1] + "…"
+
+
+def clean_desktop_note(thought: str, desc: str) -> tuple[str, str]:
+    """Thought and action text for the report, without a password in an address."""
+    from tools.web_research import redact_url_secrets
+
+    return redact_url_secrets(str(thought or "")), redact_url_secrets(str(desc or ""))
+
+
+def desktop_trace_step(step: int, thought: str, desc: str) -> str:
+    """One report line. Long model thoughts are not kept in full."""
+    from tools.web_research import redact_url_secrets
+
+    return (
+        f"Step {step} — {_clip_trace(redact_url_secrets(thought), 400)}\n"
+        f"  Action: {_clip_trace(redact_url_secrets(desc), 200)}"
+    )
+
+
+def desktop_trace_result(result: str) -> str:
+    from tools.web_research import redact_url_secrets
+
+    return f"  → {_clip_trace(redact_url_secrets(result), 300)}"
+
+
+def has_coords(action: dict, *keys: str) -> bool:
+    """True only when every named coordinate is present."""
+    return all(action.get(key) is not None for key in keys)
 
 
 def _cancelled(run_id: Optional[str]) -> bool:
@@ -91,9 +126,22 @@ def run_computer_use_loop(
             break
 
         shot = capture_screen()
-        vis_png, vw, vh, sx, sy = resize_for_vision(shot.png, max_side=1280)
+        zoom_origin = (0, 0)
+        zoom_note = ""
+        screen_hash = ""
+        if mem.stuck and mem.zoom_at and not looks_like_live_game(goal):
+            crop, ox, oy = zoom_view(shot, mem.zoom_at[0], mem.zoom_at[1])
+            zoom_origin = (ox, oy)
+            zoom_note = (
+                "\nThis image is a zoom around the last click, because that click did not change the screen. "
+                "Coordinates are inside this crop."
+            )
+            vis_png, vw, vh, sx, sy, _crop_hash = vision_from_image(crop, max_side=1280)
+            screen_hash = shot_hash(shot)
+        else:
+            vis_png, vw, vh, sx, sy, screen_hash = vision_from_shot(shot, max_side=1280)
         vis_b64 = base64.b64encode(vis_png).decode("ascii")
-        mem.remember_hash(pixel_hash(shot.png))
+        mem.remember_hash(screen_hash)
         current = plan[plan_index] if 0 <= plan_index < len(plan) else goal
         time_note = ""
         if remaining is not None:
@@ -102,7 +150,7 @@ def run_computer_use_loop(
             f"Platform: {plat}.\n"
             f"Overall user goal: {goal}\n"
             f"Current plan step ({plan_index + 1}/{len(plan)}): {current}\n"
-            f'"done" only if the OVERALL goal is complete.{time_note}'
+            f'"done" only if the OVERALL goal is complete.{time_note}{zoom_note}'
         )
         action = None
         if looks_like_live_game(goal):
@@ -143,43 +191,48 @@ def run_computer_use_loop(
                 pass
         thought = action.get("thought") or action.get("description") or action.get("action")
         desc = action.get("description") or action.get("action")
+        thought, desc = clean_desktop_note(thought, desc)
         act = (action.get("action") or "").lower()
 
         screen_space = str(action.get("coord_space") or "") == "screen"
-        if act in ("click", "double_click", "right_click", "move") and action.get("x") is not None:
-            mx = float(action["x"]) if screen_space else float(action["x"]) * sx
-            my = float(action["y"]) if screen_space else float(action["y"]) * sy
+        aimed: tuple[int, int] | None = None
+        if act in ("click", "double_click", "right_click", "move", "type", "press", "hotkey", "scroll") and has_coords(action, "x", "y"):
+            if screen_space:
+                mx, my = float(action["x"]), float(action["y"])
+            else:
+                mx, my = vision_to_shot(float(action["x"]), float(action["y"]), sx, sy, zoom_origin)
+                aimed = (int(round(mx)), int(round(my)))
             gx, gy = shot.to_mouse(mx, my)
             action["x"], action["y"] = gx, gy
-        if act == "drag" and action.get("x") is not None and action.get("x2") is not None:
+        if act == "drag" and has_coords(action, "x", "y", "x2", "y2"):
             if screen_space:
                 a = shot.to_mouse(float(action["x"]), float(action["y"]))
                 b = shot.to_mouse(float(action["x2"]), float(action["y2"]))
             else:
-                a = shot.to_mouse(float(action["x"]) * sx, float(action["y"]) * sy)
-                b = shot.to_mouse(float(action["x2"]) * sx, float(action["y2"]) * sy)
+                ax, ay = vision_to_shot(float(action["x"]), float(action["y"]), sx, sy, zoom_origin)
+                bx, by = vision_to_shot(float(action["x2"]), float(action["y2"]), sx, sy, zoom_origin)
+                a = shot.to_mouse(ax, ay)
+                b = shot.to_mouse(bx, by)
             action["x"], action["y"] = a
             action["x2"], action["y2"] = b
 
-        trace.append(f"Step {step} — {thought}\n  Action: {desc}")
+        trace.append(desktop_trace_step(step, thought, desc))
 
         if act == "done":
             if remaining is not None and remaining > 20:
                 last_result = "Time remains on the goal; only use done if the user goal is actually finished."
-                mem.notes.append("Ignored premature done while a time budget remains.")
+                mem.add_note("Ignored premature done while a time budget remains.")
                 if on_step:
-                    on_step(step, last_result, "wait", last_result, last_result, False, screenshot_base64=shot.b64)
+                    on_step(step, last_result, "wait", last_result, last_result, False, screenshot_base64=vis_b64)
                 time.sleep(0.5)
                 continue
             achieved = True
             if on_step:
-                on_step(step, thought, "done", desc, None, True, screenshot_base64=shot.b64)
+                on_step(step, thought, "done", desc, None, True, screenshot_base64=vis_b64)
             break
 
         if act != "wait":
-            action_history.append(
-                {"action": act, "thought": thought, "fingerprint": action_fingerprint(action)}
-            )
+            remember_desktop_action(action_history, action, thought)
             if should_stop_streak(act, thought, action_history, streak_limit=5):
                 if remaining is not None and remaining > 20:
                     last_result = "Repeated action; try a different approach."
@@ -188,24 +241,27 @@ def run_computer_use_loop(
                     trace.append("Loop guard: repeated action; stopping.")
                     if on_step:
                         on_step(
-                            step, thought, "done", "Stopped (repeated action)", None, True, screenshot_base64=shot.b64
+                            step, thought, "done", "Stopped (repeated action)", None, True, screenshot_base64=vis_b64
                         )
                     break
 
-        before = pixel_hash(shot.png)
+        before = screen_hash
         result = execute_action(action)
         last_result = result
         if result:
-            trace.append(f"  → {result}")
+            trace.append(desktop_trace_result(result))
         mem.remember_action(act, result)
 
-        after_h, after_shot = after_action_hash(settle_sec=0.28)
+        after_h, _after_shot, preview = after_action_hash(settle_sec=0.28)
         if expects_visual_change(act) and before == after_h:
             mem.stuck += 1
-            mem.notes.append("Last click/type did not change the screen; retry a different target.")
+            mem.add_note("Last click/type did not change the screen; retry a different target.")
+            if aimed and act in ("click", "double_click", "right_click"):
+                mem.zoom_at = aimed
             last_result = (result or "") + " (no visible change)"
         else:
             mem.stuck = 0
+            mem.zoom_at = None
             if (
                 act not in ("wait", "note", "analyze_chess")
                 and plan_index < len(plan) - 1
@@ -222,7 +278,7 @@ def run_computer_use_loop(
                 desc,
                 last_result,
                 False,
-                screenshot_base64=getattr(after_shot, "b64", shot.b64),
+                screenshot_base64=preview or vis_b64,
             )
 
     if not achieved:

@@ -180,6 +180,22 @@ class StreakTests(unittest.TestCase):
         hist = [{"action": "click", "fingerprint": fp, "thought": "Play Online"}] * 5
         self.assertTrue(should_stop_streak("click", "Play Online", hist, streak_limit=5))
 
+    def test_action_history_keeps_only_the_recent_streak(self):
+        from observability.guards import remember_desktop_action
+
+        hist: list[dict] = []
+        for i in range(20):
+            remember_desktop_action(
+                hist,
+                {"action": "click", "x": i * 40, "y": 10},
+                "t" * 500,
+            )
+        self.assertEqual(len(hist), 8)
+        self.assertLessEqual(len(hist[-1]["thought"]), 200)
+        self.assertNotEqual(hist[0]["fingerprint"], action_fingerprint({"action": "click", "x": 0, "y": 10}))
+        self.assertEqual(hist[-1]["fingerprint"], action_fingerprint({"action": "click", "x": 19 * 40, "y": 10}))
+        self.assertFalse(should_stop_streak("click", "moving", hist, streak_limit=5))
+
 
 if __name__ == "__main__":
     unittest.main()

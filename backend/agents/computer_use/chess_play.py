@@ -8,7 +8,7 @@ from .chess import suggested_uci
 from .chess_geom import square_center_screen
 from .fen import grid_to_placement, normalize_placement
 from .memory import WorkingMemory
-from .perception import crop_rect, overlay_board_grid, resize_for_vision
+from .perception import crop_image, draw_board_grid, vision_from_image
 from .vision import ask_board_placement, ask_chess_scene
 
 
@@ -109,9 +109,9 @@ def maybe_live_game_action(
     mem.landmarks["our_side"] = our
 
     try:
-        crop = crop_rect(shot, bx, by, bw, bh)
-        labeled = overlay_board_grid(crop, white_bottom)
-        vis, *_ = resize_for_vision(labeled, max_side=768)
+        crop = crop_image(shot, bx, by, bw, bh)
+        labeled = draw_board_grid(crop, white_bottom)
+        vis, *_rest = vision_from_image(labeled, max_side=768)
         read = ask_board_placement(
             api_key,
             provider,

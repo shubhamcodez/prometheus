@@ -17,7 +17,7 @@ except ImportError:
 
 
 def _normalize_key(key: str) -> str:
-    k = (key or "").strip().lower()
+    k = (key or "").strip().lower().replace("_", "").replace(" ", "")
     aliases = {
         "return": "enter",
         "escape": "esc",
@@ -25,6 +25,12 @@ def _normalize_key(key: str) -> str:
         "ins": "insert",
         "pgup": "pageup",
         "pgdn": "pagedown",
+        "arrowdown": "down",
+        "arrowup": "up",
+        "arrowleft": "left",
+        "arrowright": "right",
+        "control": "ctrl",
+        "option": "alt",
     }
     return aliases.get(k, k)
 
@@ -36,12 +42,33 @@ def _xy(action: dict[str, Any], *keys: str) -> Optional[tuple[int, int]]:
         x, y = action.get("x"), action.get("y")
     if x is None or y is None:
         return None
-    return int(round(float(x))), int(round(float(y)))
+    try:
+        return int(round(float(x))), int(round(float(y)))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 _POINTER_ACTS = frozenset(
     {"click", "double_click", "right_click", "type", "press", "scroll", "hotkey", "drag", "move"}
 )
+
+
+def _point_problem(action: dict[str, Any]) -> str | None:
+    """A coordinate that is not a number, or that sits above or left of the screen."""
+    for pair in (("x", "y"), ("x2", "y2")):
+        raw_x, raw_y = action.get(pair[0]), action.get(pair[1])
+        if raw_x is None or raw_y is None:
+            continue
+        try:
+            x = float(raw_x)
+            y = float(raw_y)
+        except (TypeError, ValueError):
+            return "That point is not a coordinate"
+        if x != x or y != y or abs(x) == float("inf") or abs(y) == float("inf"):
+            return "That point is not a coordinate"
+        if x < 0 or y < 0:
+            return "That point is off the screen"
+    return None
 
 
 def _pointer_block(act: str) -> Optional[str]:
@@ -63,6 +90,10 @@ def execute_action(action: dict[str, Any]) -> Optional[str]:
     act = (action.get("action") or "").strip().lower()
     if act in ("done", ""):
         return None
+    if act in _POINTER_ACTS:
+        problem = _point_problem(action)
+        if problem:
+            return problem
     held = _pointer_block(act)
     if held:
         return held
@@ -88,19 +119,21 @@ def execute_action(action: dict[str, Any]) -> Optional[str]:
         pt = _xy(action)
         if not pt:
             return "Click requires x and y"
-        pyautogui.click(*pt)
-        return f"Clicked at {pt}"
+        _modified_click(pt, "click", action.get("modifiers"))
+        held = hotkey_names(action.get("modifiers")) if isinstance(action.get("modifiers"), list) else []
+        suffix = f" with {'+'.join(held)}" if held else ""
+        return f"Clicked at {pt}{suffix}"
     if act == "double_click":
         pt = _xy(action)
         if not pt:
             return "double_click requires x and y"
-        pyautogui.doubleClick(*pt)
+        _modified_click(pt, "double", action.get("modifiers"))
         return f"Double-clicked at {pt}"
     if act == "right_click":
         pt = _xy(action)
         if not pt:
             return "right_click requires x and y"
-        pyautogui.rightClick(*pt)
+        _modified_click(pt, "right", action.get("modifiers"))
         return f"Right-clicked at {pt}"
     if act == "move":
         pt = _xy(action)
@@ -117,36 +150,29 @@ def execute_action(action: dict[str, Any]) -> Optional[str]:
         pyautogui.dragTo(b[0], b[1], duration=0.22, button="left")
         return f"Dragged {a} → {b}"
     if act == "type":
-        text = str(action.get("text") or "")
-        if any(ord(ch) > 127 for ch in text):
-            try:
-                import pyperclip
-
-                prev = ""
-                try:
-                    prev = pyperclip.paste()
-                except Exception:
-                    prev = ""
-                pyperclip.copy(text)
-                if sys.platform == "darwin":
-                    pyautogui.hotkey("command", "v")
-                else:
-                    pyautogui.hotkey("ctrl", "v")
-                time.sleep(0.05)
-                try:
-                    pyperclip.copy(prev)
-                except Exception:
-                    pass
-                return f"Pasted: {text[:80]}"
-            except Exception:
-                pyautogui.write(text, interval=0.02)
-                return f"Typed (fallback): {text[:80]}"
+        text = str(action.get("text") or "").strip()
+        if not text:
+            return "type requires text"
+        point = _xy(action)
+        if point:
+            pyautogui.click(*point)
+            if sys.platform == "darwin":
+                pyautogui.hotkey("command", "a")
+            else:
+                pyautogui.hotkey("ctrl", "a")
+        if any(ord(ch) > 127 for ch in text) or len(text) > 24:
+            pasted = _paste_text(text)
+            if pasted:
+                return pasted
         pyautogui.write(text, interval=0.02)
         return f"Typed: {text}"
     if act == "press":
         key = action.get("key")
         if key is None or str(key).strip() == "":
             return 'press requires "key" (e.g. enter, tab, esc, space)'
+        point = _xy(action)
+        if point:
+            pyautogui.click(*point)
         nk = _normalize_key(str(key))
         try:
             pyautogui.press(nk)
@@ -159,21 +185,86 @@ def execute_action(action: dict[str, Any]) -> Optional[str]:
             n = int(amount)
         except (TypeError, ValueError):
             n = 3
+        n = max(-20, min(20, n))
+        point = _xy(action)
+        if point:
+            pyautogui.moveTo(*point, duration=0.05)
         pyautogui.scroll(-n)
         return f"Scrolled {n}"
     if act == "hotkey":
         keys = action.get("keys")
         if not isinstance(keys, list) or not keys:
             return 'hotkey requires non-empty keys array, e.g. ["ctrl","t"]'
-        normalized = []
-        for k in keys:
-            s = str(k).strip().lower()
-            if s in ("cmd", "command", "meta"):
-                s = "command" if sys.platform == "darwin" else "win"
-            normalized.append(s)
+        normalized = hotkey_names(keys)
+        if not normalized:
+            return 'hotkey requires non-empty keys array, e.g. ["ctrl","t"]'
+        point = _xy(action)
+        if point:
+            pyautogui.click(*point)
         pyautogui.hotkey(*normalized)
         return f"Hotkey: {'+'.join(normalized)}"
     return f"Unknown action: {act}"
+
+
+def _paste_text(text: str) -> str | None:
+    """Paste a long or non-ASCII string, then put the clipboard back."""
+    try:
+        import pyperclip
+    except ImportError:
+        return None
+    try:
+        try:
+            prev = pyperclip.paste()
+        except Exception:
+            prev = ""
+        pyperclip.copy(text)
+        if sys.platform == "darwin":
+            pyautogui.hotkey("command", "v")
+        else:
+            pyautogui.hotkey("ctrl", "v")
+        time.sleep(0.05)
+        try:
+            pyperclip.copy(prev)
+        except Exception:
+            pass
+    except Exception:
+        return None
+    return f"Pasted: {text[:80]}"
+
+
+def hotkey_names(keys: list) -> list[str]:
+    """Desktop chord names. Arrow Down and Control become down and ctrl."""
+    normalized: list[str] = []
+    for key in keys:
+        name = _normalize_key(str(key))
+        if not name:
+            continue
+        if name in ("cmd", "command", "meta"):
+            name = "command" if sys.platform == "darwin" else "win"
+        normalized.append(name)
+    return normalized
+
+
+def _modified_click(point: tuple[int, int], kind: str, modifiers) -> None:
+    """Click while holding modifiers, then release those keys even if the click fails."""
+    names = hotkey_names(modifiers) if isinstance(modifiers, list) else []
+    held: list[str] = []
+    try:
+        for name in names:
+            pyautogui.keyDown(name)
+            held.append(name)
+        if kind == "double":
+            pyautogui.doubleClick(*point)
+        elif kind == "right":
+            pyautogui.rightClick(*point)
+        else:
+            pyautogui.click(*point)
+    finally:
+        for name in reversed(held):
+            try:
+                pyautogui.keyUp(name)
+            except Exception:
+                pass
 
 
 def thought_or_empty(action: dict[str, Any]) -> str:

@@ -33,15 +33,14 @@
 
 /* ── Input card ── */
 .chat-input-row {
+  --composer-radius: 20px;
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
   border: 1px solid var(--composer-border, var(--border));
-  border-radius: 20px;
-  background: var(--composer-bg, var(--bg-surface));
-  -webkit-backdrop-filter: var(--glass-blur, none);
-  backdrop-filter: var(--glass-blur, none);
+  border-radius: var(--composer-radius);
   box-shadow: var(--composer-shadow, var(--shadow-sm));
   outline: 4px solid transparent;
   outline-offset: 0;
@@ -49,6 +48,21 @@
     border-color var(--dur-fast) var(--ease-out),
     outline-color var(--dur-base) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out);
+}
+
+/* The frosted surface sits on a layer behind the card's content. A backdrop-filter on the card itself would make
+   it the backdrop root of the popovers inside it (slash commands, @ files, run mode), so they could not blur the
+   chat behind them and the text there would show through. */
+.chat-input-row::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: calc(var(--composer-radius) - 1px);
+  background: var(--composer-bg, var(--bg-surface));
+  -webkit-backdrop-filter: var(--glass-blur, none);
+  backdrop-filter: var(--glass-blur, none);
+  pointer-events: none;
 }
 
 .chat-input-row:hover {
@@ -1003,7 +1017,7 @@
   }
 
   .chat-container.chat-container--rail .chat-input-row {
-    border-radius: 16px;
+    --composer-radius: 16px;
   }
 
   .chat-container.chat-container--rail #chat-input {

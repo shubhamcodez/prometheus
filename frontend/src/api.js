@@ -324,10 +324,12 @@ export async function sendMessageWithFiles(
   return res.json();
 }
 
-export async function appendChatLog(role, content, chatId = null) {
+export async function appendChatLog(role, content, chatId = null, files = null) {
+  const body = { role, content, chat_id: chatId || undefined }
+  if (Array.isArray(files) && files.length) body.files = files
   await request('/chat/append', {
     method: 'POST',
-    body: JSON.stringify({ role, content, chat_id: chatId || undefined }),
+    body: JSON.stringify(body),
   });
 }
 

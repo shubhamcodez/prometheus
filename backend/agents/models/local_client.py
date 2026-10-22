@@ -44,22 +44,9 @@ def _normalize_messages(
     history: Optional[list[dict]],
     system_content: Optional[str],
 ) -> list[dict[str, str]]:
-    from agents.models.openai_client import _user_content
+    from agents.models.chat_messages import build_chat_messages
 
-    msgs: list[dict[str, str]] = []
-    if system_content and system_content.strip():
-        msgs.append({"role": "system", "content": system_content.strip()})
-    if history:
-        for m in history:
-            role = (m.get("role") or "user").strip().lower()
-            if role not in ("user", "assistant", "system"):
-                role = "user"
-            msgs.append({"role": role, "content": (m.get("content") or "").strip() or " "})
-        if attachment_paths and msgs and msgs[-1].get("role") == "user":
-            msgs[-1]["content"] = _user_content(msgs[-1]["content"], attachment_paths)
-    else:
-        msgs.append({"role": "user", "content": _user_content(message, attachment_paths)})
-    return msgs
+    return build_chat_messages(message, attachment_paths, history, system_content)
 
 
 def _complete(messages: list[dict[str, str]], max_tokens: int = 1024) -> str:

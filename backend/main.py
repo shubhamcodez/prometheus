@@ -577,6 +577,7 @@ class AppendChatLogRequest(BaseModel):
     role: str
     content: str
     chat_id: Optional[str] = None
+    files: Optional[list[str]] = None
 
 
 class VoiceSessionRequest(BaseModel):
@@ -1787,7 +1788,7 @@ async def api_append_chat_log(body: AppendChatLogRequest):
     if body.chat_id:
         _require_chat_id(body.chat_id)
     try:
-        append_chat_log(role, content, chat_id=body.chat_id)
+        append_chat_log(role, content, chat_id=body.chat_id, files=body.files)
     except InvalidChatId as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
@@ -3258,7 +3259,10 @@ async def send_message_with_files(
             ext = os.path.splitext(f.filename)[1].lower()
             if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext or ""):
                 ext = ".bin"
-            path = _UPLOAD_ROOT / f"{uuid.uuid4().hex}{ext}"
+            stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(f.filename).name).strip(" .") or "file"
+            if not stem.lower().endswith(ext):
+                stem = f"{Path(stem).stem}{ext}"
+            path = _UPLOAD_ROOT / f"{uuid.uuid4().hex}-{stem[:80]}"
             data = await f.read()
             if len(data) > 10 * 1024 * 1024:
                 raise HTTPException(status_code=413, detail="attachment too large")

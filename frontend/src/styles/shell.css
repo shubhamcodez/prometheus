@@ -1108,14 +1108,30 @@
    up to the whole main column and the border separates the bar from the page. A transparent border leaves the bar
    floating on the backdrop above the sheet (Sage, Obsidian). */
 @container not style(--titlebar-border: transparent) {
+  /* The column's blur is a layer under it, held above the app backdrop by this stacking context. A backdrop-filter
+     on the column itself would make it the backdrop root of every frosted popover inside, and they could no longer
+     blur the chat behind them. */
+  .app {
+    isolation: isolate;
+  }
+
   .app-main {
+    position: relative;
     overflow: clip;
     border: 1px solid var(--sheet-border, var(--border-subtle));
     border-radius: var(--sheet-radius, var(--radius-xl));
     background: var(--sheet-bg, var(--bg-surface));
     box-shadow: var(--sheet-shadow, var(--shadow-sm));
+  }
+
+  .app-main::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
     -webkit-backdrop-filter: var(--sheet-blur, none);
     backdrop-filter: var(--sheet-blur, none);
+    pointer-events: none;
   }
 
   .app-titlebar {

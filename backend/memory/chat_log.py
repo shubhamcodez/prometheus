@@ -358,7 +358,26 @@ def _append_message_line(path: Path, message: dict, data: dict) -> None:
     _remember_saved(path, data)
 
 
-def append_chat_log(role: str, content: str, chat_id: Optional[str] = None) -> None:
+def _clean_file_names(files: Optional[list] = None) -> list[str]:
+    if not isinstance(files, list):
+        return []
+    names: list[str] = []
+    for item in files:
+        name = str(item or "").replace("\n", " ").replace("\r", " ").strip()
+        if not name:
+            continue
+        names.append(name[:180])
+        if len(names) >= 8:
+            break
+    return names
+
+
+def append_chat_log(
+    role: str,
+    content: str,
+    chat_id: Optional[str] = None,
+    files: Optional[list[str]] = None,
+) -> None:
     global _current_path
     if role not in ("user", "assistant", "tool"):
         raise ValueError("role must be 'user', 'assistant', or 'tool'")
@@ -377,7 +396,11 @@ def append_chat_log(role: str, content: str, chat_id: Optional[str] = None) -> N
         data.setdefault("id", path.stem)
         # `content` stays the last key so an append is a single JSONL line whose
         # bytes end at the message text (callers check that prefix property).
-        message = {"role": role, "ts": time.time(), "content": (content or "").strip()}
+        message = {"role": role, "ts": time.time()}
+        clean_files = _clean_file_names(files)
+        if clean_files:
+            message["files"] = clean_files
+        message["content"] = (content or "").strip()
         title_before = data.get("title") or ""
         data.setdefault("messages", []).append(message)
         first_user = role == "user" and sum(1 for m in data["messages"] if m.get("role") == "user") == 1
@@ -544,6 +567,9 @@ def read_chat_log(chat_id: str) -> list[dict]:
         row = {"role": m.get("role", "user"), "content": m.get("content", "")}
         if m.get("ts") is not None:
             row["ts"] = m.get("ts")
+        names = _clean_file_names(m.get("files"))
+        if names:
+            row["files"] = names
         out.append(row)
     return out
 

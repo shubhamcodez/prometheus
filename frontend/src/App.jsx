@@ -3,6 +3,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
+import { userBubbleText, userFileLabels } from './messageFiles'
 import {
   listChats,
   setCurrentChat,
@@ -3254,13 +3255,15 @@ function App() {
     })
   }
 
-  const appendMessage = (text, isUser) => {
+  const appendMessage = (text, isUser, files = null) => {
+    const names = Array.isArray(files) ? files.map((name) => String(name || '').trim()).filter(Boolean) : []
     setMessages((prev) => [
       ...prev,
       {
         id: `${Date.now()}-${prev.length}`,
         role: isUser ? 'user' : 'assistant',
         content: text,
+        ...(names.length ? { files: names } : {}),
         ts: Date.now() / 1000,
       },
     ])
@@ -3963,9 +3966,10 @@ function App() {
     setFileMention(null)
     setAttachments([])
 
+    const fileNames = filesToSend.map((f) => f.name).filter(Boolean)
     let displayText = raw
-    if (filesToSend.length === 1 && !displayText) displayText = filesToSend[0].name
-    else if (filesToSend.length > 1 && !displayText) displayText = filesToSend.map((f) => f.name).join(', ')
+    if (fileNames.length === 1 && !displayText) displayText = fileNames[0]
+    else if (fileNames.length > 1 && !displayText) displayText = fileNames.join(', ')
     if (explicitWs && !webSearchMode) {
       displayText = displayText ? `${displayText} · Web: ${explicitWs}` : `Web search: ${explicitWs}`
     }
@@ -3975,7 +3979,7 @@ function App() {
         ? `${displayText} · Project: ${label}`
         : `Project: ${label}`
     }
-    appendMessage(displayText, true)
+    appendMessage(displayText, true, fileNames)
     sendingRef.current = true
     sendStartedAtRef.current = Date.now()
     setSending(true)
@@ -3989,7 +3993,7 @@ function App() {
     screenshotPendingRef.current = {}
 
     try {
-      await appendChatLog('user', displayText, currentChatId)
+      await appendChatLog('user', displayText, currentChatId, fileNames)
     } catch {
       /* ignore */
     }
@@ -4732,7 +4736,32 @@ function App() {
               {msg.role === 'user' ? (
                 <div className="msg-user-body">
                   <div className="msg-user-bubble">
-                    <span className="msg-text">{msg.content}</span>
+                    {(() => {
+                      const labels = userFileLabels(msg)
+                      const bubbleText = userBubbleText(msg, labels)
+                      return (
+                        <>
+                          {labels.length > 0 ? (
+                            <div className="msg-file-chips">
+                              {labels.map((name) => (
+                                <span
+                                  key={name}
+                                  className="msg-file-chip"
+                                  title={String(msg.content || '').trim() || name}
+                                >
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                                    <path d="M14 3v5h5" />
+                                  </svg>
+                                  <span>{name}</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {bubbleText ? <span className="msg-text">{bubbleText}</span> : null}
+                        </>
+                      )
+                    })()}
                   </div>
                   <div className="msg-actions msg-user-actions">
                     {msgTime}

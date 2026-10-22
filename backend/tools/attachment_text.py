@@ -1,0 +1,235 @@
+"""Read chat attachments as text.
+
+A .docx is a zip. Opening it as UTF-8 shows part names such as
+word/document.xml and word/media/image1.png, and the model then invents
+what the document says. This module extracts the prose and only names
+the embedded images.
+"""
+from __future__ import annotations
+
+import re
+import zipfile
+from pathlib import Path
+from typing import Optional
+
+_MAX_CHARS = 80_000
+_MAX_BYTES = 10 * 1024 * 1024
+
+_W_P = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+_W_T = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+_A_P = "{http://schemas.openxmlformats.org/drawingml/2006/main}p"
+_A_T = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
+
+_TEXT_EXT = {
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".yml",
+    ".yaml",
+    ".xml",
+    ".html",
+    ".htm",
+    ".py",
+    ".js",
+    ".ts",
+    ".jsx",
+    ".tsx",
+    ".css",
+    ".log",
+    ".toml",
+    ".ini",
+    ".rst",
+}
+_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+_PATH_EXT = ("docx", "pptx", "xlsx", "pdf", "txt", "md", "csv")
+_WIN_PATH = re.compile(
+    r'[A-Za-z]:\\(?:[^\\/:*?"<>|\r\n]+\\)*[^\\/:*?"<>|\r\n]+?\.(?:'
+    + "|".join(_PATH_EXT)
+    + r")\b",
+    re.IGNORECASE,
+)
+
+
+def format_user_content(message: str, attachment_paths: Optional[list[str]] = None) -> str:
+    """User text plus extracted attachment text. Never the raw zip bytes."""
+    message = (message or "").strip()
+    parts: list[str] = []
+    seen: set[str] = set()
+    for path in attachment_paths or []:
+        block, key = _read_one(path, missing_ok=False)
+        if key:
+            seen.add(key)
+        if block:
+            parts.append(block)
+    for path in document_paths_in_text(message):
+        block, key = _read_one(path, missing_ok=True)
+        if not block or (key and key in seen):
+            continue
+        if key:
+            seen.add(key)
+        parts.append(block)
+    if parts:
+        body = "\n\n".join(parts)
+        if message:
+            return f"{message}\n\nAttachments:\n{body}"
+        return f"Please summarize or answer based on the attached documents.\n\n{body}"
+    return message or "Hello."
+
+
+def document_paths_in_text(text: str) -> list[str]:
+    """Absolute Windows document paths written in the user message."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _WIN_PATH.finditer(text or ""):
+        path = match.group(0).strip().strip('"')
+        key = path.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+    return found
+
+
+def _read_one(path: str, *, missing_ok: bool) -> tuple[str, str]:
+    raw = (path or "").strip().strip('"')
+    if not raw:
+        return "", ""
+    file = Path(raw)
+    name = file.name or "file"
+    try:
+        key = str(file.resolve()).lower()
+    except OSError:
+        key = str(file).lower()
+    if not file.is_file():
+        if missing_ok:
+            return "", ""
+        return f"[{name}]\nFile not found.", key
+    try:
+        size = file.stat().st_size
+    except OSError:
+        return f"[{name}]\nCould not read this file.", key
+    if size > _MAX_BYTES:
+        return f"[{name}]\nFile is larger than 10 MB, so it was not read.", key
+    ext = file.suffix.lower()
+    images: list[str] = []
+    try:
+        if ext == ".docx":
+            text, images = _office_xml(file, "word/", _W_P, _W_T, "word/media/")
+        elif ext == ".pptx":
+            text, images = _office_xml(file, "ppt/slides/", _A_P, _A_T, "ppt/media/")
+        elif ext == ".xlsx":
+            text = _xlsx_text(file)
+        elif ext == ".pdf":
+            text = _pdf_text(file)
+        elif ext in _IMAGE_EXT:
+            return f"[{name}]\nThis is an image file. Its pixels are not included.", key
+        elif ext in _TEXT_EXT:
+            text = _plain_text(file)
+        else:
+            sample = file.read_bytes()[:2000]
+            if b"\x00" in sample or sample.startswith(b"PK"):
+                return f"[{name}]\nBinary file. The contents were not decoded as text.", key
+            text = sample.decode("utf-8", errors="replace")
+            rest = file.read_bytes()[2000:]
+            if rest:
+                text += rest.decode("utf-8", errors="replace")
+    except Exception:
+        return f"[{name}]\nCould not read this file as text.", key
+    return _block(name, text, images), key
+
+
+def _block(name: str, text: str, images: list[str]) -> str:
+    body = (text or "").strip()
+    if len(body) > _MAX_CHARS:
+        body = body[:_MAX_CHARS].rstrip() + "\n\n[truncated]"
+    lines = [
+        f"[{name}]",
+        "Extracted text follows. The zip container and part names are not the document.",
+    ]
+    lines.append(body or "(No extractable text.)")
+    if images:
+        shown = ", ".join(images[:20])
+        extra = f" and {len(images) - 20} more" if len(images) > 20 else ""
+        lines.append(f"Embedded images not shown ({len(images)}): {shown}{extra}.")
+    return "\n".join(lines)
+
+
+def _office_xml(
+    path: Path,
+    part_prefix: str,
+    paragraph_tag: str,
+    text_tag: str,
+    media_prefix: str,
+) -> tuple[str, list[str]]:
+    chunks: list[str] = []
+    images: list[str] = []
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        for name in names:
+            if not name.startswith(part_prefix) or not name.endswith(".xml"):
+                continue
+            if name.startswith(media_prefix):
+                continue
+            data = archive.read(name)
+            if len(data) > 8_000_000:
+                continue
+            text = _xml_paragraphs(data, paragraph_tag, text_tag)
+            if text.strip():
+                chunks.append(text.strip())
+        for name in names:
+            if name.startswith(media_prefix) and not name.endswith("/"):
+                images.append(Path(name).name)
+    return "\n\n".join(chunks), images
+
+
+def _xml_paragraphs(data: bytes, paragraph_tag: str, text_tag: str) -> str:
+    from defusedxml import ElementTree as DET
+
+    root = DET.fromstring(data)
+    paragraphs: list[str] = []
+    for paragraph in root.iter(paragraph_tag):
+        bits: list[str] = []
+        for node in paragraph.iter(text_tag):
+            if node.text:
+                bits.append(node.text)
+        line = "".join(bits).strip()
+        if line:
+            paragraphs.append(line)
+    return "\n".join(paragraphs)
+
+
+def _xlsx_text(path: Path) -> str:
+    import openpyxl
+
+    book = openpyxl.load_workbook(path, data_only=False, read_only=True)
+    try:
+        lines: list[str] = []
+        for sheet in book.worksheets:
+            lines.append(f"# {sheet.title}")
+            for row in sheet.iter_rows(values_only=True):
+                cells = ["" if value is None else str(value) for value in row]
+                if any(cell.strip() for cell in cells):
+                    lines.append("\t".join(cells).rstrip())
+        return "\n".join(lines)
+    finally:
+        book.close()
+
+
+def _pdf_text(path: Path) -> str:
+    import fitz
+
+    document = fitz.open(path)
+    try:
+        return "\n\n".join((page.get_text() or "").strip() for page in document).strip()
+    finally:
+        document.close()
+
+
+def _plain_text(path: Path) -> str:
+    data = path.read_bytes()
+    if b"\x00" in data[:2000]:
+        return ""
+    return data.decode("utf-8", errors="replace")

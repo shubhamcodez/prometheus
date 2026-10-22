@@ -26,44 +26,17 @@ def _build_messages(
     history: Optional[list[dict]] = None,
     system_content: Optional[str] = None,
 ) -> list[dict]:
-    """Build API messages list: optional system, then history or single user message."""
-    messages = []
-    if system_content and system_content.strip():
-        messages.append({"role": "system", "content": system_content.strip()})
-    if history:
-        for m in history:
-            role = (m.get("role") or "user").strip().lower()
-            if role not in ("user", "assistant", "system"):
-                role = "user"
-            content = (m.get("content") or "").strip()
-            messages.append({"role": role, "content": content or " "})
-        if attachment_paths and messages and messages[-1].get("role") == "user":
-            messages[-1]["content"] = _user_content(messages[-1]["content"], attachment_paths)
-    else:
-        messages.append({"role": "user", "content": _user_content(message, attachment_paths)})
-    return messages
+    """Build API messages list: system, prior turns, then this user turn."""
+    from agents.models.chat_messages import build_chat_messages
+
+    return build_chat_messages(message, attachment_paths, history, system_content)
 
 
 def _user_content(message: str, attachment_paths: Optional[list[str]] = None) -> str:
     """Build user content string for chat (shared by chat and chat_stream)."""
-    message = (message or "").strip()
-    if attachment_paths:
-        parts = []
-        for path in attachment_paths:
-            try:
-                with open(path, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read()
-            except Exception:
-                with open(path, "rb") as f:
-                    content = f.read().decode("utf-8", errors="replace")
-            name = path.split("/")[-1].split("\\")[-1] or "file"
-            parts.append(f"[Contents of {name}]\n{content}")
-        if parts:
-            body = "\n\n".join(parts)
-            if message:
-                return f"{message}\n\nAttachments:\n{body}"
-            return f"Please summarize or answer based on the attached documents.\n\n{body}"
-    return message or "Hello."
+    from tools.attachment_text import format_user_content
+
+    return format_user_content(message, attachment_paths)
 
 
 def chat(

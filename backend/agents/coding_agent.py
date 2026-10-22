@@ -6,6 +6,8 @@ import re
 from typing import Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
+from canonical_json import canonical_json
+from observability.redact import redact_for_model
 from tools.python_sandbox import extract_python_fences
 from tools.sandbox_markdown import redact_sandbox_result_dict, redact_image_stdout, stdout_to_markdown_body
 
@@ -43,7 +45,23 @@ Example for "factorial of 10":
 def _coding_system() -> str:
     from harness.store import route_system
 
-    return route_system("coding", _CODING_GEN_SYSTEM)
+    return route_system("coding", _CODING_GEN_SYSTEM, include_decisions=False)
+
+
+def coding_system(goal: str, root: str | None = None) -> str:
+    """Sandbox instructions and the matching skill, then the decision tail."""
+    from tools.product_asks import with_decisions
+
+    system_prompt = _coding_system()
+    try:
+        from tools.skills import skills_for_prompt
+
+        skill_block = skills_for_prompt(goal, root or None)
+        if skill_block:
+            system_prompt += "\n\n" + skill_block[:3500]
+    except Exception:
+        pass
+    return with_decisions(system_prompt)
 
 _CODING_LINKED_PROJECT_NOTE = """
 **Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).
@@ -433,15 +451,7 @@ def run_coding_agent(
             f"{_CODING_LINKED_PROJECT_NOTE.strip()}\n\n"
         )
     user_msg += 'Output ONLY JSON: {"language":"python","code":"..."}'
-    system_prompt = _coding_system()
-    try:
-        from tools.skills import skills_for_prompt
-
-        skill_block = skills_for_prompt(goal, root or None)
-        if skill_block:
-            system_prompt += "\n\n" + skill_block[:3500]
-    except Exception:
-        pass
+    system_prompt = coding_system(goal, root or None)
 
     def call_llm(follow_ups: Optional[list[dict]] = None) -> str:
         messages: list[dict] = [
@@ -526,7 +536,7 @@ def run_coding_agent(
             "Your previous code failed in the sandbox. Fix it.\n\n"
             f"Language was: {language}\n"
             f"Code was:\n```\n{code[:3000]}\n```\n\n"
-            f"Sandbox result:\n{json.dumps(redact_sandbox_result_dict(result), indent=2)[:4000]}\n\n"
+            f"Sandbox result:\n{redact_for_model(canonical_json(redact_sandbox_result_dict(result)), 4000)}\n\n"
             'Output ONLY JSON: {"language":"python"|"javascript","code":"..."}.'
         )
         raw2 = call_llm(

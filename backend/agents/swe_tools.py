@@ -1,9 +1,10 @@
 """Compact SWE tool catalog. Stable names keep the prompt prefix cacheable."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Optional
+
+from canonical_json import canonical_json
 
 from tools.artifact_store import read_artifact, write_artifact
 from tools.diagnostics import lsp_check_python, run_python_tests, syntax_check_python
@@ -11,6 +12,8 @@ from tools.file_grep import grep_files
 from tools.overlay_workspace import OverlayWorkspace
 from tools.git_history import git_history
 from tools.python_sandbox import run_sandboxed_python
+
+_CATALOG_TEXT: str | None = None
 
 TOOL_CATALOG = [
     {
@@ -22,8 +25,8 @@ TOOL_CATALOG = [
     {
         "name": "grep",
         "risk": "read",
-        "description": "Search file contents (literal by default)",
-        "args": {"pattern": "string", "regex": "bool optional", "max_results": "int optional"},
+        "description": "Search file contents (literal by default). An absolute path searches a granted folder.",
+        "args": {"pattern": "string", "path": "optional file or directory", "regex": "bool optional", "max_results": "int optional"},
     },
     {
         "name": "read_file",
@@ -151,11 +154,23 @@ def _real_workspace_write(summary: str, args: dict[str, Any], execute):
 
 
 def catalog_prompt() -> str:
-    lines = []
-    for t in TOOL_CATALOG:
-        args = json.dumps(t.get("args") or {}, ensure_ascii=False)
-        lines.append(f"- {t['name']}: {t['description']} args={args}")
-    return "\n".join(lines)
+    global _CATALOG_TEXT
+    if _CATALOG_TEXT is None:
+        lines = []
+        for t in TOOL_CATALOG:
+            args = canonical_json(t.get("args") or {})
+            lines.append(f"- {t['name']}: {t['description']} args={args}")
+        _CATALOG_TEXT = "\n".join(lines)
+    text = _CATALOG_TEXT
+    try:
+        from plugins.store import plugin_prompt
+
+        extra = plugin_prompt()
+    except Exception:
+        extra = ""
+    if extra:
+        text += "\n\n" + extra
+    return text
 
 
 def _labeled(rel: str, content: str) -> str:
@@ -164,6 +179,74 @@ def _labeled(rel: str, content: str) -> str:
     if not label or body.startswith(label + "\n"):
         return body
     return f"{label}\n{body}"
+
+
+def _line_window(text: str, offset: int, limit: int) -> tuple[str, bool]:
+    """1-based lines, numbered, stopping after limit."""
+    lines = (text or "").splitlines()
+    start = max(1, offset)
+    picked: list[str] = []
+    truncated = False
+    for number, line in enumerate(lines, start=1):
+        if number < start:
+            continue
+        if len(picked) >= limit:
+            truncated = True
+            break
+        picked.append(f"{number}|{line}")
+    return "\n".join(picked), truncated
+
+
+def _absolute_path(raw: str) -> bool:
+    text = (raw or "").strip()
+    if not text:
+        return False
+    try:
+        return Path(text).expanduser().is_absolute()
+    except OSError:
+        return False
+
+
+def _grep_grant(raw_path: str, pattern: str, *, regex: bool, max_results: int) -> dict[str, Any]:
+    """Search one granted file or folder. A path outside a grant is refused."""
+    from tools.folder_grants import grant_for
+
+    if grant_for(raw_path) is None:
+        return {"ok": False, "error": "That path is not inside a folder you have granted.", "path": raw_path}
+    try:
+        target = Path(raw_path).expanduser().resolve()
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "path": raw_path}
+    if target.is_file():
+        root = target.parent
+        only = target
+    elif target.is_dir():
+        root = target
+        only = None
+    else:
+        return {"ok": False, "error": "Not a file or folder.", "path": raw_path}
+    cap = max(1, min(max_results, 80))
+    raw = grep_files(root, pattern, max_results=cap, fixed_string=not regex, ignore_case=True)
+    matches = []
+    for item in raw.get("matches") or []:
+        abs_path = str(item.get("path") or "")
+        try:
+            resolved = Path(abs_path).resolve()
+        except OSError:
+            continue
+        if only is not None and resolved != only:
+            continue
+        if grant_for(str(resolved)) is None:
+            continue
+        try:
+            if resolved.stat().st_nlink > 1:
+                continue
+        except OSError:
+            continue
+        matches.append({"path": str(resolved), "line": item.get("line"), "snippet": (item.get("snippet") or "")[:200]})
+        if len(matches) >= cap:
+            break
+    return {"ok": bool(raw.get("ok")), "engine": raw.get("engine"), "matches": matches, "truncated": bool(raw.get("truncated"))}
 
 
 def dispatch(
@@ -195,6 +278,19 @@ def dispatch(
     except Exception:
         pass
     if n == "list_dir":
+        raw_path = str(args.get("path") or "").strip()
+        if _absolute_path(raw_path):
+            from tools.folder_grants import list_granted_dir
+
+            got = list_granted_dir(raw_path)
+            if not got.get("ok"):
+                return {
+                    "ok": False,
+                    "error": got.get("error") or "That path is not inside a folder you have granted.",
+                    "path": raw_path,
+                }
+            paths = [str(item.get("path") or "") for item in got.get("entries") or [] if item.get("path")]
+            return {"ok": True, "paths": paths[:400], "count": len(paths)}
         prefix = str(args.get("path") or "").replace("\\", "/").strip().strip("/")
         paths = workspace.list_rel_paths()
         if prefix:
@@ -202,6 +298,9 @@ def dispatch(
         return {"ok": True, "paths": paths[:400], "count": len(paths)}
     if n == "grep":
         pattern = str(args.get("pattern") or "")
+        raw_path = str(args.get("path") or "").strip()
+        if _absolute_path(raw_path):
+            return _grep_grant(raw_path, pattern, regex=bool(args.get("regex")), max_results=int(args.get("max_results") or 40))
         regex = bool(args.get("regex"))
         max_results = int(args.get("max_results") or 40)
         raw = grep_files(
@@ -245,6 +344,24 @@ def dispatch(
         return {"ok": raw.get("ok", False) or bool(matches), "engine": raw.get("engine"), "matches": matches, "truncated": raw.get("truncated")}
     if n == "read_file":
         rel = str(args.get("path") or "")
+        if _absolute_path(rel):
+            from tools.workspace_io import read_file as read_any
+
+            got = read_any(rel)
+            if not got.get("ok"):
+                return {"ok": False, "error": got.get("error") or "Could not read that file.", "path": rel}
+            shown = str(got.get("path") or rel)
+            offset = max(1, int(args.get("offset") or 1))
+            limit = max(1, min(int(args.get("limit") or 120), 2000))
+            body, truncated = _line_window(str(got.get("content") or ""), offset, limit)
+            return {
+                "ok": True,
+                "path": shown,
+                "file": shown,
+                "content": _labeled(shown, body),
+                "offset": offset,
+                "truncated": truncated,
+            }
         if ":" in rel:
             from tools.agentignore import deny_reason
             from tools.remaining import resolve_repo_file
@@ -387,6 +504,13 @@ def dispatch(
         if blocked:
             return {"ok": False, "ask": True, "error": blocked}
         rel = str(args.get("path") or "")
+        if _absolute_path(rel):
+            from tools.workspace_io import write_file as write_any
+
+            got = write_any(rel, str(args.get("content") or ""))
+            if not got.get("ok"):
+                return {"ok": False, "error": got.get("error") or "Could not write that file.", "path": rel}
+            return {"ok": True, "path": got.get("path") or rel}
         from tools.product_asks import decisions_rewrite_reason
 
         rewrite = decisions_rewrite_reason(rel)
@@ -416,6 +540,7 @@ def dispatch(
         import tempfile
 
         from tools.code_exec import run_sandboxed_code
+        from tools.office_check import _MAX_BYTES
 
         dest = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
         try:
@@ -428,10 +553,16 @@ def dispatch(
             saved: list[str] = []
             if dest.is_dir():
                 for path in sorted(dest.iterdir()):
-                    if path.is_file():
-                        written = workspace.write_bytes(path.name, path.read_bytes())
-                        if written.get("ok"):
-                            saved.append(str(written.get("path") or path.name))
+                    if not path.is_file():
+                        continue
+                    try:
+                        if path.stat().st_size > _MAX_BYTES:
+                            continue
+                    except OSError:
+                        continue
+                    written = workspace.write_bytes(path.name, path.read_bytes())
+                    if written.get("ok"):
+                        saved.append(str(written.get("path") or path.name))
         finally:
             shutil.rmtree(dest, ignore_errors=True)
         if isinstance(result, dict) and result.get("office_checks"):

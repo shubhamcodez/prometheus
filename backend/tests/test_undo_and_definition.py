@@ -61,6 +61,61 @@ class UndoPromptTests(unittest.TestCase):
             self.assertEqual((ws / "a.txt").read_text(encoding="utf-8"), "hello\n")
             self.assertEqual((ws / "notes.txt").read_text(encoding="utf-8"), "unrelated\n")
 
+    def test_an_old_checkpoint_payload_is_not_loaded(self):
+        import json
+
+        from agents.run_control import undo_files_since
+
+        reads: list[str] = []
+        real_read = Path.read_text
+
+        def wrapped(self, *args, **kwargs):
+            if self.name == "cp_old.json":
+                reads.append(self.name)
+            return real_read(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            folder = root / "checkpoints" / "run1"
+            folder.mkdir(parents=True)
+            (folder / "cp_old.json").write_text(
+                json.dumps(
+                    {
+                        "id": "cp_old",
+                        "run_id": "run1",
+                        "kind": "workspace_write",
+                        "summary": "old",
+                        "created_at": 1,
+                        "payload": {"path": "old.txt", "before": "SECRET-TAIL" + ("A" * 5_000)},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            (folder / "cp_new.json").write_text(
+                json.dumps(
+                    {
+                        "id": "cp_new",
+                        "run_id": "run1",
+                        "kind": "workspace_write",
+                        "summary": "new",
+                        "created_at": 10,
+                        "payload": {"path": "note.txt", "before": "keep"},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            with (
+                patch("agents.run_control.chats_dir", return_value=root),
+                patch("agents.run_control._CP_HEAD", 300),
+                patch.object(Path, "read_text", wrapped),
+            ):
+                result = undo_files_since(5)
+        self.assertEqual(result.get("files"), ["note.txt"])
+        self.assertEqual(reads, [])
+        self.assertNotIn("SECRET-TAIL", str(result))
+
 
 if __name__ == "__main__":
     unittest.main()

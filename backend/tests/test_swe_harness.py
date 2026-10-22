@@ -176,6 +176,73 @@ class TestSlashCommands(unittest.TestCase):
         finally:
             shutil.rmtree(dest, ignore_errors=True)
 
+    def test_command_catalog_drops_expired_projects(self):
+        import time
+
+        from tools import slash_commands as cmds
+
+        cmds._CMD_CACHE.clear()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                base = Path(td)
+                roots: list[str] = []
+                for i in range(cmds._CMD_MAX + 1):
+                    root = base / f"p{i}"
+                    (root / ".agents" / "commands").mkdir(parents=True)
+                    (root / ".agents" / "commands" / "ship.md").write_text(
+                        f"---\nname: ship{i}\n---\nBODY-{i}\n",
+                        encoding="utf-8",
+                    )
+                    found = cmds.discover_commands(str(root))
+                    self.assertEqual(found[0]["name"], f"ship{i}")
+                    found[0]["body"] = "MUTATED"
+                    roots.append(str(root))
+                self.assertLessEqual(len(cmds._CMD_CACHE), cmds._CMD_MAX)
+                self.assertNotIn((roots[0], 40), cmds._CMD_CACHE)
+                self.assertIn((roots[-1], 40), cmds._CMD_CACHE)
+                again = cmds.discover_commands(roots[-1])
+                self.assertIn("BODY-", again[0]["body"])
+                self.assertNotIn("MUTATED", again[0]["body"])
+                key = (roots[-1], 40)
+                _stamp, rows = cmds._CMD_CACHE[key]
+                cmds._CMD_CACHE[key] = (time.monotonic() - 100, rows)
+                reads = {"n": 0}
+                original = Path.open
+
+                def wrapped(self, *args, **kwargs):
+                    mode = args[0] if args else kwargs.get("mode", "r")
+                    if self.name == "ship.md" and "w" not in str(mode) and "a" not in str(mode):
+                        reads["n"] += 1
+                    return original(self, *args, **kwargs)
+
+                with patch.object(Path, "open", wrapped):
+                    refreshed = cmds.discover_commands(roots[-1])
+                self.assertGreater(reads["n"], 0)
+                self.assertEqual(refreshed[0]["name"], f"ship{cmds._CMD_MAX}")
+        finally:
+            cmds._CMD_CACHE.clear()
+
+    def test_a_long_command_file_stops_before_the_tail(self):
+        from tools.slash_commands import _CMD_FILE_MAX, discover_commands
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            folder = root / ".agents" / "commands"
+            folder.mkdir(parents=True)
+            (folder / "ship.md").write_text(
+                "---\nname: ship\ndescription: one\n---\nKEEP\n" + ("A" * (_CMD_FILE_MAX + 200)) + "SECRET-TAIL\n",
+                encoding="utf-8",
+            )
+            from tools import slash_commands as cmds
+
+            cmds._CMD_CACHE.clear()
+            found = discover_commands(str(root))
+        cmds._CMD_CACHE.clear()
+        self.assertEqual(found[0]["name"], "ship")
+        self.assertIn("KEEP", found[0]["body"])
+        self.assertNotIn("SECRET-TAIL", found[0]["body"])
+        self.assertLessEqual(len(found[0]["body"]), _CMD_FILE_MAX)
+
 
 class TestAgentsInit(unittest.TestCase):
     def test_write_once(self):
@@ -261,6 +328,35 @@ class TestGitHistory(unittest.TestCase):
             self.assertIn("mod.py", recent_touched_files(dest, limit=4))
         finally:
             shutil.rmtree(dest, ignore_errors=True)
+
+    def test_a_large_diff_stops_before_the_tail(self):
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-git-"))
+        try:
+            import subprocess
+
+            if not shutil.which("git"):
+                self.skipTest("git not installed")
+            subprocess.run(["git", "init"], cwd=dest, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "prometheus@test"], cwd=dest, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Prometheus"], cwd=dest, check=True, capture_output=True)
+            (dest / "mod.py").write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "mod.py"], cwd=dest, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "commit", "-m", "init"],
+                cwd=dest,
+                check=True,
+                capture_output=True,
+            )
+            (dest / "mod.py").write_text("x = 1\n" + ("A" * 30000) + "SECRET-TAIL\n", encoding="utf-8")
+            from tools.git_history import _run
+
+            diff = _run(dest, ["diff", "--no-color", "--", "mod.py"])
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+        self.assertTrue(diff.get("ok"), diff)
+        self.assertLessEqual(len(diff.get("output") or ""), 12_000)
+        self.assertIn("[truncated]", diff.get("output") or "")
+        self.assertNotIn("SECRET-TAIL", diff.get("output") or "")
 
 
 class TestSlashRuntime(unittest.TestCase):
@@ -417,8 +513,87 @@ class TestOverlayCheckpoint(unittest.TestCase):
             shutil.rmtree(dest, ignore_errors=True)
             shutil.rmtree(chats, ignore_errors=True)
 
+    def test_a_large_binary_is_not_copied_into_the_checkpoint(self):
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-big-"))
+        chats = Path(tempfile.mkdtemp(prefix="prometheus-chats-"))
+        try:
+            (dest / "big.bin").write_bytes(b"A" * 50 + b"SECRET-TAIL")
+            ws = OverlayWorkspace(dest)
+            ws.blobs["big.bin"] = b"new-bytes"
+            with patch("tools.overlay_workspace._SNAPSHOT_MAX", 40):
+                snap = ws.originals_for_changed()
+            self.assertTrue(snap["big.bin"].get("skipped"))
+            self.assertIsNone(snap["big.bin"].get("before_b64"))
+            self.assertNotIn(b"SECRET-TAIL", str(snap).encode())
+            with patch("memory.chat_log.chats_dir", return_value=chats), patch(
+                "agents.run_control.chats_dir", return_value=chats
+            ), patch("tools.workspace_io.get_workspace_root", return_value=str(dest)), patch(
+                "config.get_workspace_root", return_value=str(dest)
+            ), patch("agents.execution_policy.deny_if_blocked", return_value=None):
+                from agents.run_control import record_checkpoint, restore_checkpoint
+
+                rec = record_checkpoint("run-big", kind="overlay_turn", summary="big", payload=snap)
+                self.assertTrue(rec and rec.get("id"))
+                stored = list((chats / "checkpoints").rglob("*.json"))
+                self.assertTrue(stored)
+                self.assertNotIn("SECRET-TAIL", stored[0].read_text(encoding="utf-8"))
+                (dest / "big.bin").write_bytes(b"replaced")
+                restore_checkpoint(rec["id"])
+                self.assertEqual((dest / "big.bin").read_bytes(), b"replaced")
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+            shutil.rmtree(chats, ignore_errors=True)
+
+
+class TestCommandOutputTail(unittest.TestCase):
+    def test_a_long_test_command_keeps_the_ending(self):
+        from tools.diagnostics import _read_tail, _run_command
+
+        class Stream:
+            def __init__(self) -> None:
+                self.blocks = ["HEAD-DROP", "A" * 100, "SECRET-TAIL"]
+                self.index = 0
+
+            def read(self, _n: int = -1) -> str:
+                if self.index >= len(self.blocks):
+                    return ""
+                block = self.blocks[self.index]
+                self.index += 1
+                return block
+
+        sink: list[str] = []
+        _read_tail(Stream(), 20, sink)
+        self.assertEqual(sink, ["A" * 9 + "SECRET-TAIL"])
+        self.assertNotIn("HEAD-DROP", sink[0])
+
+        result = _run_command(
+            Path("."),
+            [sys.executable, "-c", "print('HEAD-DROP' + ('A' * 20000) + 'SECRET-TAIL')"],
+            20,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertIn("SECRET-TAIL", result["stdout"])
+        self.assertNotIn("HEAD-DROP", result["stdout"])
+        self.assertLessEqual(len(result["stdout"]), 6000)
+
 
 class TestDiscoverTestCommand(unittest.TestCase):
+    def test_a_long_test_file_is_classified_from_the_head(self):
+        from tools.diagnostics import _file_is_stdlib_unittest, _read_test_head
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "test_long.py"
+            path.write_text(
+                "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+                + ("A" * 90_000)
+                + "SECRET-TAIL\n",
+                encoding="utf-8",
+            )
+            head = _read_test_head(path)
+            self.assertNotIn("SECRET-TAIL", head)
+            self.assertLessEqual(len(head), 80_000)
+            self.assertTrue(_file_is_stdlib_unittest(path))
+
     def test_npm_when_only_package_json(self):
         dest = Path(tempfile.mkdtemp(prefix="prometheus-npm-"))
         try:
@@ -433,6 +608,40 @@ class TestDiscoverTestCommand(unittest.TestCase):
             self.assertEqual(cmd[:2], ["npm", "test"])
         finally:
             shutil.rmtree(dest, ignore_errors=True)
+
+    def test_a_huge_package_json_is_not_read(self):
+        from tools.diagnostics import discover_test_command
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "package.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-npm-"))
+        try:
+            pkg = dest / "package.json"
+            pkg.write_text(
+                '{"scripts":{"test":"node KEEP' + ("A" * 80) + 'SECRET-TAIL"}}',
+                encoding="utf-8",
+            )
+            before = pkg.read_bytes()
+            with (
+                patch("tools.diagnostics.shutil.which", return_value="npm"),
+                patch("tools.diagnostics._PACKAGE_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                cmd = discover_test_command(dest)
+            after = pkg.read_bytes()
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+        self.assertNotEqual(cmd[:2], ["npm", "test"])
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertNotIn("SECRET-TAIL", " ".join(cmd))
 
     def test_pytest_when_tests_dir(self):
         dest = Path(tempfile.mkdtemp(prefix="prometheus-pyt-"))

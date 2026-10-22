@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
+from canonical_json import canonical_json
 from tools.artifact_store import new_run_id, write_artifact
 from tools.diagnostics import lsp_check_python, run_python_tests, syntax_check_python
 from tools.localize import localize
@@ -110,10 +111,7 @@ def _parse_tool_call(raw: str) -> Optional[dict[str, Any]]:
 
 
 def _clip(obj: Any, limit: int = _TOOL_RESULT_CHARS) -> str:
-    try:
-        text = json.dumps(obj, ensure_ascii=False, default=str)
-    except TypeError:
-        text = str(obj)
+    text = canonical_json(obj)
     try:
         from observability.redact import redact_text
 
@@ -149,6 +147,17 @@ def _llm_json(
     return (resp.choices[0].message.content or "").strip()
 
 
+def swe_prompt_prefix() -> str:
+    """Harness instructions and the tool catalog, without the decision tail.
+
+    Decisions are appended after the per-run sections so a new decision does
+    not rewrite the catalog in front of them.
+    """
+    from harness.store import route_system
+
+    return route_system("swe", _SWE_SYSTEM, include_decisions=False) + "\n\n" + catalog_prompt()
+
+
 def critic_evaluate(
     api_key: str,
     provider: str,
@@ -174,14 +183,14 @@ def critic_evaluate(
             "score": 0.15,
             "passed": False,
             "issues": ["syntax errors"],
-            "retry_instructions": json.dumps((syntax or {}).get("errors") or [])[:800],
+            "retry_instructions": canonical_json((syntax or {}).get("errors") or [])[:800],
         }
     if lsp and not lsp_ok:
         return {
             "score": 0.25,
             "passed": False,
             "issues": ["lsp diagnostics"],
-            "retry_instructions": json.dumps((lsp or {}).get("diagnostics") or [])[:800],
+            "retry_instructions": canonical_json((lsp or {}).get("diagnostics") or [])[:800],
         }
     payload = (
         f"Goal: {goal}\nChanged files: {changed}\n"
@@ -287,18 +296,15 @@ def run_swe_loop(
             False,
         )
 
-    from harness.store import route_system
+    from tools.product_asks import with_decisions
 
     system = (
-        route_system("swe", _SWE_SYSTEM)
-        + "\n\n"
-        + catalog_prompt()
+        swe_prompt_prefix()
         + "\n\nWorkspace files (bounded):\n"
         + ws.tree_summary(160)
         + "\n\nCheap localization (ranked):\n"
-        + json.dumps(
-            {"files": loc.get("files"), "needles": loc.get("needles"), "explore": loc.get("explore")},
-            ensure_ascii=False,
+        + canonical_json(
+            {"files": loc.get("files"), "needles": loc.get("needles"), "explore": loc.get("explore")}
         )
     )
     if architect:
@@ -328,6 +334,7 @@ def run_swe_loop(
         pass
     if (project_context or "").strip():
         system += "\n\nSnapshot excerpt (may be stale; prefer tools):\n" + project_context[:4000]
+    system = with_decisions(system)
 
     likely = ", ".join((loc.get("files") or [])[:6]) or "unknown"
     history: list[dict[str, str]] = [
@@ -401,12 +408,13 @@ def run_swe_loop(
                         ),
                     }
                 ]
-                system = route_system("swe", _SWE_SYSTEM) + "\n\n" + catalog_prompt()
+                system = swe_prompt_prefix()
                 if architect:
                     system += (
                         "\n\nARCHITECT MODE: Read the code and describe the edit. "
                         "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
                     )
+                system = with_decisions(system)
                 continue
             break
         call = _parse_tool_call(raw)
@@ -585,7 +593,7 @@ def run_swe_loop(
             last_summary = "Stopped: no progress"
             break
         if len(history) > 20:
-            compact = "Earlier steps compacted. Plan=" + json.dumps(plan) + " Changed=" + ",".join(ws.changed_paths())
+            compact = "Earlier steps compacted. Plan=" + canonical_json(plan) + " Changed=" + ",".join(ws.changed_paths())
             history = [{"role": "user", "content": compact}, *history[-12:]]
 
     if not finished and last_tests is None and ws.changed_paths():

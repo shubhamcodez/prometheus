@@ -75,6 +75,7 @@ from memory.chat_log import (
     is_valid_chat_id,
     list_chats,
     read_chat_log,
+    recent_chat_turns,
     set_current_chat,
 )
 from storage import get_chats_storage_path, set_chats_storage_path
@@ -268,6 +269,7 @@ _ws_connections: list[WebSocket] = []
 _ws_lock = asyncio.Lock()
 _SENTINEL = object()
 _UPLOAD_ROOT = Path(__import__("tempfile").gettempdir()) / "prometheus-uploads"
+_ATTACHMENT_MAX = 10 * 1024 * 1024
 
 
 def _jail_attachment_paths(paths: Optional[list[str]]) -> list[str]:
@@ -285,7 +287,7 @@ def _jail_attachment_paths(paths: Optional[list[str]]) -> list[str]:
         if not p.is_file():
             continue
         try:
-            if p.stat().st_size > 10 * 1024 * 1024:
+            if p.stat().st_size > _ATTACHMENT_MAX:
                 continue
         except OSError:
             continue
@@ -426,6 +428,23 @@ def _get_router_graph():
     return _router_graph
 
 
+def _ws_step_payload(
+    step: int,
+    screenshot: Optional[str],
+    chat_id: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> Optional[dict]:
+    """Websocket carries the screenshot only. The text arrives on the SSE stream."""
+    if not screenshot:
+        return None
+    payload: dict = {"step": step, "screenshot": screenshot}
+    if chat_id:
+        payload["chat_id"] = chat_id
+    if run_id:
+        payload["run_id"] = run_id
+    return payload
+
+
 async def _emit_agent_step(
     step: int,
     thought: str,
@@ -435,27 +454,17 @@ async def _emit_agent_step(
     done: bool,
     screenshot: Optional[str] = None,
 ):
-    payload = {
-        "step": step,
-        "thought": thought,
-        "action": action,
-        "description": description,
-        "result": result,
-        "done": done,
-    }
     try:
         from agents.run_control import current_chat_id, current_run_id
 
-        cid = current_chat_id()
-        rid = current_run_id()
-        if cid:
-            payload["chat_id"] = cid
-        if rid:
-            payload["run_id"] = rid
+        chat_id = current_chat_id()
+        run_id = current_run_id()
     except Exception:
-        pass
-    if screenshot is not None:
-        payload["screenshot"] = screenshot
+        chat_id = None
+        run_id = None
+    payload = _ws_step_payload(step, screenshot, chat_id, run_id)
+    if payload is None:
+        return
     async with _ws_lock:
         conns = list(_ws_connections)
     dead: list[WebSocket] = []
@@ -639,6 +648,11 @@ class SetApiKeysRequest(BaseModel):
 
 class WorkspaceLinkRequest(BaseModel):
     path: str
+
+
+class FolderGrantRequest(BaseModel):
+    path: str
+    mode: str = "read"
 
 
 class WorkspaceWriteRequest(BaseModel):
@@ -1400,7 +1414,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         recent_turns = []
         if chat_id:
             try:
-                recent_turns = read_chat_log(chat_id)[-8:]
+                recent_turns = recent_chat_turns(chat_id, 8)
             except Exception:
                 recent_turns = []
         thread = {}
@@ -2263,8 +2277,12 @@ def _plugin_error(exc: Exception) -> HTTPException:
 async def api_list_plugins():
     from plugins.catalog import load_catalog
     from plugins.store import list_plugins
+    from tools.remaining import approved_mcp_tools
 
-    return {"catalog": load_catalog(), "plugins": list_plugins(), "store_open": False}
+    plugins = list_plugins()
+    for row in plugins:
+        row["approved"] = approved_mcp_tools(row["id"])
+    return {"catalog": load_catalog(), "plugins": plugins, "store_open": False}
 
 
 @app.post("/plugins")
@@ -2296,9 +2314,11 @@ async def api_add_mcp(body: PluginWriteRequest):
 
 @app.post("/plugins/archive")
 async def api_upload_plugin_archive(file: UploadFile = File(...)):
-    from plugins.store import install_archive
+    from plugins.store import _MAX_ARCHIVE, install_archive
 
-    blob = await file.read()
+    blob = await file.read(_MAX_ARCHIVE + 1)
+    if len(blob) > _MAX_ARCHIVE:
+        raise _plugin_error(ValueError("The archive is too large."))
     try:
         return install_archive(blob)
     except ValueError as exc:
@@ -2355,9 +2375,13 @@ async def api_plugin_tools(plugin_id: str):
     if not target:
         raise HTTPException(status_code=400, detail="Enable the plugin before checking its tools.")
     try:
-        return list_tools(target)
+        found = list_tools(target)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc) or "The MCP server did not answer.") from exc
+    from plugins.store import remember_tools
+
+    remember_tools(plugin_id, found.get("tools") or [])
+    return found
 
 
 @app.post("/plugins/{plugin_id}/call")
@@ -2932,6 +2956,27 @@ async def api_workspace_unlink():
     return {"ok": True}
 
 
+@app.get("/folders/grants")
+async def api_list_folder_grants():
+    from tools.folder_grants import list_grants
+
+    return {"ok": True, "grants": list_grants()}
+
+
+@app.post("/folders/grants")
+async def api_add_folder_grant(body: FolderGrantRequest):
+    from tools.folder_grants import add_grant
+
+    return add_grant(body.path, body.mode)
+
+
+@app.post("/folders/grants/remove")
+async def api_remove_folder_grant(body: FolderGrantRequest):
+    from tools.folder_grants import remove_grant
+
+    return remove_grant(body.path)
+
+
 @app.post("/workspace/snapshot")
 async def api_workspace_snapshot():
     from tools.workspace_io import snapshot as ws_snapshot
@@ -3394,8 +3439,8 @@ async def send_message_with_files(
             if not stem.lower().endswith(ext):
                 stem = f"{Path(stem).stem}{ext}"
             path = _UPLOAD_ROOT / f"{uuid.uuid4().hex}-{stem[:80]}"
-            data = await f.read()
-            if len(data) > 10 * 1024 * 1024:
+            data = await f.read(_ATTACHMENT_MAX + 1)
+            if len(data) > _ATTACHMENT_MAX:
                 raise HTTPException(status_code=413, detail="attachment too large")
             path.write_bytes(data)
             paths.append(str(path))
@@ -3519,13 +3564,13 @@ async def api_tools_grep(
 
 @app.post("/tools/web-search")
 async def api_tools_web_search(body: WebSearchRequest):
-    """DuckDuckGo text search (no API key). Same engine as chat / agent web_search tool."""
-    from tools.web_search import search_web
+    """Web search. Same engine as the chat web_search tool."""
+    from tools.web_search import web_search_text
 
     q = (body.query or "").strip()
     if not q:
         raise HTTPException(status_code=400, detail="empty query")
-    text = await asyncio.to_thread(search_web, q)
+    text = await asyncio.to_thread(web_search_text, q)
     return {"ok": True, "query": q, "results_text": text}
 
 

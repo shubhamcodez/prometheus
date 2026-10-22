@@ -91,9 +91,14 @@ function Get-VenvHome([string]$VenvPython) {
   $cfg = Join-Path (Split-Path (Split-Path $VenvPython)) "pyvenv.cfg"
   if (-not (Test-Path -LiteralPath $cfg)) { return "" }
   foreach ($line in Get-Content -LiteralPath $cfg) {
-    if ($line -like "home = *") { return $line.Substring(7).Trim().TrimEnd("\") }
+    if ($line -like "home = *") { return $line.Substring(7).Trim() }
   }
   return ""
+}
+
+function Normalize-Dir([string]$Path) {
+  if (-not $Path) { return "" }
+  return $Path.Replace("/", "\").TrimEnd("\").ToLowerInvariant()
 }
 
 function Install-NpmLocked([string]$Prefix, [string]$LockRel) {
@@ -138,7 +143,7 @@ if (-not $python) {
 }
 $poetryStampPath = Join-Path $Root "backend\dist\poetry.stamp"
 $poetryStamp = Get-BuildStamp "poetry" ""
-$samePython = (Get-VenvHome $previousPython) -ieq (Split-Path $python).TrimEnd("\")
+$samePython = (Normalize-Dir (Get-VenvHome $previousPython)) -eq (Normalize-Dir (Split-Path $python))
 $switchedPoetry = $false
 try {
   if ($samePython -and (Test-SavedStamp $poetryStampPath $poetryStamp)) {

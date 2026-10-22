@@ -36,6 +36,36 @@ class LocalTokenTests(unittest.TestCase):
                 )
                 lt._TOKEN = None
 
+    def test_a_huge_token_file_is_not_loaded(self):
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "prometheus-api-token" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "prometheus-api-token"
+            path.write_text("KEEP" + ("A" * 80) + "SECRET-TAIL", encoding="utf-8")
+            before = path.read_bytes()
+            with patch.dict(
+                "os.environ",
+                {"PROMETHEUS_API_TOKEN": "", "PROMETHEUS_API_TOKEN_PATH": str(path)},
+                clear=False,
+            ):
+                import auth.local_token as lt
+
+                lt._TOKEN = None
+                with patch("auth.local_token._TOKEN_MAX", 40), patch.object(Path, "open", wrapped):
+                    got = lt.get_or_create_token()
+                self.assertEqual(got, "")
+                self.assertFalse(lt.verify_token("KEEP"))
+                self.assertEqual(reads, [])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertNotIn("SECRET-TAIL", got)
+                lt._TOKEN = None
 
 class SecretBoxTests(unittest.TestCase):
     def test_software_seal_open(self):
@@ -307,6 +337,38 @@ class StopReasonTests(unittest.TestCase):
         self.assertEqual(done.get("state"), "completed")
         self.assertIn("renamed the greeting", done.get("reply") or "")
 
+    def test_a_huge_a2a_task_is_not_loaded(self):
+        from tools.product_asks import get_a2a_task
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "task_big.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "task_big.json"
+            path.write_text(
+                '{"id":"task_big","message":"KEEP' + ("A" * 80) + 'SECRET-TAIL","state":"submitted"}',
+                encoding="utf-8",
+            )
+            before = path.read_bytes()
+            with (
+                patch("tools.product_asks._a2a_dir", return_value=root),
+                patch("tools.product_asks._A2A_MAX", 40),
+                patch.object(Path, "open", wrapped),
+            ):
+                got = get_a2a_task("task_big")
+            self.assertFalse(got["ok"])
+            self.assertEqual(got["error"], "unreadable task")
+            self.assertEqual(reads, [])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertNotIn("SECRET-TAIL", str(got))
+
     def test_a2a_rpc_returns_the_reply_to_the_other_agent(self):
         from tools.product_asks import complete_a2a_task, handle_a2a_rpc
 
@@ -384,7 +446,7 @@ class ReactionTests(unittest.TestCase):
     def test_up_down_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:
             with patch("memory.reactions.data_root", return_value=Path(td)), patch(
-                "memory.facts.data_root", return_value=Path(td)
+                "config.data_root", return_value=Path(td)
             ):
                 from memory.reactions import add_reaction, format_recent_for_prompt, votes_for_chat
 
@@ -394,6 +456,68 @@ class ReactionTests(unittest.TestCase):
                 self.assertEqual(votes.get("hello world"), "up")
                 self.assertEqual(votes.get("bad answer"), "down")
                 self.assertIn("unhelpful", format_recent_for_prompt())
+
+    def test_a_long_reaction_line_is_not_loaded(self):
+        import memory.reactions as reactions
+        from memory.reactions import format_recent_for_prompt
+
+        previous = reactions._CACHE
+        previous_stamp = reactions._CACHE_STAMP
+        seen = {"n": 0}
+        real_open = Path.open
+
+        class _Count:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def read(self, n=-1):
+                data = self.raw.read(n)
+                seen["n"] += len(data)
+                return data
+
+            def seek(self, *args, **kwargs):
+                return self.raw.seek(*args, **kwargs)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.raw.close()
+                return False
+
+        def wrapped(self, *args, **kwargs):
+            raw = real_open(self, *args, **kwargs)
+            if self.name == "reactions.jsonl":
+                return _Count(raw)
+            return raw
+
+        keep = '{"vote":"up","chat_id":"c1","excerpt":"KEEP"}\n'
+        long = '{"vote":"down","chat_id":"c1","excerpt":"SECRET-TAIL' + ("B" * 80) + '"}\n'
+        head = ("SECRET-TAIL" + ("A" * 20000) + "\n").encode()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                folder = root / "prometheus-observability"
+                folder.mkdir()
+                path = folder / "reactions.jsonl"
+                path.write_bytes(head + long.encode() + keep.encode())
+                reactions._CACHE = None
+                reactions._CACHE_STAMP = None
+                with (
+                    patch("memory.reactions.data_root", return_value=root),
+                    patch("memory.reactions._CACHE_MAX", 5),
+                    patch("memory.reactions._REACTION_LINE_MAX", 80),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    text = format_recent_for_prompt()
+                size = path.stat().st_size
+            self.assertIn("KEEP", text)
+            self.assertNotIn("SECRET-TAIL", text)
+            self.assertLessEqual(seen["n"], 6000)
+            self.assertGreater(size, seen["n"])
+        finally:
+            reactions._CACHE = previous
+            reactions._CACHE_STAMP = previous_stamp
 
 
 class HardwareSnapshotTests(unittest.TestCase):
@@ -411,6 +535,188 @@ class HardwareSnapshotTests(unittest.TestCase):
             run.assert_not_called()
             ps.assert_not_called()
             hw._CACHE = None
+
+    def test_a_long_probe_is_not_kept(self):
+        import agents.hardware as hw
+
+        class Text:
+            def __init__(self, text: str) -> None:
+                self.text = text
+                self.i = 0
+
+            def read(self, n: int = 8192) -> str:
+                if self.i >= len(self.text):
+                    return ""
+                part = self.text[self.i : self.i + n]
+                self.i += len(part)
+                return part
+
+            def close(self) -> None:
+                return None
+
+        class Proc:
+            returncode = 0
+
+            def __init__(self, text: str) -> None:
+                self.stdout = Text(text)
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self) -> None:
+                return None
+
+        with patch("tools.win_subprocess.popen_hidden", return_value=Proc("A" * 80 + "SECRET-TAIL")), patch.object(
+            hw, "_PROBE_OUT_MAX", 40
+        ):
+            huge = hw._run(["probe"])
+        self.assertEqual(huge, "")
+        with patch("tools.win_subprocess.popen_hidden", return_value=Proc("NVIDIA GeForce")):
+            short = hw._run(["probe"])
+        self.assertEqual(short, "NVIDIA GeForce")
+
+
+class LocalModelIndexTests(unittest.TestCase):
+    def test_a_huge_model_index_is_not_loaded(self):
+        from agents.local_models import _read_index, _write_index, installed_record
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "index.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch("agents.local_models.data_root", return_value=root):
+                index = root / "models" / "index.json"
+                index.parent.mkdir()
+                index.write_text('{"installed":{"KEEP":{"id":"KEEP","path":"model.gguf"}}}', encoding="utf-8")
+                self.assertEqual(installed_record("KEEP")["id"], "KEEP")
+                index.write_text(
+                    '{"installed":{"KEEP":{"id":"KEEP","note":"' + ("A" * 80) + 'SECRET-TAIL"}}}',
+                    encoding="utf-8",
+                )
+                before = index.read_bytes()
+                with (
+                    patch("agents.local_models._INDEX_MAX", 40),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    loaded = _read_index()
+                    found = installed_record("KEEP")
+                    _write_index({"installed": {"other": {"id": "other"}}})
+                after = index.read_bytes()
+        self.assertEqual(loaded, {"installed": {}})
+        self.assertIsNone(found)
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertNotIn("SECRET-TAIL", str(loaded) + str(found))
+
+
+class LlamaRuntimeTests(unittest.TestCase):
+    def test_a_huge_runtime_marker_is_not_loaded(self):
+        from agents.llama_cpp_bin import binary_path
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "current.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runtime = root / "models" / "llama-cpp"
+            runtime.mkdir(parents=True)
+            exe = runtime / "llama-server.exe"
+            exe.write_bytes(b"exe")
+            marker = runtime / "current.json"
+            marker.write_text(json.dumps({"exe": str(exe), "tag": "KEEP"}), encoding="utf-8")
+            with patch("agents.llama_cpp_bin.data_root", return_value=root):
+                self.assertEqual(binary_path(), exe)
+                exe.unlink()
+                marker.write_text('{"exe":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}', encoding="utf-8")
+                before = marker.read_bytes()
+                with (
+                    patch("agents.llama_cpp_bin._MARKER_MAX", 40),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    found = binary_path()
+                after = marker.read_bytes()
+        self.assertIsNone(found)
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertNotIn("SECRET-TAIL", str(found))
+
+    def test_a_huge_hardware_file_is_not_loaded(self):
+        import agents.hardware as hw
+
+        previous = hw._CACHE
+        previous_at = hw._CACHE_AT
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "hardware.json" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                path = root / "hardware.json"
+                path.write_text('{"cpu":"KEEP"}', encoding="utf-8")
+                hw._CACHE = None
+                hw._CACHE_AT = 0.0
+                with patch("config.data_root", return_value=root):
+                    small = hw._read_disk_cache()
+                    path.write_text('{"cpu":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}', encoding="utf-8")
+                    before = path.read_bytes()
+                    hw._CACHE = None
+                    with (
+                        patch("agents.hardware._HARDWARE_FILE_MAX", 40),
+                        patch.object(Path, "open", wrapped),
+                    ):
+                        loaded = hw._read_disk_cache()
+                        snap = hw.hardware_snapshot(refresh=False)
+                    after = path.read_bytes()
+            self.assertEqual(small["cpu"], "KEEP")
+            self.assertIsNone(loaded)
+            self.assertNotIn("SECRET-TAIL", str(snap))
+            self.assertEqual(reads, [])
+            self.assertEqual(after, before)
+        finally:
+            hw._CACHE = previous
+            hw._CACHE_AT = previous_at
+
+    def test_a_large_runtime_archive_is_not_extracted(self):
+        import io
+        import zipfile
+
+        from agents.llama_cpp_bin import _extract
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = root / "llama.zip"
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as packed:
+                packed.writestr("llama-server.exe", b"KEEP")
+            archive.write_bytes(buf.getvalue())
+            small = root / "small"
+            _extract(archive, small)
+            self.assertEqual((small / "llama-server.exe").read_bytes(), b"KEEP")
+            huge = root / "huge"
+            with patch("agents.llama_cpp_bin._EXTRACT_MEMBER_MAX", 3):
+                with self.assertRaises(RuntimeError):
+                    _extract(archive, huge)
+            self.assertFalse((huge / "llama-server.exe").exists())
+            self.assertNotIn(b"SECRET-TAIL", archive.read_bytes())
 
 
 class HiddenSubprocessTests(unittest.TestCase):
@@ -449,6 +755,28 @@ class WorkspaceTreeListTests(unittest.TestCase):
                 self.assertIn("empty/", tree)
                 self.assertIn("readme.md", tree)
                 self.assertFalse(any(p.startswith("node_modules") for p in tree))
+
+    def test_editing_the_path_list_does_not_change_the_cache(self):
+        from tools import workspace_io
+
+        workspace_io._PATHS_CACHE = None
+        workspace_io._TREE_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "readme.md").write_text("hi", encoding="utf-8")
+            with patch("tools.workspace_io.get_workspace_root", return_value=str(root)):
+                first = workspace_io.list_rel_paths()
+                first.append("SECRET-TAIL")
+                second = workspace_io.list_rel_paths()
+                tree = workspace_io.list_tree_paths()
+                tree.append("NOPE/")
+                again = workspace_io.list_tree_paths()
+        self.assertIn("readme.md", second)
+        self.assertNotIn("SECRET-TAIL", second)
+        self.assertIn("readme.md", again)
+        self.assertNotIn("NOPE/", again)
+        workspace_io._PATHS_CACHE = None
+        workspace_io._TREE_CACHE = None
 
     def test_tree_stamp_changes_when_file_added(self):
         with tempfile.TemporaryDirectory() as td:
@@ -549,6 +877,177 @@ class BrandEnvAliasTests(unittest.TestCase):
 
         self.assertTrue(str(chats_config_path()).replace("\\", "/").endswith("prometheus-chats-dir.txt"))
 
+    def test_a_huge_path_pointer_is_not_read(self):
+        from config import chats_dir, get_workspace_root, invalidate_chats_dir_cache
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name in {"prometheus-chats-dir.txt", "prometheus-workspace-root.txt"} and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        invalidate_chats_dir_cache()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                data = root / "data"
+                data.mkdir()
+                chats = root / "kept-chats"
+                chats.mkdir()
+                pointer = data / "prometheus-chats-dir.txt"
+                marker = data / "prometheus-workspace-root.txt"
+                pointer.write_text(str(chats), encoding="utf-8")
+                marker.write_text(str(chats), encoding="utf-8")
+                empty = root / "empty"
+                empty.mkdir()
+                with (
+                    patch("config.data_root", return_value=data),
+                    patch("config._REPO_ROOT", empty),
+                    patch("config._merged_config", return_value={}),
+                ):
+                    invalidate_chats_dir_cache()
+                    self.assertEqual(chats_dir(), chats.resolve())
+                    self.assertEqual(get_workspace_root(), str(chats))
+                    huge = "KEEP" + ("A" * 80) + "SECRET-TAIL"
+                    pointer.write_text(huge, encoding="utf-8")
+                    marker.write_text(huge, encoding="utf-8")
+                    before_pointer = pointer.read_bytes()
+                    before_marker = marker.read_bytes()
+                    invalidate_chats_dir_cache()
+                    with (
+                        patch("config._POINTER_MAX", 40),
+                        patch.object(Path, "open", wrapped),
+                    ):
+                        found = chats_dir()
+                        workspace = get_workspace_root()
+                    after_pointer = pointer.read_bytes()
+                    after_marker = marker.read_bytes()
+            self.assertEqual(found, data / "chats")
+            self.assertEqual(workspace, "")
+            self.assertEqual(reads, [])
+            self.assertEqual(after_pointer, before_pointer)
+            self.assertEqual(after_marker, before_marker)
+            self.assertNotIn("SECRET-TAIL", str(found) + workspace)
+        finally:
+            invalidate_chats_dir_cache()
+
+    def test_a_huge_settings_file_is_not_loaded(self):
+        from config import _invalidate_config_cache, get_llm_provider, set_llm_provider
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "prometheus-config.yaml" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        _invalidate_config_cache()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                path = Path(td) / "prometheus-config.yaml"
+                path.write_text("llm_provider: xai\nmark: KEEP\n", encoding="utf-8")
+                with patch("config.CONFIG_YAML", path):
+                    _invalidate_config_cache()
+                    self.assertEqual(get_llm_provider(), "xai")
+                    path.write_text(
+                        "llm_provider: xai\nmark: KEEP" + ("A" * 80) + "SECRET-TAIL\n",
+                        encoding="utf-8",
+                    )
+                    before = path.read_bytes()
+                    _invalidate_config_cache()
+                    with (
+                        patch("config._SETTINGS_MAX", 40),
+                        patch.object(Path, "open", wrapped),
+                    ):
+                        provider = get_llm_provider()
+                        set_llm_provider("local")
+                    after = path.read_bytes()
+            self.assertEqual(provider, "openai")
+            self.assertEqual(reads, [])
+            self.assertEqual(after, before)
+            self.assertNotIn("SECRET-TAIL", provider)
+        finally:
+            _invalidate_config_cache()
+
+    def test_a_huge_legacy_provider_file_is_not_read(self):
+        from config import _invalidate_config_cache, get_llm_provider
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "prometheus-llm-provider.txt" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        _invalidate_config_cache()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                provider = root / "prometheus-llm-provider.txt"
+                provider.write_text("xai\n", encoding="utf-8")
+                missing = root / "missing.yaml"
+                with (
+                    patch("config.CONFIG_YAML", missing),
+                    patch("config._LLM_PROVIDER_FILES", (provider,)),
+                    patch("config._GREP_ROOT_FILES", ()),
+                ):
+                    _invalidate_config_cache()
+                    self.assertEqual(get_llm_provider(), "xai")
+                    provider.write_text("KEEP" + ("A" * 80) + "SECRET-TAIL\n", encoding="utf-8")
+                    before = provider.read_bytes()
+                    _invalidate_config_cache()
+                    with (
+                        patch("config._POINTER_MAX", 40),
+                        patch.object(Path, "open", wrapped),
+                    ):
+                        found = get_llm_provider()
+                    after = provider.read_bytes()
+            self.assertEqual(found, "openai")
+            self.assertEqual(reads, [])
+            self.assertEqual(after, before)
+            self.assertNotIn("SECRET-TAIL", found)
+        finally:
+            _invalidate_config_cache()
+
+    def test_a_huge_chats_pointer_is_not_retargeted(self):
+        from config import _retarget_chats_pointer
+
+        reads: list[str] = []
+        real_open = Path.open
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == "prometheus-chats-dir.txt" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            dest = root / "data"
+            (repo / "chats").mkdir(parents=True)
+            dest.mkdir()
+            pointer = dest / "prometheus-chats-dir.txt"
+            pointer.write_text(str((repo / "chats").resolve()), encoding="utf-8")
+            _retarget_chats_pointer(repo, dest)
+            moved = pointer.read_text(encoding="utf-8").strip()
+            pointer.write_text("KEEP" + ("A" * 80) + "SECRET-TAIL", encoding="utf-8")
+            before = pointer.read_bytes()
+            with patch("config._POINTER_MAX", 40), patch.object(Path, "open", wrapped):
+                _retarget_chats_pointer(repo, dest)
+            after = pointer.read_bytes()
+        self.assertEqual(moved, str((dest / "chats").resolve()))
+        self.assertEqual(reads, [])
+        self.assertEqual(after, before)
+        self.assertNotIn("SECRET-TAIL", moved)
+
     def test_checkout_user_data_migration(self):
         from config import _migrate_checkout_user_data
 
@@ -612,6 +1111,55 @@ class WorkspaceWriteTests(unittest.TestCase):
                 r = write_file_raw("../outside.py", "x")
                 self.assertFalse(r.get("ok"))
 
+    def test_a_large_file_is_not_loaded_into_the_checkpoint(self):
+        from tools import workspace_io
+
+        captured: dict = {}
+
+        def fake_record(*_args, **kwargs):
+            captured["payload"] = kwargs.get("payload")
+            return {"id": "c1"}
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "big.txt").write_text("KEEP" + ("A" * 80) + "SECRET-TAIL", encoding="utf-8")
+            (root / "small.txt").write_text("old\n", encoding="utf-8")
+            (root / "bin.dat").write_bytes(b"hello\x00SECRET-TAIL")
+            reads: list[str] = []
+            real_open = Path.open
+
+            def wrapped(self, *args, **kwargs):
+                mode = args[0] if args else kwargs.get("mode", "r")
+                if self.name == "big.txt" and "w" not in str(mode) and "a" not in str(mode):
+                    reads.append(self.name)
+                return real_open(self, *args, **kwargs)
+
+            with (
+                patch("tools.workspace_io.get_workspace_root", return_value=str(root)),
+                patch("tools.workspace_io._WRITE_SNAPSHOT_MAX", 40),
+                patch("agents.execution_policy.deny_if_blocked", return_value=None),
+                patch("agents.run_control.record_checkpoint", fake_record),
+                patch.object(Path, "open", wrapped),
+            ):
+                big = workspace_io.write_file("big.txt", "next\n")
+                self.assertTrue(big.get("ok"), big)
+                self.assertEqual(reads, [])
+                self.assertTrue(captured["payload"].get("skipped"))
+                self.assertIsNone(captured["payload"].get("before"))
+                self.assertNotIn("after", captured["payload"])
+                self.assertNotIn("SECRET-TAIL", str(captured))
+                small = workspace_io.write_file("small.txt", "new\n")
+                self.assertTrue(small.get("ok"), small)
+                self.assertEqual(captured["payload"].get("before"), "old\n")
+                self.assertEqual(captured["payload"].get("after"), "new\n")
+                self.assertNotIn("skipped", captured["payload"])
+                binary = workspace_io.write_file("bin.dat", "text\n")
+                self.assertTrue(binary.get("ok"), binary)
+                self.assertTrue(captured["payload"].get("skipped"))
+                self.assertNotIn("SECRET-TAIL", str(captured))
+            self.assertEqual((root / "big.txt").read_text(encoding="utf-8"), "next\n")
+            self.assertEqual((root / "small.txt").read_text(encoding="utf-8"), "new\n")
+
 
 class WorkspaceRunTests(unittest.TestCase):
     def test_command_for_python(self):
@@ -654,6 +1202,84 @@ class WorkspaceRunTests(unittest.TestCase):
                 r = run_workspace_file("../hi.py")
                 self.assertFalse(r["ok"])
                 self.assertIn("path", (r.get("error") or "").lower())
+
+
+class EnvFileTests(unittest.TestCase):
+    def test_a_huge_env_file_is_not_rewritten(self):
+        import os
+
+        from config import write_api_keys
+
+        reads: list[str] = []
+        real_open = Path.open
+        seen: dict = {}
+
+        def wrapped(self, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if self.name == ".env" and "w" not in str(mode) and "a" not in str(mode):
+                reads.append(self.name)
+            return real_open(self, *args, **kwargs)
+
+        def fake_set_keys(**kwargs):
+            seen["keys"] = kwargs
+
+        saved = os.environ.get("OPENAI_API_KEY")
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = root / ".env"
+                env.write_text("OTHER=keep\n" + ("A" * 80) + "SECRET-TAIL\n", encoding="utf-8")
+                before = env.read_bytes()
+                with (
+                    patch("config.is_packaged", return_value=False),
+                    patch("config._REPO_ROOT", root),
+                    patch("auth.key_store.set_keys", fake_set_keys),
+                    patch("config._ENV_MAX", 40),
+                    patch.object(Path, "open", wrapped),
+                ):
+                    write_api_keys(openai_key="sk-new")
+                self.assertEqual(env.read_bytes(), before)
+                self.assertEqual(reads, [])
+                self.assertEqual(seen["keys"]["openai"], "sk-new")
+                self.assertEqual(os.environ.get("OPENAI_API_KEY"), "sk-new")
+                self.assertNotIn("SECRET-TAIL", str(seen))
+        finally:
+            if saved is None:
+                os.environ.pop("OPENAI_API_KEY", None)
+            else:
+                os.environ["OPENAI_API_KEY"] = saved
+
+    def test_a_small_env_keeps_other_settings(self):
+        import os
+
+        from config import write_api_keys
+
+        def fake_set_keys(**kwargs):
+            return None
+
+        saved = os.environ.get("OPENAI_API_KEY")
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                env = root / ".env"
+                env.write_text("# note\nOTHER=keep\nOPENAI_API_KEY=old\n", encoding="utf-8")
+                with (
+                    patch("config.is_packaged", return_value=False),
+                    patch("config._REPO_ROOT", root),
+                    patch("auth.key_store.set_keys", fake_set_keys),
+                ):
+                    write_api_keys(openai_key="sk-new")
+                text = env.read_text(encoding="utf-8")
+            self.assertIn("# note", text)
+            self.assertIn('OTHER="keep"', text)
+            self.assertNotIn("sk-new", text)
+            self.assertNotIn("old", text)
+            self.assertEqual(os.environ.get("OPENAI_API_KEY"), "sk-new")
+        finally:
+            if saved is None:
+                os.environ.pop("OPENAI_API_KEY", None)
+            else:
+                os.environ["OPENAI_API_KEY"] = saved
 
 
 if __name__ == "__main__":

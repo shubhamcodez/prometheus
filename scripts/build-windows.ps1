@@ -119,6 +119,11 @@ $named = Join-Path $binDir "prometheus-backend-$triple.exe"
 Copy-Item $sidecar $named -Force
 Write-Host "Sidecar copied to src-tauri/binaries/prometheus-backend-$triple.exe"
 
+if (-not $env:CARGO_BUILD_JOBS) {
+  $env:CARGO_BUILD_JOBS = [string][Environment]::ProcessorCount
+}
+Write-Host "==> Rust compile jobs $($env:CARGO_BUILD_JOBS)"
+
 Write-Host "==> Frontend + Tauri NSIS"
 npm install
 if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }

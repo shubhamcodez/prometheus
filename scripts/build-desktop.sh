@@ -46,6 +46,17 @@ mkdir -p "$ROOT/src-tauri/binaries"
 install -m 755 "$SIDECAR" "$ROOT/src-tauri/binaries/prometheus-backend-${TRIPLE}"
 echo "Sidecar copied to src-tauri/binaries/prometheus-backend-${TRIPLE}"
 
+if [[ -z "${CARGO_BUILD_JOBS:-}" ]]; then
+  if command -v nproc >/dev/null 2>&1; then
+    export CARGO_BUILD_JOBS="$(nproc)"
+  elif command -v sysctl >/dev/null 2>&1; then
+    export CARGO_BUILD_JOBS="$(sysctl -n hw.ncpu)"
+  else
+    export CARGO_BUILD_JOBS=8
+  fi
+fi
+echo "==> Rust compile jobs ${CARGO_BUILD_JOBS}"
+
 echo "==> Frontend + Tauri bundle"
 npm install
 npm install --prefix frontend

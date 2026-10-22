@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Flights</title>
+</head>
+<body>
+  <div class="card"><a href="#early" id="early"><img alt="PB-1003" /></a></div>
+  <p>08:15 $260</p>
+  <div class="card"><a href="#late" id="late"><img alt="PB-1003" /></a></div>
+  <p>21:05 $190</p>
+  <p id="status"></p>
+  <script>
+    document.getElementById("early").addEventListener("click", function (event) {
+      event.preventDefault();
+      document.getElementById("status").textContent = "Opened 08:15";
+    });
+    document.getElementById("late").addEventListener("click", function (event) {
+      event.preventDefault();
+      document.getElementById("status").textContent = "Opened 21:05";
+    });
+  </script>
+</body>
+</html>

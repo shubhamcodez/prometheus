@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Flights</title>
+</head>
+<body>
+  <a href="#early" id="early"><img alt="PB-1001" /></a>
+  <a href="#late" id="late"><img alt="PB-1003" /></a>
+  <p id="status"></p>
+  <script>
+    document.getElementById("late").addEventListener("click", function (event) {
+      event.preventDefault();
+      document.getElementById("status").textContent = "Opened PB-1003";
+    });
+    document.getElementById("early").addEventListener("click", function (event) {
+      event.preventDefault();
+      document.getElementById("status").textContent = "Opened PB-1001";
+    });
+  </script>
+</body>
+</html>

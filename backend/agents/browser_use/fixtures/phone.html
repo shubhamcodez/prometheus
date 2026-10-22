@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Passenger</title>
+</head>
+<body>
+  <label>Name <input id="name" aria-label="Name" /></label>
+  <label>Email <input id="email" aria-label="Email" /></label>
+  <label>Phone <input id="phone" aria-label="Phone" /></label>
+  <button id="go" type="button">Confirm booking</button>
+  <p id="status"></p>
+  <script>
+    function digits(value) {
+      return String(value || "").replace(/\D/g, "");
+    }
+    function confirmBooking() {
+      var phone = document.getElementById("phone").value;
+      var name = document.getElementById("name").value;
+      var count = digits(phone).length;
+      if (phone && (count < 10 || count > 15)) {
+        document.getElementById("status").textContent = "Phone is invalid";
+        return;
+      }
+      var extra = phone ? " phone " + phone : "";
+      document.getElementById("status").textContent = "Booked " + name + extra;
+    }
+    document.getElementById("go").addEventListener("click", confirmBooking);
+    document.getElementById("email").addEventListener("keydown", function (event) {
+      if (event.key === "Enter") confirmBooking();
+    });
+  </script>
+</body>
+</html>

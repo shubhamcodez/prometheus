@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form id="search">
+    <label>From <input aria-label="From" /></label>
+    <label>To <input aria-label="To" /></label>
+    <button type="submit">Search</button>
+  </form>
+  <div id="results" hidden>
+    <p>Departing 2026-11-02</p>
+    <button type="button" id="book">Book PB-1003</button>
+  </div>
+  <form id="who" hidden>
+    <p>Departing 2026-11-02</p>
+    <label>First name <input aria-label="First name" /></label>
+    <label>Last name <input aria-label="Last name" /></label>
+    <label>Email address <input aria-label="Email address" /></label>
+    <button type="submit">Confirm</button>
+    <p id="out">Waiting</p>
+  </form>
+  <script>
+    document.getElementById("search").addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.currentTarget.hidden = true;
+      document.getElementById("results").hidden = false;
+    });
+    document.getElementById("book").addEventListener("click", () => {
+      document.getElementById("results").hidden = true;
+      document.getElementById("who").hidden = false;
+    });
+    const who = document.getElementById("who");
+    who.querySelector('[aria-label="Email address"]').addEventListener("keydown", (event) => {
+      if (event.key === "Enter") who.requestSubmit();
+    });
+    who.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const given = who.querySelector('[aria-label="First name"]').value;
+      const family = who.querySelector('[aria-label="Last name"]').value;
+      document.getElementById("out").textContent = "Confirmation " + given + " " + family;
+    });
+  </script>
+</body>
+</html>

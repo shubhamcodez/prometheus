@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Passport <input id="passport" type="file"></label>
+  <label>Name <input id="name" type="text"></label>
+  <label>Visa <input id="visa" type="file" disabled></label>
+  <p id="out"></p>
+  <script>
+    document.getElementById("passport").addEventListener("change", () => {
+      const file = document.getElementById("passport").files[0];
+      document.getElementById("out").textContent = file ? ("Attached " + file.name) : "";
+    });
+  </script>
+</body>
+</html>

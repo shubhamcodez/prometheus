@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <p>The seat button is inside the booking widget.</p>
+  <div id="host"></div>
+  <div id="secret" style="display:none"></div>
+  <script>
+    const host = document.getElementById("host");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<button type="button" id="book">Book shadow seat</button><button type="button" id="drop">Drop passport</button><button type="button" id="locked" disabled>Drop locked</button><input id="passport" type="file" aria-label="Passport" hidden><p id="out"></p>';
+    root.getElementById("book").addEventListener("click", () => {
+      root.getElementById("out").textContent = "Held shadow seat";
+    });
+    root.getElementById("passport").addEventListener("change", () => {
+      const file = root.getElementById("passport").files[0];
+      root.getElementById("out").textContent = file ? ("Attached " + file.name) : "";
+    });
+    const zone = root.getElementById("drop");
+    zone.addEventListener("dragover", (event) => event.preventDefault());
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const files = event.dataTransfer && event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
+      root.getElementById("out").textContent = files.length ? ("Dropped " + files.map((file) => file.name).join(" ")) : "No file";
+    });
+    const hidden = document.getElementById("secret");
+    const closed = hidden.attachShadow({ mode: "open" });
+    closed.innerHTML = '<button type="button">Secret seat</button><button type="button">Drop secret</button><input type="file" aria-label="Secret file">';
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form>
+    <label>First name <input aria-label="First name" /></label>
+    <label>Last name <input aria-label="Last name" /></label>
+    <label>Email address <input type="email" aria-label="Email address" /></label>
+    <button type="submit">Confirm</button>
+    <p id="out">Waiting</p>
+  </form>
+  <script>
+    const form = document.querySelector("form");
+    document.querySelector('[aria-label="Email address"]').addEventListener("keydown", (event) => {
+      if (event.key === "Enter") form.requestSubmit();
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const given = document.querySelector('[aria-label="First name"]').value;
+      const family = document.querySelector('[aria-label="Last name"]').value;
+      const email = document.querySelector('[aria-label="Email address"]').value;
+      document.getElementById("out").textContent = "Passenger " + given + " " + family + " " + email;
+    });
+  </script>
+</body>
+</html>

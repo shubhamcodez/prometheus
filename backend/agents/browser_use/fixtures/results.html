@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form id="search">
+    <label>From <input aria-label="From" /></label>
+    <label>To <input aria-label="To" /></label>
+    <button type="submit">Search</button>
+  </form>
+  <div id="results" hidden>
+    <p>Departing 2026-11-02</p>
+    <button type="button" id="book">Book PB-1003</button>
+    <p id="out">Waiting</p>
+  </div>
+  <script>
+    document.getElementById("search").addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.currentTarget.hidden = true;
+      document.getElementById("results").hidden = false;
+    });
+    document.getElementById("book").addEventListener("click", () => {
+      document.getElementById("out").textContent = "Confirmation PB-1003";
+    });
+  </script>
+</body>
+</html>

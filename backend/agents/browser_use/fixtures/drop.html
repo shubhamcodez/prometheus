@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <div role="button" id="drop" tabindex="0">Drop passport</div>
+  <p id="out"></p>
+  <script>
+    const zone = document.getElementById("drop");
+    zone.addEventListener("dragover", (event) => event.preventDefault());
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const files = event.dataTransfer && event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
+      const names = files.map((file) => file.name);
+      document.getElementById("out").textContent = names.length ? ("Dropped " + names.join(" ")) : "No file";
+    });
+  </script>
+</body>
+</html>

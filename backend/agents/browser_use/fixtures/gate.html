@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Gate</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; }
+    label { display: block; margin: 8px 0; }
+    #mark {
+      position: absolute;
+      left: 420px;
+      top: 280px;
+      width: 120px;
+      height: 48px;
+      background: #d8d2c8;
+      line-height: 48px;
+      text-align: center;
+      cursor: pointer;
+    }
+    #map {
+      position: absolute;
+      left: 40px;
+      top: 420px;
+      width: 200px;
+      height: 120px;
+      background: #c5d4c8;
+    }
+  </style>
+</head>
+<body>
+  <h1>Find a gate</h1>
+  <label>From <input id="from" aria-label="From" /></label>
+  <label>To <input id="to" aria-label="To" /></label>
+  <button id="search" type="button">Search</button>
+  <p id="status"></p>
+  <div id="mark">Open docs</div>
+  <canvas id="map" width="200" height="120"></canvas>
+  <script>
+    document.getElementById("search").addEventListener("click", function () {
+      var from = document.getElementById("from").value;
+      var to = document.getElementById("to").value;
+      document.getElementById("status").textContent = "Flights " + from + " to " + to;
+    });
+    document.getElementById("mark").addEventListener("click", function () {
+      document.getElementById("status").textContent = "Docs opened";
+    });
+    var map = document.getElementById("map");
+    var mapStart = null;
+    var mapDragged = false;
+    map.addEventListener("mousedown", function (event) {
+      mapStart = {x: event.clientX, y: event.clientY};
+      mapDragged = false;
+    });
+    map.addEventListener("mouseup", function (event) {
+      if (!mapStart) return;
+      var dx = event.clientX - mapStart.x;
+      var dy = event.clientY - mapStart.y;
+      mapStart = null;
+      if (Math.abs(dx) + Math.abs(dy) < 8) return;
+      mapDragged = true;
+      document.getElementById("status").textContent = "Map moved " + dx + "," + dy;
+    });
+    map.addEventListener("click", function () {
+      if (mapDragged) {
+        mapDragged = false;
+        return;
+      }
+      document.getElementById("status").textContent = "Map opened";
+    });
+  </script>
+</body>
+</html>

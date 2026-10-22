@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button type="button" class="seat" data-seat="12A">12A</button>
+  <button type="button" class="seat" data-seat="12B">12B</button>
+  <button type="button" class="seat" data-seat="12C">12C</button>
+  <p id="out"></p>
+  <script>
+    const seats = Array.from(document.querySelectorAll(".seat")).map((button) => button.dataset.seat);
+    const chosen = new Set();
+    let anchor = "";
+    document.querySelectorAll(".seat").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        const seat = button.dataset.seat;
+        if (event.shiftKey && anchor && seats.includes(anchor)) {
+          const start = seats.indexOf(anchor);
+          const end = seats.indexOf(seat);
+          const lo = Math.min(start, end);
+          const hi = Math.max(start, end);
+          chosen.clear();
+          for (let i = lo; i <= hi; i += 1) chosen.add(seats[i]);
+        } else if (event.ctrlKey || event.metaKey) {
+          if (chosen.has(seat)) chosen.delete(seat);
+          else chosen.add(seat);
+          anchor = seat;
+        } else {
+          chosen.clear();
+          chosen.add(seat);
+          anchor = seat;
+        }
+        document.getElementById("out").textContent = "Seats " + Array.from(chosen).join(" ");
+      });
+    });
+  </script>
+</body>
+</html>

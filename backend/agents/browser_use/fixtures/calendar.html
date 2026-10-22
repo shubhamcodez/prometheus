@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button id="open" type="button">Choose date</button>
+  <div id="cal" role="grid" aria-label="November 2026" hidden></div>
+  <p id="out">No date chosen</p>
+  <script>
+    const cal = document.getElementById("cal");
+    document.getElementById("open").addEventListener("click", () => {
+      cal.hidden = false;
+      cal.replaceChildren();
+      [1, 2, 3].forEach((day) => {
+        const cell = document.createElement("div");
+        cell.setAttribute("role", "gridcell");
+        cell.setAttribute("aria-label", "November " + day + ", 2026");
+        cell.tabIndex = 0;
+        cell.textContent = String(day);
+        cell.style.display = "inline-block";
+        cell.style.padding = "8px";
+        cell.addEventListener("click", () => {
+          const iso = "2026-11-" + String(day).padStart(2, "0");
+          document.getElementById("out").textContent = "Departing " + iso;
+          cal.hidden = true;
+        });
+        cal.appendChild(cell);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>From <input id="from" aria-label="From" list="cities"></label>
+  <datalist id="cities">
+    <option value="San Francisco (SFO)"></option>
+    <option value="San Diego (SAN)"></option>
+    <option value="First" disabled></option>
+  </datalist>
+  <p id="out"></p>
+  <script>
+    const input = document.getElementById("from");
+    const out = document.getElementById("out");
+    const show = () => { out.textContent = input.value ? "Chosen " + input.value : ""; };
+    input.addEventListener("input", show);
+    input.addEventListener("change", show);
+  </script>
+</body>
+</html>

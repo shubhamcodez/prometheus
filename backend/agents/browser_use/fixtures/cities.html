@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>From <input id="from" aria-label="From"></label>
+  <label>To <input id="to" aria-label="To"></label>
+  <ul id="list" role="listbox" hidden></ul>
+  <p id="out"></p>
+  <script>
+    const places = {
+      from: ["San Francisco (SFO)", "San Diego (SAN)", "Seattle (SEA)"],
+      to: ["New York (JFK)", "Los Angeles (LAX)"],
+    };
+    const list = document.getElementById("list");
+    const out = document.getElementById("out");
+    function bind(id, key) {
+      const input = document.getElementById(id);
+      input.addEventListener("input", () => {
+        const query = input.value.toLowerCase();
+        list.replaceChildren();
+        const matches = places[key].filter((name) => name.toLowerCase().includes(query));
+        if (!query || !matches.length) {
+          list.hidden = true;
+          return;
+        }
+        matches.forEach((name) => {
+          const item = document.createElement("li");
+          item.setAttribute("role", "option");
+          item.textContent = name;
+          item.addEventListener("click", () => {
+            input.value = name;
+            list.hidden = true;
+            const line = document.createElement("span");
+            line.textContent = "Chosen " + key + " " + name + ". ";
+            out.appendChild(line);
+          });
+          list.appendChild(item);
+        });
+        list.hidden = false;
+      });
+    }
+    bind("from", "from");
+    bind("to", "to");
+  </script>
+</body>
+</html>

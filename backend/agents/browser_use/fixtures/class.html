@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form>
+    <label>Origin <input aria-label="Origin" /></label>
+    <label>Destination <input aria-label="Destination" /></label>
+    <label>Travel class
+      <select aria-label="Travel class">
+        <option value="">Choose</option>
+        <option value="economy">Economy</option>
+        <option value="business">Business</option>
+      </select>
+    </label>
+    <button type="submit">Search</button>
+    <p id="out">Waiting</p>
+  </form>
+  <script>
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const origin = document.querySelector('[aria-label="Origin"]').value;
+      const dest = document.querySelector('[aria-label="Destination"]').value;
+      const list = document.querySelector('[aria-label="Travel class"]');
+      const cabin = list.options[list.selectedIndex].text;
+      document.getElementById("out").textContent = cabin + " " + origin + " to " + dest;
+    });
+  </script>
+</body>
+</html>

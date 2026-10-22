@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <details>
+    <summary>Fare rules</summary>
+    <p>Changes are free more than 24 hours before departure.</p>
+    <button id="book" type="button">Book this fare</button>
+  </details>
+  <p id="out">Waiting</p>
+  <script>
+    document.getElementById("book").onclick = function () {
+      document.getElementById("out").textContent = "Booked the fare";
+    };
+  </script>
+</body>
+</html>

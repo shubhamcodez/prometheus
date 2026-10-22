@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form>
+    <label>From <input aria-label="From" /></label>
+    <label>Total <input aria-label="Total" /></label>
+    <label>To <input aria-label="To" /></label>
+    <button type="submit">Search</button>
+    <p id="out">Waiting</p>
+  </form>
+  <script>
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const from = document.querySelector('[aria-label="From"]').value;
+      const total = document.querySelector('[aria-label="Total"]').value;
+      const to = document.querySelector('[aria-label="To"]').value;
+      document.getElementById("out").textContent = "From " + from + " to " + to + " total " + total;
+    });
+  </script>
+</body>
+</html>

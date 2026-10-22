@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <div id="nav"></div>
+  <iframe src="cabin.html" title="booking" width="640" height="200"></iframe>
+  <script>
+    const nav = document.getElementById("nav");
+    for (let i = 0; i < 180; i += 1) {
+      const link = document.createElement("a");
+      link.href = "#offer-" + i;
+      link.textContent = "Offer " + i;
+      nav.appendChild(link);
+    }
+  </script>
+</body>
+</html>

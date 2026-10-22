@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<body>
+<button id="cabin" role="combobox" aria-label="Cabin" aria-expanded="false" aria-haspopup="listbox">Choose</button>
+<div id="portal"></div>
+<p id="picked"></p>
+<script>
+  const box = document.getElementById('cabin');
+  const closeList = () => {
+    const list = document.getElementById('cabin-list');
+    if (list) list.remove();
+    box.setAttribute('aria-expanded', 'false');
+    box.removeAttribute('aria-controls');
+  };
+  box.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeList();
+  });
+  box.addEventListener('click', () => {
+    if (box.getAttribute('aria-expanded') === 'true') {
+      closeList();
+      return;
+    }
+    box.setAttribute('aria-expanded', 'true');
+    box.setAttribute('aria-controls', 'cabin-list');
+    const list = document.createElement('ul');
+    list.id = 'cabin-list';
+    list.setAttribute('role', 'listbox');
+    for (const [name, disabled] of [['Economy', false], ['Business', false], ['First', true]]) {
+      const item = document.createElement('li');
+      item.setAttribute('role', 'option');
+      if (disabled) item.setAttribute('aria-disabled', 'true');
+      item.textContent = name;
+      list.appendChild(item);
+    }
+    list.addEventListener('click', (event) => {
+      const option = event.target.closest('[role="option"]');
+      if (!option || option.getAttribute('aria-disabled') === 'true') return;
+      option.setAttribute('aria-selected', 'true');
+      box.textContent = option.textContent.trim();
+      box.setAttribute('aria-valuetext', option.textContent.trim());
+      document.getElementById('picked').textContent = 'Cabin is ' + option.textContent.trim();
+      closeList();
+    });
+    document.getElementById('portal').appendChild(list);
+  });
+</script>
+</body>
+</html>

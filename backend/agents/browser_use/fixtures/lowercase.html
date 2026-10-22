@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form>
+    <label>from <input aria-label="from" /></label>
+    <label>total <input aria-label="total" /></label>
+    <label>to <input aria-label="to" /></label>
+    <label>departure <input type="date" aria-label="departure" /></label>
+    <button type="submit">Search</button>
+    <p id="out">Waiting</p>
+  </form>
+  <script>
+    const form = document.querySelector("form");
+    document.querySelector('[aria-label="departure"]').addEventListener("keydown", (event) => {
+      if (event.key === "Enter") form.requestSubmit();
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const from = document.querySelector('[aria-label="from"]').value;
+      const to = document.querySelector('[aria-label="to"]').value;
+      const total = document.querySelector('[aria-label="total"]').value;
+      const day = document.querySelector('[aria-label="departure"]').value;
+      document.getElementById("out").textContent = "From " + from + " to " + to + " total " + total + " on " + day;
+    });
+  </script>
+</body>
+</html>

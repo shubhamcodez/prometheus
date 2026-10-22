@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button id="hold" type="button">Hold seat</button>
+  <button id="drop" type="button">Remove booking</button>
+  <p id="out">Still booked</p>
+  <script>
+    document.getElementById("hold").addEventListener("click", () => {
+      alert("Confirmation PB-1001");
+      document.getElementById("out").textContent = "Seat held";
+    });
+    document.getElementById("drop").addEventListener("click", () => {
+      if (confirm("Delete this booking?")) {
+        document.getElementById("out").textContent = "Booking removed";
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Book a gate</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; }
+    section { margin-top: 16px; }
+    label { display: block; margin: 8px 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Sites</h1>
+  <section id="directory">
+    <a href="#flights" id="flights-link">Flights</a>
+    <a href="#help" id="help-link">Help desk</a>
+  </section>
+  <section id="search" hidden>
+    <form id="search-form">
+      <label>From <input id="from" aria-label="From" /></label>
+      <label>To <input id="to" aria-label="To" /></label>
+      <label>Date <input id="date" aria-label="Date" /></label>
+      <label>Return <input id="return" aria-label="Return" /></label>
+      <label>Cabin
+        <select id="cabin" aria-label="Cabin">
+          <option value="">Choose</option>
+          <option value="economy">Economy</option>
+          <option value="business">Business</option>
+          <option value="first" disabled>First</option>
+        </select>
+      </label>
+      <button type="submit">Search</button>
+      <p id="search-note"></p>
+    </form>
+  </section>
+  <section id="help" hidden>
+    <p>Help desk is open weekdays 9 to 5.</p>
+    <a href="#directory" class="back">Directory</a>
+  </section>
+  <section id="results" hidden>
+    <p id="result-summary"></p>
+    <button type="button" id="book-morning">Book PB-1001</button>
+    <button type="button" id="book-late">Book PB-1003</button>
+  </section>
+  <section id="passenger" hidden>
+    <form id="passenger-form">
+      <label>Name <input id="name" aria-label="Name" /></label>
+      <label>Email <input id="email" aria-label="Email" /></label>
+      <button type="submit">Confirm booking</button>
+      <p id="passenger-note"></p>
+    </form>
+  </section>
+  <section id="done" hidden>
+    <p id="confirmation"></p>
+  </section>
+  <script>
+    var picked = "";
+    var cabinChosen = "";
+    function show(id) {
+      ["directory", "search", "help", "results", "passenger", "done"].forEach(function (name) {
+        document.getElementById(name).hidden = name !== id;
+      });
+    }
+    document.getElementById("flights-link").addEventListener("click", function (event) {
+      event.preventDefault();
+      show("search");
+    });
+    document.getElementById("help-link").addEventListener("click", function (event) {
+      event.preventDefault();
+      show("help");
+    });
+    document.querySelector("#help .back").addEventListener("click", function (event) {
+      event.preventDefault();
+      show("directory");
+    });
+    document.getElementById("search-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var from = document.getElementById("from").value.trim();
+      var to = document.getElementById("to").value.trim();
+      var date = document.getElementById("date").value.trim();
+      var back = document.getElementById("return").value.trim();
+      function canonDay(value) {
+        var match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value);
+        if (!match) return value;
+        return match[1] + "-" + String(match[2]).padStart(2, "0") + "-" + String(match[3]).padStart(2, "0");
+      }
+      date = canonDay(date);
+      back = canonDay(back);
+      document.getElementById("date").value = date;
+      if (back) document.getElementById("return").value = back;
+      var cabin = document.getElementById("cabin").value;
+      var cabinBox = document.getElementById("cabin");
+      var note = document.getElementById("search-note");
+      function realDay(value) {
+        if (!value) return true;
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+        if (!match) return false;
+        var y = +match[1], m = +match[2], d = +match[3];
+        var dt = new Date(y, m - 1, d);
+        return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+      }
+      if (!realDay(date) || (back && !realDay(back))) {
+        note.textContent = "That date is not a real day";
+        return;
+      }
+      if (!from || !to || !date) {
+        note.textContent = "Search needs From, To, and Date";
+        return;
+      }
+      var now = new Date();
+      var today = now.getFullYear() + "-"
+        + String(now.getMonth() + 1).padStart(2, "0") + "-"
+        + String(now.getDate()).padStart(2, "0");
+      if (date < today) {
+        note.textContent = "That departure date has passed";
+        return;
+      }
+      if (back && back < date) {
+        note.textContent = "Return is before the departure";
+        return;
+      }
+      if (!cabin) {
+        note.textContent = "Search needs a cabin";
+        return;
+      }
+      note.textContent = "";
+      cabinChosen = cabinBox.selectedOptions.length ? cabinBox.selectedOptions[0].text.trim() : cabin;
+      var backText = back ? " returning " + back : "";
+      document.getElementById("result-summary").textContent = "Flights " + from + " to " + to + " " + cabin + backText;
+      show("results");
+    });
+    function choose(code) {
+      picked = code;
+      show("passenger");
+    }
+    document.getElementById("book-morning").addEventListener("click", function () { choose("PB-1001"); });
+    document.getElementById("book-late").addEventListener("click", function () { choose("PB-1003"); });
+    document.getElementById("passenger-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var name = document.getElementById("name").value.trim();
+      var email = document.getElementById("email").value.trim();
+      var passengerNote = document.getElementById("passenger-note");
+      if (!name && !email) {
+        passengerNote.textContent = "Name and email are required";
+        return;
+      }
+      if (!name) {
+        passengerNote.textContent = "Name is required";
+        return;
+      }
+      if (!email) {
+        passengerNote.textContent = "Email is required";
+        return;
+      }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        passengerNote.textContent = "Email is invalid";
+        return;
+      }
+      if (!picked) return;
+      passengerNote.textContent = "";
+      var depart = document.getElementById("date").value.trim();
+      var back = document.getElementById("return").value.trim();
+      var extra = "";
+      if (back) extra += " returning " + back;
+      if (depart) extra += " departing " + depart;
+      document.getElementById("confirmation").textContent = "Confirmation " + picked + " for " + name + " in " + cabinChosen + extra;
+      show("done");
+    });
+  </script>
+</body>
+</html>

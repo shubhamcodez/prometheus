@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Wait</title>
+</head>
+<body>
+  <p id="status">Loading flights</p>
+  <script>
+    setTimeout(function () {
+      document.getElementById("status").textContent = "Flights SFO to JFK";
+    }, 400);
+  </script>
+</body>
+</html>

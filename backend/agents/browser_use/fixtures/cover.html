@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<body>
+<button id="book">Book flight</button>
+<div id="banner" style="position:fixed;inset:0;background:white;">
+  <p>We use cookies</p>
+  <button id="ok">Accept cookies</button>
+</div>
+<p id="out">Waiting</p>
+<script>
+document.getElementById("book").onclick = function () {
+  document.getElementById("out").textContent = "Booked";
+};
+document.getElementById("ok").onclick = function () {
+  document.getElementById("banner").remove();
+  document.getElementById("out").textContent = "Cookies accepted";
+};
+</script>
+</body>
+</html>

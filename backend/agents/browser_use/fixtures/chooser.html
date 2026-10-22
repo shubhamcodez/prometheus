@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button type="button" id="pick">Upload passport</button>
+  <input id="passport" type="file" hidden>
+  <p id="out"></p>
+  <script>
+    document.getElementById("pick").addEventListener("click", () => {
+      document.getElementById("passport").click();
+    });
+    document.getElementById("passport").addEventListener("change", () => {
+      const file = document.getElementById("passport").files[0];
+      document.getElementById("out").textContent = file ? ("Attached " + file.name) : "";
+    });
+  </script>
+</body>
+</html>

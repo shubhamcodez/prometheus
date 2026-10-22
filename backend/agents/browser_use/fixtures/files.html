@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Documents <input id="docs" type="file" multiple></label>
+  <p id="out"></p>
+  <script>
+    document.getElementById("docs").addEventListener("change", () => {
+      const names = Array.from(document.getElementById("docs").files).map((file) => file.name);
+      document.getElementById("out").textContent = names.length ? ("Attached " + names.join(" ")) : "";
+    });
+  </script>
+</body>
+</html>

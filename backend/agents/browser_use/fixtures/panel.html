@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <p>Choose a seat in the list.</p>
+  <div id="host"></div>
+  <script>
+    const host = document.getElementById("host");
+    const root = host.attachShadow({ mode: "open" });
+    const panel = document.createElement("div");
+    panel.setAttribute("aria-label", "Seat list");
+    panel.style.cssText = "height:140px;overflow:auto;";
+    for (let i = 0; i < 190; i += 1) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.style.cssText = "display:block;height:16px;font-size:12px;";
+      button.textContent = i === 189 ? "Book seat 12C" : ("Seat " + i);
+      panel.appendChild(button);
+    }
+    const out = document.createElement("p");
+    out.id = "out";
+    out.textContent = "Waiting";
+    root.appendChild(panel);
+    root.appendChild(out);
+    panel.lastElementChild.addEventListener("click", () => {
+      out.textContent = "Held seat 12C";
+    });
+  </script>
+</body>
+</html>

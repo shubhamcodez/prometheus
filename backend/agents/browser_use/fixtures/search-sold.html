@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <form id="search">
+    <label>From <input aria-label="From" /></label>
+    <label>To <input aria-label="To" /></label>
+    <button type="submit">Search</button>
+  </form>
+  <table>
+    <tr><th>Flight</th><th>Class</th><th>Depart</th><th></th></tr>
+    <tr>
+      <td>PB-1003</td><td>Business</td><td>21:05</td>
+      <td><button type="button" disabled>Select</button></td>
+    </tr>
+  </table>
+  <p id="out">Waiting</p>
+  <script>
+    document.getElementById("search").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const from = event.currentTarget.querySelector('[aria-label="From"]').value;
+      const to = event.currentTarget.querySelector('[aria-label="To"]').value;
+      event.currentTarget.hidden = true;
+      document.getElementById("out").textContent = "Searched " + from + " to " + to;
+    });
+  </script>
+</body>
+</html>

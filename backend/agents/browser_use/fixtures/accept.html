@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Passport <input id="passport" type="file" accept=".pdf,application/pdf"></label>
+  <label>Photo <input id="photo" type="file" accept="image/*"></label>
+  <p id="out"></p>
+  <script>
+    function bind(id) {
+      document.getElementById(id).addEventListener("change", () => {
+        const file = document.getElementById(id).files[0];
+        document.getElementById("out").textContent = file ? ("Attached " + file.name) : "";
+      });
+    }
+    bind("passport");
+    bind("photo");
+  </script>
+</body>
+</html>

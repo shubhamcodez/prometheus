@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Extras</title>
+</head>
+<body>
+  <label>Extras
+    <select id="extras" multiple aria-label="Extras">
+      <option value="">Choose</option>
+      <option value="bag">Bag</option>
+      <option value="meal">Meal</option>
+      <option value="seat" disabled>Seat</option>
+    </select>
+  </label>
+  <p id="status"></p>
+  <script>
+    document.getElementById("extras").addEventListener("change", function () {
+      var names = Array.from(this.selectedOptions).map(function (option) {
+        return String(option.label || option.text || "").trim();
+      }).join(", ");
+      document.getElementById("status").textContent = "Extras " + names;
+    });
+  </script>
+</body>
+</html>

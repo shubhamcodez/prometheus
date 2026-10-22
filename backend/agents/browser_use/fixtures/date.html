@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Departure <input id="date" type="date" aria-label="Departure" required></label>
+  <label>When <input id="when" type="datetime-local" aria-label="When"></label>
+  <button id="go" type="button">Search</button>
+  <p id="out">Waiting</p>
+  <script>
+    document.getElementById("go").onclick = function () {
+      const day = document.getElementById("date").value;
+      const when = document.getElementById("when").value;
+      document.getElementById("out").textContent = "Leaving " + day + " at " + when;
+    };
+  </script>
+</body>
+</html>

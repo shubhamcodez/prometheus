@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <table>
+    <tr>
+      <td>PB-2002 SFO to LAX</td>
+      <td><button type="button">Select</button></td>
+    </tr>
+    <tr>
+      <td>PB-1001 SFO to JFK</td>
+      <td><button type="button">Select</button></td>
+    </tr>
+  </table>
+  <p id="out">None chosen</p>
+  <script>
+    document.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const flight = button.closest("tr").innerText.trim().split(/\s+/)[0];
+        document.getElementById("out").textContent = "Chosen " + flight;
+      });
+    });
+  </script>
+</body>
+</html>

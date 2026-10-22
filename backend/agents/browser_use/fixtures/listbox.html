@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<body>
+<button id="cabin" role="combobox" aria-label="Cabin" aria-controls="cabin-list" aria-expanded="false" aria-haspopup="listbox">Choose</button>
+<ul id="cabin-list" role="listbox" hidden>
+  <li role="option">Economy</li>
+  <li role="option">Business</li>
+  <li role="option" aria-disabled="true">First</li>
+</ul>
+<p id="picked"></p>
+<script>
+  const box = document.getElementById('cabin');
+  const list = document.getElementById('cabin-list');
+  box.addEventListener('click', () => {
+    const open = box.getAttribute('aria-expanded') === 'true';
+    box.setAttribute('aria-expanded', open ? 'false' : 'true');
+    list.hidden = open;
+  });
+  list.addEventListener('click', (event) => {
+    const option = event.target.closest('[role="option"]');
+    if (!option || option.getAttribute('aria-disabled') === 'true') return;
+    list.querySelectorAll('[role="option"]').forEach((node) => node.removeAttribute('aria-selected'));
+    option.setAttribute('aria-selected', 'true');
+    box.textContent = option.textContent.trim();
+    box.setAttribute('aria-expanded', 'false');
+    list.hidden = true;
+    document.getElementById('picked').textContent = 'Cabin is ' + option.textContent.trim();
+  });
+</script>
+</body>
+</html>

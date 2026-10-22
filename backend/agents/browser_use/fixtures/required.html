@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<body>
+  <form>
+    <label for="from">From</label>
+    <input id="from" aria-label="From" required>
+    <button type="submit">Search</button>
+  </form>
+  <p id="out">No flights</p>
+  <script>
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const from = document.getElementById("from").value;
+      document.getElementById("out").textContent = "Flights " + from;
+    });
+  </script>
+</body>
+</html>

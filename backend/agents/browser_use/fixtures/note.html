@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Special requests</label>
+  <div id="note" contenteditable="true" role="textbox" aria-label="Special requests"></div>
+  <p id="out">No note</p>
+  <script>
+    const note = document.getElementById("note");
+    note.addEventListener("input", () => {
+      document.getElementById("out").textContent = "Note " + note.innerText.trim();
+    });
+  </script>
+</body>
+</html>

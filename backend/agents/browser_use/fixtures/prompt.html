@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<body>
+<button id="ask">Ask name</button>
+<button id="change">Confirm change</button>
+<p id="out">Waiting</p>
+<script>
+document.getElementById("ask").onclick = function () {
+  var name = prompt("Passenger name");
+  document.getElementById("out").textContent = name == null ? "No name" : ("Passenger " + name);
+};
+document.getElementById("change").onclick = function () {
+  var name = prompt("Delete this passenger?");
+  document.getElementById("out").textContent = name == null ? "Kept" : "Removed";
+};
+</script>
+</body>
+</html>

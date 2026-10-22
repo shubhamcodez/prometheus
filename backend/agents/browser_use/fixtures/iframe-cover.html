@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <h1>Airline</h1>
+  <iframe src="cabin.html" title="booking" width="640" height="240"></iframe>
+  <div id="banner" style="position:fixed;inset:0;background:white;">
+    <p>We use cookies</p>
+    <button id="ok" type="button">Accept cookies</button>
+  </div>
+  <script>
+    document.getElementById("ok").onclick = function () {
+      document.getElementById("banner").remove();
+    };
+  </script>
+</body>
+</html>

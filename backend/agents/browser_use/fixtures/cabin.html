@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>Cabin
+    <select id="cabin" aria-label="Cabin">
+      <option>Economy</option>
+      <option>Business</option>
+    </select>
+  </label>
+  <button id="book" type="button">Book this cabin</button>
+  <p id="out"></p>
+  <script>
+    document.getElementById("book").addEventListener("click", () => {
+      const cabin = document.getElementById("cabin").value;
+      document.getElementById("out").textContent = "Held " + cabin;
+    });
+  </script>
+</body>
+</html>

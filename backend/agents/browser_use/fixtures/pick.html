@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <p>Departing 2026-11-02</p>
+  <table>
+    <tr><th>Flight</th><th></th></tr>
+    <tr><td>PB-1001</td><td><button type="button">Select</button></td></tr>
+    <tr><td>PB-1003</td><td><button type="button">Select</button></td></tr>
+  </table>
+  <p id="out">Waiting</p>
+  <script>
+    document.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const flight = button.closest("tr").cells[0].innerText.trim();
+        document.getElementById("out").textContent = "Confirmation " + flight;
+      });
+    });
+  </script>
+</body>
+</html>

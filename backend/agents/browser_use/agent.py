@@ -1,0 +1,103 @@
+"""Open a page and run the browser loop. Ask and Plan never reach it."""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+_URL_RE = re.compile(r"(sandbox://\S+|https?://\S+)", re.I)
+
+
+def _first_url(text: str) -> str:
+    match = _URL_RE.search(text or "")
+    return match.group(1).rstrip(").,") if match else ""
+
+
+def open_session(goal: str, start_url: Optional[str] = None):
+    url = (start_url or _first_url(goal) or "").strip()
+    if url.lower().startswith("sandbox://") or (not url and "sandbox" in (goal or "").lower()):
+        from .sandbox import SandboxSession
+
+        session = SandboxSession()
+        if url.lower().startswith("sandbox://"):
+            session.goto(url)
+        return session
+    from .playwright_session import PlaywrightSession
+
+    session = PlaywrightSession()
+    if url:
+        session.goto(url)
+    return session
+
+
+def run_browser_agent(
+    goal: str,
+    max_steps: int = 12,
+    on_step=None,
+    api_key: Optional[str] = None,
+    provider: str = "openai",
+    run_id: Optional[str] = None,
+    chat_id: Optional[str] = None,
+    session=None,
+    start_url: Optional[str] = None,
+    planner=None,
+) -> str:
+    from agents.execution_policy import assert_allowed
+
+    blocked = assert_allowed("browser")
+    if blocked:
+        if on_step:
+            on_step(0, blocked, "permission", blocked, None, True, screenshot_base64=None)
+        return blocked
+
+    if api_key is None and planner is None:
+        from config import get_llm_api_key
+
+        api_key = get_llm_api_key()
+
+    from agents.hitl import enqueue_approval, needs_approval
+
+    def _run() -> str:
+        from .loop import model_planner, run_browser_loop
+
+        own_session = session is None
+        try:
+            current = session or open_session(goal, start_url)
+        except RuntimeError as exc:
+            return str(exc)
+        chosen = planner or model_planner(api_key or "", provider)
+        try:
+            return run_browser_loop(
+                goal,
+                current,
+                planner=chosen,
+                max_steps=max_steps,
+                on_step=on_step,
+            )
+        finally:
+            if own_session:
+                close = getattr(current, "close", None)
+                if close:
+                    close()
+
+    if needs_approval("write"):
+        pending = enqueue_approval(
+            kind="browser",
+            summary=f"Browser: {(goal or '')[:300]}",
+            args={"goal": (goal or "")[:500]},
+            chat_id=chat_id,
+            execute=_run,
+        )
+        msg = f"Awaiting user confirmation before browser use. Approval {pending['id']}."
+        if on_step:
+            on_step(0, msg, "permission", msg, None, True, screenshot_base64=None)
+        return msg
+    if run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(run_id)
+            if halt:
+                return halt
+        except Exception:
+            pass
+    return _run()

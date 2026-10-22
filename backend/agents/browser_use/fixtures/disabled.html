@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <input id="agree" type="checkbox">
+  <label for="agree">I agree to the fare rules</label>
+  <button id="book" type="button" disabled>Book flight</button>
+  <p id="out">Not booked</p>
+  <script>
+    const agree = document.getElementById("agree");
+    const book = document.getElementById("book");
+    agree.addEventListener("change", () => {
+      book.disabled = !agree.checked;
+    });
+    book.addEventListener("click", () => {
+      document.getElementById("out").textContent = "Booked PB-1001";
+    });
+  </script>
+</body>
+</html>

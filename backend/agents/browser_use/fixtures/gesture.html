@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button type="button" id="seat">Seat 12A</button>
+  <button type="button" id="file">Itinerary</button>
+  <p id="out"></p>
+  <script>
+    document.getElementById("seat").addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      document.getElementById("out").textContent = "Menu: choose this seat";
+    });
+    document.getElementById("file").addEventListener("dblclick", () => {
+      document.getElementById("out").textContent = "Opened itinerary";
+    });
+  </script>
+</body>
+</html>

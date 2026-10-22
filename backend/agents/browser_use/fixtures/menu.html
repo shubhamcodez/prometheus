@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    .menu { display: none; }
+    .wrap:hover .menu { display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <button type="button">More</button>
+    <div class="menu"><a href="#docs" id="docs">Docs</a></div>
+  </div>
+  <p id="out"></p>
+  <script>
+    document.getElementById("docs").addEventListener("click", (event) => {
+      event.preventDefault();
+      document.getElementById("out").textContent = "Docs opened";
+    });
+  </script>
+</body>
+</html>

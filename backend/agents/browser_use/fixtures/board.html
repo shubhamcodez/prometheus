@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <table>
+    <tr><th>Flight</th><th>Depart</th><th>City</th><th></th></tr>
+    <tr><th rowspan="2">PB-1003</th><td>21:05</td><td>SFO</td><td><button type="button">Select</button></td></tr>
+    <tr><td>08:15</td><td>JFK</td><td><button type="button">Select</button></td></tr>
+  </table>
+  <p id="out">None chosen</p>
+  <script>
+    document.querySelectorAll("button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const cells = button.closest("tr").cells;
+        const city = cells[cells.length - 2].innerText.trim();
+        document.getElementById("out").textContent = "Chosen " + city;
+      });
+    });
+  </script>
+</body>
+</html>

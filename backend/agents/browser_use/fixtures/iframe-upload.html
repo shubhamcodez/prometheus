@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <h1>Airline</h1>
+  <p>Upload the passport in the frame.</p>
+  <iframe src="upload-frame.html" title="passport" width="640" height="160"></iframe>
+  <script>
+    for (let i = 0; i < 200; i += 1) {
+      const link = document.createElement("a");
+      link.href = "#n" + i;
+      link.textContent = "Link " + i;
+      document.body.appendChild(link);
+    }
+  </script>
+</body>
+</html>

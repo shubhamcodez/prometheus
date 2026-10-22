@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Cabin</title>
+</head>
+<body>
+  <fieldset>
+    <legend>Seat type</legend>
+    <label><input type="radio" name="seat" value="business" /> Business</label>
+  </fieldset>
+  <fieldset>
+    <legend>Cabin</legend>
+    <label><input type="radio" name="cabin" value="economy" /> Economy</label>
+    <label><input type="radio" name="cabin" value="business" /> Business</label>
+  </fieldset>
+  <span id="fare-label">Fare rules</span>
+  <div role="radiogroup" aria-labelledby="fare-label">
+    <label><input type="radio" name="fare" value="yes" /> Yes</label>
+    <label><input type="radio" name="fare" value="no" /> No</label>
+  </div>
+  <div role="radiogroup" aria-label="Insurance">
+    <label><input type="radio" name="ins" value="yes" /> Yes</label>
+    <label><input type="radio" name="ins" value="no" /> No</label>
+  </div>
+  <p id="status"></p>
+  <script>
+    function watch(name, label) {
+      document.querySelectorAll('input[name="' + name + '"]').forEach(function (el) {
+        el.addEventListener("change", function () {
+          if (el.checked) document.getElementById("status").textContent = label + " " + el.value;
+        });
+      });
+    }
+    watch("cabin", "Cabin");
+    watch("seat", "Seat");
+    watch("ins", "Insurance");
+    watch("fare", "Fare");
+  </script>
+</body>
+</html>

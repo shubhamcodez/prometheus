@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <button id="go" type="button">Search</button>
+  <p id="out">Waiting</p>
+  <script>
+    document.getElementById("go").onclick = function () {
+      setTimeout(function () {
+        document.getElementById("out").textContent = "PB-1003 departs at 21:05";
+      }, 120);
+    };
+  </script>
+</body>
+</html>

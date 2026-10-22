@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<body>
+  <label>From <input id="from" aria-label="From"></label>
+  <p id="status">Idle</p>
+  <div id="host"></div>
+  <script>
+    const host = document.getElementById("host");
+    const root = host.attachShadow({ mode: "open" });
+    const list = document.createElement("ul");
+    list.hidden = true;
+    root.appendChild(list);
+    document.getElementById("from").addEventListener("input", () => {
+      document.getElementById("status").textContent = "Searching";
+      setTimeout(() => {
+        const item = document.createElement("li");
+        item.setAttribute("role", "option");
+        item.textContent = "San Francisco (SFO)";
+        list.appendChild(item);
+        list.hidden = false;
+      }, 120);
+    });
+  </script>
+</body>
+</html>

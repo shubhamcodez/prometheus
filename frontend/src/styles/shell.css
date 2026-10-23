@@ -821,6 +821,110 @@
 }
 
 /* ── Main column: title bar over the sheet ── */
+.app--debug {
+  grid-template-rows: minmax(0, 1fr) 220px;
+}
+
+.debug-terminal {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, #1c2416);
+  border-radius: var(--radius-lg);
+  background: #14170f;
+  color: #d7e0c8;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.debug-terminal__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, #d7e0c8 16%, transparent);
+}
+
+.debug-terminal__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: var(--weight-semibold);
+}
+
+.debug-terminal__title svg {
+  width: 14px;
+  height: 14px;
+}
+
+.debug-terminal__meta {
+  color: color-mix(in srgb, #d7e0c8 62%, transparent);
+}
+
+.debug-terminal__head .ui-btn {
+  margin-left: auto;
+  color: inherit;
+}
+
+.debug-terminal__out {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2);
+}
+
+.debug-terminal__empty {
+  margin: 0;
+  color: color-mix(in srgb, #d7e0c8 55%, transparent);
+}
+
+.debug-terminal__line {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
+
+.debug-terminal__line--err {
+  color: #ffb4a8;
+}
+
+.debug-terminal__line--in {
+  color: #f0e2a8;
+}
+
+.debug-terminal__form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-2);
+  border-top: 1px solid color-mix(in srgb, #d7e0c8 16%, transparent);
+}
+
+.debug-terminal__prompt {
+  color: #f0e2a8;
+}
+
+.debug-terminal__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.debug-terminal__input:disabled {
+  opacity: 0.6;
+}
+
 .app-main {
   display: flex;
   flex-direction: column;

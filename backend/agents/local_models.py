@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -352,17 +354,86 @@ def _hf_token() -> Optional[str]:
     return t or None
 
 
+def _prepare_hub_download() -> None:
+    """A windowed install has no console. tqdm and hf-xet then raise Errno 22."""
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    os.environ["HF_HUB_DISABLE_XET"] = "1"
+    os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+    import huggingface_hub.constants as constants
+
+    constants.HF_HUB_DISABLE_XET = True
+    constants.HF_HUB_DISABLE_PROGRESS_BARS = True
+    from huggingface_hub.utils import disable_progress_bars
+
+    disable_progress_bars()
+
+
+class _HubProgress:
+    """Download progress for the settings bar. Never writes to the console."""
+
+    def __init__(self, *args, **kwargs):
+        self.total = float(kwargs.get("total") or 0)
+        self.n = float(kwargs.get("initial") or 0)
+        self.desc = str(kwargs.get("desc") or "model")
+        self._bucket = -1
+        self._touch()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def update(self, n=1):
+        try:
+            self.n += float(n or 0)
+        except (TypeError, ValueError):
+            return None
+        self._touch()
+        return None
+
+    def close(self):
+        return None
+
+    def set_description(self, desc=None, refresh=True):
+        if desc:
+            self.desc = str(desc)
+
+    def _touch(self):
+        total = self.total
+        received = max(0, int(self.n))
+        size = max(0, int(total))
+        pct = 0 if size <= 0 else min(100, int(100 * min(1.0, received / size)))
+        label = self.desc if len(self.desc) <= 48 else self.desc[:45] + "…"
+        _set_job(
+            progress=pct,
+            message=f"Downloading {label}",
+            received=received,
+            total=size,
+        )
+        bucket = pct // 10
+        if bucket != self._bucket:
+            self._bucket = bucket
+            logging.getLogger("prometheus.models").info("download %s %s%%", label, pct)
+
+
 def _download_gguf(entry: dict[str, Any]) -> str:
     from huggingface_hub import hf_hub_download
 
+    _prepare_hub_download()
     token = _hf_token()
     filename = _pick_gguf_file(entry["repo_id"], entry.get("filename_hints") or [], token)
+    logging.getLogger("prometheus.models").info(
+        "download start %s from %s", filename, entry["repo_id"]
+    )
     _set_job(message=f"Downloading {filename} from {entry['repo_id']}", progress=2)
     path = hf_hub_download(
         repo_id=entry["repo_id"],
         filename=filename,
         cache_dir=str(hf_cache_dir()),
         token=token,
+        tqdm_class=_HubProgress,
     )
     return path
 
@@ -373,14 +444,17 @@ def _download_transformers(entry: dict[str, Any]) -> str:
     tid = entry.get("transformers_id")
     if not tid:
         raise ValueError("No transformers repo for this model")
+    _prepare_hub_download()
     dest = models_dir() / "transformers" / entry["id"]
     dest.mkdir(parents=True, exist_ok=True)
+    logging.getLogger("prometheus.models").info("download start %s", tid)
     _set_job(message=f"Downloading {tid} (safetensors)", progress=2)
     snapshot_download(
         repo_id=tid,
         cache_dir=str(hf_cache_dir()),
         local_dir=str(dest),
         token=_hf_token(),
+        tqdm_class=_HubProgress,
         allow_patterns=[
             "*.json",
             "*.safetensors",
@@ -411,7 +485,9 @@ def download_model(model_id: str) -> dict[str, Any]:
         _JOB.update(
             {
                 "status": "downloading",
-                "progress": 1,
+                "progress": 0,
+                "received": 0,
+                "total": 0,
                 "message": f"Starting {entry['name']}",
                 "model_id": entry["id"],
                 "error": "",
@@ -438,14 +514,25 @@ def _download_worker(entry: dict[str, Any]) -> None:
             "downloaded_at": time.time(),
         }
         _write_index(idx)
-        _set_job(status="loading", progress=85, message="Download finished — preparing llama.cpp")
+        _set_job(status="loading", progress=100, message="Download finished — preparing the model")
         try:
             from agents.llama_cpp_bin import ensure_binary
 
-            ensure_binary(lambda m: _set_job(message=m, progress=90))
+            def _on_runtime(message, received=None, total=None, progress=None):
+                logging.getLogger("prometheus.models").info("%s", message)
+                fields = {"message": message, "progress": 100 if progress is None else progress}
+                if received is not None:
+                    fields["received"] = received
+                if total is not None:
+                    fields["total"] = total
+                _set_job(**fields)
+
+            ensure_binary(_on_runtime)
         except Exception as e:
+            logging.getLogger("prometheus.models").exception("llama.cpp download failed")
             _set_job(message=f"Runtime download skipped: {e}")
         load_model(entry["id"])
+        logging.getLogger("prometheus.models").info("download ready %s", entry["name"])
         _set_job(
             status="ready",
             progress=100,
@@ -454,7 +541,9 @@ def _download_worker(entry: dict[str, Any]) -> None:
             error="",
         )
     except Exception as e:
-        _set_job(status="error", message=str(e), error=str(e))
+        logging.getLogger("prometheus.models").exception("model download failed")
+        detail = f"{type(e).__name__}: {e}"
+        _set_job(status="error", message=detail, error=detail)
 
 
 def _n_gpu_layers() -> int:

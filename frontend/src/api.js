@@ -577,6 +577,17 @@ export async function setShellEnabled(enabled) {
   })
 }
 
+export async function setDebugEnabled(enabled) {
+  return request('/settings/debug', {
+    method: 'POST',
+    body: JSON.stringify({ enabled: !!enabled }),
+  })
+}
+
+export async function getDebugOutput(after = 0) {
+  return request(`/debug/output?after=${encodeURIComponent(after)}`)
+}
+
 export async function getApiKeysStatus() {
   return request('/settings/keys-status')
 }

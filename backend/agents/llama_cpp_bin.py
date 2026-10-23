@@ -195,6 +195,15 @@ def _extract(archive: Path, dest: Path) -> None:
             tf.extractall(dest)
 
 
+def _emit_progress(progress_cb, message: str, **extra) -> None:
+    if not progress_cb:
+        return
+    try:
+        progress_cb(message, **extra)
+    except TypeError:
+        progress_cb(message)
+
+
 def ensure_binary(progress_cb=None) -> Path:
     existing = binary_path()
     if existing:
@@ -227,13 +236,27 @@ def ensure_binary(progress_cb=None) -> Path:
         url = asset.get("browser_download_url")
         name = asset.get("name") or "llama.cpp.bin"
         dest_file = runtime_dir() / name
-        if progress_cb:
-            progress_cb(f"Downloading {name}")
+        _emit_progress(progress_cb, f"Downloading {name}", progress=0, received=0, total=0)
         with client.stream("GET", url) as resp:
             resp.raise_for_status()
+            total_bytes = int(resp.headers.get("content-length") or 0)
+            got = 0
+            last_pct = -1
             with dest_file.open("wb") as f:
                 for chunk in resp.iter_bytes(1024 * 256):
                     f.write(chunk)
+                    got += len(chunk)
+                    pct = int(100 * got / total_bytes) if total_bytes else 0
+                    if pct == last_pct:
+                        continue
+                    last_pct = pct
+                    _emit_progress(
+                        progress_cb,
+                        f"Downloading {name}",
+                        progress=pct,
+                        received=got,
+                        total=total_bytes,
+                    )
     extract = runtime_dir() / tag
     if progress_cb:
         progress_cb("Extracting llama.cpp")

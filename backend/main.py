@@ -20,6 +20,13 @@ if sys.platform == "win32":
     except AttributeError:
         pass
 
+try:
+    from observability.debug_log import guard_stdio
+
+    guard_stdio()
+except Exception:
+    pass
+
 # LangChain still imports Pydantic v1 shims; noisy on 3.14 until upstream finishes the migration.
 warnings.filterwarnings(
     "ignore",
@@ -171,9 +178,11 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         pass
     try:
+        from observability.debug_log import install as install_debug_terminal
         from observability.struct_log import configure_struct_logging
 
         configure_struct_logging()
+        install_debug_terminal()
     except Exception:
         pass
     try:
@@ -2789,6 +2798,15 @@ def _chats_encrypted_now() -> bool:
         return False
 
 
+def _debug_enabled_now() -> bool:
+    try:
+        from config import get_debug_enabled
+
+        return bool(get_debug_enabled())
+    except Exception:
+        return False
+
+
 def _shell_enabled_now() -> bool:
     try:
         from tools.shell_runner import is_shell_enabled
@@ -2820,6 +2838,7 @@ async def api_get_runtime():
         "quiet_hours": get_quiet_hours(),
         "chats_encrypted": _chats_encrypted_now(),
         "shell_enabled": _shell_enabled_now(),
+        "debug_enabled": _debug_enabled_now(),
     }
 
 
@@ -2921,6 +2940,30 @@ async def api_set_shell(body: SetShellEnabledRequest):
 
     set_shell_enabled_pref(bool(body.enabled))
     return {"shell_enabled": _shell_enabled_now()}
+
+
+class SetDebugEnabledRequest(BaseModel):
+    enabled: bool
+
+
+@app.post("/settings/debug")
+async def api_set_debug(body: SetDebugEnabledRequest):
+    from config import set_debug_enabled
+    from observability.debug_log import record
+
+    enabled = set_debug_enabled(bool(body.enabled))
+    record("Debugging on." if enabled else "Debugging off.")
+    return {"debug_enabled": enabled}
+
+
+@app.get("/debug/output")
+async def api_debug_output(after: int = 0):
+    """Terminal lines. Empty unless Settings → Debugging is on."""
+    from observability.debug_log import lines_after
+
+    if not _debug_enabled_now():
+        return {"enabled": False, "lines": []}
+    return {"enabled": True, "lines": lines_after(after, limit=200)}
 
 
 @app.get("/settings/keys-status")

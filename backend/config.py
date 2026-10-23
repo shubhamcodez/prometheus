@@ -228,6 +228,7 @@ _DEFAULTS: dict[str, Any] = {
     "autonomy": "gated",
     "desktop_armed": False,
     "shell_enabled": False,
+    "debug_enabled": False,
     "workspace_root": None,
     "folder_grants": [],
     "run_mode": "ask",
@@ -627,6 +628,19 @@ def set_shell_enabled_pref(enabled: bool) -> bool:
     if raw is None:
         return get_shell_enabled_pref()
     raw["shell_enabled"] = bool(enabled)
+    _write_merged_yaml(raw)
+    return bool(enabled)
+
+
+def get_debug_enabled() -> bool:
+    return bool(_merged_config().get("debug_enabled"))
+
+
+def set_debug_enabled(enabled: bool) -> bool:
+    raw = _load_settings_for_update()
+    if raw is None:
+        return get_debug_enabled()
+    raw["debug_enabled"] = bool(enabled)
     _write_merged_yaml(raw)
     return bool(enabled)
 

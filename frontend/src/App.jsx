@@ -40,6 +40,7 @@ import {
   setDesktopArmed,
   setChatEncryption,
   setShellEnabled,
+  setDebugEnabled,
   saveApiKeys,
   getWorkspaceStatus,
   linkWorkspace,
@@ -149,6 +150,7 @@ import { outlineEntries, transcriptWindow } from './chatOutline'
 import { composeTalk, speechTranscript } from './voiceInput'
 import { createVoiceSession } from './voiceSession'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
+import DebugTerminal from './DebugTerminal'
 import { readDeviceCoordinates } from './deviceLocation'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
 import { ensureNotifyPermission, notifyPrometheus, playFinishSound, shouldPlayFinishSound } from './notify'
@@ -847,6 +849,49 @@ const HOME_LEDE = {
 function prefersFahrenheit() {
   const lang = (navigator.language || '').toLowerCase()
   return lang === 'en-us' || lang === 'en-lr' || lang === 'en-mm'
+}
+
+function formatBytes(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB']
+  let size = n
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit += 1
+  }
+  const digits = size >= 10 || unit === 0 ? 0 : 1
+  return `${size.toFixed(digits)} ${units[unit]}`
+}
+
+function DownloadProgress({ job }) {
+  const busy = job?.status === 'downloading' || job?.status === 'loading'
+  if (!busy) return null
+  const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
+  const received = formatBytes(job.received)
+  const total = formatBytes(job.total)
+  const amount = received && total ? `${received} of ${total}` : ''
+  const known = Number(job.total) > 0
+  return (
+    <div className="download-progress" role="status">
+      <div className="download-progress__top">
+        <span className="download-progress__label">{job.message || 'Downloading…'}</span>
+        <span className="download-progress__pct">{known ? `${pct}%` : 'Downloading…'}</span>
+      </div>
+      <div
+        className={`download-progress__bar${known ? '' : ' download-progress__bar--busy'}`}
+        role="progressbar"
+        aria-label="Download progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={known ? pct : undefined}
+      >
+        <span style={known ? { width: `${Math.max(pct, 2)}%` } : undefined} />
+      </div>
+      {amount ? <p className="download-progress__meta">{amount}</p> : null}
+    </div>
+  )
 }
 
 /** Bottom-left readout: "Seattle · 48°F". */
@@ -1805,6 +1850,7 @@ function App() {
   const [setupKnown, setSetupKnown] = useState(false)
   const [chatsEncrypted, setChatsEncrypted] = useState(false)
   const [shellEnabled, setShellEnabledState] = useState(false)
+  const [debugEnabled, setDebugEnabledState] = useState(false)
   const [packagedApp, setPackagedApp] = useState(false)
   const [privacyBusy, setPrivacyBusy] = useState(false)
   const [agents, setAgents] = useState([])
@@ -2320,6 +2366,7 @@ function App() {
       if (rt?.keys) setKeysStatus(rt.keys)
       setChatsEncrypted(!!rt?.chats_encrypted)
       setShellEnabledState(!!rt?.shell_enabled)
+      setDebugEnabledState(!!rt?.debug_enabled)
       setPackagedApp(!!rt?.packaged)
       setSetupKnown(true)
     } catch {
@@ -2623,9 +2670,11 @@ function App() {
     const busy = localJob?.status === 'downloading' || localJob?.status === 'loading'
     if (panel !== 'settings' && !busy) return undefined
     if (!busy) return undefined
-    const t = setInterval(async () => {
+    let cancelled = false
+    const pull = async () => {
       try {
         const job = await getLocalModelJob()
+        if (cancelled) return
         setLocalJob(job)
         if (job?.status === 'ready' || job?.status === 'error') {
           refreshLocalModels()
@@ -2634,8 +2683,13 @@ function App() {
       } catch {
         /* ignore */
       }
-    }, 2000)
-    return () => clearInterval(t)
+    }
+    pull()
+    const t = setInterval(pull, 800)
+    return () => {
+      cancelled = true
+      clearInterval(t)
+    }
   }, [panel, localJob?.status, refreshLocalModels, refreshModelSetting])
 
   useEffect(() => {
@@ -5468,7 +5522,7 @@ function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app${debugEnabled ? ' app--debug' : ''}`}>
       <Sidebar
         chats={generalChats}
         currentChatId={currentChatId}
@@ -5569,6 +5623,7 @@ function App() {
           openFolderBusy={projectImportBusy}
           openFolderDisabled={projectImportBusy || sending}
         />
+        <DownloadProgress job={localJob} />
         <main className="app-sheet">
       {chatPendingDelete ? (
         <ChatDeleteToast
@@ -6260,23 +6315,7 @@ function App() {
                               Download
                             </button>
                           </div>
-                          {(localJob?.status === 'downloading' || localJob?.status === 'loading') && (
-                            <div className="settings-progress">
-                              <div
-                                className="settings-progress__bar"
-                                role="progressbar"
-                                aria-label="Model download"
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={localJob.progress || 0}
-                              >
-                                <span style={{ width: `${Math.max(4, localJob.progress || 0)}%` }} />
-                              </div>
-                              <p className="settings-progress__text">
-                                {localJob.message || localJob.status} ({localJob.progress || 0}%)
-                              </p>
-                            </div>
-                          )}
+                          <DownloadProgress job={localJob} />
                           {localJob?.status === 'error' ? (
                             <p className="settings-inline-error" role="alert">
                               {localJob.error || localJob.message}
@@ -6836,6 +6875,36 @@ function App() {
                     <div className="settings-advanced__body">
                       <div className="settings-row">
                         <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-debug-label">
+                            Debugging
+                          </span>
+                          <p className="settings-row__desc" id="settings-debug-desc">
+                            Shows a terminal along the bottom with backend output, including model downloads. Commands
+                            in that terminal follow the Commands on this PC switch.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <button
+                            type="button"
+                            role="switch"
+                            className="settings-switch"
+                            aria-checked={debugEnabled}
+                            aria-labelledby="settings-debug-label"
+                            aria-describedby="settings-debug-desc"
+                            onClick={async () => {
+                              const next = !debugEnabled
+                              try {
+                                const saved = await setDebugEnabled(next)
+                                setDebugEnabledState(!!saved?.debug_enabled)
+                              } catch (err) {
+                                setSettingsNote(err?.message || 'Could not change debugging.')
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
                           <label className="settings-row__label" htmlFor="settings-autonomy">
                             Autonomy
                           </label>
@@ -7015,6 +7084,7 @@ function App() {
           }
         }}
       />
+      {debugEnabled ? <DebugTerminal /> : null}
     </div>
   )
 }

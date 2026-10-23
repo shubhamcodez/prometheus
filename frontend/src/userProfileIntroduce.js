@@ -26,11 +26,6 @@ export const INTRODUCE_STEPS = [
       '**How should I address you?**\n\nYour name or what you like to be called. Say **skip** to leave blank.',
   },
   {
-    key: ['demographics', 'location'],
-    prompt:
-      '**Where are you?**\n\nA city or region. The start of a chat uses this for the weather. **skip** if you prefer not to say.',
-  },
-  {
     key: ['identity', 'pronouns'],
     prompt: '**Pronouns** (optional)\n\ne.g. they/them, she/her, he/him — or **skip**.',
   },

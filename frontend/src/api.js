@@ -493,6 +493,21 @@ export async function getWeather(location, unit = 'celsius') {
   return request(`/tools/weather?${q}`)
 }
 
+/**
+ * Current conditions for a device coordinate. `brief.place` is the nearest city.
+ * @param {number} latitude
+ * @param {number} longitude
+ * @param {'celsius'|'fahrenheit'} [unit]
+ */
+export async function getWeatherAt(latitude, longitude, unit = 'celsius') {
+  const q = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    unit,
+  })
+  return request(`/tools/weather?${q}`)
+}
+
 /** @param {object} profile — full profile object */
 export async function saveUserProfile(profile) {
   return request('/memory/user-profile', {

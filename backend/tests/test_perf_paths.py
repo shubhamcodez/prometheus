@@ -1676,6 +1676,46 @@ class ToolCacheTests(unittest.TestCase):
         _GEO_CACHE.clear()
         _FORECAST_CACHE.clear()
 
+    def test_weather_at_uses_device_coordinates(self):
+        from tools.weather import _FORECAST_CACHE, _GEO_CACHE, weather_at
+
+        _GEO_CACHE.clear()
+        _FORECAST_CACHE.clear()
+        calls = {"n": 0}
+
+        def fake_open(url, timeout=0):
+            calls["n"] += 1
+
+            class Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n=-1):
+                    if "reverse-geocode" in url:
+                        return b'{"city":"Seattle","locality":"Seattle"}'
+                    return (
+                        b'{"current":{"temperature_2m":54,"relative_humidity_2m":70,'
+                        b'"weather_code":2,"wind_speed_10m":5},"current_units":'
+                        b'{"temperature_2m":"F","wind_speed_10m":"km/h"}}'
+                    )
+
+            return Resp()
+
+        with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
+            report = weather_at(47.6062, -122.3321, fahrenheit=True)
+            again = weather_at(47.6062, -122.3321, fahrenheit=True)
+        self.assertTrue(report["brief"]["ok"])
+        self.assertEqual(report["brief"]["place"], "Seattle")
+        self.assertEqual(report["brief"]["temperature"], 54)
+        self.assertEqual(again["result"], report["result"])
+        self.assertEqual(calls["n"], 2)
+        self.assertFalse(weather_at(120, 0)["brief"]["ok"])
+        _GEO_CACHE.clear()
+        _FORECAST_CACHE.clear()
+
     def test_issue_fetch_reuses_success_only(self):
         from tools.github_issues import _ISSUE_CACHE, fetch_issue
 

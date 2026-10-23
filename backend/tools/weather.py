@@ -9,8 +9,10 @@ from typing import Any, Optional
 
 from tools.tool_cache import TtlCache, cache_key
 
-# Geocoding and forecast APIs (no key required)
+# Geocoding and forecast APIs (no key required). Reverse geocode turns a
+# device coordinate into a city name for the chat home.
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+REVERSE_URL = "https://api.bigdatacloud.net/data/reverse-geocode-client"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 # Places do not move. Forecasts do. Failures stay uncached so the next call retries.
@@ -82,6 +84,34 @@ def _geocode(location: str) -> Optional[tuple[float, float, str]]:
     return found
 
 
+def _reverse_geocode(lat: float, lon: float) -> Optional[str]:
+    """Nearest city for a device coordinate. None when the lookup fails."""
+    key = cache_key("rev", f"{float(lat):.3f}", f"{float(lon):.3f}")
+    cached = _GEO_CACHE.get(key)
+    if isinstance(cached, str) and cached:
+        return cached
+    params = urllib.parse.urlencode(
+        {
+            "latitude": f"{float(lat):.4f}",
+            "longitude": f"{float(lon):.4f}",
+            "localityLanguage": "en",
+        }
+    )
+    url = f"{REVERSE_URL}?{params}"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            data = _read_json(resp)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    name = str(data.get("city") or data.get("locality") or "").strip()
+    if not name or len(name) > 80:
+        return None
+    _GEO_CACHE.put(key, name)
+    return name
+
+
 def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> Optional[dict]:
     """Get current weather for lat/lon from Open-Meteo JSON API (no library required)."""
     params = {
@@ -106,20 +136,7 @@ def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> 
     return payload
 
 
-def weather_lookup(location: str, *, fahrenheit: bool = False) -> dict:
-    """
-    Current conditions for a city or place.
-
-    `result` is the sentence the chat tool already returns.
-    `brief` is the short home-screen line: summary, rounded temperature, place.
-    """
-    loc = _geocode(location)
-    if not loc:
-        message = f"Could not find location: {location!r}. Try a city name or place."
-        return {"result": message, "brief": {"ok": False, "error": message}}
-    lat, lon, name = loc
-
-    data = _fetch_weather_json(lat, lon, fahrenheit=fahrenheit)
+def _conditions(name: str, data: Optional[dict], *, fahrenheit: bool) -> dict:
     if not data:
         message = f"Weather unavailable for {name}."
         return {"result": message, "brief": {"ok": False, "place": name, "error": message}}
@@ -151,6 +168,39 @@ def weather_lookup(location: str, *, fahrenheit: bool = False) -> dict:
             "unit": unit,
         },
     }
+
+
+def weather_lookup(location: str, *, fahrenheit: bool = False) -> dict:
+    """
+    Current conditions for a city or place.
+
+    `result` is the sentence the chat tool already returns.
+    `brief` is the short home-screen line: summary, rounded temperature, place.
+    """
+    loc = _geocode(location)
+    if not loc:
+        message = f"Could not find location: {location!r}. Try a city name or place."
+        return {"result": message, "brief": {"ok": False, "error": message}}
+    lat, lon, name = loc
+    return _conditions(name, _fetch_weather_json(lat, lon, fahrenheit=fahrenheit), fahrenheit=fahrenheit)
+
+
+def weather_at(latitude: float, longitude: float, *, fahrenheit: bool = False) -> dict:
+    """Current conditions for a device coordinate. The place name is the nearest city."""
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        message = "Could not read this device's location."
+        return {"result": message, "brief": {"ok": False, "error": message}}
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        message = "Could not read this device's location."
+        return {"result": message, "brief": {"ok": False, "error": message}}
+    name = _reverse_geocode(lat, lon)
+    if not name:
+        message = "Could not find a place for this location."
+        return {"result": message, "brief": {"ok": False, "error": message}}
+    return _conditions(name, _fetch_weather_json(lat, lon, fahrenheit=fahrenheit), fahrenheit=fahrenheit)
 
 
 def get_weather(location: str) -> str:

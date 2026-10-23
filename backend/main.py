@@ -93,7 +93,7 @@ from observability.evals import load_eval_cases, load_eval_runs
 from observability.optimize import run_optimization_step, get_latest_optimization_stats
 from observability.human_eval import run_human_eval_benchmark
 from tools import try_weather_tool
-from tools.weather import weather_lookup
+from tools.weather import weather_at, weather_lookup
 from tools.code_exec import run_sandboxed_code
 from tools.sandbox_markdown import redact_sandbox_result_dict
 from tools.file_grep import grep_files
@@ -3489,11 +3489,19 @@ async def websocket_agent_steps(ws: WebSocket):
 # --- Tools ---
 @app.get("/tools/weather")
 async def api_tools_weather(
-    location: str = Query(..., description="City or place name"),
+    location: str = Query("", description="City or place name"),
+    latitude: Optional[float] = Query(None, ge=-90, le=90),
+    longitude: Optional[float] = Query(None, ge=-180, le=180),
     unit: str = Query("celsius", description="celsius or fahrenheit"),
 ):
-    """Get current weather for a location (Open-Meteo, no API key)."""
+    """Get current weather for a city, or for a device coordinate (Open-Meteo, no API key)."""
     fahrenheit = unit.strip().lower() in {"f", "fahrenheit"}
+    if latitude is not None and longitude is not None:
+        report = await asyncio.to_thread(weather_at, latitude, longitude, fahrenheit=fahrenheit)
+        place = str((report.get("brief") or {}).get("place") or "")
+        return {"location": place, "result": report["result"], "brief": report["brief"]}
+    if not location.strip():
+        raise HTTPException(status_code=400, detail="location or coordinates required")
     report = await asyncio.to_thread(weather_lookup, location, fahrenheit=fahrenheit)
     return {"location": location, "result": report["result"], "brief": report["brief"]}
 

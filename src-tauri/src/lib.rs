@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::Manager;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -275,6 +276,10 @@ fn api_token() -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .on_permission_request(|_webview, kind| match kind {
+            PermissionKind::Geolocation => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        })
         .manage(BackendChild(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             pick_workspace_folder,

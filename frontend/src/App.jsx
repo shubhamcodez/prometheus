@@ -34,6 +34,7 @@ import {
   getUserProfile,
   saveUserProfile,
   getWeather,
+  getWeatherAt,
   getRuntimeSettings,
   setAutonomyLevel,
   setDesktopArmed,
@@ -148,6 +149,7 @@ import { outlineEntries, transcriptWindow } from './chatOutline'
 import { composeTalk, speechTranscript } from './voiceInput'
 import { createVoiceSession } from './voiceSession'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
+import { readDeviceCoordinates } from './deviceLocation'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
 import { ensureNotifyPermission, notifyPrometheus, playFinishSound, shouldPlayFinishSound } from './notify'
 import {
@@ -870,14 +872,10 @@ function homeWeatherLine(weather, place) {
 }
 
 /** Empty chat, above the composer: today's date, local weather, and a greeting. */
-function ChatHome({ name, coding, project, location, locationKnown, weather, onSaveLocation }) {
+function ChatHome({ name, coding, project, location, weather }) {
   const [now, setNow] = useState(() => new Date())
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [locationError, setLocationError] = useState('')
   const place = (location || '').trim()
-  const askLocation = locationKnown && (!place || editing)
+  const weatherLine = place ? homeWeatherLine(weather, place) : ''
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30000)
     return () => window.clearInterval(timer)
@@ -891,25 +889,6 @@ function ChatHome({ name, coding, project, location, locationKnown, weather, onS
       ? `What should we work on in ${project}?`
       : 'Open a folder to work on a project, or ask a coding question.'
     : HOME_LEDE[part]
-  const submitLocation = async (event) => {
-    event.preventDefault()
-    const next = draft.trim()
-    if (!next) {
-      setLocationError('Enter a city or region.')
-      return
-    }
-    setSaving(true)
-    setLocationError('')
-    try {
-      await onSaveLocation(next)
-      setEditing(false)
-      setDraft('')
-    } catch (err) {
-      setLocationError(err?.message || 'Could not save that place.')
-    } finally {
-      setSaving(false)
-    }
-  }
   return (
     <section className="chat-home" aria-labelledby="chat-home-title">
       <p className="chat-home__date">
@@ -921,59 +900,7 @@ function ChatHome({ name, coding, project, location, locationKnown, weather, onS
         </time>
       </p>
       <div className="chat-home__next">
-        {!locationKnown ? null : askLocation ? (
-          <form className="chat-home__location" onSubmit={submitLocation}>
-            <label className="chat-home__location-label" htmlFor="chat-home-location">
-              Where are you?
-            </label>
-            <input
-              id="chat-home-location"
-              className="ui-input"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="City or region"
-              maxLength={80}
-              autoComplete="address-level2"
-              disabled={saving}
-            />
-            <button type="submit" className="ui-btn ui-btn--primary ui-btn--sm" disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-            {place ? (
-              <button
-                type="button"
-                className="ui-btn ui-btn--ghost ui-btn--sm"
-                disabled={saving}
-                onClick={() => {
-                  setEditing(false)
-                  setLocationError('')
-                }}
-              >
-                Cancel
-              </button>
-            ) : null}
-            {locationError ? (
-              <p className="chat-home__location-error" role="alert">
-                {locationError}
-              </p>
-            ) : null}
-          </form>
-        ) : (
-          <p className="chat-home__weather">
-            <span>{homeWeatherLine(weather, place)}</span>
-            <button
-              type="button"
-              className="chat-home__location-edit"
-              onClick={() => {
-                setDraft(place)
-                setLocationError('')
-                setEditing(true)
-              }}
-            >
-              Change
-            </button>
-          </p>
-        )}
+        {weatherLine ? <p className="chat-home__weather">{weatherLine}</p> : null}
         <p className="chat-home__lede">{lede}</p>
       </div>
       <h2 id="chat-home-title" className="chat-home__title">
@@ -1867,9 +1794,9 @@ function App() {
   const [checkpoints, setCheckpoints] = useState([])
   const [facts, setFacts] = useState([])
   const [homeLocation, setHomeLocation] = useState('')
-  const [homeLocationKnown, setHomeLocationKnown] = useState(false)
   const [homeWeather, setHomeWeather] = useState(null)
   const homeLocationSaveRef = useRef(0)
+  const seededWeatherPlace = useRef('')
   const [factDiff, setFactDiff] = useState([])
   const [factDraft, setFactDraft] = useState('')
   const [identity, setIdentity] = useState({ soul: '', user: '', memory: '' })
@@ -2613,13 +2540,41 @@ function App() {
       refreshControlPlane()
       refreshMemoryExtras()
       const locationStamp = homeLocationSaveRef.current
+      let saved = ''
       try {
         const profile = await getUserProfile()
         if (cancelled || locationStamp !== homeLocationSaveRef.current) return
-        setHomeLocation(String(profile?.demographics?.location || '').trim())
-        setHomeLocationKnown(true)
+        saved = String(profile?.demographics?.location || '').trim()
+        setHomeLocation(saved)
       } catch {
-        if (!cancelled && locationStamp === homeLocationSaveRef.current) setHomeLocationKnown(true)
+        if (cancelled || locationStamp !== homeLocationSaveRef.current) return
+      }
+      const coords = await readDeviceCoordinates()
+      if (cancelled || !coords || locationStamp !== homeLocationSaveRef.current) return
+      let data
+      try {
+        data = await getWeatherAt(
+          coords.latitude,
+          coords.longitude,
+          prefersFahrenheit() ? 'fahrenheit' : 'celsius',
+        )
+      } catch {
+        return
+      }
+      if (cancelled || locationStamp !== homeLocationSaveRef.current) return
+      const place = String(data?.brief?.place || '').trim()
+      if (!place || !data?.brief?.ok) return
+      if (place !== saved) seededWeatherPlace.current = place
+      setHomeWeather(data.brief)
+      homeLocationSaveRef.current += 1
+      setHomeLocation(place)
+      if (place === saved) return
+      try {
+        const profile = await getUserProfile()
+        if (cancelled) return
+        await saveUserProfile(profileWithLocation(profile, place))
+      } catch {
+        /* the home line still uses the detected place */
       }
     })()
     return () => {
@@ -2631,6 +2586,10 @@ function App() {
     const place = homeLocation.trim()
     if (!place) {
       setHomeWeather(null)
+      return undefined
+    }
+    if (seededWeatherPlace.current === place) {
+      seededWeatherPlace.current = ''
       return undefined
     }
     let cancelled = false
@@ -3598,7 +3557,6 @@ function App() {
         await saveUserProfile(profile)
         homeLocationSaveRef.current += 1
         setHomeLocation(String(profile?.demographics?.location || '').trim())
-        setHomeLocationKnown(true)
         const jsonBlock = JSON.stringify(profile, null, 2)
         const doneMsg = `**Profile saved.** I'll use these answers in later chats.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nSend \`/introduce\` again anytime to update them.`
         appendMessage(doneMsg, false)
@@ -3633,17 +3591,6 @@ function App() {
     }
     refreshChatList()
   }
-
-  const saveHomeLocation = useCallback(async (raw) => {
-    const loc = String(raw || '').trim().slice(0, 80)
-    if (!loc) throw new Error('Enter a city or region.')
-    homeLocationSaveRef.current += 1
-    const profile = await getUserProfile()
-    const next = profileWithLocation(profile, loc)
-    await saveUserProfile(next)
-    setHomeLocation(loc)
-    setHomeLocationKnown(true)
-  }, [])
 
   const cloudReady = !!(keysStatus.openai_set || keysStatus.xai_set)
   const localSelected = modelProvider === 'local' && !!localModelId
@@ -4680,9 +4627,7 @@ function App() {
             coding={codingModeEnabled}
             project={workspaceSnapshot.trim() ? workspaceDisplayLabel() : ''}
             location={homeLocation}
-            locationKnown={homeLocationKnown}
             weather={homeWeather}
-            onSaveLocation={saveHomeLocation}
           />
         ) : null}
         {questionOutline.length > 1 || transcriptFrom != null || displayMessages.length < messages.length ? (

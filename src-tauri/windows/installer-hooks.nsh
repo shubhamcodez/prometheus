@@ -1,20 +1,39 @@
 ; Close the UI and sidecar so NSIS can overwrite prometheus-backend.exe.
-!macro NSIS_HOOK_PREINSTALL
-  nsExec::ExecToLog 'taskkill /F /T /IM Prometheus.exe'
+; Do not use nsExec::ExecToLog. On a first install taskkill writes
+; "ERROR: The process ... not found." into the installer's detail list.
+Var PrometheusStopped
+
+!macro PrometheusStopImage IMAGE
+  nsExec::ExecToStack 'taskkill /F /T /IM "${IMAGE}"'
   Pop $0
-  nsExec::ExecToLog 'taskkill /F /T /IM prometheus-backend.exe'
-  Pop $0
-  Sleep 1500
+  Pop $1
+  ${If} $0 = 0
+    StrCpy $PrometheusStopped 1
+  ${EndIf}
   ClearErrors
-  Delete "$INSTDIR\prometheus-backend.exe"
-  IfErrors 0 +2
-    Delete /REBOOTOK "$INSTDIR\prometheus-backend.exe"
+!macroend
+
+!macro PrometheusStopRunning
+  StrCpy $PrometheusStopped 0
+  !insertmacro PrometheusStopImage "Prometheus.exe"
+  !insertmacro PrometheusStopImage "prometheus-backend.exe"
+  ${If} $PrometheusStopped = 1
+    Sleep 1500
+  ${EndIf}
+  ClearErrors
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro PrometheusStopRunning
+  IfFileExists "$INSTDIR\prometheus-backend.exe" 0 prometheus_preinstall_done
+    ClearErrors
+    Delete "$INSTDIR\prometheus-backend.exe"
+    IfErrors 0 prometheus_preinstall_done
+      Delete /REBOOTOK "$INSTDIR\prometheus-backend.exe"
+  prometheus_preinstall_done:
+  ClearErrors
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  nsExec::ExecToLog 'taskkill /F /T /IM Prometheus.exe'
-  Pop $0
-  nsExec::ExecToLog 'taskkill /F /T /IM prometheus-backend.exe'
-  Pop $0
-  Sleep 1500
+  !insertmacro PrometheusStopRunning
 !macroend

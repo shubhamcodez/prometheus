@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import { ShellIcon } from './ShellIcon'
+import { useAppUpdate } from './useAppUpdate'
 
 const COLLAPSED_KEY = 'prometheus-sidebar-collapsed'
 const CODING_COLLAPSED_KEY = 'prometheus-sidebar-collapsed-coding'
@@ -106,6 +107,7 @@ export function Sidebar({
   const pendingFocusRef = useRef('')
   const revealedChatRef = useRef('')
   const uid = useId()
+  const appUpdate = useAppUpdate()
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 60_000)
@@ -516,6 +518,22 @@ export function Sidebar({
           onClick={onOpenSettings}
         >
           <ShellIcon name="settings" />
+        </button>
+        <button
+          type="button"
+          className={`app-sidebar__icon-btn app-sidebar__update${appUpdate.available ? ' is-available' : ''}${appUpdate.busy ? ' is-busy' : ''}`}
+          aria-label={appUpdate.label}
+          title={appUpdate.label}
+          aria-busy={appUpdate.busy ? 'true' : undefined}
+          onClick={() => {
+            void appUpdate.activate()
+          }}
+        >
+          {appUpdate.percentLabel ? (
+            <span className="app-sidebar__update-pct">{appUpdate.percentLabel}</span>
+          ) : (
+            <ShellIcon name="update" size={16} />
+          )}
         </button>
       </div>
     </aside>

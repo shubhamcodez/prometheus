@@ -1,4 +1,5 @@
 import {
+  ArrowClockwise,
   ArrowCounterClockwise,
   ArrowDown,
   ArrowElbowDownRight,
@@ -180,6 +181,7 @@ const ICONS = {
   chat: ChatCircle,
   graph: Graph,
   clock: Clock,
+  update: ArrowClockwise,
   upload: UploadSimple,
   open: ArrowSquareOut,
 }

@@ -101,6 +101,36 @@ function Normalize-Dir([string]$Path) {
   return $Path.Replace("/", "\").TrimEnd("\").ToLowerInvariant()
 }
 
+function Test-UpdaterArtifactsOn([string]$Repo) {
+  foreach ($rel in @("src-tauri\tauri.conf.json", "src-tauri\tauri.windows.conf.json")) {
+    $path = Join-Path $Repo $rel
+    if (-not (Test-Path -LiteralPath $path)) { continue }
+    $json = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $flag = $json.bundle.createUpdaterArtifacts
+    if ($flag -eq $true -or "$flag" -eq "v1Compatible") { return $true }
+  }
+  return $false
+}
+
+# Tauri reads TAURI_SIGNING_PRIVATE_KEY from the process environment.
+# A .env file is not loaded for this variable. The value is the key file
+# contents. TAURI_SIGNING_PRIVATE_KEY_PATH points at the same file.
+function Import-UpdaterSigningKey {
+  $keyFile = Join-Path $env:USERPROFILE ".tauri\prometheus.key"
+  if (Test-Path -LiteralPath $keyFile) {
+    $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content -LiteralPath $keyFile -Raw).Trim()
+    $env:TAURI_SIGNING_PRIVATE_KEY_PATH = $keyFile
+    if ($null -eq $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+      $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+    }
+    Write-Host "==> Updater signing key $keyFile"
+    return
+  }
+  if (Test-UpdaterArtifactsOn $Root) {
+    throw "bundle.createUpdaterArtifacts is on, but the minisign private key is missing at $keyFile. Generate it with: npm run tauri signer generate -- --ci -w `"$keyFile`""
+  }
+}
+
 function Install-NpmLocked([string]$Prefix, [string]$LockRel) {
   $dir = if ($Prefix) { Join-Path $Root $Prefix } else { $Root }
   $modules = Join-Path $dir "node_modules"
@@ -210,6 +240,7 @@ Write-Host "==> Rust compile jobs $($env:CARGO_BUILD_JOBS)"
 Write-Host "==> Frontend + Tauri NSIS"
 Install-NpmLocked "" "package-lock.json"
 Install-NpmLocked "frontend" "frontend/package-lock.json"
+Import-UpdaterSigningKey
 if ($triple -eq $hostTriple) {
   npm run tauri:build
 } else {

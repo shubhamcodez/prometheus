@@ -64,6 +64,7 @@ Thumbs.db
 .env
 .env.local
 *.pem
+*.key
 .secrets/
 
 # Downloaded benchmark corpora + SWE run artifacts

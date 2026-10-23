@@ -109,6 +109,8 @@ import {
   themeScheme,
 } from './themes'
 import { CreateAgentModal } from './CreateAgentModal'
+import { SetupPrompt } from './SetupPrompt'
+import { needsModelSetup } from './modelSetup'
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
@@ -1848,6 +1850,9 @@ function App() {
   const [desktopArmed, setDesktopArmedState] = useState(false)
   const [keysStatus, setKeysStatus] = useState({ openai_set: false, xai_set: false })
   const [setupKnown, setSetupKnown] = useState(false)
+  const [setupPromptDismissed, setSetupPromptDismissed] = useState(false)
+  const [setupPromptBusy, setSetupPromptBusy] = useState(false)
+  const [setupPromptError, setSetupPromptError] = useState('')
   const [chatsEncrypted, setChatsEncrypted] = useState(false)
   const [shellEnabled, setShellEnabledState] = useState(false)
   const [debugEnabled, setDebugEnabledState] = useState(false)
@@ -3247,6 +3252,65 @@ function App() {
       refreshLocalModels()
     } catch (err) {
       setAppNotice(err?.message || 'Could not save model setting.')
+    }
+  }
+
+  const dismissSetupPrompt = () => {
+    if (setupPromptBusy) return
+    setSetupPromptError('')
+    setSetupPromptDismissed(true)
+  }
+
+  const saveSetupKey = async ({ openaiApiKey, xaiApiKey }) => {
+    const openai = (openaiApiKey || '').trim()
+    const xai = (xaiApiKey || '').trim()
+    if (!openai && !xai) return
+    setSetupPromptBusy(true)
+    setSetupPromptError('')
+    try {
+      const st = await saveApiKeys({
+        openaiApiKey: openai || undefined,
+        xaiApiKey: xai || undefined,
+      })
+      setKeysStatus(st)
+      setOpenaiKeyDraft('')
+      setXaiKeyDraft('')
+      const provider = openai ? 'openai' : 'xai'
+      await setModelSetting(provider)
+      setModelProvider(provider)
+      setSettingsNote('Keys saved on this computer.')
+    } catch (err) {
+      setSetupPromptError(err?.message || 'Could not save that key.')
+    } finally {
+      setSetupPromptBusy(false)
+    }
+  }
+
+  const downloadSuggestedModel = async () => {
+    const mid = localModelsInfo?.suggested_model_id
+    if (!mid || setupPromptBusy) return
+    setSetupPromptBusy(true)
+    setSetupPromptError('')
+    let started = false
+    try {
+      await downloadLocalModel(mid)
+      started = true
+      setLocalModelId(mid)
+      setModelProvider('local')
+      setLocalJob({
+        status: 'downloading',
+        progress: 1,
+        model_id: mid,
+        message: 'Starting download…',
+      })
+      setSetupPromptDismissed(true)
+      await setModelSetting('local', mid)
+    } catch (err) {
+      const message = err?.message || 'Download failed.'
+      if (started) setAppNotice(message)
+      else setSetupPromptError(message)
+    } finally {
+      setSetupPromptBusy(false)
     }
   }
 
@@ -5521,6 +5585,22 @@ function App() {
     if (draft) setInput((current) => current || draft)
   }
 
+  const suggestedModel = (localModelsInfo?.catalog || []).find(
+    (row) => row.id === localModelsInfo?.suggested_model_id,
+  )
+  const suggestedDetail = suggestedModel
+    ? [
+        'Runs on this computer.',
+        suggestedModel.size_gb ? `About ${suggestedModel.size_gb} GB.` : '',
+        'Nothing is sent to a cloud model.',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : ''
+  const showSetupPrompt =
+    !setupPromptDismissed &&
+    needsModelSetup(setupKnown ? keysStatus : null, localModelsInfo, localJob)
+
   return (
     <div className={`app${debugEnabled ? ' app--debug' : ''}`}>
       <Sidebar
@@ -7083,6 +7163,16 @@ function App() {
             setCreateAgentBusy(false)
           }
         }}
+      />
+      <SetupPrompt
+        open={showSetupPrompt}
+        suggestedName={suggestedModel?.name || localModelsInfo?.suggested_name || ''}
+        suggestedDetail={suggestedDetail}
+        busy={setupPromptBusy}
+        error={setupPromptError}
+        onSaveKey={saveSetupKey}
+        onDownload={downloadSuggestedModel}
+        onDismiss={dismissSetupPrompt}
       />
       {debugEnabled ? <DebugTerminal /> : null}
     </div>

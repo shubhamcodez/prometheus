@@ -10,6 +10,9 @@
     "allow-pick-workspace-folder",
     "allow-backend-health-hint",
     "allow-api-token",
+    "updater:default",
+    "process:allow-restart",
+    "notification:default",
     {
       "identifier": "shell:allow-spawn",
       "allow": [

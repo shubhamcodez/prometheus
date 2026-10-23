@@ -12,6 +12,7 @@ export const THEMES = [
   { id: 'sage', name: 'Sage Daylight', scheme: 'light', tagline: 'Bright, airy, and calm.' },
   { id: 'obsidian', name: 'Obsidian Flame', scheme: 'dark', tagline: 'Green-black, lit by the flame.' },
   { id: 'aurora', name: 'Aurora', scheme: 'dark', tagline: 'Frosted glass under the northern lights.' },
+  { id: 'qsilabs', name: 'QSILabs Website', scheme: 'light', tagline: 'The website: white page, violet, and serif.' },
 ]
 
 export const SYSTEM_THEME = {

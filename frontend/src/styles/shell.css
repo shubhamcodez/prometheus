@@ -674,6 +674,46 @@
   border-top: 1px solid var(--sb-hairline);
 }
 
+.app-sidebar__update {
+  position: relative;
+}
+
+.app-sidebar__update.is-available {
+  color: var(--accent-text);
+}
+
+.app-sidebar__update.is-available::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.app-sidebar__update.is-busy {
+  width: auto;
+  min-width: 32px;
+  padding-inline: 4px;
+}
+
+.app-sidebar__update-pct {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.app-sidebar--collapsed .app-sidebar__update.is-busy {
+  width: 36px;
+  min-width: 36px;
+  padding-inline: 0;
+}
+
 .app-sidebar__avatar {
   display: grid;
   flex-shrink: 0;

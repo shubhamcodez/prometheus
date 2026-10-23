@@ -49,7 +49,7 @@ TOOL_CATALOG = [
     {
         "name": "write_file",
         "risk": "write",
-        "description": "Create or replace an entire file. Prefer apply_patch for edits.",
+        "description": "Create or replace an entire file inside the open folder. Prefer apply_patch for edits. An absolute path is only for a location the user named.",
         "args": {"path": "string", "content": "string", "reason": "required to replace an existing file"},
     },
     {
@@ -195,6 +195,15 @@ def _line_window(text: str, offset: int, limit: int) -> tuple[str, bool]:
             break
         picked.append(f"{number}|{line}")
     return "\n".join(picked), truncated
+
+
+def _coding_folder_block(path: str) -> Optional[dict[str, Any]]:
+    from tools.coding_scope import outside_write_reason
+
+    reason = outside_write_reason(path)
+    if not reason:
+        return None
+    return {"ok": False, "error": reason, "path": path}
 
 
 def _absolute_path(raw: str) -> bool:
@@ -479,6 +488,9 @@ def dispatch(
     if n == "apply_patch":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot patch"}
+        scoped = _coding_folder_block(str(args.get("path") or ""))
+        if scoped:
+            return scoped
         from tools.remaining import begin_patch_approval
 
         path = str(args.get("path") or "")
@@ -504,6 +516,9 @@ def dispatch(
         if blocked:
             return {"ok": False, "ask": True, "error": blocked}
         rel = str(args.get("path") or "")
+        scoped = _coding_folder_block(rel)
+        if scoped:
+            return scoped
         if _absolute_path(rel):
             from tools.workspace_io import write_file as write_any
 
@@ -694,6 +709,9 @@ def dispatch(
         from tools.product_wave2 import edit_notebook_cell
 
         rel = str(args.get("path") or "")
+        scoped = _coding_folder_block(rel)
+        if scoped:
+            return scoped
         blocked = deny_reason(rel, root=workspace.root)
         if blocked:
             return {"ok": False, "error": blocked}
@@ -725,6 +743,10 @@ def dispatch(
 
         count = int(args.get("count") or 2)
         task = str(args.get("task") or "").strip()
+        sample = workspace.root.parent / f"{workspace.root.name}-wt-0"
+        scoped = _coding_folder_block(str(sample))
+        if scoped:
+            return scoped
 
         def _fan():
             from agents.run_control import current_chat_id

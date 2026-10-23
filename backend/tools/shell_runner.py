@@ -71,7 +71,9 @@ def ensure_shell_workdir() -> Path:
 def shell_runtime_label() -> str:
     """Short description for LLM prompts."""
     mode = _resolve_shell_mode()
-    wd = get_shell_workdir()
+    from tools.coding_scope import coding_shell_cwd
+
+    wd = coding_shell_cwd() or get_shell_workdir()
     plat = "Windows" if sys.platform == "win32" else "Unix"
     return f"{plat}, backend={mode}, cwd={wd}"
 
@@ -241,8 +243,20 @@ def run_shell_command(
             "error": f"Command blocked: {reason}",
             "shell": _resolve_shell_mode(),
         }
+    from tools.coding_scope import coding_shell_cwd, shell_outside_reason
 
-    cwd = ensure_shell_workdir()
+    outside = shell_outside_reason(command)
+    if outside:
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": outside,
+            "shell": _resolve_shell_mode(),
+        }
+
+    cwd = coding_shell_cwd() or ensure_shell_workdir()
     mode = _resolve_shell_mode()
     t = timeout_sec if timeout_sec is not None else float(
         _getenv("PROMETHEUS_SHELL_TIMEOUT") or "120"
@@ -519,12 +533,14 @@ def start_shell_session() -> dict:
 
     mode, cmd = _interactive_argv()
     _make_room()
+    from tools.coding_scope import coding_shell_cwd
+
     proc = popen_hidden(
         cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        cwd=str(ensure_shell_workdir()),
+        cwd=str(coding_shell_cwd() or ensure_shell_workdir()),
     )
     sid = secrets.token_hex(4)
     _SESSIONS[sid] = _ShellSession(proc, mode)
@@ -538,6 +554,11 @@ def write_shell_session(session_id: str, command: str) -> dict:
     reason = why_command_blocked(command)
     if reason:
         return {"ok": False, "error": f"Command blocked: {reason}"}
+    from tools.coding_scope import shell_outside_reason
+
+    outside = shell_outside_reason(command)
+    if outside:
+        return {"ok": False, "error": outside}
     try:
         output = session.write(command)
     except Exception as e:

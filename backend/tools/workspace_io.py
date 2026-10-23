@@ -390,16 +390,40 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
     }
 
 
+def _relative_if_inside_workspace(path: str) -> Optional[str]:
+    """An absolute path already inside the linked folder, as a relative path."""
+    if not _is_absolute_request(path):
+        return None
+    try:
+        root = _root()
+        target = Path(path).expanduser().resolve()
+        rel = target.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    text = rel.as_posix()
+    if not text or text == ".":
+        return None
+    return text
+
+
 def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
     """Write without policy/checkpoint (used to restore a checkpoint)."""
     text = content if isinstance(content, str) else str(content or "")
-    if _is_absolute_request(rel_path):
+    inside = _relative_if_inside_workspace(rel_path)
+    if inside is not None:
+        rel_path = inside
+    elif _is_absolute_request(rel_path):
         from tools.folder_grants import write_granted_file
 
         got = write_granted_file(rel_path, text)
-        if not got.get("ok"):
-            return {"ok": False, "error": got.get("error") or "That path is not inside a folder you have granted.", "path": rel_path}
-        return {"ok": True, "path": got.get("path") or rel_path}
+        if got.get("ok"):
+            return {"ok": True, "path": got.get("path") or rel_path}
+        from tools.coding_scope import restore_outside_file
+
+        restored = restore_outside_file(rel_path, text)
+        if restored is not None:
+            return restored
+        return {"ok": False, "error": got.get("error") or "That path is not inside a folder you have granted.", "path": rel_path}
     try:
         target = resolve_under_root(rel_path)
     except ValueError as e:
@@ -442,6 +466,16 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
     if blocked:
         return {**blocked, "path": rel_path}
     text = content if isinstance(content, str) else str(content or "")
+    inside = _relative_if_inside_workspace(rel_path)
+    if inside is not None:
+        rel_path = inside
+    from tools.coding_scope import explicit_outside_allowed, outside_write_reason, write_named_outside
+
+    reason = outside_write_reason(rel_path)
+    if reason:
+        return {"ok": False, "error": reason, "path": rel_path}
+    if _is_absolute_request(rel_path) and explicit_outside_allowed(rel_path):
+        return write_named_outside(rel_path, text)
     if _is_absolute_request(rel_path):
         from tools.folder_grants import read_granted_file, write_granted_file
 

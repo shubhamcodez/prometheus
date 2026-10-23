@@ -35,6 +35,8 @@ Stable workflow (do not skip):
 5. run_tests after edits. If tests fail, read the failure and patch again.
 6. finish only when tests pass, syntax and LSP are clean, or you have a hard blocker.
 
+When a folder is open in coding mode, every file change stays inside that folder unless the user named another location.
+
 Output ONLY a JSON object, no markdown:
 {"tool": "<name>", "args": { ... }}
 
@@ -314,6 +316,14 @@ def run_swe_loop(
         )
     if rules:
         system += "\n\n" + rules[:4000]
+    try:
+        from tools.coding_scope import scope_prompt_line
+
+        folder_line = scope_prompt_line()
+        if folder_line:
+            system += "\n\n" + folder_line
+    except Exception:
+        pass
     try:
         from tools.skills import skills_for_prompt
 

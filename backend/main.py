@@ -1271,6 +1271,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 "exactly `prometheus-file:relative/path/from/root.ext` (then a newline), then the **complete** new file contents "
                 "(full file, not a patch), then a closing line ` ``` ` (three backticks) alone. "
                 "Use forward slashes; one fence per file. The UI shows a diff and applies changes on the user's machine. "
+                "Keep every change inside the open folder unless the user names another location. "
                 "Other code fences are for examples only; only `prometheus-file:` openers become pending workspace edits."
             )
             sys_final = (sys_final + inj) if sys_final else inj.strip()

@@ -429,6 +429,21 @@ def _remember_prior_snippet(snippets: list[str], title: str, reply: str) -> None
 
 async def _run_agent_plan_node(state: RouterState) -> RouterState:
     """Launch one or more subagents. Each one reads a skill and does that goal."""
+    from config import get_workspace_root
+    from tools.coding_scope import bind_coding_scope, reset_coding_scope
+
+    token = bind_coding_scope(
+        str(state.get("message") or ""),
+        coding_mode=bool(state.get("coding_mode")),
+        workspace_root=get_workspace_root() or None,
+    )
+    try:
+        return await _run_agent_plan_body(state)
+    finally:
+        reset_coding_scope(token)
+
+
+async def _run_agent_plan_body(state: RouterState) -> RouterState:
     from agents.skill_subagent import run_subagent
     from tools.web_search import augment_goal_with_web_search
 
@@ -481,6 +496,9 @@ async def _run_agent_plan_node(state: RouterState) -> RouterState:
         steer = pop_steer(run_id)
         if steer:
             base_goal = f"{base_goal}\n\nUser steer (follow this): {steer}"
+            from tools.coding_scope import note_coding_request
+
+            note_coding_request(steer)
         child_name = skill_name or tool or "subagent"
         child_id = register_child(
             run_id,

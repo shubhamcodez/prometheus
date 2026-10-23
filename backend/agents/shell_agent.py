@@ -106,6 +106,14 @@ def run_shell_agent(
     from harness.store import route_system
 
     system = route_system("shell", _SHELL_SYSTEM_TEMPLATE, runtime=runtime)
+    try:
+        from tools.coding_scope import scope_prompt_line
+
+        folder_line = scope_prompt_line()
+        if folder_line:
+            system += "\n\n" + folder_line
+    except Exception:
+        pass
 
     plan = (
         f"Plan (shell agent, {runtime}):\n"

@@ -31,10 +31,12 @@ def build_task_spec(
     success: list[str] = []
 
     if coding_mode:
-        constraints.append("Do not modify files outside the linked workspace")
+        constraints.append(
+            "Keep every file change inside the linked workspace unless the user names another location"
+        )
         if workspace_root:
             constraints.append(f"Workspace root: {workspace_root}")
-        success.append("Proposed edits stay under the workspace root")
+        success.append("File changes stay inside the workspace unless the user named another location")
     if "desktop" in agent_names:
         constraints.append("GUI control requires an armed desktop session")
         success.append("User-visible desktop goal completed or user was told why it stopped")

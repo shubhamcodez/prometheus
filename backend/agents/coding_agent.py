@@ -65,7 +65,7 @@ def coding_system(goal: str, root: str | None = None) -> str:
 
 _CODING_LINKED_PROJECT_NOTE = """
 **Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).
-Sandbox code **cannot** modify those files on disk. When they ask you to fix, implement, or refactor **project** code,
+Sandbox code **cannot** modify those files on disk. File changes belong inside this folder unless the user names another location. When they ask you to fix, implement, or refactor **project** code,
 still output runnable JSON `{"language":"python","code":"..."}` here for any analysis or helpers; a dedicated step will emit full updated
 files for their UI diff/apply flow—do not try to put file contents inside JSON.
 """
@@ -199,7 +199,7 @@ def _propose_workspace_file_fences(
         "- **Closing line**: ``` (three backticks) alone.\n\n"
         "**Rules:**\n"
         "- Prefer paths that **already appear** in the snapshot. If the user asks for a **new** file, pick a sensible path "
-        "next to related files.\n"
+        "next to related files, inside the open folder. Write outside that folder only when the user names the other location.\n"
         "- If the snapshot shows only part of a file, **reconstruct** a consistent full file: keep unchanged regions as they "
         "appear in the snapshot and integrate edits; do not leave placeholders like TODO unless the user asked for them.\n"
         "- Small, purely informational questions about the repo with **no** requested code change → reply exactly: NO_EDITS\n"
@@ -207,6 +207,14 @@ def _propose_workspace_file_fences(
         "- Otherwise, when the user wants code/files fixed or added in their project, you **must** output prometheus-file blocks.\n\n"
         "Do not wrap prometheus-file fences inside another outer code fence. No prose before or after the fences except NO_EDITS."
     )
+    try:
+        from tools.coding_scope import scope_prompt_line
+
+        folder_line = scope_prompt_line()
+        if folder_line:
+            system += "\n\n" + folder_line
+    except Exception:
+        pass
     user = (
         f"## User task (do this in the repo)\n{goal[:4000]}\n\n"
         f"## Repository snapshot (paths + file bodies; use as source of truth)\n{ctx[:20000]}\n\n"

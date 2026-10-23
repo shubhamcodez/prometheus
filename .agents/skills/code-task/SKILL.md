@@ -5,3 +5,5 @@ tools: coding
 ---
 
 Prefer a linked workspace and a patch. Use the sandbox for a plot or a short computation. Follow any other skill the goal names, including swe-fix and office-files.
+
+When a folder is open, keep every file change inside that folder. Write somewhere else only when the user names that location.

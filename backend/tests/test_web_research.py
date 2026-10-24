@@ -2598,9 +2598,20 @@ class WebResearchComparisonTests(unittest.TestCase):
         self.assertIn("190 dollars", text)
 
     def test_a_research_render_does_not_request_a_private_or_local_address(self):
+        import socket
+
         from tools.web_research import render_request_allowed
 
-        self.assertTrue(render_request_allowed("https://shop.example/fare"))
+        def public(host, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+        def loopback(host, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+        with patch("tools.web_research.socket.getaddrinfo", public):
+            self.assertTrue(render_request_allowed("https://shop.example/fare"))
+        with patch("tools.web_research.socket.getaddrinfo", loopback):
+            self.assertFalse(render_request_allowed("http://evil.test/secret"))
         self.assertTrue(render_request_allowed("about:blank"))
         self.assertFalse(render_request_allowed("http://127.0.0.1/secret"))
         self.assertFalse(render_request_allowed("http://2130706433/secret"))
@@ -2967,6 +2978,32 @@ class WebResearchComparisonTests(unittest.TestCase):
 
         body = follow_public("https://shop.example/go", ok)
         self.assertIn("12 March 2024", body)
+
+    def test_a_hostname_that_resolves_to_loopback_is_not_fetched(self):
+        import socket
+
+        from tools.web_research import _http_document, host_resolves_public
+
+        def loopback(host, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def stream(self, method, url):
+                raise AssertionError(url)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch("tools.web_research.socket.getaddrinfo", loopback), patch("httpx.Client", Client):
+            self.assertFalse(host_resolves_public("http://evil.test/secret"))
+            with self.assertRaises(OSError):
+                _http_document("http://evil.test/secret")
 
     def test_a_fresh_page_is_kept_and_a_stale_page_is_fetched_again(self):
         from tools.web_research import research
@@ -3403,6 +3440,8 @@ class WebResearchComparisonTests(unittest.TestCase):
         self.assertTrue(cited)
 
     def test_download_stops_at_the_byte_cap(self):
+        import socket
+
         from tools import web_research
 
         seen = {"chunks": 0}
@@ -3437,7 +3476,14 @@ class WebResearchComparisonTests(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
-        with patch.object(web_research, "_MAX_BYTES", 40), patch("httpx.Client", Client):
+        def public_dns(host, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+        with (
+            patch.object(web_research, "_MAX_BYTES", 40),
+            patch("tools.web_research.socket.getaddrinfo", public_dns),
+            patch("httpx.Client", Client),
+        ):
             body, _headers = web_research._http_document("https://example.com/page")
         self.assertEqual(seen["chunks"], 1)
         self.assertNotIn("SECRET-TAIL", body)

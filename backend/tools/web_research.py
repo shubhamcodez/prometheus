@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import socket
 import threading
 import time
 from collections import Counter
@@ -895,6 +896,45 @@ def public_web_url(url: str) -> bool:
     except ValueError:
         return True
     return not _blocked_address(address)
+
+
+def host_resolves_public(url: str) -> bool:
+    """False when a name resolves to a private, loopback, or link-local address.
+
+    Literal addresses are classified by public_web_url. A name that does not
+    resolve is refused so the fetch cannot connect to an address this check
+    never saw.
+    """
+    if not public_web_url(url):
+        return False
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    if re.fullmatch(r"[0-9a-fx.]+", host) and _ipv4_from_host(host) is not None:
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return False
+    found = False
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else ()
+        if not sockaddr:
+            return False
+        raw = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return False
+        found = True
+        if _blocked_address(address):
+            return False
+    return found
 
 
 _DEAD_TITLE = re.compile(
@@ -2453,6 +2493,8 @@ def _http_document(url: str) -> tuple[str, dict]:
     with httpx.Client(timeout=12.0, follow_redirects=False, headers={"User-Agent": _UA}) as client:
 
         def get(current: str):
+            if not host_resolves_public(current):
+                raise OSError(current)
             with client.stream("GET", current) as response:
                 headers = dict(response.headers)
                 status = response.status_code
@@ -2591,7 +2633,7 @@ def render_request_allowed(url: str) -> bool:
     """A rendered page may load public sites and browser internals, not local or private addresses."""
     low = (url or "").strip().lower()
     if low.startswith(("http://", "https://")):
-        return public_web_url(url)
+        return host_resolves_public(url)
     if low.startswith(("about:", "data:", "blob:")):
         return True
     return False

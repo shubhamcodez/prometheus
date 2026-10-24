@@ -162,11 +162,11 @@ def _lookup_preface(goal: str, page_url: str) -> str:
 
 
 def _first_http(text: str) -> str:
-    from tools.web_research import public_web_url
+    from tools.web_research import host_resolves_public, public_web_url
 
     for match in re.finditer(r"https?://[^\s)>\"]+", text or ""):
         url = match.group(0).rstrip(".,")
-        if public_web_url(url):
+        if public_web_url(url) and host_resolves_public(url):
             return url
     return ""
 

@@ -25,6 +25,10 @@ def open_session(goal: str, start_url: Optional[str] = None):
 
     session = PlaywrightSession()
     if url:
+        from tools.web_research import host_resolves_public
+
+        if url.lower().startswith(("http://", "https://")) and not host_resolves_public(url):
+            return session
         session.goto(url)
     return session
 

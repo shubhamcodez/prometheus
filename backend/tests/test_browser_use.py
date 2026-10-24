@@ -660,6 +660,24 @@ class SandboxTests(unittest.TestCase):
         self.assertIn("Stopped before a payment", text)
         self.assertFalse(page.clicked)
 
+    def test_a_cabin_named_only_in_the_page_text_still_picks_the_flight(self):
+        from agents.browser_use.sandbox import page_planner
+
+        snapshot = "\n".join(
+            [
+                "VERSION: 4",
+                "ELEMENTS:",
+                '[1] button "Book PB-1001"',
+                '[2] button "Book PB-1003"',
+                "TEXT:",
+                "Flights SFO to JFK business",
+            ]
+        )
+        decision = page_planner("Book a business flight from SFO to JFK", snapshot)
+        self.assertFalse(decision["done"])
+        self.assertEqual(decision["actions"][0]["ref"], 1)
+        self.assertEqual(decision["actions"][0]["action"], "click")
+
 
 class RouteTests(unittest.TestCase):
     def test_booking_uses_the_browser_runtime(self):
@@ -813,6 +831,34 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(nonsense[0], "click_xy requires x and y")
         self.assertEqual(missing[0], "That point is not a coordinate")
         self.assertEqual(off[0], "That point is off the page")
+        self.assertEqual(page.clicks, [])
+
+    def test_a_coordinate_click_refuses_a_page_that_has_a_pay_control(self):
+        from agents.browser_use.snapshot import Region
+
+        class Page:
+            def __init__(self):
+                self.clicks: list[tuple[float, float]] = []
+                self.version = 1
+
+            def snapshot(self):
+                return PageSnapshot(
+                    self.version,
+                    "https://shop.example/pay",
+                    "Checkout",
+                    [Element(1, "button", "Pay now")],
+                    regions=[Region(1, "canvas", 40, 40, 200, 120)],
+                )
+
+            def click_xy(self, x, y):
+                self.clicks.append((float(x), float(y)))
+                self.version += 1
+                return f"Clicked {int(x)},{int(y)}"
+
+        page = Page()
+        hit = apply_actions(page, [{"action": "click_xy", "x": 50, "y": 50, "version": 1}])
+        self.assertIn("blocked high-impact control", hit[0])
+        self.assertIn("Pay now", hit[0])
         self.assertEqual(page.clicks, [])
 
 
@@ -4714,7 +4760,25 @@ class RepeatGuardTests(unittest.TestCase):
         self.assertIn("repeating the same actions", text)
 
 
+def _example_dns():
+    """Reserved .example names stay public in tests. Every other name fails closed."""
+    import socket
+
+    def fake(host, *args, **kwargs):
+        name = str(host or "").lower().rstrip(".")
+        if name.endswith(".example"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        raise socket.gaierror(8, "not found")
+
+    return patch("tools.web_research.socket.getaddrinfo", fake)
+
+
 class LookupPrefaceTests(unittest.TestCase):
+    def setUp(self):
+        self._dns = _example_dns()
+        self._dns.start()
+        self.addCleanup(self._dns.stop)
+
     def test_a_find_task_on_a_blank_page_sees_citations(self):
         from agents.browser_use.loop import run_browser_loop
 
@@ -4863,6 +4927,11 @@ class InstructionTests(unittest.TestCase):
 
 
 class UrlGuardTests(unittest.TestCase):
+    def setUp(self):
+        self._dns = _example_dns()
+        self._dns.start()
+        self.addCleanup(self._dns.stop)
+
     def test_file_and_javascript_urls_are_refused(self):
         class Page:
             def __init__(self):
@@ -5115,6 +5184,65 @@ class UrlGuardTests(unittest.TestCase):
         self.assertTrue(_click_url_allowed("http://127.0.0.1:9/done", "http://127.0.0.1:9/"))
         self.assertFalse(_click_url_allowed("http://127.0.0.1/secret", "https://shop.example/"))
         self.assertTrue(popup_allowed("https://shop.example/", "https://shop.example/done"))
+
+
+class ResolvedUrlTests(unittest.TestCase):
+    def test_a_name_that_resolves_to_loopback_is_not_opened(self):
+        import socket
+
+        from tools.web_research import host_resolves_public
+
+        def loopback(host, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+        class Page:
+            def __init__(self):
+                self.version = 1
+                self.opened = ""
+
+            def snapshot(self):
+                return PageSnapshot(self.version, "about:blank", "Blank", [])
+
+            def goto(self, url):
+                self.opened = url
+                self.version += 1
+                return f"Opened {url}"
+
+        page = Page()
+        with patch("tools.web_research.socket.getaddrinfo", loopback):
+            self.assertFalse(host_resolves_public("http://evil.test/secret"))
+            refused = apply_actions(page, [{"action": "goto", "url": "http://evil.test/secret", "version": 1}])
+        self.assertEqual(refused[0], "Refusing that URL")
+        self.assertEqual(page.opened, "")
+
+    def test_a_file_tab_stays_in_the_same_folder(self):
+        folder = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
+        page_url = (folder / "sites.html").as_uri()
+        help_url = (folder / "help.html").as_uri()
+        outside = Path("C:/Windows/win.ini").as_uri()
+
+        class Page:
+            def __init__(self):
+                self.version = 1
+                self.opened = ""
+
+            def snapshot(self):
+                return PageSnapshot(self.version, page_url, "Sites", [])
+
+            def new_tab(self, url=""):
+                self.opened = url
+                self.version += 1
+                return f"Tab {url}"
+
+        page = Page()
+        opened = apply_actions(page, [{"action": "tab", "url": help_url, "version": 1}])
+        self.assertEqual(page.opened, help_url)
+        self.assertTrue(opened[0].startswith("Tab "))
+        page.version = 1
+        page.opened = ""
+        refused = apply_actions(page, [{"action": "tab", "url": outside, "version": 1}])
+        self.assertEqual(refused[0], "Refusing that URL")
+        self.assertEqual(page.opened, "")
 
 
 class SnapshotBoundTests(unittest.TestCase):

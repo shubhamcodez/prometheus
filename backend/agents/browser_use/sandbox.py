@@ -495,6 +495,26 @@ def _amount_is_fee(text: str, start: int, end: int, spans: list[tuple[int, int]]
     return False
 
 
+def _summary_names(snapshot_text: str, needle: str) -> bool:
+    """True when the page text, not a control label, names this cabin or word."""
+    wanted = (needle or "").strip().lower()
+    if not wanted:
+        return False
+    in_text = False
+    for line in (snapshot_text or "").splitlines():
+        if line.startswith("TEXT:"):
+            in_text = True
+            rest = line.split(":", 1)[1].strip().lower()
+            if wanted in rest:
+                return True
+            continue
+        if in_text and line.startswith(("ELEMENTS:", "TABS:", "URL:", "TITLE:", "VERSION:")):
+            in_text = False
+        if in_text and wanted in line.lower():
+            return True
+    return False
+
+
 def _ref_flight_button(
     snapshot_text: str,
     code: str,
@@ -508,6 +528,8 @@ def _ref_flight_button(
         return None
     if cabin or when:
         fitted = [row for row in rows if _row_fits(row[1], cabin, when)]
+        if not fitted and cabin and not when and _summary_names(snapshot_text, cabin):
+            fitted = rows
         if not fitted:
             return None
         rows = fitted

@@ -258,6 +258,21 @@ def _point_on_region(snap, x: float, y: float) -> str | None:
     return "That point is not on an unlabeled drawing"
 
 
+def _high_impact_name(snap) -> str:
+    """A coordinate click cannot see which control is under the pointer.
+
+    When the page lists a pay, buy, or delete control, the click is refused
+    instead of landing on whatever overlaps the drawing.
+    """
+    for el in getattr(snap, "elements", None) or []:
+        if is_high_impact(getattr(el, "name", "")):
+            return str(el.name)
+    for region in getattr(snap, "regions", None) or []:
+        if is_high_impact(getattr(region, "name", "")):
+            return str(region.name)
+    return ""
+
+
 def _drag_on_region(snap, x1: float, y1: float, x2: float, y2: float) -> str | None:
     """A pan stays on one drawing, or on a page with no controls."""
     regions = list(getattr(snap, "regions", None) or [])
@@ -303,10 +318,10 @@ def _click_url_allowed(href: str, page_url: str) -> bool:
     if low.startswith("file:"):
         return page.startswith("file:")
     if low.startswith("http://") or low.startswith("https://"):
-        from tools.web_research import public_web_url
+        from tools.web_research import host_resolves_public, public_web_url
 
         if public_web_url(text):
-            return True
+            return host_resolves_public(text)
         return popup_allowed(page, text)
     return True
 
@@ -339,12 +354,27 @@ def popup_allowed(opener: str, target: str) -> bool:
     if low.startswith("http://") or low.startswith("https://"):
         from urllib.parse import urlparse
 
-        from tools.web_research import public_web_url
+        from tools.web_research import host_resolves_public, public_web_url
 
         if public_web_url(text):
-            return True
+            return host_resolves_public(text)
         opener_host = urlparse(opener).netloc
         return bool(opener_host) and opener_host == urlparse(text).netloc
+    return True
+
+
+def _same_folder_file(page_url: str, target: str) -> bool:
+    """A file page may open another file in the same folder. Other files are refused."""
+    page = (page_url or "").strip()
+    dest = (target or "").strip()
+    if not page.lower().startswith("file:") or not dest.lower().startswith("file:"):
+        return False
+    try:
+        page_path = Path(Path.from_uri(page)).resolve()
+        dest_path = Path(Path.from_uri(dest)).resolve()
+        dest_path.relative_to(page_path.parent)
+    except (OSError, ValueError):
+        return False
     return True
 
 
@@ -353,15 +383,23 @@ def _web_url(url: str) -> str | None:
 
     A user name or password in the address is removed before the page is opened.
     """
-    from tools.web_research import _without_userinfo, public_web_url
+    from tools.web_research import _without_userinfo, host_resolves_public
 
     text = _without_userinfo((url or "").strip())
     low = text.lower()
     if not (low.startswith("https://") or low.startswith("http://")):
         return None
-    if not public_web_url(text):
+    if not host_resolves_public(text):
         return None
     return text
+
+
+def navigation_url(url: str) -> str | None:
+    """A browser may open a local file or a public http(s) address."""
+    text = (url or "").strip()
+    if text.lower().startswith("file:"):
+        return text
+    return _web_url(text)
 
 
 def _prepare_prompt(session, action: dict[str, Any]) -> None:
@@ -492,6 +530,11 @@ def apply_actions(
             if refused:
                 results.append(refused)
                 break
+            if not allow_high_impact:
+                blocked_name = _high_impact_name(snap)
+                if blocked_name:
+                    results.append(f"blocked high-impact control: {blocked_name}")
+                    break
             click_xy = getattr(session, "click_xy", None)
             if click_xy is None:
                 results.append("This page cannot click by coordinate")
@@ -514,6 +557,11 @@ def apply_actions(
             if refused:
                 results.append(refused)
                 break
+            if not allow_high_impact:
+                blocked_name = _high_impact_name(snap)
+                if blocked_name:
+                    results.append(f"blocked high-impact control: {blocked_name}")
+                    break
             drag_xy = getattr(session, "drag_xy", None)
             if drag_xy is None:
                 results.append("This page cannot drag by coordinate")
@@ -588,10 +636,15 @@ def apply_actions(
                 break
             raw_url = str(action.get("url") or "").strip()
             if raw_url:
-                raw_url = _web_url(raw_url) or ""
-                if not raw_url:
-                    results.append("Refusing that URL")
-                    break
+                if raw_url.lower().startswith("file:"):
+                    if not _same_folder_file(snap.url, raw_url):
+                        results.append("Refusing that URL")
+                        break
+                else:
+                    raw_url = _web_url(raw_url) or ""
+                    if not raw_url:
+                        results.append("Refusing that URL")
+                        break
             results.append(str(opener(raw_url)))
         elif act == "switch":
             switch = getattr(session, "switch_tab", None)

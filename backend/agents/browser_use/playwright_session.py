@@ -466,6 +466,8 @@ class PlaywrightSession:
         self._prompt_note = ""
         self._arm(self._page)
         self._context.on("page", self._arm)
+        self._public_routes = False
+        self._arm_public_routes()
 
     def snapshot(self) -> PageSnapshot:
         self._ref_frame = {}
@@ -732,8 +734,25 @@ class PlaywrightSession:
         return frame.locator(f'[data-prometheus-ref="{int(ref)}"]{suffix}')
 
     def goto(self, url: str) -> str:
-        self._page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        from agents.browser_use.actions import navigation_url
+
+        target = navigation_url(url or "")
+        if not target:
+            return "Refusing that URL"
+        self._arm_public_routes()
+        self._page.goto(target, wait_until="domcontentloaded", timeout=20000)
         self._version += 1
+        final = self.page_url()
+        if final.lower().startswith(("http://", "https://")):
+            from tools.web_research import host_resolves_public
+
+            if not host_resolves_public(final):
+                try:
+                    self._page.goto("about:blank", wait_until="domcontentloaded", timeout=5000)
+                except Exception:
+                    pass
+                self._version += 1
+                return "Refusing that URL"
         return f"Opened {self._shown_url()}"
 
     def _save_download(self, download) -> str:
@@ -810,28 +829,39 @@ class PlaywrightSession:
             self._ref(ref).click(timeout=5000, **extra)
         except Exception as exc:
             if "intercepts pointer events" in str(exc):
+                self._page.remove_listener("popup", on_popup)
                 self._finish_settle(ref)
                 return "That click is covered by another control. Dismiss that first."
             if "download" not in held and "chooser" not in chosen:
+                self._page.remove_listener("popup", on_popup)
                 self._finish_settle(ref)
                 raise
         finally:
             self._page.remove_listener("download", on_download)
-            self._page.remove_listener("popup", on_popup)
             self._page.remove_listener("filechooser", on_file)
         if chosen.get("chooser") is not None:
+            self._page.remove_listener("popup", on_popup)
             self._finish_settle(ref)
             self._version += 1
             return "That click opens a file chooser. Use upload on the file field."
         if held.get("download") is not None:
+            self._page.remove_listener("popup", on_popup)
             self._finish_settle(ref)
             self._version += 1
             return self._save_download(held["download"])
         page = popped.get("page")
+        opened = [item for item in self._context.pages if item not in before]
+        if page is None and not opened:
+            try:
+                self._page.evaluate("() => 0")
+            except Exception:
+                pass
+            page = popped.get("page")
+            opened = [item for item in self._context.pages if item not in before]
+        self._page.remove_listener("popup", on_popup)
         if page is not None:
             self._finish_settle(ref)
             return self._adopt_popup(page)
-        opened = [item for item in self._context.pages if item not in before]
         if opened:
             self._finish_settle(ref)
             return self._adopt_popup(opened[-1])
@@ -1730,10 +1760,55 @@ class PlaywrightSession:
             return (0.0, 0.0)
         return (float(box.get("x") or 0), float(box.get("y") or 0))
 
+    def _label_at(self, x: float, y: float) -> str | None:
+        """The control under a coordinate, or None when the page cannot be read."""
+        try:
+            name = self._page.evaluate(
+                """(point) => {
+                  const hit = document.elementFromPoint(Number(point.x), Number(point.y));
+                  if (!hit) return '';
+                  const control = hit.closest('a, button, input, [role="button"], [role="link"]');
+                  const el = control || hit;
+                  const raw = el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.getAttribute('value') || '';
+                  return String(raw).trim().replace(/\\s+/g, ' ').slice(0, 120);
+                }""",
+                {"x": float(x), "y": float(y)},
+            )
+        except Exception:
+            return None
+        return str(name or "")
+
     def click_xy(self, x: float, y: float) -> str:
+        from agents.browser_use.actions import is_high_impact
+
+        label = self._label_at(x, y)
+        if label is None:
+            return "Refusing that click"
+        if is_high_impact(label):
+            return f"blocked high-impact control: {label}"
         self._page.mouse.click(float(x), float(y))
         self._version += 1
         return f"Clicked {int(x)},{int(y)}"
+
+    def _arm_public_routes(self) -> None:
+        """Abort http(s) requests that resolve to a private or loopback address."""
+        if self._public_routes:
+            return
+        from tools.web_research import host_resolves_public
+
+        def handler(route):
+            target = route.request.url or ""
+            low = target.lower()
+            if low.startswith(("http://", "https://")) and not host_resolves_public(target):
+                route.abort()
+                return
+            if low.startswith("javascript:"):
+                route.abort()
+                return
+            route.continue_()
+
+        self._context.route("**/*", handler)
+        self._public_routes = True
 
     def drag_xy(self, x1: float, y1: float, x2: float, y2: float) -> str:
         self._page.mouse.move(float(x1), float(y1))

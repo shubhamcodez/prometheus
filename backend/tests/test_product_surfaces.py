@@ -36,6 +36,33 @@ class ResumeAndRoutineTests(unittest.TestCase):
         )
         self.assertEqual([step["agent"] for step in leftover], ["shell", "coding"])
 
+    def test_a_skill_only_step_stays_on_resume(self):
+        from agents.router import apply_supervisor_gates
+        from agents.tasks import remaining_plan
+
+        leftover = remaining_plan(
+            {
+                "goal": "fix the report",
+                "plan": [
+                    {"skill": "code-task", "goal": "fix the failing test", "status": "pending"},
+                    {"agent": "shell", "goal": "run the suite", "status": "pending"},
+                    {"skill": "office-files", "goal": "write the memo", "status": "complete"},
+                ],
+            }
+        )
+        self.assertEqual(
+            [step.get("skill") or step.get("agent") for step in leftover],
+            ["code-task", "shell"],
+        )
+        decision = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"agent": "coding", "goal": "fresh plan"}]},
+            resume_agents=leftover,
+            mode="agent",
+        )
+        self.assertTrue(decision.get("run_agent"))
+        self.assertEqual(decision["agents"][0].get("skill"), "code-task")
+        self.assertEqual(decision["agents"][0].get("goal"), "fix the failing test")
+
     def test_a_blocked_step_marks_the_task_blocked(self):
         from agents.tasks import create_task, sync_from_agent_state
 

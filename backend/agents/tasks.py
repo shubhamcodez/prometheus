@@ -351,4 +351,8 @@ def remaining_plan(task: dict[str, Any]) -> list[dict[str, Any]]:
                     "goal": step.get("goal") or task.get("goal"),
                 }
             )
-    return [x for x in out if x.get("agent") and x.get("goal")]
+    return [
+        x
+        for x in out
+        if x.get("goal") and (x.get("agent") or x.get("tool") or x.get("skill"))
+    ]

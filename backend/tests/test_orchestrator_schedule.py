@@ -95,6 +95,42 @@ class StoreAndFireTests(unittest.TestCase):
                 roles = [call.args[0] for call in append.call_args_list]
                 self.assertEqual(roles, ["user", "assistant"])
 
+    def test_a_new_chat_does_not_drop_another_chats_schedule(self):
+        from agents.orchestrator_schedule import _load, defer_message
+
+        now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("config.data_root", return_value=Path(td)),
+                patch("config.in_quiet_hours", return_value=False),
+            ):
+                for index in range(40):
+                    defer_message(f"in 30 minutes check job {index}", chat_id="older", now=now)
+                defer_message("in 30 minutes check the new chat", chat_id="newer", now=now)
+                rows = _load()
+        older = [row["task"] for row in rows if row["chat_id"] == "older"]
+        newer = [row["task"] for row in rows if row["chat_id"] == "newer"]
+        self.assertEqual(len(older), 40)
+        self.assertEqual(older[0], "check job 0")
+        self.assertEqual(newer, ["check the new chat"])
+
+    def test_one_chat_keeps_its_newest_forty_schedules(self):
+        from agents.orchestrator_schedule import _load, defer_message
+
+        now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("config.data_root", return_value=Path(td)),
+                patch("config.in_quiet_hours", return_value=False),
+            ):
+                for index in range(41):
+                    defer_message(f"in 30 minutes check job {index}", chat_id="solo", now=now)
+                rows = _load()
+        tasks = [row["task"] for row in rows]
+        self.assertEqual(len(tasks), 40)
+        self.assertNotIn("check job 0", tasks)
+        self.assertEqual(tasks[-1], "check job 40")
+
     def test_quiet_hours_hold_without_firing(self):
         from agents.orchestrator_schedule import _load, _save, defer_message, run_due
 

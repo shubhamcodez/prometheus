@@ -560,6 +560,39 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_PER_CHAT_CAP = 40
+_SCHEDULE_ROW_CAP = 400
+
+
+def _cap_rows(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
+    """Keep at most 40 rows for each chat. Another chat is not evicted to make room."""
+
+    def stamp(item: dict[str, Any]) -> str:
+        return str(item.get("created_at") or "")
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for item in items:
+        cid = str(item.get("chat_id") or "")
+        if cid not in grouped:
+            order.append(cid)
+            grouped[cid] = []
+        grouped[cid].append(item)
+    kept: list[dict[str, Any]] = []
+    for cid in order:
+        rows = sorted(grouped[cid], key=stamp)
+        kept.extend(rows[-_PER_CHAT_CAP:])
+    if len(kept) <= _SCHEDULE_ROW_CAP:
+        return kept
+    own_id = str(chat_id or "")
+    others = [row for row in kept if str(row.get("chat_id") or "") != own_id]
+    own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
+    room = _SCHEDULE_ROW_CAP - len(others)
+    if room <= 0:
+        return others + own[-1:]
+    return others + own[-room:]
+
+
 def defer_message(
     message: str,
     *,
@@ -611,7 +644,7 @@ def defer_message(
         ]
         stored = {k: v for k, v in row.items() if k != "when"}
         items.append(stored)
-        _save(items[-40:])
+        _save(_cap_rows(items, row["chat_id"]))
     return _public(row)
 
 

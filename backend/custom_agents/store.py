@@ -69,8 +69,18 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
 def _agent_dir(agent_id: str) -> Path:
-    return agents_root() / agent_id
+    text = str(agent_id or "")
+    if _AGENT_ID_RE.fullmatch(text) is None:
+        raise ValueError("invalid agent id")
+    root = agents_root()
+    dest = root / text
+    if os.path.normcase(str(dest.resolve().parent)) != os.path.normcase(str(root.resolve())):
+        raise ValueError("invalid agent id")
+    return dest
 
 
 def _agent_path(agent_id: str) -> Path:
@@ -78,7 +88,10 @@ def _agent_path(agent_id: str) -> Path:
 
 
 def _read(agent_id: str) -> Optional[dict[str, Any]]:
-    path = _agent_path(agent_id)
+    try:
+        path = _agent_path(agent_id)
+    except ValueError:
+        return None
     key = os.path.normcase(str(path))
     try:
         st = path.stat()

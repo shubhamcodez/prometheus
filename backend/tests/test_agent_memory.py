@@ -244,5 +244,27 @@ class StandingMemoryTests(unittest.TestCase):
                 self.assertEqual(saved["added"][0]["name"], "note.txt")
 
 
+class AgentPathTests(unittest.TestCase):
+    def test_an_agent_id_cannot_leave_the_agent_folder(self):
+        from custom_agents.store import delete_agent, get_agent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "agent.json").write_text(
+                '{"id":"x","name":"nope","memory":"secret"}',
+                encoding="utf-8",
+            )
+            (outside / "keep.txt").write_text("stay", encoding="utf-8")
+            with patch("custom_agents.store.data_root", return_value=root):
+                found = get_agent("../outside")
+                deleted = delete_agent("../outside")
+            self.assertIsNone(found)
+            self.assertFalse(deleted)
+            self.assertEqual((outside / "keep.txt").read_text(encoding="utf-8"), "stay")
+            self.assertTrue((outside / "agent.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

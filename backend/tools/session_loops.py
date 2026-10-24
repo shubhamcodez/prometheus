@@ -90,9 +90,15 @@ def _load() -> list[dict[str, Any]]:
     return _copy_loops(items)
 
 
-def _save(items: list[dict[str, Any]]) -> None:
+def _save(items: list[dict[str, Any]]) -> bool:
+    """Write the loop file. An oversized file is left untouched."""
     global _LOOP_CACHE
     path = _dest_path()
+    try:
+        if path.is_file() and path.stat().st_size > _LOOP_MAX:
+            return False
+    except OSError:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -101,13 +107,14 @@ def _save(items: list[dict[str, Any]]) -> None:
         st = path.stat()
     except OSError:
         _LOOP_CACHE = None
-        return
+        return True
     _LOOP_CACHE = (
         os.path.normcase(str(path)),
         int(st.st_mtime_ns),
         int(st.st_size),
         _copy_loops(items),
     )
+    return True
 
 
 def parse_interval(token: str) -> Optional[int]:
@@ -194,7 +201,8 @@ def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool
     with _LOCK:
         items = [x for x in _load() if not (x.get("chat_id") == chat_id and x.get("prompt") == rec["prompt"])]
         items.append(rec)
-        _save(_cap_loops(items, chat_id))
+        if not _save(_cap_loops(items, chat_id)):
+            return {"ok": False, "error": "The loop file is too large."}
     return {"ok": True, **rec}
 
 
@@ -206,7 +214,8 @@ def stop_loops(chat_id: str, loop_id: str = "") -> int:
             items = [x for x in items if x.get("id") != loop_id]
         elif chat_id:
             items = [x for x in items if x.get("chat_id") != chat_id]
-        _save(items)
+        if not _save(items):
+            return 0
         return before - len(items)
 
 

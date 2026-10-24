@@ -151,6 +151,11 @@ def _read_strength_file() -> dict[str, Any]:
 
 def _write_strength_file(data: dict[str, Any]) -> None:
     path = _strength_path()
+    try:
+        if path.is_file() and path.stat().st_size > _STRENGTH_MAX:
+            return
+    except OSError:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
     try:

@@ -281,6 +281,30 @@ class StoreAndFireTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(rows))
 
+    def test_a_new_schedule_does_not_replace_an_oversized_file(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._SCHEDULE_CACHE = None
+        now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "orchestrator_schedules.json"
+            path.write_text(
+                '[{"id":"s1","task":"KEEP' + ("A" * 80) + 'SECRET-TAIL","enabled":true}]',
+                encoding="utf-8",
+            )
+            before = path.read_bytes()
+            with (
+                patch("config.data_root", return_value=root),
+                patch("config.in_quiet_hours", return_value=False),
+                patch("agents.orchestrator_schedule._SCHEDULE_MAX", 40),
+            ):
+                saved = sched.defer_message("in 30 minutes check the build", chat_id="c1", now=now)
+            self.assertIsNone(saved)
+            self.assertEqual(path.read_bytes(), before)
+        sched._SCHEDULE_CACHE = None
+
 
 class RouterScheduleTests(unittest.TestCase):
     def test_supervisor_defers_before_a_model_call(self):
@@ -474,6 +498,27 @@ class ScheduleOfferTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(offer))
 
+    def test_a_new_offer_does_not_replace_an_oversized_file(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._OFFER_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "schedule_offers.json"
+            path.write_text(
+                '{"c9":{"chat_id":"c9","task":"KEEP' + ("A" * 80) + 'SECRET-TAIL","offered_at":1}}',
+                encoding="utf-8",
+            )
+            before = path.read_bytes()
+            with (
+                patch("config.data_root", return_value=root),
+                patch("agents.orchestrator_schedule._OFFER_MAX", 40),
+            ):
+                sched.remember_offer("check the build", chat_id="c1")
+            self.assertEqual(path.read_bytes(), before)
+        sched._OFFER_CACHE = None
+
 
 class SlashScheduleTests(unittest.TestCase):
     def test_schedule_list_and_stop(self):
@@ -630,6 +675,29 @@ class SessionLoopCacheTests(unittest.TestCase):
         self.assertEqual(listed, [])
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(listed))
+
+    def test_a_new_loop_does_not_replace_an_oversized_file(self):
+        from tools import session_loops as loops
+
+        loops._LOOP_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "session_loops.json"
+            path.write_text(
+                '[{"id":"lp","chat_id":"c1","prompt":"KEEP' + ("A" * 80) + 'SECRET-TAIL","interval_sec":60}]',
+                encoding="utf-8",
+            )
+            before = path.read_bytes()
+            with (
+                patch("tools.session_loops.data_root", return_value=root),
+                patch("tools.session_loops.chats_dir", return_value=root / "chats"),
+                patch("tools.session_loops._LOOP_MAX", 40),
+            ):
+                saved = loops.start_loop("c1", 60, "check the build")
+            self.assertFalse(saved.get("ok"))
+            self.assertEqual(path.read_bytes(), before)
+        loops._LOOP_CACHE = None
 
 
 if __name__ == "__main__":

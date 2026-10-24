@@ -65,6 +65,11 @@ def _save(data: dict[str, Any]) -> None:
     from auth.secret_box import seal_json
 
     p = _path()
+    try:
+        if p.is_file() and p.stat().st_size > _KEY_FILE_MAX:
+            return
+    except OSError:
+        pass
     p.parent.mkdir(parents=True, exist_ok=True)
     payload = seal_json(data)
     tmp = p.with_suffix(".tmp")

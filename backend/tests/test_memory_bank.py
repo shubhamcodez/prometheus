@@ -295,6 +295,24 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(data))
 
+    def test_a_strength_update_does_not_replace_an_oversized_file(self):
+        from memory.store import _STRENGTH_CACHE, _read_strength_file, _write_strength_file
+
+        _STRENGTH_CACHE.clear()
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "strength.json"
+            path.write_text('{"c":{"strength":1,"note":"KEEP' + ("A" * 80) + 'MARKER"}}', encoding="utf-8")
+            before = path.read_bytes()
+            with (
+                patch("memory.store._strength_path", return_value=path),
+                patch("memory.store._STRENGTH_MAX", 40),
+            ):
+                current = _read_strength_file()
+                current["new"] = {"strength": 1.0, "last_used": 1.0, "uses": 1}
+                _write_strength_file(current)
+            self.assertEqual(path.read_bytes(), before)
+        _STRENGTH_CACHE.clear()
+
     def test_neighbor_link_follows_cosine(self):
         store = MemoryStore()
         store.add(Chunk(chunk_id="c0", content="a", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])

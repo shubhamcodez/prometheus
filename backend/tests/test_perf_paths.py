@@ -2713,6 +2713,35 @@ class KeyStoreCacheTests(unittest.TestCase):
             config._DATA_ROOT_RESOLVED = None
             key_store._KEY_CACHE = None
 
+    def test_set_keys_does_not_replace_an_oversized_file(self):
+        import os
+
+        import config
+        from auth import key_store
+
+        previous = os.environ.get("PROMETHEUS_DATA_DIR")
+        config._DATA_ROOT_RESOLVED = None
+        key_store._KEY_CACHE = None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["PROMETHEUS_DATA_DIR"] = tmp
+                config._DATA_ROOT_RESOLVED = None
+                folder = Path(tmp) / "secrets"
+                folder.mkdir()
+                path = folder / "llm-keys.json"
+                path.write_text('{"OPENAI_API_KEY":"KEEP' + ("A" * 80) + 'MARKER"}', encoding="utf-8")
+                before = path.read_bytes()
+                with patch("auth.key_store._KEY_FILE_MAX", 40):
+                    key_store.set_keys(xai="replacement-value")
+                self.assertEqual(path.read_bytes(), before)
+        finally:
+            if previous is None:
+                os.environ.pop("PROMETHEUS_DATA_DIR", None)
+            else:
+                os.environ["PROMETHEUS_DATA_DIR"] = previous
+            config._DATA_ROOT_RESOLVED = None
+            key_store._KEY_CACHE = None
+
 
 class ProjectRulesCacheTests(unittest.TestCase):
     def test_rules_reread_only_after_a_file_changes_and_skip_decisions(self):

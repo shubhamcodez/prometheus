@@ -231,9 +231,15 @@ def _load() -> list[dict[str, Any]]:
     return _copy_rows(items)
 
 
-def _save(items: list[dict[str, Any]]) -> None:
+def _save(items: list[dict[str, Any]]) -> bool:
+    """Write the schedule file. An oversized file is left untouched."""
     global _SCHEDULE_CACHE
     path = _path()
+    try:
+        if path.is_file() and path.stat().st_size > _SCHEDULE_MAX:
+            return False
+    except OSError:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -242,13 +248,14 @@ def _save(items: list[dict[str, Any]]) -> None:
         st = path.stat()
     except OSError:
         _SCHEDULE_CACHE = None
-        return
+        return True
     _SCHEDULE_CACHE = (
         os.path.normcase(str(path)),
         int(st.st_mtime_ns),
         int(st.st_size),
         _copy_rows(items),
     )
+    return True
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -649,7 +656,9 @@ def defer_message(
         ]
         stored = {k: v for k, v in row.items() if k != "when"}
         items.append(stored)
-        _save(_cap_rows(items, row["chat_id"]))
+        wrote = _save(_cap_rows(items, row["chat_id"]))
+        if not wrote:
+            return None
     return _public(row)
 
 
@@ -709,6 +718,11 @@ def _read_offers() -> dict[str, Any]:
 def _write_offers(data: dict[str, Any]) -> None:
     global _OFFER_CACHE
     path = _offers_path()
+    try:
+        if path.is_file() and path.stat().st_size > _OFFER_MAX:
+            return
+    except OSError:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -943,7 +957,8 @@ def stop_schedules(chat_id: str, schedule_id: str = "") -> int:
                 row["enabled"] = False
                 row["next_run_at"] = ""
             kept.append(row)
-        _save(kept)
+        if not _save(kept):
+            return 0
         after = len([row for row in kept if row.get("enabled", True)])
         return before - after
 

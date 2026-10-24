@@ -7,6 +7,7 @@ A parked prompt waits out a token-budget window. A webhook wakes one.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -537,6 +538,22 @@ def _hook_dir() -> Path:
     return path
 
 
+_WEBHOOK_TOKEN = re.compile(r"[A-Za-z0-9]{1,64}\Z")
+
+
+def _webhook_path(token: str) -> Path | None:
+    """A webhook file inside the automation directory. Anything else is refused."""
+    if _WEBHOOK_TOKEN.fullmatch(token or "") is None:
+        return None
+    root = _hook_dir().resolve()
+    path = (root / f"wh_{token}.json").resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path
+
+
 def is_webhook_wake_path(path: str, method: str = "POST") -> bool:
     """The wake URL carries its own token, so it does not also need the desktop API header."""
     if (method or "").upper() != "POST":
@@ -546,7 +563,7 @@ def is_webhook_wake_path(path: str, method: str = "POST") -> bool:
     if not text.startswith(prefix):
         return False
     token = text[len(prefix) :]
-    return bool(token) and "/" not in token
+    return _WEBHOOK_TOKEN.fullmatch(token) is not None
 
 
 def create_webhook(chat_id: str, prompt: str) -> dict[str, Any]:
@@ -560,8 +577,8 @@ _WEBHOOK_MAX = 64_000
 
 
 def accept_webhook(token: str, note: str = "") -> dict[str, Any]:
-    path = _hook_dir() / f"wh_{token}.json"
-    if not path.is_file():
+    path = _webhook_path(token)
+    if path is None or not path.is_file():
         return {"ok": False, "error": "unknown webhook"}
     try:
         if path.stat().st_size > _WEBHOOK_MAX:

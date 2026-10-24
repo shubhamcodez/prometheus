@@ -344,6 +344,30 @@ class ProductAskTests(unittest.TestCase):
             self.assertNotIn("SECRET-TAIL", str(result))
             self.assertTrue(path.exists())
 
+    def test_webhook_token_cannot_escape_the_hook_directory(self):
+        from tools.product_asks import accept_webhook, is_webhook_wake_path
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            secret = root / "secret.json"
+            secret.write_text(
+                json.dumps({"token": "x", "chat_id": "c", "prompt": "PWNED"}),
+                encoding="utf-8",
+            )
+            (root / "automation").mkdir()
+            token = "\\..\\..\\secret"
+            self.assertFalse(is_webhook_wake_path("/automation/webhooks/" + token, "POST"))
+            with (
+                patch("config.data_root", return_value=root),
+                patch("tools.product_asks._park_dir", return_value=root / "parked"),
+            ):
+                escaped = accept_webhook(token, "hi")
+                slashes = accept_webhook("/../../secret", "hi")
+            self.assertFalse(escaped["ok"])
+            self.assertFalse(slashes["ok"])
+            self.assertFalse((root / "parked").exists())
+            self.assertEqual(json.loads(secret.read_text(encoding="utf-8"))["prompt"], "PWNED")
+
     def test_queue_keeps_order(self):
         from tools.product_asks import enqueue_issues, list_issue_queue
 

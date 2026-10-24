@@ -115,26 +115,39 @@ def load_eval_cases(limit: int = 1000) -> list[EvalCase]:
     return cases
 
 
+def _redacted(value: Any) -> Any:
+    """Scrub secrets before an eval row is stored."""
+    from observability.redact import redact_text
+
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, dict):
+        return {str(key): _redacted(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redacted(item) for item in value]
+    return value
+
+
 def save_eval_cases(cases: list[EvalCase]) -> None:
     ensure_dirs()
     path = _cases_path()
     with open(path, "w", encoding="utf-8") as f:
         for c in cases:
-            f.write(json.dumps(c.to_dict(), ensure_ascii=False) + "\n")
+            f.write(json.dumps(_redacted(c.to_dict()), ensure_ascii=False) + "\n")
 
 
 def append_eval_case(case: EvalCase) -> None:
     ensure_dirs()
     path = _cases_path()
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(case.to_dict(), ensure_ascii=False) + "\n")
+        f.write(json.dumps(_redacted(case.to_dict()), ensure_ascii=False) + "\n")
 
 
 def append_eval_run(run: EvalRun) -> None:
     ensure_dirs()
     path = _runs_path()
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(run.to_dict(), ensure_ascii=False) + "\n")
+        f.write(json.dumps(_redacted(run.to_dict()), ensure_ascii=False) + "\n")
 
 
 def load_eval_runs(limit: int = 2000) -> list[dict]:

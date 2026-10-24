@@ -33,8 +33,8 @@ def _redact_window(raw: str, max_len: int) -> str:
 def redact_text(text: str, *, emails: bool = False, max_len: int = 4000) -> str:
     raw = _redact_window(text or "", max_len)
     raw = _URL_USERINFO.sub(r"\1", raw)
-    raw = _KEY_LINE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", raw)
     raw = _BEARER.sub("Bearer ***", raw)
+    raw = _KEY_LINE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", raw)
     raw = _SK.sub("***", raw)
     raw = _JWT.sub("[jwt]", raw)
     raw = _GITHUB.sub("[gh_token]", raw)

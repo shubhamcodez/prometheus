@@ -212,6 +212,27 @@ class ObservabilityPathTests(unittest.TestCase):
         self.assertEqual(after_metrics, before_metrics)
         self.assertEqual(after_stats, before_stats)
 
+    def test_eval_runs_redact_secrets_before_they_are_stored(self):
+        from observability.evals import EvalRun, append_eval_run
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch("observability.config._root", return_value=root):
+                append_eval_run(
+                    EvalRun(
+                        case_id="c1",
+                        provider="openai",
+                        reply="Authorization: Bearer abcdefghijklmnop",
+                        error="sk-abcdefghijklmnopqrstuvwxyz",
+                    )
+                )
+                from observability.evals import _runs_path
+
+                text = _runs_path().read_text(encoding="utf-8")
+        self.assertNotIn("abcdefghijklmnop", text)
+        self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", text)
+        self.assertIn("***", text)
+
 
 if __name__ == "__main__":
     unittest.main()

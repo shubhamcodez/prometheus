@@ -112,8 +112,9 @@ def _unsafe_name(path: str) -> bool:
 def _extra_link(path: Path) -> bool:
     """True when the file has another directory entry. That name may sit outside the grant."""
     try:
-        return path.stat().st_nlink > 1
-    except OSError:
+        nlink = getattr(path.stat(), "st_nlink", 1)
+        return int(nlink) > 1
+    except (OSError, TypeError, ValueError):
         return False
 
 

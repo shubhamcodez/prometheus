@@ -251,6 +251,11 @@ def unittest_discover_args(root: Path, path: str = "") -> Optional[tuple[str, st
     existing command is unchanged.
     """
     explicit = (path or "").strip().replace("\\", "/")
+    if explicit and explicit not in (".", "tests", "test"):
+        try:
+            (root / explicit).resolve().relative_to(Path(root).resolve())
+        except (OSError, ValueError):
+            return None
     if (root / "pytest.ini").is_file() or (root / "conftest.py").is_file():
         return None
     if explicit.endswith(".py"):
@@ -299,7 +304,12 @@ def discover_test_command(root: Path, path: str = "") -> list[str]:
         return _unittest_command(unit[0], unit[1])
     explicit = (path or "").strip()
     if explicit.endswith(".py") or (explicit and explicit not in (".", "tests", "test")):
-        return [sys.executable, "-m", "pytest", explicit, "-q", "--tb=short"]
+        try:
+            (root / explicit).resolve().relative_to(Path(root).resolve())
+        except (OSError, ValueError):
+            explicit = ""
+        else:
+            return [sys.executable, "-m", "pytest", explicit, "-q", "--tb=short"]
     npm = _npm_test_cmd(root)
     if npm and not (root / "pytest.ini").is_file() and not (root / "tests").is_dir() and not list(root.glob("test_*.py")):
         return npm

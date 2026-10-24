@@ -382,7 +382,12 @@ def dispatch(
             blocked = deny_reason(inner, root=folder)
             if blocked:
                 return {"ok": False, "error": blocked, "path": rel}
-            target = folder / inner
+            from tools.overlay_workspace import resolve_under
+
+            try:
+                target = resolve_under(folder, inner)
+            except ValueError:
+                return {"ok": False, "error": "Path escapes the extra repo.", "path": rel, "file": rel}
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
             offset = max(1, int(args.get("offset") or 1))
@@ -432,9 +437,13 @@ def dispatch(
                 "truncated": truncated,
             }
         if rel.lower().endswith(".ipynb"):
+            from tools.overlay_workspace import resolve_under
             from tools.product_wave2 import format_notebook, notebook_text
 
-            target = workspace.root / rel
+            try:
+                target = resolve_under(workspace.root, rel)
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc), "path": rel, "file": rel}
             parsed = notebook_text(target)
             if not parsed.get("ok"):
                 return {"ok": False, "error": parsed.get("error") or "Could not read notebook.", "path": rel, "file": rel}
@@ -474,7 +483,12 @@ def dispatch(
                 return {"ok": False, "error": f"Unknown repo in {rel}", "path": rel}
             root, inner = resolved
             prefix = rel.split(":", 1)[0] + ":"
-            rel = inner
+            from tools.overlay_workspace import normalize_rel
+
+            try:
+                rel = normalize_rel(inner)
+            except ValueError:
+                return {"ok": False, "error": "Path escapes the extra repo.", "path": str(args.get("path") or "")}
         found = goto_definition(
             root,
             rel,
@@ -719,7 +733,12 @@ def dispatch(
         source = str(args.get("source") or "")
 
         def _edit():
-            target = workspace.root / rel
+            from tools.overlay_workspace import resolve_under
+
+            try:
+                target = resolve_under(Path(workspace.root), rel)
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc), "path": rel}
             edited = edit_notebook_cell(target, index, source)
             if not edited.get("ok"):
                 return edited

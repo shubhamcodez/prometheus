@@ -418,6 +418,14 @@ def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
         got = write_granted_file(rel_path, text)
         if got.get("ok"):
             return {"ok": True, "path": got.get("path") or rel_path}
+        from tools.folder_grants import grant_for
+
+        if grant_for(rel_path) is not None:
+            return {
+                "ok": False,
+                "error": got.get("error") or "That path is not inside a folder you have granted.",
+                "path": rel_path,
+            }
         from tools.coding_scope import restore_outside_file
 
         restored = restore_outside_file(rel_path, text)

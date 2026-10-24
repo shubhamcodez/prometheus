@@ -510,6 +510,20 @@ class GrantTests(unittest.TestCase):
                 outside = fresh_save_path(str(root.parent / "PB-1001.txt"))
                 self.assertFalse(outside["ok"])
 
+    def test_a_read_only_grant_is_not_overwritten_by_checkpoint_restore(self):
+        from tools.workspace_io import write_file_raw
+
+        _box, get, set_ = self._box()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            note = root / "note.txt"
+            note.write_text("hello", encoding="utf-8")
+            with patch("config.get_folder_grants", get), patch("config.set_folder_grants", set_):
+                self.assertTrue(add_grant(str(root), "read")["ok"])
+                result = write_file_raw(str(note), "pwned")
+            self.assertFalse(result.get("ok"), result)
+            self.assertEqual(note.read_text(encoding="utf-8"), "hello")
+
 
 if __name__ == "__main__":
     unittest.main()

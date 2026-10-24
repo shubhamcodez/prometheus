@@ -655,6 +655,21 @@ class TestDiscoverTestCommand(unittest.TestCase):
         finally:
             shutil.rmtree(dest, ignore_errors=True)
 
+    def test_a_test_path_outside_the_workspace_is_not_passed_through(self):
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-pyt-"))
+        try:
+            (dest / "tests").mkdir()
+            (dest / "tests" / "test_a.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+            from tools.diagnostics import discover_test_command
+
+            outside = discover_test_command(dest, "../outside.py")
+            absolute = discover_test_command(dest, "C:/Windows/win.ini")
+            self.assertNotIn("outside.py", " ".join(outside))
+            self.assertNotIn("win.ini", " ".join(absolute))
+            self.assertNotIn("..", outside)
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+
     def test_unittest_suite_skips_pytest(self):
         dest = Path(tempfile.mkdtemp(prefix="ada-ut-"))
         try:

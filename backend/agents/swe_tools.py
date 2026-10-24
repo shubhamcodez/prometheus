@@ -285,7 +285,11 @@ def dispatch(
                 "args": args,
             }
     except Exception:
-        pass
+        return {
+            "ok": False,
+            "hook": True,
+            "error": "A hook could not be read, so this tool did not run.",
+        }
     if n == "list_dir":
         raw_path = str(args.get("path") or "").strip()
         if _absolute_path(raw_path):
@@ -680,11 +684,14 @@ def dispatch(
             body = "\n".join(lines) + "\n"
             write_artifact(plan_name, body, run_id=run_id, kind="plan")
             write_artifact(plan_name, body, kind="plan")
-            try:
-                target = Path(workspace.root) / plan_name
-                target.write_text(body, encoding="utf-8")
-            except OSError:
-                pass
+            from agents.execution_policy import deny_if_blocked
+
+            if not deny_if_blocked("workspace_write"):
+                try:
+                    target = Path(workspace.root) / plan_name
+                    target.write_text(body, encoding="utf-8")
+                except OSError:
+                    pass
             try:
                 from agents.run_control import current_chat_id
                 from memory.chat_log import set_chat_plan

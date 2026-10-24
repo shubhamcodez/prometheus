@@ -276,6 +276,25 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
             rec["status"] = "denied"
             _persist_pending_locked()
             return {"ok": True, "status": "denied", "id": approval_id}
+        from agents.execution_policy import assert_allowed
+
+        gate = {
+            "shell": "shell",
+            "google": "google_write",
+            "desktop": "desktop",
+            "browser": "browser",
+            "workspace_write": "workspace_write",
+        }.get(str(rec.get("kind") or ""))
+        if gate:
+            blocked = assert_allowed(gate)
+            if blocked:
+                return {
+                    "ok": False,
+                    "blocked": True,
+                    "error": blocked,
+                    "id": approval_id,
+                    "status": "pending",
+                }
         rec["status"] = "approved"
         _persist_pending_locked()
     result = None

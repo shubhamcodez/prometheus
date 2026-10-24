@@ -178,6 +178,17 @@ class ProductAskTests(unittest.TestCase):
         self.assertEqual(hook["args"]["reason"], "hook")
         self.assertEqual(hook["args"]["path"], "a.py")
 
+    def test_a_broken_hooks_file_waits(self):
+        from tools.product_asks import consult_hook
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            (root / ".prometheus" / "hooks.json").write_text("{", encoding="utf-8")
+            hook = consult_hook(root, "write_file", {"path": "a.py"})
+        self.assertTrue(hook["ask"])
+        self.assertEqual(hook["args"]["path"], "a.py")
+
     def test_a_large_hooks_file_waits_without_reading(self):
         from tools.product_asks import consult_hook
 
@@ -419,8 +430,10 @@ class ProductAskTests(unittest.TestCase):
             (Path(td) / ".prometheus").mkdir()
             (Path(td) / ".prometheus" / "plan-name").write_text("ROADMAP.md\n", encoding="utf-8")
             workspace = OverlayWorkspace(Path(td))
-            with patch("tools.artifact_store.write_artifact", return_value={"ok": True}), patch(
-                "memory.chat_log.set_chat_plan"
+            with (
+                patch("tools.artifact_store.write_artifact", return_value={"ok": True}),
+                patch("memory.chat_log.set_chat_plan"),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
             ):
                 out = dispatch(
                     workspace,
@@ -438,6 +451,30 @@ class ProductAskTests(unittest.TestCase):
             self.assertTrue(out.get("ok"))
             self.assertEqual(get_run(rec["run_id"]).get("live_status"), "step 2/3 · tests passed")
             self.assertIn("tests passed", (Path(td) / "ROADMAP.md").read_text(encoding="utf-8"))
+
+    def test_ask_mode_does_not_write_the_plan_file(self):
+        from agents.run_control import set_current_ids, start_run
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        rec = start_run(chat_id="c-plan-ask")
+        set_current_ids(run_id=rec["run_id"], chat_id="c-plan-ask")
+        with tempfile.TemporaryDirectory() as td:
+            workspace = OverlayWorkspace(Path(td))
+            with (
+                patch("tools.artifact_store.write_artifact", return_value={"ok": True}),
+                patch("memory.chat_log.set_chat_plan"),
+                patch("agents.execution_policy.get_run_mode", return_value="ask"),
+            ):
+                out = dispatch(
+                    workspace,
+                    "update_plan",
+                    {"items": [{"id": "1", "status": "active", "text": "look only"}]},
+                    run_id=rec["run_id"],
+                    plan=[],
+                )
+            self.assertTrue(out.get("ok"), out)
+            self.assertFalse((Path(td) / "PLAN.md").exists())
 
     def test_set_status_renames_the_chat_and_the_live_pane(self):
         import memory.chat_log as chat_log

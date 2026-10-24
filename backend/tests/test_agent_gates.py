@@ -344,6 +344,20 @@ class ApprovalPathTests(unittest.TestCase):
                     again = hitl.list_pending()
                     self.assertEqual(again[0]["args"]["command"], "dir")
                     self.assertEqual(hitl._PENDING[saved["id"]]["args"]["command"], "dir")
+                    ran: list[str] = []
+                    waiting = hitl.enqueue_approval(
+                        kind="shell",
+                        summary="run dir",
+                        args={"command": "dir"},
+                        chat_id=None,
+                        execute=lambda: ran.append("ran") or "ran",
+                    )
+                    with patch("agents.execution_policy.get_run_mode", return_value="ask"):
+                        held = hitl.resolve_approval(waiting["id"], True)
+                    self.assertFalse(held.get("ok"), held)
+                    self.assertIn("Ask", held.get("error") or "")
+                    self.assertEqual(ran, [])
+                    self.assertEqual(hitl._PENDING[waiting["id"]]["status"], "pending")
         finally:
             hitl._LOADED = saved_loaded
             hitl._PENDING.clear()

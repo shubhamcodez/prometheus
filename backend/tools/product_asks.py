@@ -181,7 +181,13 @@ def consult_hook(root: Path | str | None, tool: str, args: dict[str, Any] | None
                 "hint": "The hooks file is too large to trust, so this tool waits.",
             }
         data = json.loads(raw)
-    except (OSError, json.JSONDecodeError):
+    except json.JSONDecodeError:
+        return {
+            "args": merged,
+            "ask": True,
+            "hint": "The hooks file could not be read, so this tool waits.",
+        }
+    except OSError:
         return {"args": merged, "ask": False, "hint": ""}
     if not isinstance(data, list):
         return {"args": merged, "ask": False, "hint": ""}

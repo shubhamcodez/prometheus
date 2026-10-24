@@ -564,6 +564,21 @@ class ScheduleOfferTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
         sched._OFFER_CACHE = None
 
+    def test_a_corrupt_offer_file_is_not_replaced(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._OFFER_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "schedule_offers.json"
+            original = b'{"c9":{"chat_id":"c9","task":"keep me"}}TRAILING'
+            path.write_bytes(original)
+            with patch("config.data_root", return_value=root):
+                sched.remember_offer("check the build", chat_id="c1")
+            self.assertEqual(path.read_bytes(), original)
+        sched._OFFER_CACHE = None
+
 
 class SlashScheduleTests(unittest.TestCase):
     def test_schedule_list_and_stop(self):

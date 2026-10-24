@@ -737,14 +737,34 @@ def _read_offers() -> dict[str, Any]:
     return _copy_offers(stored)
 
 
-def _write_offers(data: dict[str, Any]) -> None:
+def _offers_replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _OFFER_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_OFFER_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, dict)
+
+
+def _write_offers(data: dict[str, Any]) -> bool:
     global _OFFER_CACHE
     path = _offers_path()
-    try:
-        if path.is_file() and path.stat().st_size > _OFFER_MAX:
-            return
-    except OSError:
-        pass
+    if not _offers_replace_ok(path):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -753,13 +773,14 @@ def _write_offers(data: dict[str, Any]) -> None:
         st = path.stat()
     except OSError:
         _OFFER_CACHE = None
-        return
+        return True
     _OFFER_CACHE = (
         os.path.normcase(str(path)),
         int(st.st_mtime_ns),
         int(st.st_size),
         _copy_offers(data),
     )
+    return True
 
 
 def _offer_fresh(row: dict[str, Any]) -> bool:

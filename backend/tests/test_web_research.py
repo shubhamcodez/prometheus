@@ -3019,6 +3019,74 @@ class WebResearchComparisonTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 _http_document("http://evil.test/secret")
 
+    def test_a_later_dns_answer_cannot_move_the_connection(self):
+        import socket
+
+        from tools.web_research import _http_document
+
+        def lookup(host, *_args, **_kwargs):
+            if host == "shop.example":
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
+            if host == "evil.test":
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+            raise AssertionError(host)
+
+        class Response:
+            def __init__(self, status, location=""):
+                self.status_code = status
+                self.headers = {"content-type": "text/html; charset=utf-8"}
+                if location:
+                    self.headers["location"] = location
+                self.encoding = "utf-8"
+
+            def iter_bytes(self):
+                if self.status_code == 200:
+                    yield b"<p>The launch date was 12 March 2024 from the cape.</p>"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        seen = []
+
+        class Client:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def stream(self, method, url, headers=None, extensions=None, **_kwargs):
+                seen.append((url, dict(headers or {}), dict(extensions or {})))
+                if "evil.test" in url or "127.0.0.1" in url:
+                    return Response(200)
+                return Response(302, "http://evil.test/secret")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with patch("tools.web_research.socket.getaddrinfo", lookup), patch("httpx.Client", Client):
+            with self.assertRaises(OSError):
+                _http_document("http://shop.example/policy")
+        self.assertEqual(seen, [("http://8.8.8.8/policy", {"Host": "shop.example"}, {})])
+
+    def test_https_keeps_the_name_for_the_certificate(self):
+        import socket
+
+        from tools.web_research import _pinned_fetch
+
+        def lookup(host, *_args, **_kwargs):
+            self.assertEqual(host, "shop.example")
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
+
+        with patch("tools.web_research.socket.getaddrinfo", lookup):
+            pinned, headers, extensions = _pinned_fetch("https://shop.example/policy")
+        self.assertEqual(pinned, "https://8.8.8.8/policy")
+        self.assertEqual(headers["Host"], "shop.example")
+        self.assertEqual(extensions["sni_hostname"], "shop.example")
+
     def test_a_second_lookup_cannot_move_the_fetch_to_loopback(self):
         import socket
 

@@ -84,14 +84,34 @@ def _load() -> list[dict[str, Any]]:
     return _copy_items(items)
 
 
-def _store(items: list[dict[str, Any]]) -> None:
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _BOOKMARKS_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_BOOKMARKS_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, list)
+
+
+def _store(items: list[dict[str, Any]]) -> bool:
     global _CACHE, _CACHE_STAMP
     path = _path(create=True)
-    try:
-        if path.is_file() and path.stat().st_size > _BOOKMARKS_MAX:
-            return
-    except OSError:
-        pass
+    if not _replace_allowed(path):
+        return False
     kept = items[:200]
     _atomic_write(path, kept)
     _CACHE = _copy_items(kept)
@@ -100,6 +120,7 @@ def _store(items: list[dict[str, Any]]) -> None:
         _CACHE_STAMP = (os.path.normcase(str(path)), int(st.st_mtime_ns), int(st.st_size))
     except OSError:
         _CACHE_STAMP = None
+    return True
 
 
 def list_bookmarks() -> list[dict[str, Any]]:
@@ -124,7 +145,8 @@ def add_bookmark(chat_id: str, content: str, title: str = "") -> dict[str, Any]:
             pass
         items = _load()
         items.insert(0, rec)
-        _store(items)
+        if not _store(items):
+            return {"id": "", "error": "The bookmark file could not be read."}
     return dict(rec)
 
 
@@ -134,5 +156,4 @@ def remove_bookmark(bookmark_id: str) -> bool:
         nxt = [row for row in items if str(row.get("id")) != str(bookmark_id)]
         if len(nxt) == len(items):
             return False
-        _store(nxt)
-        return True
+        return _store(nxt)

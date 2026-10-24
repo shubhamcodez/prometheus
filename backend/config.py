@@ -910,8 +910,7 @@ def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None)
     try:
         from auth.key_store import set_keys
 
-        set_keys(openai=sealed_openai, xai=sealed_xai)
-        sealed_ok = True
+        sealed_ok = set_keys(openai=sealed_openai, xai=sealed_xai) is not False
     except Exception as exc:
         _LOG.warning("encrypted key store write failed: %s", exc)
         if sealed_openai:

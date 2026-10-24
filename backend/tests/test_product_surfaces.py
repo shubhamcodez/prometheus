@@ -36,6 +36,22 @@ class ResumeAndRoutineTests(unittest.TestCase):
         )
         self.assertEqual([step["agent"] for step in leftover], ["shell", "coding"])
 
+    def test_a_skill_step_without_an_agent_still_resumes(self):
+        from agents.tasks import remaining_plan
+
+        leftover = remaining_plan(
+            {
+                "goal": "write the recap",
+                "plan": [
+                    {"skill": "handoff", "goal": "Write the recap", "status": "pending"},
+                    {"goal": "missing a runtime", "status": "pending"},
+                    {"agent": "coding", "goal": "done", "status": "complete"},
+                ],
+            }
+        )
+        self.assertEqual([step["skill"] for step in leftover], ["handoff"])
+        self.assertEqual(leftover[0]["goal"], "Write the recap")
+
     def test_a_skill_only_step_stays_on_resume(self):
         from agents.router import apply_supervisor_gates
         from agents.tasks import remaining_plan

@@ -60,16 +60,56 @@ def _load() -> dict[str, Any]:
     return dict(data)
 
 
-def _save(data: dict[str, Any]) -> None:
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable key bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _KEY_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_KEY_FILE_MAX)
+            if handle.read(1):
+                return False
+        raw = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    if "blob" not in raw:
+        return True
+    try:
+        from auth.secret_box import open_json
+
+        opened = open_json(raw)
+    except Exception:
+        return False
+    return isinstance(opened, dict)
+
+
+def _cache_matches(path: Path) -> bool:
+    if _KEY_CACHE is None:
+        return False
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    return _KEY_CACHE[0] == int(st.st_mtime_ns) and _KEY_CACHE[1] == int(st.st_size)
+
+
+def _save(data: dict[str, Any], *, checked: bool = False) -> bool:
     global _KEY_CACHE
     from auth.secret_box import seal_json
 
     p = _path()
-    try:
-        if p.is_file() and p.stat().st_size > _KEY_FILE_MAX:
-            return
-    except OSError:
-        pass
+    if not checked and not _replace_allowed(p):
+        return False
     p.parent.mkdir(parents=True, exist_ok=True)
     payload = seal_json(data)
     tmp = p.with_suffix(".tmp")
@@ -80,6 +120,7 @@ def _save(data: dict[str, Any]) -> None:
     except OSError:
         pass
     _KEY_CACHE = None
+    return True
 
 
 def get_key(name: str) -> str:
@@ -88,9 +129,14 @@ def get_key(name: str) -> str:
     return str((data or {}).get(name) or "").strip()
 
 
-def set_keys(*, openai: str | None = None, xai: str | None = None) -> None:
+def set_keys(*, openai: str | None = None, xai: str | None = None) -> bool:
+    """Store keys. False leaves the file untouched when it cannot be read."""
     with _LOCK:
         data = _load()
+        path = _path()
+        writable = (bool(data) and _cache_matches(path)) or _replace_allowed(path)
+        if not writable:
+            return False
         if openai is not None:
             if openai.strip():
                 data["OPENAI_API_KEY"] = openai.strip()
@@ -102,4 +148,4 @@ def set_keys(*, openai: str | None = None, xai: str | None = None) -> None:
             else:
                 data.pop("XAI_API_KEY", None)
                 data.pop("xAI_API_KEY", None)
-        _save(data)
+        return _save(data, checked=True)

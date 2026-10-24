@@ -2742,6 +2742,35 @@ class KeyStoreCacheTests(unittest.TestCase):
             config._DATA_ROOT_RESOLVED = None
             key_store._KEY_CACHE = None
 
+    def test_set_keys_does_not_replace_a_corrupt_file(self):
+        import os
+
+        import config
+        from auth import key_store
+
+        previous = os.environ.get("PROMETHEUS_DATA_DIR")
+        config._DATA_ROOT_RESOLVED = None
+        key_store._KEY_CACHE = None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["PROMETHEUS_DATA_DIR"] = tmp
+                config._DATA_ROOT_RESOLVED = None
+                folder = Path(tmp) / "secrets"
+                folder.mkdir()
+                path = folder / "llm-keys.json"
+                original = b'{"OPENAI_API_KEY":"sk-keep"}TRAILING'
+                path.write_bytes(original)
+                saved = key_store.set_keys(xai="replacement-value")
+                self.assertFalse(saved)
+                self.assertEqual(path.read_bytes(), original)
+        finally:
+            if previous is None:
+                os.environ.pop("PROMETHEUS_DATA_DIR", None)
+            else:
+                os.environ["PROMETHEUS_DATA_DIR"] = previous
+            config._DATA_ROOT_RESOLVED = None
+            key_store._KEY_CACHE = None
+
 
 class ProjectRulesCacheTests(unittest.TestCase):
     def test_rules_reread_only_after_a_file_changes_and_skip_decisions(self):
@@ -3861,6 +3890,29 @@ class BookmarkCacheTests(unittest.TestCase):
             self.assertEqual(reads, [])
             self.assertEqual(path.read_bytes(), before)
             self.assertNotIn("SECRET-TAIL", str(listed) + str(added))
+        bookmarks._PATH = None
+        bookmarks._CACHE = None
+        bookmarks._CACHE_STAMP = None
+
+    def test_a_corrupt_bookmark_file_is_not_replaced(self):
+        from memory import bookmarks
+
+        bookmarks._PATH = None
+        bookmarks._CACHE = None
+        bookmarks._CACHE_STAMP = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "bookmarks.json"
+            original = b'[{"id":"b1","title":"keep me"}]TRAILING'
+            path.write_bytes(original)
+            with (
+                patch("memory.bookmarks.data_root", return_value=root),
+                patch("memory.bookmarks.chats_dir", return_value=root / "chats"),
+            ):
+                added = bookmarks.add_bookmark("c1", "new pin")
+            self.assertEqual(added.get("error"), "The bookmark file could not be read.")
+            self.assertEqual(path.read_bytes(), original)
         bookmarks._PATH = None
         bookmarks._CACHE = None
         bookmarks._CACHE_STAMP = None

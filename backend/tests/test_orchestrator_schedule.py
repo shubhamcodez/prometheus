@@ -568,6 +568,23 @@ class SessionLoopCacheTests(unittest.TestCase):
         self.assertEqual(older[0], "job 0")
         self.assertEqual(newer, ["new chat"])
 
+    def test_many_chats_cannot_grow_the_loop_file_without_a_bound(self):
+        from tools.session_loops import _cap_loops
+
+        rows = []
+        for chat in range(11):
+            for index in range(20):
+                rows.append(
+                    {
+                        "chat_id": f"c{chat}",
+                        "prompt": f"job {chat}-{index}",
+                        "created_at": chat * 100 + index,
+                    }
+                )
+        kept = _cap_loops(rows, "c10")
+        self.assertLessEqual(len(kept), 200)
+        self.assertIn("job 10-19", [row["prompt"] for row in kept])
+
     def test_a_huge_loop_file_is_not_loaded(self):
         from tools import session_loops as loops
 

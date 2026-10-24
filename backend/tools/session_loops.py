@@ -164,6 +164,41 @@ def _cap_loops(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]
     own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
     room = _LOOP_ROW_CAP - len(others)
     if room <= 0:
+        own_keep = own[-1:]
+        others_sorted = sorted(others, key=stamp)
+        room_for_others = max(0, _LOOP_ROW_CAP - len(own_keep))
+        return others_sorted[-room_for_others:] + own_keep
+    return others + own[-room:]
+
+
+def _cap_loop_rows(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
+    """Keep at most 20 loops for each chat. Another chat is not evicted to make room."""
+
+    def stamp(item: dict[str, Any]) -> float:
+        try:
+            return float(item.get("created_at") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for item in items:
+        cid = str(item.get("chat_id") or "")
+        if cid not in grouped:
+            order.append(cid)
+            grouped[cid] = []
+        grouped[cid].append(item)
+    kept: list[dict[str, Any]] = []
+    for cid in order:
+        rows = sorted(grouped[cid], key=stamp)
+        kept.extend(rows[-_PER_CHAT_CAP:])
+    if len(kept) <= _LOOP_ROW_CAP:
+        return kept
+    own_id = str(chat_id or "")
+    others = [row for row in kept if str(row.get("chat_id") or "") != own_id]
+    own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
+    room = _LOOP_ROW_CAP - len(others)
+    if room <= 0:
         return others + own[-1:]
     return others + own[-room:]
 

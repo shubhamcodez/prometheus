@@ -96,14 +96,20 @@ class AgentDialogueTests(unittest.TestCase):
             store._AGENT_CACHE.clear()
             store._CHAT_INDEX.clear()
             reads = {"n": 0}
-            real_read = Path.read_text
+            real_open = Path.open
 
-            def wrapped(self, *args, **kwargs):
-                if self.name == "agent.json":
+            def wrapped(self, mode="r", *args, **kwargs):
+                text_mode = mode if isinstance(mode, str) else "r"
+                if (
+                    self.name == "agent.json"
+                    and "r" in text_mode
+                    and "w" not in text_mode
+                    and "a" not in text_mode
+                ):
                     reads["n"] += 1
-                return real_read(self, *args, **kwargs)
+                return real_open(self, mode, *args, **kwargs)
 
-            with patch.object(Path, "read_text", wrapped):
+            with patch.object(Path, "open", wrapped):
                 first = store.get_agent(agent["id"])
                 after_first = reads["n"]
                 first["name"] = "mutated"

@@ -729,7 +729,7 @@ async def chatbot_response(body: ChatbotResponseRequest):
     api_key = _model_key()
     client = get_llm_client(provider)
     msg = (body.message or "").strip()
-    paths = body.attachment_paths or []
+    paths = _jail_attachment_paths(list(body.attachment_paths or []))
     ws_q = (body.web_search_query or "").strip() or None
     if not msg and paths:
         msg = "Please summarize or answer based on the attached documents."

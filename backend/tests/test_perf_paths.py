@@ -3283,15 +3283,21 @@ class HotPathCacheTests(unittest.TestCase):
                 target.write_text("HARNESS_ONE\n", encoding="utf-8")
                 (Path(tmp) / "DECISIONS.md").write_text("decide the tail\n", encoding="utf-8")
                 reads = {"n": 0}
-                real_read = Path.read_text
+                real_open = Path.open
 
-                def wrapped(self, *args, **kwargs):
-                    if self.name == "supervisor.md":
+                def wrapped(self, mode="r", *args, **kwargs):
+                    text_mode = mode if isinstance(mode, str) else "r"
+                    if (
+                        self.name == "supervisor.md"
+                        and "r" in text_mode
+                        and "w" not in text_mode
+                        and "a" not in text_mode
+                    ):
                         reads["n"] += 1
-                    return real_read(self, *args, **kwargs)
+                    return real_open(self, mode, *args, **kwargs)
 
                 with (
-                    patch.object(Path, "read_text", wrapped),
+                    patch.object(Path, "open", wrapped),
                     patch("config.get_workspace_root", return_value=tmp),
                 ):
                     first = route_system("supervisor", "FALLBACK")
@@ -3463,14 +3469,20 @@ class HotPathCacheTests(unittest.TestCase):
                 _STRENGTH_CACHE.clear()
                 _write_strength_file({"a": {"strength": 2.0, "last_used": 1.0, "uses": 3}})
                 reads = {"n": 0}
-                real_read = Path.read_text
+                real_open = Path.open
 
-                def wrapped(self, *args, **kwargs):
-                    if self.name == "strength.json":
+                def wrapped(self, mode="r", *args, **kwargs):
+                    text_mode = mode if isinstance(mode, str) else "r"
+                    if (
+                        self.name == "strength.json"
+                        and "r" in text_mode
+                        and "w" not in text_mode
+                        and "a" not in text_mode
+                    ):
                         reads["n"] += 1
-                    return real_read(self, *args, **kwargs)
+                    return real_open(self, mode, *args, **kwargs)
 
-                with patch.object(Path, "read_text", wrapped):
+                with patch.object(Path, "open", wrapped):
                     first = _read_strength_file()
                     second = _read_strength_file()
                     self.assertEqual(reads["n"], 0)

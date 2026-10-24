@@ -131,6 +131,27 @@ class StoreAndFireTests(unittest.TestCase):
         self.assertNotIn("check job 0", tasks)
         self.assertEqual(tasks[-1], "check job 40")
 
+    def test_many_chats_cannot_grow_the_schedule_file_without_a_bound(self):
+        from agents.orchestrator_schedule import _cap_rows
+
+        rows = []
+        for chat in range(12):
+            for index in range(40):
+                rows.append(
+                    {
+                        "chat_id": f"c{chat}",
+                        "task": f"job {chat}-{index}",
+                        "created_at": f"2026-10-21T15:{chat:02d}:{index:02d}+00:00",
+                    }
+                )
+        kept = _cap_rows(rows, "c11")
+        counts: dict[str, int] = {}
+        for row in kept:
+            counts[row["chat_id"]] = counts.get(row["chat_id"], 0) + 1
+        self.assertLessEqual(len(kept), 400)
+        self.assertTrue(all(count <= 40 for count in counts.values()))
+        self.assertIn("job 11-39", [row["task"] for row in kept])
+
     def test_quiet_hours_hold_without_firing(self):
         from agents.orchestrator_schedule import _load, _save, defer_message, run_due
 
@@ -525,6 +546,27 @@ class SessionLoopCacheTests(unittest.TestCase):
         self.assertEqual(second[0]["prompt"], "check deploy")
         self.assertEqual(third[0]["prompt"], "check the deploy later")
         self.assertEqual(reads["n"], 2)
+
+    def test_a_new_chat_does_not_drop_another_chats_loop(self):
+        from tools import session_loops as loops
+
+        loops._LOOP_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("tools.session_loops.data_root", return_value=root),
+                patch("tools.session_loops.chats_dir", return_value=root / "chats"),
+            ):
+                for index in range(20):
+                    loops.start_loop("older", 60, f"job {index}")
+                loops.start_loop("newer", 60, "new chat")
+                rows = loops._load()
+        loops._LOOP_CACHE = None
+        older = [row["prompt"] for row in rows if row["chat_id"] == "older"]
+        newer = [row["prompt"] for row in rows if row["chat_id"] == "newer"]
+        self.assertEqual(len(older), 20)
+        self.assertEqual(older[0], "job 0")
+        self.assertEqual(newer, ["new chat"])
 
     def test_a_huge_loop_file_is_not_loaded(self):
         from tools import session_loops as loops

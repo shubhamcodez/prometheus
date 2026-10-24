@@ -15,6 +15,8 @@ from config import chats_dir, data_root, in_quiet_hours
 _LOCK = threading.Lock()
 _LOOP_CACHE: tuple[str, int, int, list[dict[str, Any]]] | None = None
 _LOOP_MAX = 1_000_000
+_PER_CHAT_CAP = 20
+_LOOP_ROW_CAP = 200
 _INTERVAL_RE = re.compile(r"^(\d+(?:\.\d+)?)(s|m|h)?$", re.IGNORECASE)
 _DEFAULT_PROMPT = "Brief maintenance check: anything blocked, waiting, or failed? Two sentences."
 
@@ -134,6 +136,38 @@ def list_loops(chat_id: str = "") -> list[dict[str, Any]]:
     return items
 
 
+def _cap_loops(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
+    """Keep at most 20 loops for each chat. Another chat is not evicted to make room."""
+
+    def stamp(item: dict[str, Any]) -> float:
+        try:
+            return float(item.get("created_at") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for item in items:
+        cid = str(item.get("chat_id") or "")
+        if cid not in grouped:
+            order.append(cid)
+            grouped[cid] = []
+        grouped[cid].append(item)
+    kept: list[dict[str, Any]] = []
+    for cid in order:
+        rows = sorted(grouped[cid], key=stamp)
+        kept.extend(rows[-_PER_CHAT_CAP:])
+    if len(kept) <= _LOOP_ROW_CAP:
+        return kept
+    own_id = str(chat_id or "")
+    others = [row for row in kept if str(row.get("chat_id") or "") != own_id]
+    own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
+    room = _LOOP_ROW_CAP - len(others)
+    if room <= 0:
+        return others + own[-1:]
+    return others + own[-room:]
+
+
 def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool = False) -> dict[str, Any]:
     if not chat_id:
         return {"ok": False, "error": "no active chat"}
@@ -152,7 +186,7 @@ def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool
     with _LOCK:
         items = [x for x in _load() if not (x.get("chat_id") == chat_id and x.get("prompt") == rec["prompt"])]
         items.append(rec)
-        _save(items[-20:])
+        _save(_cap_loops(items, chat_id))
     return {"ok": True, **rec}
 
 

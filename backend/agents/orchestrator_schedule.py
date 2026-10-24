@@ -565,7 +565,12 @@ _SCHEDULE_ROW_CAP = 400
 
 
 def _cap_rows(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
-    """Keep at most 40 rows for each chat. Another chat is not evicted to make room."""
+    """Keep at most 40 rows for each chat and 400 rows in the file.
+
+    A chat under the per-chat cap is left intact while the file is under the
+    global cap. Past that cap, the oldest rows are dropped. The newest row for
+    the chat being saved is kept.
+    """
 
     def stamp(item: dict[str, Any]) -> str:
         return str(item.get("created_at") or "")
@@ -584,13 +589,13 @@ def _cap_rows(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]
         kept.extend(rows[-_PER_CHAT_CAP:])
     if len(kept) <= _SCHEDULE_ROW_CAP:
         return kept
-    own_id = str(chat_id or "")
-    others = [row for row in kept if str(row.get("chat_id") or "") != own_id]
-    own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
-    room = _SCHEDULE_ROW_CAP - len(others)
-    if room <= 0:
-        return others + own[-1:]
-    return others + own[-room:]
+    own = [row for row in kept if str(row.get("chat_id") or "") == str(chat_id or "")]
+    protected = own[-1] if own else None
+    ranked = sorted(kept, key=stamp)
+    overflow = len(ranked) - _SCHEDULE_ROW_CAP
+    droppable = [row for row in ranked if row is not protected]
+    drop = {id(row) for row in droppable[:overflow]}
+    return [row for row in kept if id(row) not in drop]
 
 
 def defer_message(

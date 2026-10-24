@@ -1088,6 +1088,7 @@ async def run_due(*, limit: int = 2) -> int:
                     continue
             except Exception:
                 _LOG.warning("quiet-hours check failed", exc_info=True)
+                continue
             due.append(dict(row))
         if changed:
             _save(items)

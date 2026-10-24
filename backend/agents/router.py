@@ -49,9 +49,7 @@ def classify_specialist_outcome(agent: str, reply: str, tool_used: Any) -> str:
         result = tool_used.get("result")
         if isinstance(result, dict) and result.get("ok") is False:
             tool_ok = False
-        elif isinstance(result, str) and (
-            "failed" in result.lower() or '"ok": false' in result.lower()
-        ):
+        elif isinstance(result, str) and '"ok":false' in "".join(result.lower().split()):
             tool_ok = False
     failed = (not tool_ok) or ("is not armed" in reply_l) or reply_l.startswith(f"**{agent}** failed:")
     return "error" if failed else "complete"

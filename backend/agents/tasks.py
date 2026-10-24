@@ -295,13 +295,15 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
                 derived = "error"
             elif any(s.get("status") == "active" for s in plan):
                 derived = "active"
+            elif any(s.get("status") == "blocked" for s in plan):
+                derived = "blocked"
             elif plan and all(s.get("status") in ("complete", "skipped") for s in plan):
                 derived = "complete"
             elif any(s.get("status") == "error" for s in plan):
                 derived = "error"
             else:
                 derived = task.get("status") or "active"
-        if pending and derived == "active":
+        if pending and derived in {"active", "blocked"}:
             derived = "waiting_approval"
         if derived and derived in _STATUSES:
             task["status"] = derived

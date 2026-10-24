@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 
@@ -34,6 +36,29 @@ class ResumeAndRoutineTests(unittest.TestCase):
         )
         self.assertEqual([step["agent"] for step in leftover], ["shell", "coding"])
 
+    def test_a_blocked_step_marks_the_task_blocked(self):
+        from agents.tasks import create_task, sync_from_agent_state
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("config.data_root", return_value=Path(td)),
+                patch("agents.hitl.list_pending", return_value=[]),
+            ):
+                create_task(
+                    run_id="run1",
+                    plan=[{"status": "active", "agent": "shell", "goal": "rm notes"}],
+                )
+                updated = sync_from_agent_state(
+                    {
+                        "run_id": "run1",
+                        "chat_id": "",
+                        "plan": [{"status": "blocked", "agent": "shell", "goal": "rm notes"}],
+                        "findings": [],
+                        "errors": [],
+                    }
+                )
+        self.assertEqual(updated["status"], "blocked")
+
     def test_failed_shell_is_still_an_error(self):
         from agents.router import classify_specialist_outcome
 
@@ -43,6 +68,16 @@ class ResumeAndRoutineTests(unittest.TestCase):
             {"name": "shell", "result": '{"ok": false, "error": "timeout"}'},
         )
         self.assertEqual(status, "error")
+
+    def test_a_success_that_mentions_failed_stays_complete(self):
+        from agents.router import classify_specialist_outcome
+
+        status = classify_specialist_outcome(
+            "coding",
+            "edited the file",
+            {"name": "coding", "result": "The earlier deploy failed. This edit is saved."},
+        )
+        self.assertEqual(status, "complete")
 
     def test_continue_routine_uses_the_open_chat_and_cannot_send_or_click(self):
         from custom_agents import scheduler

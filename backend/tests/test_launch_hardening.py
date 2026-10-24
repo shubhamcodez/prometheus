@@ -369,6 +369,25 @@ class StopReasonTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
             self.assertNotIn("SECRET-TAIL", str(got))
 
+    def test_an_a2a_task_id_cannot_leave_the_task_directory(self):
+        from tools.product_asks import complete_a2a_task, get_a2a_task
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "secret.json"
+            outside.write_text(
+                json.dumps({"id": "x", "message": "KEEP", "state": "submitted", "reply": ""}),
+                encoding="utf-8",
+            )
+            (root / "a2a").mkdir()
+            task_id = "..\\secret"
+            with patch("config.data_root", return_value=root):
+                got = get_a2a_task(task_id)
+                wrote = complete_a2a_task(task_id, "changed")
+            self.assertFalse(got["ok"])
+            self.assertFalse(wrote["ok"])
+            self.assertEqual(json.loads(outside.read_text(encoding="utf-8"))["message"], "KEEP")
+
     def test_a2a_rpc_returns_the_reply_to_the_other_agent(self):
         from tools.product_asks import complete_a2a_task, handle_a2a_rpc
 

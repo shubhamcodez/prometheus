@@ -383,6 +383,22 @@ def _a2a_dir() -> Path:
     return path
 
 
+_A2A_ID = re.compile(r"[A-Za-z0-9_]{1,64}\Z")
+
+
+def _a2a_file(task_id: str) -> Path | None:
+    """A task file inside the a2a directory. Anything else is refused."""
+    if _A2A_ID.fullmatch(task_id or "") is None:
+        return None
+    root = _a2a_dir().resolve()
+    path = (root / f"{task_id}.json").resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path
+
+
 def submit_a2a_task(message: str, chat_id: str = "") -> dict[str, Any]:
     """Accept a task from another agent and answer it on the next scheduler tick."""
     text = (message or "").strip()
@@ -407,8 +423,8 @@ _A2A_MAX = 64_000
 
 
 def get_a2a_task(task_id: str) -> dict[str, Any]:
-    path = _a2a_dir() / f"{task_id}.json"
-    if not path.is_file():
+    path = _a2a_file(task_id)
+    if path is None or not path.is_file():
         return {"ok": False, "error": "unknown task"}
     try:
         if path.stat().st_size > _A2A_MAX:
@@ -495,7 +511,10 @@ def complete_a2a_task(task_id: str, reply: str) -> dict[str, Any]:
         return rec
     rec["state"] = "completed"
     rec["reply"] = (reply or "")[:4000]
-    (_a2a_dir() / f"{task_id}.json").write_text(json.dumps({k: v for k, v in rec.items() if k != "ok"}), encoding="utf-8")
+    path = _a2a_file(task_id)
+    if path is None:
+        return {"ok": False, "error": "unknown task"}
+    path.write_text(json.dumps({k: v for k, v in rec.items() if k != "ok"}), encoding="utf-8")
     return {"ok": True, "id": task_id, "state": "completed"}
 
 

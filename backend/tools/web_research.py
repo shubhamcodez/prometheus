@@ -937,6 +937,65 @@ def host_resolves_public(url: str) -> bool:
     return found
 
 
+def _address_for_host(host: str, port: int) -> str:
+    """One public address for this name. A later lookup cannot swap in a private one."""
+    literal = None
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        if re.fullmatch(r"[0-9a-fx.]+", host):
+            literal = _ipv4_from_host(host)
+    if literal is not None:
+        if _blocked_address(literal):
+            raise OSError(host)
+        return str(literal)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise OSError(host) from exc
+    chosen = ""
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else ()
+        if not sockaddr:
+            raise OSError(host)
+        raw = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError as exc:
+            raise OSError(host) from exc
+        if _blocked_address(address):
+            raise OSError(host)
+        if not chosen:
+            chosen = raw
+    if not chosen:
+        raise OSError(host)
+    return chosen
+
+
+def _pinned_fetch(url: str) -> tuple[str, dict[str, str], dict[str, str]]:
+    """URL whose host is the checked address, plus the original Host and SNI."""
+    if not public_web_url(url):
+        raise OSError(url)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise OSError(url)
+    try:
+        host_ascii = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise OSError(url) from exc
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    ip = _address_for_host(host_ascii, port)
+    ip_host = f"[{ip}]" if ":" in ip else ip
+    netloc = ip_host if parsed.port is None else f"{ip_host}:{parsed.port}"
+    pinned = urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, ""))
+    host_header = host_ascii if parsed.port is None else f"{host_ascii}:{parsed.port}"
+    extensions: dict[str, str] = {}
+    if parsed.scheme == "https":
+        extensions["sni_hostname"] = host_ascii
+    return pinned, {"Host": host_header}, extensions
+
+
 _DEAD_TITLE = re.compile(
     r"^(sign in|log in|login|access denied|just a moment|attention required|403 forbidden|401 unauthorized)\b"
     r"|\b(404|page not found)\b",
@@ -2493,9 +2552,8 @@ def _http_document(url: str) -> tuple[str, dict]:
     with httpx.Client(timeout=12.0, follow_redirects=False, headers={"User-Agent": _UA}) as client:
 
         def get(current: str):
-            if not host_resolves_public(current):
-                raise OSError(current)
-            with client.stream("GET", current) as response:
+            pinned, headers, extensions = _pinned_fetch(current)
+            with client.stream("GET", pinned, headers=headers, extensions=extensions) as response:
                 headers = dict(response.headers)
                 status = response.status_code
                 encoding = response.encoding

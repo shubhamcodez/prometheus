@@ -2954,6 +2954,18 @@ class WebResearchComparisonTests(unittest.TestCase):
         self.assertFalse(public_web_url("http://192.168.1.1/"))
         self.assertFalse(public_web_url("http://100.64.0.1/"))
         self.assertTrue(public_web_url("http://8.8.8.8/"))
+        import ipaddress
+
+        real_global = ipaddress.IPv4Address.is_global.fget
+
+        def global_for_shared(self):
+            if self in ipaddress.ip_network("100.64.0.0/10"):
+                return True
+            return real_global(self)
+
+        with patch.object(ipaddress.IPv4Address, "is_global", property(global_for_shared)):
+            self.assertFalse(public_web_url("http://100.64.0.1/"))
+            self.assertFalse(public_web_url("http://192.168.1.1/"))
         self.assertTrue(public_web_url("https://shop.example/policy"))
 
     def test_a_redirect_to_loopback_is_not_followed(self):
@@ -2993,7 +3005,7 @@ class WebResearchComparisonTests(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 pass
 
-            def stream(self, method, url):
+            def stream(self, method, url, **kwargs):
                 raise AssertionError(url)
 
             def __enter__(self):
@@ -3006,6 +3018,58 @@ class WebResearchComparisonTests(unittest.TestCase):
             self.assertFalse(host_resolves_public("http://evil.test/secret"))
             with self.assertRaises(OSError):
                 _http_document("http://evil.test/secret")
+
+    def test_a_second_lookup_cannot_move_the_fetch_to_loopback(self):
+        import socket
+
+        from tools.web_research import _http_document
+
+        seen: dict[str, str] = {}
+
+        def rebound(host, *args, **kwargs):
+            if host == "rebind.example":
+                seen["name"] = str(int(seen.get("name") or 0) + 1)
+                if seen["name"] == "1":
+                    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 9))]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, 0))]
+
+        class Response:
+            status_code = 200
+            headers: dict[str, str] = {}
+            encoding = "utf-8"
+
+            def iter_bytes(self):
+                yield b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def stream(self, method, url, **kwargs):
+                seen["url"] = url
+                seen["host"] = (kwargs.get("headers") or {}).get("Host", "")
+                return Response()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch("tools.web_research.socket.getaddrinfo", rebound), patch("httpx.Client", Client):
+            body, _headers = _http_document("http://rebind.example/secret")
+        self.assertEqual(body, "ok")
+        self.assertEqual(seen["name"], "1")
+        self.assertTrue(seen["url"].startswith("http://8.8.8.8/"))
+        self.assertEqual(seen["host"], "rebind.example")
+        self.assertNotIn("127.0.0.1", seen["url"])
 
     def test_a_fresh_page_is_kept_and_a_stale_page_is_fetched_again(self):
         from tools.web_research import research
@@ -3469,7 +3533,7 @@ class WebResearchComparisonTests(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 pass
 
-            def stream(self, method, url):
+            def stream(self, method, url, **kwargs):
                 return Response()
 
             def __enter__(self):

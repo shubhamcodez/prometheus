@@ -19,7 +19,15 @@ def filter_supervisor_plan(agents: list[dict], tools: list[str]) -> list[dict]:
         if not isinstance(item, dict):
             continue
         name = str(item.get("tool") or item.get("agent") or "").strip().lower()
-        if not name or name in allowed:
+        if not name:
+            skill = str(item.get("skill") or "").strip()
+            if skill:
+                from agents.skill_subagent import tool_for_skill
+
+                name = tool_for_skill(skill)
+            else:
+                continue
+        if name in allowed or (not name and str(item.get("skill") or "").strip()):
             kept.append(item)
     return kept
 

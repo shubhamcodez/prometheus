@@ -250,17 +250,27 @@ def select_skills(skills: list[dict[str, Any]], message: str, *, max_full: int =
     msg = (message or "").lower()
     if not msg or not skills:
         return []
-    scored: list[tuple[int, dict[str, Any]]] = []
+    prepared: list[tuple[dict[str, Any], str, list[str]]] = []
+    frequency: dict[str, int] = {}
     for s in skills:
         name = str(s.get("name") or "").lower()
         desc = str(s.get("description") or "").lower()
+        words = [w for w in re.findall(r"[a-z0-9]{4,}", desc) if w not in {"this", "that", "with", "from"}]
+        prepared.append((s, name, words))
+        for word in set(words):
+            frequency[word] = frequency.get(word, 0) + 1
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for s, name, words in prepared:
         score = 0
         if f"/{name}" in msg or f"skill {name}" in msg or f"use {name}" in msg:
             score += 10
         if name and name in msg.replace("-", " "):
             score += 4
-        words = [w for w in re.findall(r"[a-z0-9]{4,}", desc) if w not in {"this", "that", "with", "from"}]
-        score += sum(1 for w in words if w in msg)
+        for word in words:
+            if word not in msg:
+                continue
+            # A word that only this playbook uses (docx, pptx) beats a shared verb such as "write".
+            score += 3 if frequency.get(word) == 1 else 1
         if score:
             scored.append((score, s))
     scored.sort(key=lambda x: -x[0])

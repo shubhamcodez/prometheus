@@ -1049,11 +1049,13 @@ async def _fire_one(row: dict[str, Any]) -> None:
             agent = get_agent(agent_id) or {}
             tools = row.get("custom_agent_tools")
             if not isinstance(tools, list):
-                tools = [
-                    name
-                    for name in (agent.get("tools") or [])
-                    if str(name).strip().lower() not in {"desktop", "browser", "send", "delete"}
-                ]
+                tools = list(agent.get("tools") or [])
+            blocked = {"desktop", "browser", "send", "delete", "mcp"}
+            tools = [
+                name
+                for name in tools
+                if str(name).strip().lower() not in blocked
+            ]
             state["custom_agent_id"] = agent_id
             state["custom_agent_tools"] = list(tools)
             if agent:

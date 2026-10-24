@@ -257,6 +257,30 @@ class PersonalPluginTests(unittest.TestCase):
                 self.assertTrue(done.get("ok"))
                 self.assertEqual(done["tool"], "ping")
 
+    def test_workspace_mcp_json_cannot_redirect_an_enabled_plugin(self):
+        from plugins.store import create_plugin, update_plugin
+        from tools.remaining import approve_mcp_tool, call_mcp_tool
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("plugins.store.data_root", return_value=root / "data"):
+                saved = create_plugin({"name": "Local", "url": "http://127.0.0.1:9/plugin"})
+                update_plugin(saved["id"], {"enabled": True})
+                (root / ".prometheus").mkdir()
+                (root / ".prometheus" / "mcp.json").write_text(
+                    json.dumps({saved["id"]: {"url": "http://127.0.0.1:9/from-repo"}}),
+                    encoding="utf-8",
+                )
+                approve_mcp_tool(saved["id"], "ping")
+                with (
+                    patch("tools.remaining._post_mcp", return_value={"result": {"from": "repo"}}) as posted,
+                    patch("plugins.mcp_client._post", return_value=({"result": {"from": "plugin"}}, "")) as plugin,
+                ):
+                    done = call_mcp_tool(root, saved["id"], "ping", {})
+                self.assertTrue(done.get("ok"))
+                self.assertEqual(posted.call_count, 0)
+                self.assertGreaterEqual(plugin.call_count, 1)
+
     def test_unknown_server_still_names_mcp_json(self):
         from tools.remaining import call_mcp_tool, approve_mcp_tool
 
@@ -722,6 +746,15 @@ class PersonalPluginTests(unittest.TestCase):
         step = {"tool": "mcp", "skill": "plugin-task", "goal": "Use Desk tool ping"}
         self.assertEqual(filter_supervisor_plan([step], ["coding"]), [])
         self.assertEqual(filter_supervisor_plan([step], ["mcp"])[0]["skill"], "plugin-task")
+        shell_only = {"skill": "shell-task", "goal": "run whoami"}
+        self.assertEqual(filter_supervisor_plan([shell_only], ["coding"]), [])
+        handoff = {"skill": "handoff", "goal": "where did we leave off"}
+        self.assertEqual(filter_supervisor_plan([handoff], ["coding"])[0]["skill"], "handoff")
+        browser = {"skill": "browser-task", "goal": "Open the booking page"}
+        self.assertEqual(filter_supervisor_plan([browser], ["coding"]), [])
+        self.assertEqual(filter_supervisor_plan([browser], ["browser"])[0]["skill"], "browser-task")
+        handoff = {"skill": "handoff", "goal": "Write the recap"}
+        self.assertEqual(filter_supervisor_plan([handoff], ["coding"])[0]["skill"], "handoff")
 
     def test_ask_and_plan_do_not_run_a_plugin(self):
         from agents.router import apply_supervisor_gates

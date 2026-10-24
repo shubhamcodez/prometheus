@@ -866,17 +866,12 @@ def _blocked_address(address) -> bool:
     mapped = getattr(address, "ipv4_mapped", None)
     if mapped is not None:
         address = mapped
-    return bool(
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_reserved
-        or address.is_multicast
-    )
+    # Shared CGNAT (100.64.0.0/10) is not private or reserved, and it is not global.
+    return not bool(address.is_global)
 
 
 def public_web_url(url: str) -> bool:
-    """False for loopback, link-local, and private addresses, including disguised forms."""
+    """False for non-global addresses, including loopback, link-local, private, and shared CGNAT."""
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"}:
         return False
@@ -899,7 +894,7 @@ def public_web_url(url: str) -> bool:
 
 
 def host_resolves_public(url: str) -> bool:
-    """False when a name resolves to a private, loopback, or link-local address.
+    """False when a name resolves to an address that is not global.
 
     Literal addresses are classified by public_web_url. A name that does not
     resolve is refused so the fetch cannot connect to an address this check

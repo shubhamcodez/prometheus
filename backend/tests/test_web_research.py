@@ -2952,6 +2952,8 @@ class WebResearchComparisonTests(unittest.TestCase):
         self.assertFalse(public_web_url("http://0x7f000001/"))
         self.assertFalse(public_web_url("http://127.1/"))
         self.assertFalse(public_web_url("http://192.168.1.1/"))
+        self.assertFalse(public_web_url("http://100.64.0.1/"))
+        self.assertTrue(public_web_url("http://8.8.8.8/"))
         self.assertTrue(public_web_url("https://shop.example/policy"))
 
     def test_a_redirect_to_loopback_is_not_followed(self):

@@ -564,7 +564,7 @@ def run_swe_loop(
                 last_summary,
                 last_lsp,
             )
-            if critic.get("passed") or critic.get("score", 0) >= 0.85:
+            if critic.get("passed"):
                 finished = True
                 break
             if critic_retries >= _CRITIC_RETRIES:

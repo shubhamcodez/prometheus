@@ -278,6 +278,29 @@ class SweGateTests(unittest.TestCase):
                 run_swe_loop("change a", str(root), api_key="", max_steps=18)
         self.assertEqual(calls["n"], 3)
 
+    def test_a_high_critic_score_does_not_pass_a_rejection(self):
+        from agents.swe_loop import run_swe_loop
+
+        calls = {"n": 0}
+
+        def llm(*_args, **_kwargs):
+            calls["n"] += 1
+            return json.dumps({"tool": "finish", "args": {"summary": "done"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+            with (
+                patch("tools.artifact_store.data_root", return_value=root),
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+                patch(
+                    "agents.swe_loop.critic_evaluate",
+                    return_value={"passed": False, "score": 0.9, "issues": ["still wrong"], "retry_instructions": "fix"},
+                ),
+            ):
+                run_swe_loop("change a", str(root), api_key="", max_steps=18)
+        self.assertEqual(calls["n"], 3)
+
     def test_architect_apply_does_not_touch_the_tree(self):
         from agents.swe_loop import run_swe_loop
 

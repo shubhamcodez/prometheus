@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import threading
 from collections import OrderedDict
@@ -914,8 +915,39 @@ def _git(root: Path, *args: str):
     return _collect_git(proc, _GIT_ERR_MAX)
 
 
+_HANDOFF_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}\Z")
+
+
+def _handoff_branch(branch: str) -> str | None:
+    """A branch name git will not treat as an option or a refspec."""
+    text = (branch or "").strip()
+    if _HANDOFF_REF.fullmatch(text) is None:
+        return None
+    if ".." in text or "@{" in text or text.endswith(".lock") or text.endswith("/") or text.endswith("."):
+        return None
+    if any(part.startswith(".") or part.endswith(".lock") for part in text.split("/")):
+        return None
+    return text
+
+
+def _handoff_remote(remote: str) -> str | None:
+    """A path or URL. A leading dash is a git option, not a remote name."""
+    text = (remote or "").strip()
+    if not text or text.startswith("-") or any(ch in text for ch in "\r\n\x00"):
+        return None
+    return text
+
+
 def push_handoff_branch(root: Path | str, remote: str, branch: str = "prometheus/handoff") -> dict[str, Any]:
     """Commit the workspace and push `branch` to `remote` for a cloud agent."""
+    safe_remote = _handoff_remote(remote)
+    safe_branch = _handoff_branch(branch)
+    if safe_remote is None:
+        return {"ok": False, "error": "The remote has to be a path or URL."}
+    if safe_branch is None:
+        return {"ok": False, "error": "The branch name is not allowed."}
+    remote = safe_remote
+    branch = safe_branch
     base = Path(root)
     if not (base / ".git").exists():
         init = _git(base, "init")
@@ -950,6 +982,14 @@ def push_handoff_branch(root: Path | str, remote: str, branch: str = "prometheus
 
 def pull_handoff_branch(root: Path | str, remote: str, branch: str = "prometheus/handoff") -> dict[str, Any]:
     """Fetch `branch` from `remote` and fast-forward the workspace to it."""
+    safe_remote = _handoff_remote(remote)
+    safe_branch = _handoff_branch(branch)
+    if safe_remote is None:
+        return {"ok": False, "error": "The remote has to be a path or URL."}
+    if safe_branch is None:
+        return {"ok": False, "error": "The branch name is not allowed."}
+    remote = safe_remote
+    branch = safe_branch
     base = Path(root)
     fetched = _git(base, "fetch", remote, branch)
     if fetched.returncode != 0:

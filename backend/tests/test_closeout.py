@@ -141,6 +141,22 @@ class CloseoutTests(unittest.TestCase):
             self.assertTrue(pulled["ok"], pulled)
             self.assertEqual((work / "app.py").read_text(encoding="utf-8"), "print(2)\n")
 
+    def test_a_handoff_name_that_starts_with_a_dash_is_refused(self):
+        from tools.remaining import pull_handoff_branch, push_handoff_branch
+
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td) / "work"
+            work.mkdir()
+            pushed = push_handoff_branch(work, "--mirror", "main")
+            pulled = pull_handoff_branch(work, "--upload-pack=git", "main")
+            branched = push_handoff_branch(work, str(Path(td) / "cloud.git"), "--all")
+        self.assertFalse(pushed["ok"])
+        self.assertEqual(pushed["error"], "The remote has to be a path or URL.")
+        self.assertFalse(pulled["ok"])
+        self.assertEqual(pulled["error"], "The remote has to be a path or URL.")
+        self.assertFalse(branched["ok"])
+        self.assertEqual(branched["error"], "The branch name is not allowed.")
+
     def test_new_ai_comment_wakes_a_prompt(self):
         from tools.product_asks import take_due_parked
         from tools.remaining import wake_ai_comments

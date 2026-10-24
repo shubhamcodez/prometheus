@@ -89,11 +89,11 @@ def _due(routine: dict[str, Any], now: datetime) -> bool:
         return False
     raw = str(routine.get("next_run_at") or "").strip()
     if not raw:
-        return True
+        return False
     try:
         when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except Exception:
-        return True
+        return False
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return when <= now

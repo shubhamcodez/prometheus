@@ -1856,6 +1856,22 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(due[0]["chat_id"], "live-chat")
         self.assertIn("Workspace changed: a.py", due[0]["prompt"])
 
+    def test_a_blank_or_broken_routine_clock_is_not_due(self):
+        from datetime import datetime, timedelta, timezone
+
+        from custom_agents.scheduler import _due
+
+        now = datetime(2026, 10, 24, 23, 0, tzinfo=timezone.utc)
+        self.assertFalse(_due({"enabled": True, "next_run_at": ""}, now))
+        self.assertFalse(_due({"enabled": True, "next_run_at": "not-a-time"}, now))
+        self.assertFalse(
+            _due({"enabled": True, "next_run_at": (now + timedelta(hours=2)).isoformat()}, now)
+        )
+        self.assertTrue(
+            _due({"enabled": True, "next_run_at": (now - timedelta(minutes=5)).isoformat()}, now)
+        )
+        self.assertFalse(_due({"enabled": False, "next_run_at": ""}, now))
+
     def test_scheduler_tick_drains_parked_prompts_and_loops(self):
         import asyncio
 

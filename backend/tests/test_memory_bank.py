@@ -636,5 +636,57 @@ class FactReplaceTests(unittest.TestCase):
         self.assertEqual(listed, ["name is Ada"])
 
 
+class PersistRaceTests(unittest.TestCase):
+    def test_a_slower_persist_does_not_erase_a_newer_row(self):
+        import threading
+
+        from memory.schemas import Chunk
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            entered = threading.Event()
+            release = threading.Event()
+            state = {"held": False}
+            real_open = Path.open
+
+            def wrapped(self, *args, **kwargs):
+                mode = args[0] if args else kwargs.get("mode", "r")
+                if self.suffix == ".tmp" and "w" in str(mode) and not state["held"]:
+                    state["held"] = True
+                    entered.set()
+                    release.wait(5)
+                return real_open(self, *args, **kwargs)
+
+            errors: list[BaseException] = []
+
+            def first(store: MemoryStore) -> None:
+                try:
+                    store.add(
+                        Chunk("old", "older row", "note", "c1", summary="older"),
+                        [1.0, 0.0, 0.0],
+                    )
+                    store.persist()
+                except BaseException as exc:
+                    errors.append(exc)
+
+            with patch("memory.store._items_path", return_value=path), patch.object(Path, "open", wrapped):
+                store = MemoryStore()
+                worker = threading.Thread(target=first, args=(store,))
+                worker.start()
+                self.assertTrue(entered.wait(3))
+                store.add(
+                    Chunk("new", "newer row", "note", "c1", summary="newer"),
+                    [0.0, 1.0, 0.0],
+                )
+                store.persist()
+                release.set()
+                worker.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+            text = path.read_text(encoding="utf-8")
+        self.assertIn("older row", text)
+        self.assertIn("newer row", text)
+
+
 if __name__ == "__main__":
     unittest.main()

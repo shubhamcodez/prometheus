@@ -1242,13 +1242,18 @@ class MemoryStore:
                     os.fsync(handle.fileno())
                 except OSError:
                     pass
-            tmp.replace(path)
+            stale = False
+            with self._lock:
+                if self._gen != gen:
+                    stale = True
+                else:
+                    tmp.replace(path)
+                    self._dirty = False
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
-        with self._lock:
-            if self._gen == gen:
-                self._dirty = False
+        if stale:
+            tmp.unlink(missing_ok=True)
 
     def load(self) -> int:
         path = _items_path()

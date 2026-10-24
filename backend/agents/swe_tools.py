@@ -539,7 +539,19 @@ def dispatch(
             got = write_any(rel, str(args.get("content") or ""))
             if not got.get("ok"):
                 return {"ok": False, "error": got.get("error") or "Could not write that file.", "path": rel}
-            return {"ok": True, "path": got.get("path") or rel}
+            written = str(got.get("path") or rel)
+            from tools.office_check import check_office_file, is_office_path
+
+            if is_office_path(written):
+                try:
+                    report = check_office_file(written)
+                except Exception as exc:
+                    report = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"[:200]]}
+                checked = {"ok": bool(report.get("ok")), "path": written, "office_check": report}
+                if not checked["ok"]:
+                    checked["error"] = "office file check failed"
+                return checked
+            return {"ok": True, "path": written}
         from tools.product_asks import decisions_rewrite_reason
 
         rewrite = decisions_rewrite_reason(rel)

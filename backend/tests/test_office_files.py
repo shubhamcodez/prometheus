@@ -529,6 +529,43 @@ class OfficeSandboxTests(unittest.TestCase):
             with _missing_soffice():
                 self.assertIsNone(office_finish_block(ws))
 
+    def test_an_absolute_office_write_is_checked(self):
+        from agents.swe_tools import dispatch
+        from tools.folder_grants import add_grant
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            granted = root / "extra"
+            granted.mkdir()
+            target = granted / "bad.docx"
+            box = {"grants": []}
+
+            def get():
+                return list(box["grants"])
+
+            def set_(grants):
+                box["grants"] = list(grants)
+
+            with (
+                patch("config.get_folder_grants", get),
+                patch("config.set_folder_grants", set_),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("config.get_workspace_root", return_value=str(root / "project")),
+            ):
+                (root / "project").mkdir()
+                added = add_grant(str(granted), "read_write")
+                self.assertTrue(added.get("ok"), added)
+                bad = dispatch(
+                    OverlayWorkspace(str(root / "project")),
+                    "write_file",
+                    {"path": str(target), "content": "not-a-zip"},
+                    run_id="t",
+                    plan=[],
+                )
+            self.assertFalse(bad.get("ok"), bad)
+            self.assertFalse((bad.get("office_check") or {}).get("ok", True))
+
 
 if __name__ == "__main__":
     unittest.main()

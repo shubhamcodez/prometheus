@@ -78,20 +78,38 @@ def _load() -> dict[str, Any]:
             _CACHE_STAMP = stamp
             return data
     except (OSError, json.JSONDecodeError):
-        pass
-    _CACHE = _empty()
-    _CACHE_STAMP = stamp
-    return _CACHE
+        return _empty()
+    return _empty()
 
 
-def _save(data: dict[str, Any]) -> None:
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _TASKS_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_TASKS_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("tasks"), list)
+
+
+def _save(data: dict[str, Any]) -> bool:
     global _CACHE, _CACHE_STAMP
     path = _path(create=True)
-    try:
-        if path.is_file() and path.stat().st_size > _TASKS_MAX:
-            return
-    except OSError:
-        pass
+    if not _replace_allowed(path):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -102,6 +120,7 @@ def _save(data: dict[str, Any]) -> None:
         _CACHE_STAMP = (os.path.normcase(str(path)), int(st.st_mtime_ns), int(st.st_size))
     except OSError:
         _CACHE_STAMP = None
+    return True
 
 
 def _public_step(step: Any) -> Any:
@@ -161,7 +180,8 @@ def create_task(
         data = _load()
         data["tasks"].insert(0, task)
         data["tasks"] = data["tasks"][:200]
-        _save(data)
+        if not _save(data):
+            return {"id": "", "error": "The task file could not be read."}
     return _public(task)
 
 
@@ -287,6 +307,8 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
                 break
         if not task:
             return None
+        if str(task.get("status") or "") in {"cancelled", "canceled"}:
+            return _public(task)
         artifact = findings[-1][:400] if findings else task.get("artifact") or ""
         derived = status
         if derived is None:

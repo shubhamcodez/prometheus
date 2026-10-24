@@ -3556,6 +3556,39 @@ class TaskListCacheTests(unittest.TestCase):
         self.assertEqual(again[0]["plan"][0]["goal"], "keep")
         self.assertEqual(again[0]["plan"][0]["depends_on"], [1])
 
+    def test_a_finished_step_does_not_revive_a_cancelled_task(self):
+        from agents import tasks
+
+        tasks._PATH = None
+        tasks._CACHE = None
+        tasks._CACHE_STAMP = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("agents.tasks.data_root", return_value=root),
+                patch("agents.tasks.chats_dir", return_value=root / "chats"),
+            ):
+                created = tasks.create_task(
+                    chat_id="c1",
+                    run_id="run-1",
+                    title="build",
+                    goal="edit the file",
+                    plan=[{"status": "active", "agent": "coding", "goal": "edit"}],
+                )
+                tasks.update_task(created["id"], status="cancelled")
+                tasks.sync_from_agent_state(
+                    {
+                        "run_id": "run-1",
+                        "chat_id": "c1",
+                        "plan": [{"status": "complete", "agent": "coding", "goal": "edit"}],
+                    }
+                )
+                saved = tasks.get_task(created["id"])
+        tasks._PATH = None
+        tasks._CACHE = None
+        tasks._CACHE_STAMP = None
+        self.assertEqual(saved["status"], "cancelled")
+
     def test_a_huge_task_file_is_not_loaded(self):
         from agents import tasks
 
@@ -3593,6 +3626,33 @@ class TaskListCacheTests(unittest.TestCase):
             self.assertEqual(reads, [])
             self.assertEqual(path.read_bytes(), before)
             self.assertNotIn("SECRET-TAIL", str(listed) + str(created))
+        tasks._PATH = None
+        tasks._CACHE = None
+        tasks._CACHE_STAMP = None
+
+    def test_a_corrupt_task_file_is_not_replaced(self):
+        from agents import tasks
+
+        tasks._PATH = None
+        tasks._CACHE = None
+        tasks._CACHE_STAMP = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "tasks.json"
+            path.write_text('{"tasks":[{"id":"tsk_keep","title":"KEEP"', encoding="utf-8")
+            before = path.read_bytes()
+            with (
+                patch("agents.tasks.data_root", return_value=root),
+                patch("agents.tasks.chats_dir", return_value=root / "chats"),
+            ):
+                created = tasks.create_task(title="new", goal="new")
+                listed = tasks.list_tasks()
+            self.assertEqual(created.get("id"), "")
+            self.assertIn("could not be read", created.get("error") or "")
+            self.assertEqual(listed, [])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertIn("tsk_keep", before.decode("utf-8"))
         tasks._PATH = None
         tasks._CACHE = None
         tasks._CACHE_STAMP = None

@@ -51,3 +51,7 @@ class DebugLogTests(unittest.TestCase):
         self.assertTrue(constants.HF_HUB_DISABLE_XET)
         self.assertEqual(os.environ.get("HF_HUB_DISABLE_XET"), "1")
         self.assertEqual(os.environ.get("HF_HUB_DISABLE_PROGRESS_BARS"), "1")
+
+
+if __name__ == "__main__":
+    unittest.main()

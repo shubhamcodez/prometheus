@@ -151,6 +151,7 @@ export function createVoiceSession({
   let userItem = null
   let assistantItem = null
   let flushTimer = 0
+  let assistantClosed = false
   let playNext = 0
   let playNodes = []
   let speechStoppedAt = 0
@@ -248,27 +249,36 @@ export function createVoiceSession({
 
   function writeTurn(user, assistant) {
     if (!user && !assistant) return
-    if (user?.saved) return
     const userText = (user?.text || '').trim()
     const assistantText = (assistant?.text || '').trim()
     if (!userText && !assistantText) return
-    if (user) user.saved = true
+    const signature = `${userText}\n${assistantText}`
+    const holder = user || assistant
+    if (holder.savedSignature === signature || holder.pendingSignature === signature) return
+    holder.pendingSignature = signature
     postJson('/voice/turn', {
       chat_id: boundChatId.current || undefined,
       user_text: userText,
       assistant_text: assistantText,
     })
       .then((data) => {
+        holder.savedSignature = signature
+        holder.pendingSignature = ''
+        if (user) user.saved = true
         if (data?.chat_id && data.chat_id !== boundChatId.current) {
           boundChatId.current = data.chat_id
           onChatId?.(data.chat_id)
         }
         onPersisted?.()
       })
-      .catch((err) => fail('turn', err))
+      .catch((err) => {
+        if (holder.pendingSignature === signature) holder.pendingSignature = ''
+        fail('turn', err)
+      })
   }
 
   function scheduleFlush(user = userItem, assistant = assistantItem) {
+    if (flushTimer) clearTimeout(flushTimer)
     const wait = user?.text ? 300 : 2200
     const timer = setTimeout(() => {
       if (flushTimer === timer) flushTimer = 0
@@ -422,13 +432,14 @@ export function createVoiceSession({
       const id = event.item_id || userItem?.id
       if (userItem && (!event.item_id || userItem.id === event.item_id)) userItem.text = text
       if (id) onUserText?.(id, text)
-      if (assistantItem) scheduleFlush(userItem, assistantItem)
+      if (assistantItem && assistantClosed) scheduleFlush(userItem, assistantItem)
       return
     }
     if (type === 'response.created') {
       responseId = event.response?.id || event.response_id || `resp-${Date.now()}`
       responseCreatedAt = Date.now()
       resetOutputStats()
+      assistantClosed = false
       assistantItem = { id: responseId, text: '' }
       onAssistantText?.(responseId, '')
       setPhase('thinking')
@@ -458,6 +469,7 @@ export function createVoiceSession({
         assistantItem.text = event.response.output_text
         onAssistantText?.(assistantItem.id, assistantItem.text)
       }
+      assistantClosed = true
       scheduleFlush()
       if (fnNeedContinue) {
         setPhase('thinking')

@@ -704,6 +704,45 @@ class LlamaRuntimeTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertNotIn("SECRET-TAIL", str(found))
 
+    def test_a_marker_cannot_launch_a_program_outside_the_runtime_dir(self):
+        from agents.llama_cpp_bin import binary_path
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runtime = root / "models" / "llama-cpp"
+            runtime.mkdir(parents=True)
+            outside = root / "outside.exe"
+            outside.write_bytes(b"exe")
+            (runtime / "current.json").write_text(
+                json.dumps({"exe": str(outside)}),
+                encoding="utf-8",
+            )
+            with patch("agents.llama_cpp_bin.data_root", return_value=root):
+                found = binary_path()
+        self.assertIsNone(found)
+
+    def test_a_release_name_cannot_leave_the_runtime_dir(self):
+        from agents.llama_cpp_bin import archive_path, github_asset_url, release_dir
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch("agents.llama_cpp_bin.data_root", return_value=root):
+                escaped = archive_path("../outside.zip")
+                kept = archive_path("llama-b1-bin-win-cpu-x64.zip")
+                tag = release_dir("../outside")
+                folder = release_dir("b1234")
+        self.assertIsNone(escaped)
+        self.assertIsNone(tag)
+        self.assertIsNotNone(kept)
+        self.assertTrue(str(kept).startswith(str(root)))
+        self.assertIsNotNone(folder)
+        self.assertTrue(str(folder).startswith(str(root)))
+        self.assertEqual(github_asset_url("https://evil.example/llama.zip"), "")
+        self.assertEqual(github_asset_url("http://github.com/ggml-org/llama.cpp/a.zip"), "")
+        self.assertTrue(
+            github_asset_url("https://github.com/ggml-org/llama.cpp/releases/download/b1/a.zip")
+        )
+
     def test_a_huge_hardware_file_is_not_loaded(self):
         import agents.hardware as hw
 

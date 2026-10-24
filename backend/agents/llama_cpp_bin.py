@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -97,6 +99,58 @@ def _is_archive(name: str) -> bool:
     return n.endswith(".zip") or n.endswith(".tar.gz") or n.endswith(".tgz")
 
 
+_ASSET_NAME = re.compile(r"[A-Za-z0-9._-]{1,180}\Z")
+_TAG_NAME = re.compile(r"[A-Za-z0-9._-]{1,80}\Z")
+_DOWNLOAD_HOSTS = frozenset(
+    {
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    }
+)
+
+
+def github_asset_url(url: str) -> str:
+    """An https asset on GitHub's own hosts. Any other address is refused."""
+    text = (url or "").strip()
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in _DOWNLOAD_HOSTS:
+        return ""
+    if parsed.username or parsed.password:
+        return ""
+    return text
+
+
+def archive_path(name: str) -> Path | None:
+    """A single archive file name inside the runtime directory."""
+    text = (name or "").strip()
+    if _ASSET_NAME.fullmatch(text) is None or not _is_archive(text):
+        return None
+    root = runtime_dir().resolve()
+    path = (root / text).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path
+
+
+def release_dir(tag: str) -> Path | None:
+    """The extract folder for one release tag, inside the runtime directory."""
+    text = (tag or "").strip()
+    if _TAG_NAME.fullmatch(text) is None:
+        return None
+    root = runtime_dir().resolve()
+    path = (root / text).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path
+
+
 def _pick_asset(release: dict[str, Any]) -> dict[str, Any] | None:
     assets = [a for a in (release.get("assets") or []) if _is_archive(str(a.get("name") or ""))]
     if not assets:
@@ -133,8 +187,13 @@ def binary_path() -> Optional[Path]:
                     if not handle.read(1):
                         data = json.loads(text)
                         exe = Path(str(data.get("exe") or ""))
-                        if exe.is_file():
-                            return exe
+                        try:
+                            resolved = exe.resolve()
+                            resolved.relative_to(runtime_dir().resolve())
+                        except (OSError, ValueError):
+                            return None
+                        if resolved.is_file():
+                            return resolved
         except (OSError, json.JSONDecodeError):
             pass
     return _find_server_exe(runtime_dir())
@@ -204,13 +263,57 @@ def _emit_progress(progress_cb, message: str, **extra) -> None:
         progress_cb(message)
 
 
+def _download_asset(client, url: str, dest: Path, progress_cb, name: str) -> None:
+    """Save one GitHub asset. A redirect to any other host is refused."""
+    current = github_asset_url(url)
+    if not current:
+        raise RuntimeError("Refusing that llama.cpp download.")
+    try:
+        for _ in range(5):
+            with client.stream("GET", current) as resp:
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    loc = resp.headers.get("location") or ""
+                    current = github_asset_url(urljoin(str(resp.url), loc))
+                    if not current:
+                        raise RuntimeError("Refusing that llama.cpp download.")
+                    continue
+                resp.raise_for_status()
+                total_bytes = int(resp.headers.get("content-length") or 0)
+                if total_bytes > _EXTRACT_TOTAL_MAX:
+                    raise RuntimeError("The archive is too large to download.")
+                got = 0
+                last_pct = -1
+                with dest.open("wb") as handle:
+                    for chunk in resp.iter_bytes(1024 * 256):
+                        got += len(chunk)
+                        if got > _EXTRACT_TOTAL_MAX:
+                            raise RuntimeError("The archive is too large to download.")
+                        handle.write(chunk)
+                        pct = int(100 * got / total_bytes) if total_bytes else 0
+                        if pct == last_pct:
+                            continue
+                        last_pct = pct
+                        _emit_progress(
+                            progress_cb,
+                            f"Downloading {name}",
+                            progress=pct,
+                            received=got,
+                            total=total_bytes,
+                        )
+                return
+        raise RuntimeError("Refusing that llama.cpp download.")
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
 def ensure_binary(progress_cb=None) -> Path:
     existing = binary_path()
     if existing:
         return existing
     if progress_cb:
         progress_cb("Fetching llama.cpp release metadata")
-    with httpx.Client(timeout=90.0, follow_redirects=True) as client:
+    with httpx.Client(timeout=90.0, follow_redirects=False) as client:
         r = client.get(
             _GH_API,
             headers={"Accept": "application/vnd.github+json", "User-Agent": "prometheus-desktop"},
@@ -233,37 +336,28 @@ def ensure_binary(progress_cb=None) -> Path:
                 "No llama.cpp build matches this OS/arch. "
                 f"Looked for: {', '.join(_asset_preferences()) or 'unknown'}."
             )
-        url = asset.get("browser_download_url")
-        name = asset.get("name") or "llama.cpp.bin"
-        dest_file = runtime_dir() / name
+        url = github_asset_url(str(asset.get("browser_download_url") or ""))
+        name = str(asset.get("name") or "")
+        dest_file = archive_path(name)
+        if not url or dest_file is None:
+            raise RuntimeError("Refusing that llama.cpp download.")
         _emit_progress(progress_cb, f"Downloading {name}", progress=0, received=0, total=0)
-        with client.stream("GET", url) as resp:
-            resp.raise_for_status()
-            total_bytes = int(resp.headers.get("content-length") or 0)
-            got = 0
-            last_pct = -1
-            with dest_file.open("wb") as f:
-                for chunk in resp.iter_bytes(1024 * 256):
-                    f.write(chunk)
-                    got += len(chunk)
-                    pct = int(100 * got / total_bytes) if total_bytes else 0
-                    if pct == last_pct:
-                        continue
-                    last_pct = pct
-                    _emit_progress(
-                        progress_cb,
-                        f"Downloading {name}",
-                        progress=pct,
-                        received=got,
-                        total=total_bytes,
-                    )
-    extract = runtime_dir() / tag
+        _download_asset(client, url, dest_file, progress_cb, name)
+    extract = release_dir(tag)
+    if extract is None:
+        raise RuntimeError("Refusing that llama.cpp download.")
     if progress_cb:
         progress_cb("Extracting llama.cpp")
     _extract(dest_file, extract)
     exe = _find_server_exe(extract)
     if not exe:
         raise RuntimeError("llama-server was not in the downloaded archive.")
+    try:
+        found = exe.resolve()
+        found.relative_to(extract.resolve())
+    except (OSError, ValueError):
+        raise RuntimeError("llama-server was not in the downloaded archive.")
+    exe = found
     if sys.platform != "win32":
         try:
             exe.chmod(exe.stat().st_mode | 0o111)

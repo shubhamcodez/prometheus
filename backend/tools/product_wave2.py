@@ -391,6 +391,35 @@ def _remember_batch(batch_id: str, chat_id: str, prompt: str) -> None:
 
 _BATCH_TEXT_MAX = 50_000
 _BATCH_DOWNLOAD_MAX = 2_000_000
+_BATCH_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def anthropic_results_url(batch_id: str, supplied: str = "") -> str:
+    """A results link may only be this batch on api.anthropic.com.
+
+    The API key is sent with the download, so a host from the response is ignored.
+    """
+    ident = str(batch_id or "").strip()
+    if not _BATCH_ID.fullmatch(ident):
+        return ""
+    canonical = f"https://api.anthropic.com/v1/messages/batches/{ident}/results"
+    text = (supplied or "").strip()
+    if not text:
+        return canonical
+    from urllib.parse import urlparse
+
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower()
+    prefix = f"/v1/messages/batches/{ident}/"
+    if (
+        parsed.scheme == "https"
+        and host == "api.anthropic.com"
+        and not parsed.username
+        and not parsed.password
+        and (parsed.path or "").startswith(prefix)
+    ):
+        return text
+    return canonical
 
 
 def _text_from_batch_results(raw: str) -> str:
@@ -456,8 +485,11 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
         import httpx
 
         def getter(batch_id: str) -> dict[str, Any]:
+            ident = str(batch_id or "").strip()
+            if not _BATCH_ID.fullmatch(ident):
+                return {}
             response = httpx.get(
-                f"https://api.anthropic.com/v1/messages/batches/{batch_id}",
+                f"https://api.anthropic.com/v1/messages/batches/{ident}",
                 headers=headers,
                 timeout=20,
             )
@@ -500,9 +532,10 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
             continue
         text = str(status.get("text") or "").strip()
         if not text and results_getter is not None:
-            url = str(status.get("results_url") or "").strip()
+            url = anthropic_results_url(str(row.get("id") or ""), str(status.get("results_url") or ""))
             if not url:
-                url = f"https://api.anthropic.com/v1/messages/batches/{row['id']}/results"
+                kept.append(row)
+                continue
             try:
                 text = _text_from_batch_results(results_getter(url))
             except Exception:

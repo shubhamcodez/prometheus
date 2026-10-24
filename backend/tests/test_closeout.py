@@ -343,6 +343,40 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(done[0]["text"], "shipped the notes")
         self.assertIn("shipped the notes", logged.call_args.args[1])
 
+    def test_a_batch_results_url_on_another_host_is_not_requested(self):
+        from tools.product_wave2 import collect_ready_batches, submit_batch
+
+        class Response:
+            status_code = 200
+
+            def json(self):
+                return {"id": "msgbatch_1"}
+
+        seen: list[str] = []
+
+        def results(url: str) -> str:
+            seen.append(url)
+            return ""
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "key"}, clear=False),
+                patch("config.data_root", return_value=Path(td)),
+                patch("memory.chat_log.append_chat_log"),
+            ):
+                submit_batch("summarize the night", poster=lambda *a, **k: Response(), chat_id="night")
+                collect_ready_batches(
+                    getter=lambda batch_id: {
+                        "processing_status": "ended",
+                        "results_url": "https://evil.example/steal?key=1",
+                    },
+                    results_getter=results,
+                )
+        self.assertEqual(
+            seen,
+            ["https://api.anthropic.com/v1/messages/batches/msgbatch_1/results"],
+        )
+
     def test_a_long_batch_queue_keeps_the_newest(self):
         from tools.product_wave2 import _remember_batch, collect_ready_batches
 

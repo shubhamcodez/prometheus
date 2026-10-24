@@ -28,6 +28,8 @@ _PARENT = re.compile(
 )
 _HOME = re.compile(r"\b(?:my\s+)?home\s+(?:folder|directory)\b", re.I)
 _REDIRECT_FD = re.compile(r"\d*>&?\d+")
+_PS_ENV = re.compile(r"\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}|\$env:([A-Za-z_][A-Za-z0-9_]*)", re.I)
+_CMD_ENV = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
 _MUTATE = re.compile(
     r"(?i)(?:>|"
     r"\b(?:out-file|set-content|add-content|new-item|remove-item|copy-item|move-item|"
@@ -169,15 +171,19 @@ def shell_outside_reason(command: str) -> Optional[str]:
         return None
     if not _command_mutates(command):
         return None
-    for raw in _paths_in_text(command):
+    scanned = _expand_shell_env(command)
+    paths = _paths_in_text(scanned)
+    reason = None
+    for raw in paths:
         reason = outside_write_reason(raw)
         if reason:
-            return reason
-    for raw in _DOTDOT.findall(command or ""):
-        reason = outside_write_reason(raw)
-        if reason:
-            return reason
-    return None
+            break
+    if reason is None:
+        for raw in _DOTDOT.findall(scanned):
+            reason = outside_write_reason(raw)
+            if reason:
+                break
+    return reason
 
 
 def write_named_outside(path: str, content: str) -> dict[str, Any]:
@@ -363,6 +369,26 @@ def _directory_for(raw: str) -> Optional[Path]:
         return path
     except OSError:
         return None
+
+
+def _expand_shell_env(text: str) -> str:
+    """Turn $env:NAME and %NAME% into the values the shell would use."""
+
+    def take(name: str, original: str) -> str:
+        if not name:
+            return original
+        value = os.environ.get(name)
+        if not value:
+            return original
+        return value
+
+    def ps(match: re.Match[str]) -> str:
+        return take(match.group(1) or match.group(2) or "", match.group(0))
+
+    def cmd(match: re.Match[str]) -> str:
+        return take(match.group(1), match.group(0))
+
+    return _CMD_ENV.sub(cmd, _PS_ENV.sub(ps, text or ""))
 
 
 def _paths_in_text(text: str) -> list[str]:

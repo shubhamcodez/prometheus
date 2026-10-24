@@ -180,6 +180,27 @@ class CodingScopeTests(unittest.TestCase):
             self.assertIn("open folder", outside.get("error") or "")
             self.assertFalse((other / "note.txt").exists())
 
+    def test_shell_env_path_is_judged_like_the_expanded_path(self):
+        import os
+
+        from tools.coding_scope import coding_write_scope, shell_outside_reason
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "proj"
+            root.mkdir()
+            temp = os.environ.get("TEMP") or os.environ.get("TMP") or ""
+            self.assertTrue(temp)
+            literal = "Set-Content -Path " + temp + "\\audit-note.txt -Value hi"
+            with coding_write_scope("add a readme", coding_mode=True, workspace_root=str(root)):
+                inside = shell_outside_reason("Set-Content -Path notes.txt -Value hi")
+                expanded = shell_outside_reason(literal)
+                env = shell_outside_reason("Set-Content -Path $env:TEMP\\audit-note.txt -Value hi")
+                percent = shell_outside_reason("Set-Content -Path %TEMP%\\audit-note.txt -Value hi")
+            self.assertIsNone(inside)
+            self.assertIsNotNone(expanded)
+            self.assertIsNotNone(env)
+            self.assertIsNotNone(percent)
+
     def test_shell_dotdot_write_is_refused(self):
         from tools.coding_scope import coding_write_scope
         from tools.shell_runner import run_shell_command

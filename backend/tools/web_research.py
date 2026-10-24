@@ -862,11 +862,16 @@ def _ipv4_from_host(host: str):
     return ipaddress.IPv4Address(packed)
 
 
+# 100.64.0.0/10 is shared CGNAT. ipaddress treats it as global on Python 3.11.
+_SHARED_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
 def _blocked_address(address) -> bool:
     mapped = getattr(address, "ipv4_mapped", None)
     if mapped is not None:
         address = mapped
-    # Shared CGNAT (100.64.0.0/10) is not private or reserved, and it is not global.
+    if getattr(address, "version", None) == 4 and address in _SHARED_CGNAT:
+        return True
     return not bool(address.is_global)
 
 

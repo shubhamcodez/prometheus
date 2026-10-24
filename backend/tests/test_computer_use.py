@@ -246,6 +246,7 @@ class TypeAimTests(unittest.TestCase):
         try:
             with (
                 patch("agents.execution_policy.assert_allowed", return_value=None),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
                 patch("agents.hitl.needs_approval", return_value=False),
             ):
                 typed = actions.execute_action({"action": "type", "x": 12, "y": 34, "text": "SFO"})
@@ -333,6 +334,7 @@ class TypeAimTests(unittest.TestCase):
         try:
             with (
                 patch("agents.execution_policy.assert_allowed", return_value=None),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
                 patch("agents.hitl.needs_approval", return_value=False),
                 patch.dict("sys.modules", {"pyperclip": _Clip}),
             ):
@@ -623,6 +625,7 @@ class ModifierClickTests(unittest.TestCase):
         try:
             with (
                 patch("agents.execution_policy.assert_allowed", return_value=None),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
                 patch("agents.hitl.needs_approval", return_value=False),
             ):
                 plain = actions.execute_action({"action": "click", "x": 4, "y": 5})

@@ -75,11 +75,16 @@ def _pointer_block(act: str) -> Optional[str]:
     if act not in _POINTER_ACTS:
         return None
     from agents.execution_policy import assert_allowed
-    from agents.hitl import desktop_input_approved, needs_approval
+    from agents.hitl import desktop_input_approved, is_desktop_armed, needs_approval
 
     blocked = assert_allowed("desktop")
     if blocked:
         return blocked
+    if not is_desktop_armed():
+        return (
+            "Desktop GUI control is not armed. Turn on **Allow GUI control** in Settings "
+            "for this session, then retry."
+        )
     if needs_approval("write") and not desktop_input_approved():
         return "Awaiting user confirmation before desktop input."
     return None

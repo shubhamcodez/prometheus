@@ -227,6 +227,32 @@ class DesktopGateTests(unittest.TestCase):
             out = execute_action({"action": "click", "x": 10, "y": 10})
         self.assertIn("Architect", out or "")
 
+    def test_a_click_is_refused_when_desktop_is_not_armed(self):
+        import agents.computer_use.actions as actions
+
+        clicks = []
+
+        class _Mouse:
+            def click(self, x, y):
+                clicks.append((x, y))
+
+        previous = actions.pyautogui
+        previous_flag = actions.HAS_PYAUTOGUI
+        actions.pyautogui = _Mouse()
+        actions.HAS_PYAUTOGUI = True
+        try:
+            with (
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.hitl.is_desktop_armed", return_value=False),
+                patch("agents.hitl.needs_approval", return_value=False),
+            ):
+                out = actions.execute_action({"action": "click", "x": 12, "y": 34})
+        finally:
+            actions.pyautogui = previous
+            actions.HAS_PYAUTOGUI = previous_flag
+        self.assertIn("not armed", (out or "").lower())
+        self.assertEqual(clicks, [])
+
 
 class SweGateTests(unittest.TestCase):
     def test_critic_stops_after_two_retries(self):

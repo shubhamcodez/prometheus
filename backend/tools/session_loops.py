@@ -171,38 +171,6 @@ def _cap_loops(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]
     return others + own[-room:]
 
 
-def _cap_loop_rows(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
-    """Keep at most 20 loops for each chat. Another chat is not evicted to make room."""
-
-    def stamp(item: dict[str, Any]) -> float:
-        try:
-            return float(item.get("created_at") or 0)
-        except (TypeError, ValueError):
-            return 0.0
-
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    order: list[str] = []
-    for item in items:
-        cid = str(item.get("chat_id") or "")
-        if cid not in grouped:
-            order.append(cid)
-            grouped[cid] = []
-        grouped[cid].append(item)
-    kept: list[dict[str, Any]] = []
-    for cid in order:
-        rows = sorted(grouped[cid], key=stamp)
-        kept.extend(rows[-_PER_CHAT_CAP:])
-    if len(kept) <= _LOOP_ROW_CAP:
-        return kept
-    own_id = str(chat_id or "")
-    others = [row for row in kept if str(row.get("chat_id") or "") != own_id]
-    own = sorted((row for row in kept if str(row.get("chat_id") or "") == own_id), key=stamp)
-    room = _LOOP_ROW_CAP - len(others)
-    if room <= 0:
-        return others + own[-1:]
-    return others + own[-room:]
-
-
 def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool = False) -> dict[str, Any]:
     if not chat_id:
         return {"ok": False, "error": "no active chat"}
@@ -262,7 +230,7 @@ def _fire(item: dict[str, Any]) -> None:
         append_chat_log("user", user_line, chat_id)
         if in_quiet_hours() and not direct:
             append_chat_log("assistant", "**Loop** skipped (quiet hours).", chat_id)
-            return
+            return "quiet"
         from agents.run_control import finish_run, start_run, stop_reason
 
         rec = start_run(chat_id=str(chat_id), task_id="")
@@ -464,7 +432,17 @@ def run_due_loops_sync() -> int:
         items = _load()
         due = [x for x in items if float(x.get("next_run_at") or 0) <= now]
     for item in due[:4]:
-        _fire(item)
+        outcome = _fire(item)
+        if outcome == "quiet":
+            try:
+                from custom_agents.schedule import quiet_hours_end
+
+                end = quiet_hours_end()
+            except Exception:
+                end = None
+            item["next_run_at"] = end.timestamp() if end is not None else time.time() + 60
+            n += 1
+            continue
         item["fires"] = int(item.get("fires") or 0) + 1
         item["next_run_at"] = time.time() + int(item.get("interval_sec") or 300)
         n += 1

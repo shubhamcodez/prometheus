@@ -421,6 +421,57 @@ class TestSessionLoops(unittest.TestCase):
         finally:
             shutil.rmtree(dest, ignore_errors=True)
 
+    def test_a_new_chat_does_not_drop_another_chats_loops(self):
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-loop-"))
+        try:
+            with patch("tools.session_loops.data_root", return_value=dest), patch(
+                "tools.session_loops.chats_dir", return_value=dest
+            ):
+                from tools.session_loops import list_loops, start_loop
+
+                for index in range(20):
+                    self.assertTrue(start_loop("older", 60, f"check job {index}").get("ok"))
+                self.assertTrue(start_loop("newer", 60, "check the new chat").get("ok"))
+                older = [row["prompt"] for row in list_loops("older")]
+                newer = [row["prompt"] for row in list_loops("newer")]
+            self.assertEqual(len(older), 20)
+            self.assertIn("check job 0", older)
+            self.assertEqual(newer, ["check the new chat"])
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+
+    def test_quiet_hours_hold_the_next_loop_until_the_window_ends(self):
+        import time
+        from datetime import datetime
+        import time
+
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-loop-"))
+        end = datetime(2026, 10, 24, 8, 0)
+        try:
+            with patch("tools.session_loops.data_root", return_value=dest), patch(
+                "tools.session_loops.chats_dir", return_value=dest
+            ):
+                from tools.session_loops import _load, _save, run_due_loops_sync, start_loop
+
+                self.assertTrue(start_loop("chat1", 60, "check deploy").get("ok"))
+                rows = _load()
+                rows[0]["next_run_at"] = time.time() - 5
+                _save(rows)
+                with (
+                    patch("tools.session_loops.in_quiet_hours", return_value=True),
+                    patch("memory.chat_log.append_chat_log"),
+                    patch("custom_agents.schedule.quiet_hours_end", return_value=end),
+                    patch("tools.product_wave2.collect_ready_batches", return_value=[]),
+                    patch("tools.product_asks.take_due_parked", return_value=[]),
+                    patch("config.get_workspace_root", return_value=""),
+                ):
+                    run_due_loops_sync()
+                held = _load()[0]
+            self.assertEqual(held["fires"], 0)
+            self.assertEqual(held["next_run_at"], end.timestamp())
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+
 
 class TestChatGoal(unittest.TestCase):
     def test_set_and_clear(self):

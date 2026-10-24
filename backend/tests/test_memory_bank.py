@@ -215,6 +215,20 @@ class MemoryStoreTests(unittest.TestCase):
             self.assertTrue(hits)
             self.assertIn("dark roast", hits[0].raw_content or "")
 
+    def test_rejected_replacement_keeps_the_previous_fact(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            with patch("memory.store._items_path", return_value=path):
+                store = MemoryStore()
+                saved = store.add_fact("Name is Ada", key="name", embedding=[0.1, 0.2])
+                self.assertEqual(saved["text"], "Name is Ada")
+                rejected = store.add_fact("Name is Grace", key="name", embedding=[0.1, 0.2, 0.3])
+                self.assertIsNone(rejected)
+                self.assertEqual([row["text"] for row in store.list_facts()], ["Name is Ada"])
+                replaced = store.add_fact("Name is Grace", key="name", embedding=[0.3, 0.4])
+                self.assertEqual(replaced["text"], "Name is Grace")
+                self.assertEqual([row["text"] for row in store.list_facts()], ["Name is Grace"])
+
     def test_reinforce_grows_strength(self):
         with tempfile.TemporaryDirectory() as td:
             with patch("memory.store._items_path", return_value=Path(td) / "items.jsonl"):
@@ -590,6 +604,18 @@ class WritebackSlotTests(unittest.TestCase):
         finally:
             writeback._LAST_INGEST.clear()
             writeback._LAST_INGEST.update(saved)
+
+
+class FactReplaceTests(unittest.TestCase):
+    def test_a_mismatched_embedding_does_not_replace_the_fact(self):
+        store = MemoryStore()
+        store.persist = lambda: None
+        first = store.add_fact("name is Ada", key="name", embedding=[0.1, 0.2, 0.3, 0.4])
+        second = store.add_fact("name is Grace", key="name", embedding=[0.1, 0.2])
+        listed = [row.get("text") for row in store.list_facts()]
+        self.assertEqual((first or {}).get("text"), "name is Ada")
+        self.assertIsNone(second)
+        self.assertEqual(listed, ["name is Ada"])
 
 
 if __name__ == "__main__":

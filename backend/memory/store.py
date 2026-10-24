@@ -1092,8 +1092,6 @@ class MemoryStore:
                 same_text = (chunk.content or "").lower() == body.lower()
                 if same_key or same_text:
                     drop_ids.append(chunk.chunk_id)
-        for drop_id in drop_ids:
-            self.delete(drop_id)
         now = time.time()
         chunk = Chunk(
             chunk_id=cid,
@@ -1114,8 +1112,13 @@ class MemoryStore:
             },
         )
         self.add(chunk, list(embedding or []))
+        stored = self._chunk(cid)
+        if stored is None or (stored.content or "") != body:
+            return None
+        for drop_id in drop_ids:
+            self.delete(drop_id)
         self.persist()
-        return self._fact_view(chunk)
+        return self._fact_view(stored)
 
     def _fact_view(self, chunk: Chunk) -> dict[str, Any]:
         meta = chunk.metadata or {}

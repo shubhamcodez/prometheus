@@ -257,6 +257,20 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(sent["json"]["comments"][0]["parentCommentId"], 0)
         self.assertIn("pullRequests/12/threads", sent["url"])
 
+    def test_a_review_path_cannot_climb_out_of_the_project(self):
+        from tools.product_wave2 import review_api
+
+        climbed = review_api("gitlab", "group/../../evil", "1", "looks good")
+        self.assertFalse(climbed.get("ok"))
+        self.assertNotIn("url", climbed)
+        self.assertNotIn("..", json.dumps(climbed))
+        dotted = review_api("gitlab", "group/repo", "../1", "looks good")
+        self.assertFalse(dotted.get("ok"))
+        self.assertNotIn("url", dotted)
+        hosted = review_api("bitbucket", "workspace/repo@evil.example", "4", "looks good")
+        self.assertFalse(hosted.get("ok"))
+        self.assertNotIn("url", hosted)
+
     def test_chat_prompt_offers_choice_buttons(self):
         from memory.prompt_assembly import assemble_turn_context
 

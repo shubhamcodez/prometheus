@@ -235,25 +235,54 @@ def task_cost(tokens_in: int, tokens_out: int, *, usd_per_million_in: float = 0.
     return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usd": round(cost, 6)}
 
 
+_REVIEW_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+
+
+def _review_segments(value: str, *, min_count: int, max_count: int | None = None) -> list[str] | None:
+    """Path pieces that cannot climb, add a query, or change the host."""
+    parts = [part for part in (value or "").replace("\\", "/").split("/") if part != ""]
+    if len(parts) < min_count:
+        return None
+    if max_count is not None and len(parts) > max_count:
+        return None
+    if any(not _REVIEW_SEGMENT.fullmatch(part) for part in parts):
+        return None
+    return parts
+
+
 def review_api(host: str, repo: str, change: str, body: str) -> dict[str, Any]:
     """Build the review request for GitLab, Bitbucket, or Azure DevOps. Does not send without a token."""
     import os
 
     kind = (host or "").strip().lower()
+    change_id = (change or "").strip()
+    if not re.fullmatch(r"[0-9]{1,12}", change_id):
+        return {"ok": False, "error": "The review target has to be a numeric id."}
     if kind == "gitlab":
-        url = f"https://gitlab.com/api/v4/projects/{repo.replace('/', '%2F')}/merge_requests/{change}/notes"
+        parts = _review_segments(repo, min_count=2, max_count=8)
+        if not parts:
+            return {"ok": False, "error": "GitLab repo must be group/project."}
+        project = "%2F".join(parts)
+        url = f"https://gitlab.com/api/v4/projects/{project}/merge_requests/{change_id}/notes"
         token_env = "GITLAB_TOKEN"
     elif kind == "bitbucket":
-        url = f"https://api.bitbucket.org/2.0/repositories/{repo}/pullrequests/{change}/comments"
+        parts = _review_segments(repo, min_count=2, max_count=2)
+        if not parts:
+            return {"ok": False, "error": "Bitbucket repo must be workspace/repo."}
+        url = (
+            f"https://api.bitbucket.org/2.0/repositories/{parts[0]}/{parts[1]}"
+            f"/pullrequests/{change_id}/comments"
+        )
         token_env = "BITBUCKET_TOKEN"
     elif kind in {"azure", "azuredevops"}:
-        pieces = [part for part in repo.split("/") if part]
-        if len(pieces) < 3:
+        parts = _review_segments(repo, min_count=3, max_count=6)
+        if not parts:
             return {"ok": False, "error": "Azure repo must be org/project/repository."}
-        org, project, repository = pieces[0], pieces[1], "/".join(pieces[2:])
+        org, project, *rest = parts
+        repository = "%2F".join(rest)
         url = (
             f"https://dev.azure.com/{org}/{project}/_apis/git/repositories/{repository}"
-            f"/pullRequests/{change}/threads?api-version=7.1"
+            f"/pullRequests/{change_id}/threads?api-version=7.1"
         )
         token_env = "AZURE_DEVOPS_TOKEN"
     else:

@@ -180,6 +180,31 @@ class StoreAndFireTests(unittest.TestCase):
                 self.assertTrue(_load()[0]["enabled"])
                 self.assertEqual(_load()[0]["last_status"], "quiet_hours")
 
+    def test_a_broken_quiet_hours_check_does_not_fire(self):
+        from agents.orchestrator_schedule import _load, _save, defer_message, run_due
+
+        now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
+
+        class _Graph:
+            async def ainvoke(self, state):
+                raise AssertionError("a failed quiet-hours check should not run the graph")
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("config.data_root", return_value=Path(td)),
+                patch("config.in_quiet_hours", side_effect=RuntimeError("quiet")),
+                patch("agents.router.create_router_graph", return_value=_Graph()),
+            ):
+                defer_message("in 30 minutes check the build", chat_id="c1", now=now)
+                rows = _load()
+                rows[0]["next_run_at"] = "2020-01-01T00:00:00+00:00"
+                _save(rows)
+                fired = asyncio.run(run_due())
+                held = _load()[0]
+            self.assertEqual(fired, 0)
+            self.assertEqual(held["next_run_at"], "2020-01-01T00:00:00+00:00")
+            self.assertTrue(held["enabled"])
+
     def test_interval_advances(self):
         from agents.orchestrator_schedule import _load, _save, defer_message, run_due
 
@@ -303,6 +328,26 @@ class StoreAndFireTests(unittest.TestCase):
                 saved = sched.defer_message("in 30 minutes check the build", chat_id="c1", now=now)
             self.assertIsNone(saved)
             self.assertEqual(path.read_bytes(), before)
+        sched._SCHEDULE_CACHE = None
+
+    def test_a_corrupt_schedule_file_is_not_replaced(self):
+        from agents import orchestrator_schedule as sched
+
+        sched._SCHEDULE_CACHE = None
+        now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "orchestrator_schedules.json"
+            original = b'[{"id":"sch_keep","task":"keep me","chat_id":"older"}]TRAILING'
+            path.write_bytes(original)
+            with (
+                patch("config.data_root", return_value=root),
+                patch("config.in_quiet_hours", return_value=False),
+            ):
+                saved = sched.defer_message("in 30 minutes check the build", chat_id="newer", now=now)
+            self.assertIsNone(saved)
+            self.assertEqual(path.read_bytes(), original)
         sched._SCHEDULE_CACHE = None
 
 
@@ -553,6 +598,25 @@ class SessionLoopCacheTests(unittest.TestCase):
         self.assertEqual(len(kept), _LOOP_ROW_CAP)
         self.assertEqual(kept[-1]["prompt"], "keep")
         self.assertNotIn(0, [row["created_at"] for row in kept])
+
+    def test_a_corrupt_loop_file_is_not_replaced(self):
+        from tools import session_loops as loops
+
+        loops._LOOP_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "session_loops.json"
+            original = b'[{"id":"lp_keep","chat_id":"older","prompt":"keep me"}]TRAILING'
+            path.write_bytes(original)
+            with (
+                patch("tools.session_loops.data_root", return_value=root),
+                patch("tools.session_loops.chats_dir", return_value=root / "chats"),
+            ):
+                saved = loops.start_loop("newer", 60, "check the build")
+            self.assertFalse(saved.get("ok"))
+            self.assertEqual(path.read_bytes(), original)
+        loops._LOOP_CACHE = None
 
     def test_loops_are_read_once_until_the_file_changes(self):
         import json

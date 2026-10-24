@@ -90,15 +90,37 @@ def _load() -> list[dict[str, Any]]:
     return _copy_loops(items)
 
 
+def _replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _LOOP_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_LOOP_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if isinstance(data, list):
+        return True
+    return isinstance(data, dict) and isinstance(data.get("loops"), list)
+
+
 def _save(items: list[dict[str, Any]]) -> bool:
-    """Write the loop file. An oversized file is left untouched."""
+    """Write the loop file. Oversized or unreadable bytes stay on disk."""
     global _LOOP_CACHE
     path = _dest_path()
-    try:
-        if path.is_file() and path.stat().st_size > _LOOP_MAX:
-            return False
-    except OSError:
-        pass
+    if not _replace_ok(path):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -202,7 +224,7 @@ def start_loop(chat_id: str, interval_sec: int, prompt: str = "", *, batch: bool
         items = [x for x in _load() if not (x.get("chat_id") == chat_id and x.get("prompt") == rec["prompt"])]
         items.append(rec)
         if not _save(_cap_loops(items, chat_id)):
-            return {"ok": False, "error": "The loop file is too large."}
+            return {"ok": False, "error": "The loop file could not be saved."}
     return {"ok": True, **rec}
 
 

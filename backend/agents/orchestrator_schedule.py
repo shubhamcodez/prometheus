@@ -231,15 +231,37 @@ def _load() -> list[dict[str, Any]]:
     return _copy_rows(items)
 
 
+def _replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _SCHEDULE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_SCHEDULE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError):
+        return False
+    if isinstance(data, list):
+        return True
+    return isinstance(data, dict) and isinstance(data.get("schedules"), list)
+
+
 def _save(items: list[dict[str, Any]]) -> bool:
-    """Write the schedule file. An oversized file is left untouched."""
+    """Write the schedule file. Oversized or unreadable bytes stay on disk."""
     global _SCHEDULE_CACHE
     path = _path()
-    try:
-        if path.is_file() and path.stat().st_size > _SCHEDULE_MAX:
-            return False
-    except OSError:
-        pass
+    if not _replace_ok(path):
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")

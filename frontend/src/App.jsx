@@ -28,6 +28,7 @@ import {
   googleDisconnect,
   agentStepsWsUrl,
   initApiAuth,
+  authHeaders,
   startShellSession,
   writeShellSession,
   runWorkspaceFile,
@@ -4286,8 +4287,13 @@ function App() {
 
   const voiceLive = voicePhase === 'connecting' || voicePhase === 'listening' || voicePhase === 'thinking' || voicePhase === 'speaking'
 
-  const startVoice = () => {
+  const startVoice = async () => {
     if (voiceRef.current) return
+    await initApiAuth()
+    if (isDesktopShell() && !authHeaders()['X-Prometheus-Token']) {
+      setAppNotice('Voice could not start because the desktop API token is not ready yet.')
+      return
+    }
     voiceHeldRef.current = false
     try {
       voiceRecRef.current?.stop()

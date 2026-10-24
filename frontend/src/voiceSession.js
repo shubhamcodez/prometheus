@@ -699,7 +699,12 @@ export function createVoiceSession({
         socketOpen = true
         logger.log('ws.open', { ms: Date.now() - openedAt })
         configure(brief)
-        setTimeout(() => markReady(), 2500)
+        setTimeout(() => {
+          if (!sessionReady && !closed) {
+            fail('session', new Error('Voice session did not become ready'))
+            this.stop('error')
+          }
+        }, 8000)
       })
       ws.addEventListener('message', (ev) => {
         if (typeof ev.data !== 'string') {

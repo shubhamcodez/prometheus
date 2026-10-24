@@ -137,7 +137,12 @@ def list_loops(chat_id: str = "") -> list[dict[str, Any]]:
 
 
 def _cap_loops(items: list[dict[str, Any]], chat_id: str) -> list[dict[str, Any]]:
-    """Keep at most 20 loops for each chat. Another chat is not evicted to make room."""
+    """Keep at most 20 loops for each chat and 200 loops in the file.
+
+    A chat under its own cap is left intact while the file is under the global
+    cap. Past that cap, the oldest rows from other chats are dropped so the
+    newest loop being saved still fits.
+    """
 
     def stamp(item: dict[str, Any]) -> float:
         try:

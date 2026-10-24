@@ -496,6 +496,19 @@ class SlashScheduleTests(unittest.TestCase):
 
 
 class SessionLoopCacheTests(unittest.TestCase):
+    def test_a_full_loop_file_drops_the_oldest_other_chat(self):
+        from tools.session_loops import _LOOP_ROW_CAP, _cap_loops
+
+        others = [
+            {"chat_id": f"c{index}", "created_at": index, "prompt": f"p{index}"}
+            for index in range(_LOOP_ROW_CAP)
+        ]
+        own = [{"chat_id": "new", "created_at": 10_000, "prompt": "keep"}]
+        kept = _cap_loops(others + own, "new")
+        self.assertEqual(len(kept), _LOOP_ROW_CAP)
+        self.assertEqual(kept[-1]["prompt"], "keep")
+        self.assertNotIn(0, [row["created_at"] for row in kept])
+
     def test_loops_are_read_once_until_the_file_changes(self):
         import json
 

@@ -443,7 +443,6 @@ class TestSessionLoops(unittest.TestCase):
     def test_quiet_hours_hold_the_next_loop_until_the_window_ends(self):
         import time
         from datetime import datetime
-        import time
 
         dest = Path(tempfile.mkdtemp(prefix="prometheus-loop-"))
         end = datetime(2026, 10, 24, 8, 0)

@@ -1,3 +1,4 @@
+import { closedStreamError } from './streamClose.js'
 import { extractWorkspaceFileEdits } from './workspaceFileEdits'
 
 function detectDesktopShell() {
@@ -269,11 +270,7 @@ export async function sendMessageStream(
     }
   }
   flushRemaining()
-  const parsed = extractWorkspaceFileEdits(full)
-  const reply = parsed.edits.length ? parsed.clean : full
-  const edits = parsed.edits.length ? parsed.edits : null
-  if (reply) onDone?.(reply, edits)
-  return { reply, tool_used: toolUsed, file_edits: edits, pending_approvals: null }
+  throw closedStreamError(signal)
   } catch (err) {
     if (rafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId)

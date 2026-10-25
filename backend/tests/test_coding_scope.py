@@ -216,6 +216,25 @@ class CodingScopeTests(unittest.TestCase):
                 result = run_shell_command(r"Set-Content -Path ..\outside.txt -Value hi")
             self.assertIn("open folder", result.get("error") or "")
 
+    def test_shell_io_file_write_outside_the_folder_is_refused(self):
+        from tools.coding_scope import coding_write_scope
+        from tools.shell_runner import run_shell_command
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "proj"
+            other = Path(td) / "other"
+            root.mkdir()
+            other.mkdir()
+            target = other / "note.txt"
+            with (
+                patch("tools.shell_runner.is_shell_enabled", return_value=True),
+                patch("tools.win_subprocess.popen_hidden", side_effect=AssertionError("shell ran")),
+                coding_write_scope("add a readme", coding_mode=True, workspace_root=str(root)),
+            ):
+                result = run_shell_command(f"[IO.File]::WriteAllText('{target}', 'hi')")
+            self.assertIn("open folder", result.get("error") or "")
+            self.assertFalse(target.exists())
+
     def test_worktrees_beside_the_folder_need_an_explicit_place(self):
         from agents.swe_tools import dispatch
         from tools.coding_scope import coding_write_scope, outside_write_reason

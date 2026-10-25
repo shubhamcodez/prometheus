@@ -34,6 +34,7 @@ _MUTATE = re.compile(
     r"(?i)(?:>|"
     r"\b(?:out-file|set-content|add-content|new-item|remove-item|copy-item|move-item|"
     r"rename-item|mkdir|rmdir|robocopy|xcopy|tee|touch|write_text|write_bytes)\b|"
+    r"::(?:writealltext|writeallbytes|writealllines|appendalltext|appendallbytes|appendalllines)\b|"
     r"\b(?:del|erase|rm|mv|cp|ni|md|rd|copy|move)\s|"
     r"\bopen\s*\()"
 )
@@ -183,6 +184,29 @@ def shell_outside_reason(command: str) -> Optional[str]:
             reason = outside_write_reason(raw)
             if reason:
                 break
+    # #region agent log
+    try:
+        import json as _json
+        import time as _time
+
+        with open(r"D:\JARVIS\debug-c8f8fb.log", "a", encoding="utf-8") as _df:
+            _df.write(
+                _json.dumps(
+                    {
+                        "sessionId": "c8f8fb",
+                        "runId": "post-fix",
+                        "hypothesisId": "A",
+                        "location": "tools/coding_scope.py:shell_outside_reason",
+                        "message": "shell write scope",
+                        "data": {"mutates": True, "blocked": bool(reason), "paths": len(paths)},
+                        "timestamp": int(_time.time() * 1000),
+                    }
+                )
+                + "\n"
+            )
+    except OSError:
+        pass
+    # #endregion
     return reason
 
 

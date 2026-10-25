@@ -937,10 +937,20 @@ def _handoff_branch(branch: str) -> str | None:
     return text
 
 
+_REMOTE_URL = re.compile(r"^(?:https?|git|ssh|file)://", re.I)
+_REMOTE_SCP = re.compile(r"^[^@\s/]+@[^:\s]+:[^\s]+$")
+
+
 def _handoff_remote(remote: str) -> str | None:
-    """A path or URL. A leading dash is a git option, not a remote name."""
+    """A path or URL. A leading dash or ext:: helper is not a remote name."""
     text = (remote or "").strip()
     if not text or text.startswith("-") or any(ch in text for ch in "\r\n\x00"):
+        return None
+    if "::" in text:
+        return None
+    if _REMOTE_URL.match(text) or _REMOTE_SCP.match(text):
+        return text
+    if "://" in text:
         return None
     return text
 

@@ -191,6 +191,31 @@ class CloseoutTests(unittest.TestCase):
         self.assertFalse(branched["ok"])
         self.assertEqual(branched["error"], "The branch name is not allowed.")
 
+    def test_a_handoff_remote_helper_is_refused(self):
+        from tools import remaining
+
+        calls: list[tuple] = []
+        real_git = remaining._git
+
+        def wrapped(base, *args, **kwargs):
+            calls.append(args)
+            return real_git(base, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td) / "work"
+            work.mkdir()
+            with patch.object(remaining, "_git", wrapped):
+                pushed = remaining.push_handoff_branch(work, "ext::something", "prometheus/handoff")
+                pulled = remaining.pull_handoff_branch(work, "ext::something", "prometheus/handoff")
+        self.assertFalse(pushed["ok"])
+        self.assertEqual(pushed["error"], "The remote has to be a path or URL.")
+        self.assertFalse(pulled["ok"])
+        self.assertEqual(pulled["error"], "The remote has to be a path or URL.")
+        self.assertEqual(calls, [])
+        self.assertEqual(remaining._handoff_remote("https://example.com/repo.git"), "https://example.com/repo.git")
+        self.assertEqual(remaining._handoff_remote("git@github.com:org/repo.git"), "git@github.com:org/repo.git")
+        self.assertIsNone(remaining._handoff_remote("ftp://example.com/repo.git"))
+
     def test_new_ai_comment_wakes_a_prompt(self):
         from tools.product_asks import take_due_parked
         from tools.remaining import wake_ai_comments

@@ -16,7 +16,7 @@ from typing import Any
 
 
 _PROTOCOL = "2025-03-26"
-_CLIENT = {"name": "prometheus", "version": "0.1.3"}
+_CLIENT = {"name": "prometheus", "version": "0.1.5"}
 
 
 def list_tools(target: dict[str, Any]) -> dict[str, Any]:

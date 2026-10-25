@@ -116,6 +116,7 @@ import { needsModelSetup } from './modelSetup'
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
+import { UsagePage } from './UsagePage'
 import { TitleBar } from './TitleBar'
 import FolderGrants from './FolderGrants'
 import { ControlPlane, ModeMenu } from './ControlPlane'
@@ -1415,6 +1416,7 @@ function readInitialPanel() {
   const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
   if (path === '/settings' || path.endsWith('/settings')) return 'settings'
   if (path === '/activity' || path.endsWith('/activity')) return 'activity'
+  if (path === '/usage' || path.endsWith('/usage')) return 'usage'
   if (path === '/plugins' || path.endsWith('/plugins')) return 'plugins'
   return 'chats'
 }
@@ -3119,9 +3121,11 @@ function App() {
       current === '/' ||
       current === '/settings' ||
       current === '/activity' ||
+      current === '/usage' ||
       current === '/plugins' ||
       current.endsWith('/settings') ||
       current.endsWith('/activity') ||
+      current.endsWith('/usage') ||
       current.endsWith('/plugins')
     if (!known) return
     const desired = panel === 'chats' ? '/' : `/${panel}`
@@ -5677,6 +5681,7 @@ function App() {
         runningCount={activeRuns.length}
         waitingCount={pendingApprovals.length}
         onOpenActivity={() => setPanel('activity')}
+        onOpenUsage={() => setPanel('usage')}
         onOpenPlugins={() => setPanel('plugins')}
         onOpenSettings={() => setPanel('settings')}
         userName={nameFromFacts(facts)}
@@ -6198,6 +6203,13 @@ function App() {
                   )}
                 </section>
               </div>
+            </div>
+          </div>
+        ) : null}
+        {panel === 'usage' ? (
+          <div className="main-panel main-panel--usage">
+            <div className="main-panel-inner">
+              <UsagePage />
             </div>
           </div>
         ) : null}

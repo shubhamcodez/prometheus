@@ -312,11 +312,11 @@ fn version_resource() -> Vec<u8> {
     let strings = [
         string_entry("CompanyName", "Prometheus"),
         string_entry("FileDescription", "Prometheus"),
-        string_entry("FileVersion", "0.1.3.0"),
+        string_entry("FileVersion", "0.1.5.0"),
         string_entry("InternalName", "Prometheus"),
         string_entry("OriginalFilename", "Prometheus.exe"),
         string_entry("ProductName", "Prometheus"),
-        string_entry("ProductVersion", "0.1.3.0"),
+        string_entry("ProductVersion", "0.1.5.0"),
     ];
     let table = container("040904B0", &strings);
     let info = container("StringFileInfo", &[table]);

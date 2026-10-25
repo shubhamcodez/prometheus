@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ShellIcon } from './ShellIcon'
 
-const PAGE_TITLES = { settings: 'Settings', activity: 'Activity', plugins: 'Plugins' }
+const PAGE_TITLES = { settings: 'Settings', activity: 'Activity', usage: 'Usage', plugins: 'Plugins' }
 
 function ChatMenu({ title, items }) {
   const [open, setOpen] = useState(false)

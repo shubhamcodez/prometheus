@@ -2545,6 +2545,18 @@ async def api_delete_bookmark(bookmark_id: str):
     return {"ok": True}
 
 
+@app.get("/observability/usage/history")
+async def api_usage_history(range: str = "week"):
+    """Daily, weekly, monthly, and longer usage totals for the Usage page."""
+    from observability.usage_daily import UsageRangeError, usage_report
+
+    window = range
+    try:
+        return await asyncio.to_thread(usage_report, window)
+    except UsageRangeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/observability/usage")
 async def api_usage():
     traces = list_traces(limit=80)

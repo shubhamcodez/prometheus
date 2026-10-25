@@ -1,6 +1,6 @@
 [package]
 name = "prometheus"
-version = "0.1.4"
+version = "0.1.5"
 description = "Prometheus"
 authors = ["Prometheus"]
 edition = "2021"

@@ -2,11 +2,11 @@
 
 Prometheus is a local desktop assistant. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
 
-This guide is for **version 0.1.4**. You do not need Python, Node, or Rust to use the installer.
+This guide is for **version 0.1.5**. You do not need Python, Node, or Rust to use the installer.
 
 ## Run the installer
 
-1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.4_x64-setup.exe`. Windows ARM is `Prometheus_0.1.4_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.5_x64-setup.exe`. Windows ARM is `Prometheus_0.1.5_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
 2. The installer is for the current Windows user. It does not need administrator rights.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
@@ -29,13 +29,13 @@ Without a key, chat cannot reach a cloud model. You can also download a suggeste
 - **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off unless `PROMETHEUS_ENABLE_SHELL=1` is set in the environment before Prometheus starts. Leave this off unless you want Prometheus to run commands on your PC.
 - **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
 
-## Version 0.1.4
+## Version 0.1.5
 
 | | |
 | --- | --- |
-| Version | 0.1.4 |
+| Version | 0.1.5 |
 | Platform | Windows 64-bit |
-| Installer | `Prometheus_0.1.4_x64-setup.exe` |
+| Installer | `Prometheus_0.1.5_x64-setup.exe` |
 | Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
 
 ## Features
@@ -69,6 +69,12 @@ Useful chat commands:
 | `/usage` | Token totals for recent runs |
 
 ## Changelog
+
+### 0.1.5
+
+- Usage shows local totals for today, 7 days, 30 days, 90 days, a year, and everything saved: requests, tokens, categories, difficulty, and languages.
+- Browser, web, and file access stay inside public addresses and granted folders. A corrupt settings file is left on disk instead of being replaced with an empty one.
+- Ask mode does not run a queued action. A coding run that the critic rejects does not copy its edits onto the project.
 
 ### 0.1.4
 

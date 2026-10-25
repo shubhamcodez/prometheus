@@ -90,6 +90,7 @@ export function Sidebar({
   runningCount,
   waitingCount,
   onOpenActivity,
+  onOpenUsage,
   onOpenPlugins,
   onOpenSettings,
   userName,
@@ -413,6 +414,16 @@ export function Sidebar({
               <span className="app-sidebar__badge-text">{activityNote}</span>
             </span>
           ) : null}
+        </button>
+        <button
+          type="button"
+          className="app-sidebar__item"
+          aria-current={panel === 'usage' ? 'page' : undefined}
+          title={collapsed ? 'Usage' : undefined}
+          onClick={onOpenUsage}
+        >
+          <ShellIcon name="barChart" />
+          <span className="app-sidebar__label">Usage</span>
         </button>
         <button
           type="button"

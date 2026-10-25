@@ -35,6 +35,16 @@ def _estimate_tokens(text: str) -> int:
     return max(0, (len(text or "") + 3) // 4)
 
 
+def _as_step_count(value: Any) -> Optional[int]:
+    """Plan length from a trace extra. Booleans and junk stay unset."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def trace_log(
     provider: str,
     route: str,
@@ -60,6 +70,8 @@ def trace_log(
     if token_output is None:
         token_output = _estimate_tokens(reply)
     extra_safe = dict(extra or {})
+    if step_count is None and "step_count" in extra_safe:
+        step_count = _as_step_count(extra_safe.get("step_count"))
     for reserved in (
         "ts",
         "provider",
@@ -108,6 +120,25 @@ def trace_log(
         observe("turn.duration_sec", float(duration_sec or 0), provider=provider)
         observe("turn.tokens_in", float(token_input or 0), provider=provider)
         observe("turn.tokens_out", float(token_output or 0), provider=provider)
+    except Exception:
+        pass
+    try:
+        from .usage_daily import record_turn
+
+        labels = record_turn(
+            route=str(record.get("route") or ""),
+            message=str(record.get("message") or ""),
+            success=bool(record.get("success")),
+            step_count=record.get("step_count"),
+            duration_sec=record.get("duration_sec"),
+            token_input=record.get("token_input"),
+            token_output=record.get("token_output"),
+            provider=str(record.get("provider") or ""),
+        )
+        if isinstance(record, dict) and isinstance(labels, dict):
+            record["category"] = labels.get("category")
+            record["difficulty"] = labels.get("difficulty")
+            record["languages"] = labels.get("languages")
     except Exception:
         pass
     try:

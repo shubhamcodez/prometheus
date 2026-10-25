@@ -174,7 +174,6 @@ export async function sendMessageStream(
   const decoder = new TextDecoder()
   let buffer = ''
   let full = ''
-  let toolUsed = null
   let chunkBuf = ''
   let rafId = 0
   const flushChunks = () => {
@@ -248,10 +247,7 @@ export async function sendMessageStream(
             }
             if (data.error && !reply) reply = data.error
             full = reply || full
-            if (data.tool_used) {
-              toolUsed = data.tool_used
-              onToolUsed?.(data.tool_used)
-            }
+            if (data.tool_used) onToolUsed?.(data.tool_used)
             flushRemaining()
             onDone?.(reply || '', edits)
             return {
@@ -756,6 +752,11 @@ export async function deleteBookmark(id) {
 
 export async function getUsageStats() {
   return request('/observability/usage')
+}
+
+export async function getUsageHistory(range = 'week') {
+  const q = new URLSearchParams({ range: range || 'week' })
+  return request(`/observability/usage/history?${q}`)
 }
 
 export async function runSlash(command, args = '', chatId = '') {

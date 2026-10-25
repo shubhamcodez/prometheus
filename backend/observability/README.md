@@ -56,6 +56,13 @@ turn
 - `GET /observability/metrics` returns `{ live, persisted }`.
 - Turn metrics: `turns.total`, `turns.success`, `turns.error`,
   `turn.duration_sec`, `turn.tokens_in`, `turn.tokens_out`.
+- **Daily usage** (`observability/usage_daily.py`) writes one file per local day at
+  `prometheus-observability/usage/YYYY-MM-DD.json` when a trace is logged. Counts only:
+  requests, success and failure, steps, tokens, task category, difficulty
+  (easy / medium / hard), languages named in the user text, and CPU / memory / GPU
+  samples. `GET /observability/usage/history?range=day|week|month|quarter|year|all`
+  feeds the Usage page. The older `GET /observability/usage` window of the last 80
+  traces is unchanged.
 - Context/memory: `retrieval.calls`, `retrieval.hits`,
   `context.system_tokens` / `stable_tokens` / `dynamic_tokens`,
   `memory.writeback.facts` / `ingest` / `chunks`.
@@ -63,7 +70,7 @@ turn
 ## Trace logging (automatic)
 
 - Every chat/agent run is logged to `prometheus-observability/traces/trace.jsonl`.
-- Fields: `provider`, `route` (chat | run_desktop | run_coding | run_shell | run_finance), `message`, `reply`, `success`, `error`, `duration_sec`, `token_input`, `token_output`.
+- Fields: `provider`, `route` (chat | run_desktop | run_coding | run_shell | run_finance), `message`, `reply`, `success`, `error`, `duration_sec`, `token_input`, `token_output`, plus `category`, `difficulty`, and `languages` from the daily usage log. A `step_count` passed in `extra` is stored on the row.
 - **Streaming chat** (`/chat/send-message/stream` on the chat path) now also writes a trace row when the stream completes.
 - **Success rates, tokens, errors** can be aggregated per model via `GET /observability/traces` or `observability.optimize.aggregate_trace_stats()`.
 

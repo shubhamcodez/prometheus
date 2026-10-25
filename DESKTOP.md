@@ -25,8 +25,8 @@ Each installer is built on the operating system and CPU it runs on. The Python s
 
 | Computer | Command | File in `releases/` |
 | --- | --- | --- |
-| Windows Intel | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64` | `Prometheus_0.1.4_x64-setup.exe` |
-| Windows ARM | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64` | `Prometheus_0.1.4_arm64-setup.exe` |
+| Windows Intel | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64` | `Prometheus_0.1.5_x64-setup.exe` |
+| Windows ARM | `powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64` | `Prometheus_0.1.5_arm64-setup.exe` |
 | Linux Intel or ARM | `bash scripts/build-desktop.sh` | `.deb` and `.AppImage` |
 | Mac Intel or Apple silicon | `bash scripts/build-desktop.sh` | `.dmg` |
 

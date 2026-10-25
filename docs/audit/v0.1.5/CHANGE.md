@@ -24,7 +24,7 @@ Version bumped in root/`frontend` `package.json`, `backend/pyproject.toml`, `src
 | `b8a9450` | Corrupt custom-agent profile |
 | `97f1d77` / `db8d649` | Corrupt user profile / usage-day |
 | `90b60ea` | Opt-in Playwright Edge gates (`PROMETHEUS_BROWSER_E2E=1`); quarantine corrupt usage-day JSON so the next turn still logs |
-| (pending) | Raise floors for LangChain/LangGraph/anyio/certifi/idna/filelock; pip-audit 34 → 9 (pip/setuptools only) |
+| `0bbafcc` | Raise floors for LangChain/LangGraph/anyio/certifi/idna/filelock; pip-audit 34 → 9 (pip/setuptools only) |
 
 Earlier audit commits already in 0.1.5 notes include oversized schedule/loop/key/strength guards, web fetch pin, CGNAT block, handoff dash remotes, memory persist race, critic/overlay copy gates, and related UI/runtime fixes.
 

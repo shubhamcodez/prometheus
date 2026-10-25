@@ -4215,6 +4215,15 @@ class ShellSessionBoundTests(unittest.TestCase):
         self.assertNotIn("SECRET-TAIL", long["stdout"])
         self.assertLessEqual(len(long["stdout"]), 40)
 
+    def test_a_timed_out_shell_runs_under_a_job(self):
+        from tools.shell_runner import run_shell_command
+
+        with patch.dict("os.environ", {"PROMETHEUS_SHELL_TIMEOUT": "1"}):
+            result = run_shell_command("Start-Sleep -Seconds 30")
+        self.assertFalse(result.get("ok"), result)
+        self.assertIn("timeout", (result.get("error") or "").lower())
+        self.assertEqual(result.get("containment"), "job")
+
     def test_a_shell_session_line_stops_before_the_tail(self):
         import io
         import threading

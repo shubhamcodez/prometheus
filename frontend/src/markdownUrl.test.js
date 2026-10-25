@@ -15,8 +15,7 @@ test('raster data images stay in markdown', () => {
 
 test('an svg data image is not kept as a markdown url', () => {
   const payload =
-    'data:image/svg+xml;base64,' +
-    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>').toString('base64')
+    'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIG9ubG9hZD0iYWxlcnQoMSkiLz4='
   const out = markdownUrlTransform(payload)
   assert.notEqual(out, payload)
   assert.ok(!String(out || '').includes('svg+xml'))

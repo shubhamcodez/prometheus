@@ -38,7 +38,7 @@ Unreadable or oversized JSON is left on disk instead of being replaced by an emp
 ## Residual risks
 
 - HTTPS pin + `ignore_https_errors` weakens cert validation for browser-driven public IPs (SSRF mitigation prioritized).
-- Shell remains a non-boundary in packaged installs unless explicitly enabled.
+- Shell remains a non-boundary in packaged installs unless explicitly enabled. Timed-out shell commands now use the same Windows Job Object path as the coding sandbox (`spawn_limited`), so the process tree is reaped on timeout when the job can be assigned.
 - Tooling-only `pip` / `setuptools` advisories remain on the Poetry host environment.
 - `export_handoff` is test/local oriented; keep treating cloud handoff payloads as untrusted.
 

@@ -304,16 +304,16 @@ def run_shell_command(
         exe = shutil.which("sh") or "/bin/sh"
         argv = [exe, "-c", command]
 
-    try:
-        from tools.win_subprocess import popen_hidden
+    from tools.code_exec import spawn_limited
 
-        proc = popen_hidden(
+    try:
+        spawned = spawn_limited(
             argv,
-            cwd=str(cwd),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+            cwd=Path(cwd),
             env=env,
+            timeout_sec=max(1.0, float(t)),
+            run_id=run_id,
+            max_output=max_out,
         )
     except FileNotFoundError as e:
         return {
@@ -334,107 +334,37 @@ def run_shell_command(
             "shell": mode,
         }
 
-    deadline = time.monotonic() + max(1.0, float(t))
-    stdout_parts: list[str] = []
-    stderr_parts: list[str] = []
-    truncated = {"stdout": False, "stderr": False}
-
-    def _read_capped(stream, limit: int, sink: list[str], flag: str) -> None:
-        if stream is None:
-            return
-        total = 0
-        try:
-            while True:
-                block = stream.read(8192)
-                if not block:
-                    break
-                if total < limit:
-                    room = limit - total
-                    sink.append(block[:room])
-                    total += min(len(block), room)
-                    if len(block) > room:
-                        truncated[flag] = True
-                else:
-                    truncated[flag] = True
-                if truncated[flag]:
-                    while stream.read(8192):
-                        pass
-                    break
-        except Exception:
-            return
-
-    import threading
-
-    out_thread = threading.Thread(
-        target=_read_capped, args=(proc.stdout, max_out, stdout_parts, "stdout"), daemon=True
-    )
-    err_thread = threading.Thread(
-        target=_read_capped, args=(proc.stderr, max_out, stderr_parts, "stderr"), daemon=True
-    )
-    out_thread.start()
-    err_thread.start()
-    try:
-        while proc.poll() is None:
-            if run_id:
-                try:
-                    from agents.run_control import is_cancelled
-
-                    if is_cancelled(run_id):
-                        _kill_proc(proc)
-                        return {
-                            "ok": False,
-                            "returncode": -1,
-                            "stdout": "",
-                            "stderr": "",
-                            "error": "Stopped by user.",
-                            "shell": mode,
-                        }
-                except Exception:
-                    pass
-            if time.monotonic() >= deadline:
-                _kill_proc(proc)
-                return {
-                    "ok": False,
-                    "returncode": -1,
-                    "stdout": "",
-                    "stderr": "[timeout]",
-                    "error": f"timeout after {t}s",
-                    "shell": mode,
-                }
-            time.sleep(0.2)
-    except Exception as e:
-        _kill_proc(proc)
+    if spawned.get("timed_out"):
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": spawned.get("stdout") or "",
+            "stderr": "[timeout]",
+            "error": spawned.get("error") or f"timeout after {t}s",
+            "shell": mode,
+            "containment": spawned.get("containment"),
+        }
+    if spawned.get("cancelled"):
         return {
             "ok": False,
             "returncode": -1,
             "stdout": "",
             "stderr": "",
-            "error": str(e),
+            "error": spawned.get("error") or "Stopped by user.",
             "shell": mode,
+            "containment": spawned.get("containment"),
         }
-    out_thread.join(timeout=2)
-    err_thread.join(timeout=2)
-    for stream in (proc.stdout, proc.stderr):
-        if stream is not None:
-            try:
-                stream.close()
-            except Exception:
-                pass
-
-    def _bounded(parts: list[str], hit: bool) -> str:
-        text = "".join(parts)
-        if hit:
-            marker = "\n…[truncated]…"
-            keep = max(0, max_out - len(marker))
-            return (text[:keep] + marker).strip()
-        return _clip(text, max_out)
-
+    code = int(spawned.get("returncode") if spawned.get("returncode") is not None else -1)
+    stdout = _clip(spawned.get("stdout") or "", max_out)
+    stderr = _clip(spawned.get("stderr") or "", max_out)
     return {
-        "ok": proc.returncode == 0,
-        "returncode": proc.returncode,
-        "stdout": _bounded(stdout_parts, truncated["stdout"]),
-        "stderr": _bounded(stderr_parts, truncated["stderr"]),
+        "ok": bool(spawned.get("ok")),
+        "returncode": code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "error": None if spawned.get("ok") else (spawned.get("error") or stderr or f"exited with code {code}"),
         "shell": mode,
+        "containment": spawned.get("containment"),
     }
 
 

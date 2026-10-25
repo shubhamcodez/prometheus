@@ -51,7 +51,12 @@ python -m unittest discover -s tests -p "test_*.py" -q
 - Five-sample avg ~2.2s/test after warm share (was often ~16s/test on cold Edge launch).
 - Driver remains Playwright; accuracy comes from the same Chromium/Edge page + snapshot JS. A raw-CDP agent driver is optional later, not required for the gate.
 
+## Lint (2026-10-25)
+
+- `frontend`: `npm run lint` → **0 errors**, 2 pre-existing `react-hooks/exhaustive-deps` warnings (`App.jsx`, `workspaceReviewData.js`). Fixed `markdownUrl.test.js` `Buffer`/`no-undef` from the SVG URL gate.
+
 ## Gaps
 
 - Default discover still skips Edge unless `PROMETHEUS_BROWSER_E2E=1`.
 - Frontend unit tests are sparse; voice race covered by Node one-off + production module helpers.
+- Formal chat-turn / SWE-loop latency before/after baselines remain optional (see `PERFORMANCE.md`).

@@ -507,6 +507,22 @@ class OfficeSandboxTests(unittest.TestCase):
             self.assertFalse(blocked.get("ok"), blocked)
             self.assertIn("not allowed", (blocked.get("error") or "").lower())
 
+    def test_an_office_save_cannot_leave_the_scratch_directory(self):
+        from tools.python_sandbox import run_sandboxed_python
+
+        with tempfile.TemporaryDirectory() as td:
+            outside = Path(td) / "outside.docx"
+            code = (
+                "from docx import Document\n"
+                "d = Document()\n"
+                "d.add_paragraph('secret')\n"
+                f"d.save({str(outside)!r})\n"
+                "print('saved')\n"
+            )
+            result = run_sandboxed_python(code, timeout_sec=45)
+            self.assertFalse(outside.exists())
+            self.assertFalse(result.get("ok"), result)
+
     def test_write_and_finish_hook(self):
         from agents.swe_tools import dispatch
         from tools.office_check import office_finish_block

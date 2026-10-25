@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import traceback
+from pathlib import Path
 
 # Stdlib-safe modules for small scripts
 _CORE_STDLIB = frozenset(
@@ -230,7 +231,73 @@ def _capture_limit() -> int:
         return 1_000_000
 
 
+def _mode_writes(mode: object) -> bool:
+    return isinstance(mode, str) and any(flag in mode for flag in ("w", "a", "x", "+"))
+
+
+def _install_file_jail() -> None:
+    """Allow library reads. Refuse writes that leave the scratch directory."""
+    root = Path.cwd().resolve()
+    real_open = b.open
+    real_os_open = os.open
+
+    def inside(file) -> Path:
+        raw = os.fsdecode(file)
+        target = Path(raw)
+        if not target.is_absolute():
+            target = root / target
+        try:
+            resolved = target.resolve()
+        except OSError as exc:
+            raise PermissionError("sandbox file access stays inside the scratch directory") from exc
+        if resolved != root and root not in resolved.parents:
+            raise PermissionError("sandbox file access stays inside the scratch directory")
+        return resolved
+
+    def guarded_open(file, mode="r", *args, **kwargs):
+        if isinstance(file, (str, bytes, os.PathLike)) and _mode_writes(mode):
+            file = inside(file)
+        return real_open(file, mode, *args, **kwargs)
+
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+
+    def guarded_os_open(path, flags, mode=0o777, *, dir_fd=None):
+        if dir_fd is None and flags & write_flags:
+            path = inside(path)
+            return real_os_open(path, flags, mode)
+        if dir_fd is None:
+            return real_os_open(path, flags, mode)
+        return real_os_open(path, flags, mode, dir_fd=dir_fd)
+
+    def guard_one(func):
+        def wrapped(path, *args, **kwargs):
+            if isinstance(path, (str, bytes, os.PathLike)):
+                path = inside(path)
+            return func(path, *args, **kwargs)
+
+        return wrapped
+
+    def guard_two(func):
+        def wrapped(src, dst, *args, **kwargs):
+            return func(inside(src), inside(dst), *args, **kwargs)
+
+        return wrapped
+
+    b.open = guarded_open
+    io.open = guarded_open
+    os.open = guarded_os_open
+    for name in ("remove", "unlink", "mkdir", "rmdir"):
+        current = getattr(os, name, None)
+        if current is not None:
+            setattr(os, name, guard_one(current))
+    for name in ("rename", "replace"):
+        current = getattr(os, name, None)
+        if current is not None:
+            setattr(os, name, guard_two(current))
+
+
 def _run(code: str) -> dict:
+    _install_file_jail()
     limit = _capture_limit()
     stdout_buf = _CappedText(limit)
     stderr_buf = _CappedText(min(limit, 32_000))

@@ -671,17 +671,21 @@ def _empty_gpu() -> dict[str, Any]:
 
 
 def _load_or_empty(day: str) -> dict[str, Any] | None:
+    """A missing or empty day starts blank. Unreadable bytes stay on disk."""
     path = _day_path(day)
-    if not path.exists():
-        return _empty(day)
     try:
-        if path.stat().st_size > _DAY_FILE_MAX:
-            return None
+        if not path.is_file():
+            return _empty(day)
+        size = path.stat().st_size
     except OSError:
+        return None
+    if size == 0:
         return _empty(day)
+    if size > _DAY_FILE_MAX:
+        return None
     loaded = _load_day(path)
     if loaded is None:
-        return _empty(day)
+        return None
     return _normalize(day, loaded)
 
 

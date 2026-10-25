@@ -271,6 +271,23 @@ class UsageDailyTests(unittest.TestCase):
         self.assertIsInstance(sample["mem_percent"], float)
         self.assertGreater(sample["mem_total_gb"], 0)
 
+    def test_a_corrupt_usage_day_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch("observability.config._root", return_value=Path(td)):
+                path = Path(td) / "prometheus-observability" / "usage" / "2026-10-24.json"
+                path.parent.mkdir(parents=True)
+                path.write_text('{"requests": 4, "note": "keep"} trailing\n', encoding="utf-8")
+                before = path.read_bytes()
+                _record(
+                    route="chat",
+                    message="Hello",
+                    success=True,
+                    step_count=1,
+                    duration_sec=1,
+                    day="2026-10-24",
+                )
+                self.assertEqual(path.read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

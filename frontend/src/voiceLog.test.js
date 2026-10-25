@@ -29,6 +29,7 @@ test('a failed older voice save does not drop the newer one', () => {
   const holder = {}
   const older = beginTurnSave(holder, 'a\nb')
   const newer = beginTurnSave(holder, 'a\nc')
+  assert.ok(newer)
   assert.equal(releaseTurnSave(holder, 'a\nb', older), false)
   assert.equal(holder.pendingSignature, 'a\nc')
   assert.equal(beginTurnSave(holder, 'a\nc'), 0)

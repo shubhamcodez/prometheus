@@ -1871,6 +1871,8 @@ function App() {
   const [chatDeleteError, setChatDeleteError] = useState('')
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
   const [xaiKeyDraft, setXaiKeyDraft] = useState('')
+  const [editingOpenaiKey, setEditingOpenaiKey] = useState(false)
+  const [editingXaiKey, setEditingXaiKey] = useState(false)
   const [workspaceDiskPath, setWorkspaceDiskPath] = useState('')
   const [messageQueue, setMessageQueue] = useState([])
   const [queueHeld, setQueueHeld] = useState(false)
@@ -3276,6 +3278,8 @@ function App() {
       setKeysStatus(st)
       setOpenaiKeyDraft('')
       setXaiKeyDraft('')
+      setEditingOpenaiKey(false)
+      setEditingXaiKey(false)
       const provider = openai ? 'openai' : 'xai'
       await setModelSetting(provider)
       setModelProvider(provider)
@@ -6434,7 +6438,14 @@ function App() {
                     <div className="settings-row">
                       <div className="settings-row__text">
                         <span className="settings-row__title">
-                          <label className="settings-row__label" htmlFor="settings-key-openai">
+                          <label
+                            className="settings-row__label"
+                            htmlFor={
+                              keysStatus.openai_set && !editingOpenaiKey
+                                ? undefined
+                                : 'settings-key-openai'
+                            }
+                          >
                             OpenAI
                           </label>
                           <span className={`ui-chip${keysStatus.openai_set ? ' ui-chip--success' : ''}`}>
@@ -6447,22 +6458,58 @@ function App() {
                         <p className="settings-row__desc">For GPT models.</p>
                       </div>
                       <div className="settings-row__control settings-row__control--wide">
-                        <input
-                          id="settings-key-openai"
-                          type="password"
-                          className="ui-input"
-                          placeholder={keysStatus.openai_set ? 'Paste a new key to replace it' : 'Paste your OpenAI API key'}
-                          value={openaiKeyDraft}
-                          onChange={(e) => setOpenaiKeyDraft(e.target.value)}
-                          autoComplete="off"
-                          aria-label="OpenAI API key"
-                        />
+                        {keysStatus.openai_set && !editingOpenaiKey ? (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            onClick={() => {
+                              setOpenaiKeyDraft('')
+                              setEditingOpenaiKey(true)
+                            }}
+                          >
+                            Edit
+                          </button>
+                        ) : (
+                          <>
+                            <input
+                              id="settings-key-openai"
+                              type="password"
+                              className="ui-input"
+                              placeholder={
+                                keysStatus.openai_set
+                                  ? 'Paste a new key to replace it'
+                                  : 'Paste your OpenAI API key'
+                              }
+                              value={openaiKeyDraft}
+                              onChange={(e) => setOpenaiKeyDraft(e.target.value)}
+                              autoComplete="off"
+                              aria-label="OpenAI API key"
+                            />
+                            {keysStatus.openai_set ? (
+                              <button
+                                type="button"
+                                className="ui-btn ui-btn--ghost ui-btn--sm"
+                                onClick={() => {
+                                  setOpenaiKeyDraft('')
+                                  setEditingOpenaiKey(false)
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     </div>
                     <div className="settings-row">
                       <div className="settings-row__text">
                         <span className="settings-row__title">
-                          <label className="settings-row__label" htmlFor="settings-key-xai">
+                          <label
+                            className="settings-row__label"
+                            htmlFor={
+                              keysStatus.xai_set && !editingXaiKey ? undefined : 'settings-key-xai'
+                            }
+                          >
                             xAI
                           </label>
                           <span className={`ui-chip${keysStatus.xai_set ? ' ui-chip--success' : ''}`}>
@@ -6475,42 +6522,80 @@ function App() {
                         <p className="settings-row__desc">For Grok models. Voice needs an xAI key.</p>
                       </div>
                       <div className="settings-row__control settings-row__control--wide">
-                        <input
-                          id="settings-key-xai"
-                          type="password"
-                          className="ui-input"
-                          placeholder={keysStatus.xai_set ? 'Paste a new key to replace it' : 'Paste your xAI API key'}
-                          value={xaiKeyDraft}
-                          onChange={(e) => setXaiKeyDraft(e.target.value)}
-                          autoComplete="off"
-                          aria-label="xAI API key"
-                        />
+                        {keysStatus.xai_set && !editingXaiKey ? (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            onClick={() => {
+                              setXaiKeyDraft('')
+                              setEditingXaiKey(true)
+                            }}
+                          >
+                            Edit
+                          </button>
+                        ) : (
+                          <>
+                            <input
+                              id="settings-key-xai"
+                              type="password"
+                              className="ui-input"
+                              placeholder={
+                                keysStatus.xai_set
+                                  ? 'Paste a new key to replace it'
+                                  : 'Paste your xAI API key'
+                              }
+                              value={xaiKeyDraft}
+                              onChange={(e) => setXaiKeyDraft(e.target.value)}
+                              autoComplete="off"
+                              aria-label="xAI API key"
+                            />
+                            {keysStatus.xai_set ? (
+                              <button
+                                type="button"
+                                className="ui-btn ui-btn--ghost ui-btn--sm"
+                                onClick={() => {
+                                  setXaiKeyDraft('')
+                                  setEditingXaiKey(false)
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     </div>
                     <div className="settings-card__foot">
                       <p className="settings-note" role="status">
                         {settingsNote}
                       </p>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn--primary"
-                        onClick={async () => {
-                          try {
-                            const st = await saveApiKeys({
-                              openaiApiKey: openaiKeyDraft || undefined,
-                              xaiApiKey: xaiKeyDraft || undefined,
-                            })
-                            setKeysStatus(st)
-                            setOpenaiKeyDraft('')
-                            setXaiKeyDraft('')
-                            setSettingsNote('Keys saved on this computer.')
-                          } catch (e) {
-                            setSettingsNote(e?.message || 'Could not save keys.')
-                          }
-                        }}
-                      >
-                        Save keys
-                      </button>
+                      {!keysStatus.openai_set ||
+                      editingOpenaiKey ||
+                      !keysStatus.xai_set ||
+                      editingXaiKey ? (
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn--primary"
+                          onClick={async () => {
+                            try {
+                              const st = await saveApiKeys({
+                                openaiApiKey: openaiKeyDraft || undefined,
+                                xaiApiKey: xaiKeyDraft || undefined,
+                              })
+                              setKeysStatus(st)
+                              setOpenaiKeyDraft('')
+                              setXaiKeyDraft('')
+                              setEditingOpenaiKey(false)
+                              setEditingXaiKey(false)
+                              setSettingsNote('Keys saved on this computer.')
+                            } catch (e) {
+                              setSettingsNote(e?.message || 'Could not save keys.')
+                            }
+                          }}
+                        >
+                          Save keys
+                        </button>
+                      ) : null}
                     </div>
                   </section>
                   <section id="settings-privacy" className="settings-card ui-card" aria-labelledby="settings-privacy-title">

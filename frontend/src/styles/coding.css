@@ -1327,3 +1327,204 @@
     opacity: 1;
   }
 }
+
+/* ── Coding workbench: tab bar + editor pane (CodingWorkbench.jsx) ── */
+
+.coding-editor-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--code-bg);
+}
+
+.coding-editor-pane .chat-file-preview {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border-bottom: 0;
+}
+
+.coding-editor-pane__empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.coding-editor-pane__review {
+  flex-shrink: 0;
+  max-height: min(40%, 320px);
+  overflow: auto;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.coding-tab-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  scrollbar-width: thin;
+}
+
+.coding-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 220px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-right: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.coding-tab:hover {
+  color: var(--text-primary);
+}
+
+.coding-tab--active {
+  background: var(--code-bg);
+  color: var(--text-primary);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.coding-tab__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coding-tab--dirty .coding-tab__name {
+  font-style: italic;
+}
+
+.coding-tab__dirty {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.coding-tab__close.ui-btn {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--text-muted);
+}
+
+.coding-tab__close.ui-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+
+/* ---- Coding hunk bar + review strip (active-file proposal under/above the editor) ---- */
+.coding-hunk-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.coding-hunk-bar__file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  max-width: 14rem;
+}
+
+.coding-hunk-bar__icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.coding-hunk-bar__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.coding-hunk-bar__stats {
+  display: inline-flex;
+  gap: var(--space-1-5);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.coding-hunk-bar__add {
+  color: var(--success-text);
+}
+
+.coding-hunk-bar__del {
+  color: var(--danger-text);
+}
+
+.coding-hunk-bar__hunk {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.coding-hunk-bar__count {
+  min-width: 6.5rem;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.coding-hunk-bar__file-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+/* WorkspaceFileReview variant="strip": header only, no diff body */
+.workspace-file-review--strip {
+  flex: 0 0 auto;
+  max-height: none;
+  overflow: visible;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: none;
+}
+
+.workspace-file-review--strip .workspace-file-review__header {
+  min-height: 34px;
+  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
+  border-bottom: none;
+}
+
+.workspace-file-review--strip.workspace-file-review--loading {
+  padding: var(--space-2) var(--space-3);
+}

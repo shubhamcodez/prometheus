@@ -554,8 +554,8 @@ def _runtime_hint(devices: list[dict[str, Any]]) -> str:
     vendors = {str(d.get("vendor") or "") for d in devices}
     arm = platform.machine().lower() in ("arm64", "aarch64")
     if sys.platform == "win32":
-        if arm and ("adreno" in names or "qualcomm" in vendors):
-            return "win-opencl-adreno-arm64"
+        # Adreno OpenCL cannot hold typical chat GGUFs (alloc fails ~2 GiB).
+        # Prefer the CPU ARM64 build on Snapdragon; OpenCL stays a fallback in llama_cpp_bin.
         if arm:
             return "win-cpu-arm64"
         if any(d.get("vendor") == "nvidia" and not d.get("memory_shared") for d in devices):

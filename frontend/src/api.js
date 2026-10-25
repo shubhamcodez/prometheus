@@ -667,6 +667,23 @@ export async function runWorkspaceFile(relPath, timeoutSec = 120) {
   })
 }
 
+/**
+ * Ghost completion at the cursor. Returns `{ ok, completion?, error? }`.
+ * @param {{ path?: string, prefix: string, suffix: string, language?: string, signal?: AbortSignal }} args
+ */
+export async function requestCodingComplete({ path, prefix, suffix, language, signal } = {}) {
+  return request('/coding/complete', {
+    method: 'POST',
+    signal,
+    body: JSON.stringify({
+      path: path || null,
+      prefix: prefix || '',
+      suffix: suffix || '',
+      language: language || null,
+    }),
+  })
+}
+
 export async function listPendingApprovals(chatId = null) {
   const q = chatId ? `?chat_id=${encodeURIComponent(chatId)}` : ''
   return request(`/agent/pending${q}`)

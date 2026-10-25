@@ -1,0 +1,54 @@
+PROMETHEUS TERMS AND CONDITIONS
+
+By installing Prometheus, you agree to these Terms and Conditions.
+
+Product information:
+https://www.quantitativesuperintelligencelabs.com
+
+Contact:
+quantsuperintelligencelabs@gmail.com
+
+Click "I accept the agreement" below to continue with installation.
+
+
+1. License grant
+Quantitative Super Intelligence Labs ("QSI Labs") grants you a personal,
+non-exclusive, non-transferable license to install and use Prometheus on
+devices you own or control, for your own use, subject to these terms.
+
+2. Local software
+Prometheus runs on your computer. Chat history, settings, API keys, and other
+app data stay in local folders on that machine unless you choose to send data
+to a third-party service (for example an LLM provider) through the app.
+
+3. Your API keys and providers
+You supply and control any API keys or accounts used with cloud models or
+other services. Those providers' terms and privacy policies apply to traffic
+you send them. QSI Labs does not operate those services.
+
+4. Acceptable use
+You may not use Prometheus to break the law, to harm others' systems or data
+without authorization, or to circumvent safety controls built into the app.
+You are responsible for actions the app takes on your behalf when you enable
+features such as shell, desktop control, browser automation, or file edits.
+
+5. No warranty
+Prometheus is provided "as is", without warranty of any kind, express or
+implied, including fitness for a particular purpose. Use is at your own risk.
+
+6. Limitation of liability
+To the fullest extent permitted by law, QSI Labs is not liable for any
+indirect, incidental, special, consequential, or punitive damages, or for
+loss of data, profits, or business, arising from your use of Prometheus.
+
+7. Updates
+Installers and in-app updates may replace or modify the installed software.
+Continued use after an update means you accept these terms as then presented.
+
+8. Termination
+These terms apply for as long as you keep Prometheus installed. Uninstalling
+ends the license grant. Sections on warranty, liability, and acceptable use
+survive uninstall.
+
+9. Contact
+Questions about these terms: quantsuperintelligencelabs@gmail.com

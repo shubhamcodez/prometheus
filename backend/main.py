@@ -673,6 +673,13 @@ class WorkspaceRunRequest(BaseModel):
     timeout_sec: float | None = None
 
 
+class CodingCompleteRequest(BaseModel):
+    path: Optional[str] = None
+    prefix: str = ""
+    suffix: str = ""
+    language: Optional[str] = None
+
+
 class AgentApproveRequest(BaseModel):
     approval_id: str
     approve: bool = True
@@ -3126,6 +3133,18 @@ async def api_workspace_run(body: WorkspaceRunRequest):
             "runtime": None,
             "display": "",
         }
+
+
+@app.post("/coding/complete")
+async def api_coding_complete(body: CodingCompleteRequest):
+    from tools.inline_complete import complete_inline
+
+    try:
+        return await asyncio.to_thread(
+            complete_inline, body.path, body.prefix, body.suffix, body.language
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 
 @app.get("/agent/pending")

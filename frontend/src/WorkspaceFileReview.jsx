@@ -203,6 +203,8 @@ export function WorkspaceFileReview({
   const [focusHunkIndex, setFocusHunkIndex] = useState(0)
 
   const isWorkbench = variant === 'workbench'
+  /** Short file nav + keep/undo for sitting under the editor (no diff body, no hunk toolbar). */
+  const isStrip = variant === 'strip'
 
   const activeIndex = controlledFileIndex !== undefined ? controlledFileIndex : internalFileIndex
 
@@ -395,6 +397,7 @@ export function WorkspaceFileReview({
 
   useEffect(() => {
     const onKey = (e) => {
+      if (isStrip) return // the editor owns Ctrl+S / Ctrl+Enter next to a strip
       if (!session?.files?.length) return
       if (e.target.closest?.('textarea, input:not([type="checkbox"]):not([type="radio"]), [contenteditable="true"]')) {
         return
@@ -420,13 +423,13 @@ export function WorkspaceFileReview({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [session?.files?.length, busy, onKeepFile, isWorkbench, hunks.length, focusHunk, acceptedSet, toggleHunk])
+  }, [session?.files?.length, busy, onKeepFile, isWorkbench, isStrip, hunks.length, focusHunk, acceptedSet, toggleHunk])
 
   if (!session?.files?.length) return null
   if (filesState.length === 0) {
     return (
       <div
-        className={`workspace-file-review workspace-file-review--loading${isWorkbench ? ' workspace-file-review--workbench' : ''}`}
+        className={`workspace-file-review workspace-file-review--loading${isWorkbench ? ' workspace-file-review--workbench' : ''}${isStrip ? ' workspace-file-review--strip' : ''}`}
         role="status"
       >
         <span className="workspace-file-review__spinner" aria-hidden="true" />
@@ -514,12 +517,12 @@ export function WorkspaceFileReview({
 
   return (
     <div
-      className={`workspace-file-review${isWorkbench ? ' workspace-file-review--workbench' : ''}`}
+      className={`workspace-file-review${isWorkbench ? ' workspace-file-review--workbench' : ''}${isStrip ? ' workspace-file-review--strip' : ''}`}
       role="region"
       aria-label="Workspace file changes"
     >
       <div className="workspace-file-review__header">
-        {isWorkbench ? (
+        {isWorkbench || isStrip ? (
           <div className="workspace-file-review__file" title={active?.path}>
             <FileIcon className="workspace-file-review__file-icon" />
             <span className="workspace-file-review__title">
@@ -580,7 +583,7 @@ export function WorkspaceFileReview({
           >
             <CheckIcon />
             <span>{busy ? 'Saving…' : 'Keep file'}</span>
-            <Keys keys={[MOD_KEY, 'S']} className="workspace-file-review__keys--button" />
+            {isStrip ? null : <Keys keys={[MOD_KEY, 'S']} className="workspace-file-review__keys--button" />}
           </button>
         </div>
         <button
@@ -603,7 +606,7 @@ export function WorkspaceFileReview({
 
       {active ? (
         <>
-          {!isWorkbench ? (
+          {!isWorkbench && !isStrip ? (
             <div className="workspace-file-review__path-row">
               <FileIcon className="workspace-file-review__file-icon" />
               <button
@@ -618,7 +621,7 @@ export function WorkspaceFileReview({
             </div>
           ) : null}
 
-          {isWorkbench || hunks.length > 1 ? (
+          {!isStrip && (isWorkbench || hunks.length > 1) ? (
             <div className="workspace-file-review__toolbar" role="group" aria-label="Changes in this file">
               {hunks.length === 1 ? (
                 <span className="workspace-file-review__toolbar-count">
@@ -680,6 +683,7 @@ export function WorkspaceFileReview({
             </div>
           ) : null}
 
+          {isStrip ? null : (
           <div className="workspace-file-review__body">
             <div
               className={`workspace-file-review__diff-wrap${isWorkbench ? ' workspace-file-review__diff-wrap--unified' : ''}`}
@@ -741,6 +745,7 @@ export function WorkspaceFileReview({
             </div>
             {isWorkbench ? hunkNav : null}
           </div>
+          )}
         </>
       ) : null}
     </div>

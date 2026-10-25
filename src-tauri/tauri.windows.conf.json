@@ -1,6 +1,7 @@
 {
   "bundle": {
     "targets": ["nsis"],
+    "licenseFile": "windows/license.txt",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
@@ -11,6 +12,7 @@
         "sidebarImage": "windows/sidebar.bmp",
         "headerImage": "windows/header.bmp",
         "installMode": "currentUser",
+        "startMenuFolder": "Prometheus",
         "displayLanguageSelector": false,
         "installerHooks": "./windows/installer-hooks.nsh"
       }

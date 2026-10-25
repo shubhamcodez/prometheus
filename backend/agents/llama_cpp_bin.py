@@ -64,10 +64,10 @@ def _asset_preferences() -> list[str]:
         prefs.append(hint)
     if sys.platform == "win32":
         if arm:
+            # CPU first: Adreno OpenCL OOMs on multi-GB GGUFs (err=-5 ~2 GiB).
+            prefs += ["win-cpu-arm64"]
             if adreno:
-                prefs += ["win-opencl-adreno-arm64", "win-cpu-arm64"]
-            else:
-                prefs += ["win-cpu-arm64"]
+                prefs += ["win-opencl-adreno-arm64"]
         else:
             if nvidia:
                 prefs += ["win-cuda-12.4-x64", "win-cuda-13.3-x64", "win-vulkan-x64", "win-cpu-x64"]
@@ -92,6 +92,58 @@ def _asset_preferences() -> list[str]:
             seen.add(p)
             out.append(p)
     return out
+
+
+def _read_marker() -> dict[str, Any]:
+    marker = runtime_dir() / "current.json"
+    if not marker.is_file():
+        return {}
+    try:
+        if marker.stat().st_size > _MARKER_MAX:
+            return {}
+        with marker.open("r", encoding="utf-8") as handle:
+            text = handle.read(_MARKER_MAX)
+            if handle.read(1):
+                return {}
+        data = json.loads(text)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _asset_is_opencl(asset: str) -> bool:
+    low = (asset or "").lower()
+    return "opencl" in low or "adreno" in low
+
+
+def _marker_prefers_refresh(marker: dict[str, Any]) -> bool:
+    """True when a cached OpenCL Adreno build should be replaced by win-cpu-arm64."""
+    prefs = _asset_preferences()
+    if not prefs:
+        return False
+    asset = str(marker.get("asset") or "")
+    if not asset or not _asset_is_opencl(asset):
+        return False
+    top = prefs[0].lower()
+    return "cpu" in top and top not in asset.lower()
+
+
+def _friendly_load_error(stderr: str) -> str:
+    text = (stderr or "").strip()
+    low = text.lower()
+    if "opencl" in low and ("allocate" in low or "buffer" in low):
+        return (
+            "This GPU build could not reserve OpenCL memory for the model. "
+            "Prometheus will prefer the CPU runtime on this PC; free RAM or pick a smaller model."
+        )
+    if "failed to allocate" in low or "unable to allocate" in low:
+        return (
+            "Not enough free memory to load this model. "
+            "Close other apps, or download a smaller model in Settings."
+        )
+    if "failed to load model" in low or "model loading error" in low:
+        return "llama-server could not load the model file."
+    return "llama-server exited before it became healthy."
 
 
 def _is_archive(name: str) -> bool:
@@ -309,8 +361,20 @@ def _download_asset(client, url: str, dest: Path, progress_cb, name: str) -> Non
 
 def ensure_binary(progress_cb=None) -> Path:
     existing = binary_path()
-    if existing:
+    marker = _read_marker()
+    if existing and not _marker_prefers_refresh(marker):
         return existing
+    if existing and _marker_prefers_refresh(marker):
+        _emit_progress(
+            progress_cb,
+            "Replacing Adreno OpenCL runtime with CPU build",
+            progress=0,
+        )
+        try:
+            (runtime_dir() / "current.json").unlink(missing_ok=True)
+        except OSError:
+            pass
+        existing = None
     if progress_cb:
         progress_cb("Fetching llama.cpp release metadata")
     with httpx.Client(timeout=90.0, follow_redirects=False) as client:

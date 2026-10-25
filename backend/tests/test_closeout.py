@@ -2080,6 +2080,49 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn("Posted the review", out.get("markdown") or "")
         posted.assert_called_once()
 
+    def test_a_cancelled_send_is_not_stored_as_complete(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from agents.run_control import get_run
+        from main import SendMessageRequest, send_message
+
+        class Req:
+            cookies = {}
+
+            async def is_disconnected(self):
+                return False
+
+        class Graph:
+            async def ainvoke(self, state):
+                raise asyncio.CancelledError()
+
+        seen = {}
+
+        async def go():
+            import agents.run_control as rc
+
+            real = rc.start_run
+
+            def wrapped(**kw):
+                rec = real(**kw)
+                seen["id"] = rec.get("run_id")
+                return rec
+
+            body = SendMessageRequest(message="hello from repro", chat_id="chat-repro")
+            with (
+                patch("agents.run_control.start_run", side_effect=wrapped),
+                patch("main._get_router_graph", return_value=Graph()),
+                patch("main.is_feedback_complaint", return_value=False),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await send_message(body, Req())
+
+        asyncio.run(go())
+        rec = get_run(seen.get("id"))
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec.get("status"), "cancelled")
+
 
 if __name__ == "__main__":
     unittest.main()

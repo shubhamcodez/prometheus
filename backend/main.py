@@ -982,6 +982,13 @@ async def send_message(body: SendMessageRequest, request: Request):
             schedule_post_turn_observability()
             _schedule_turn_writeback(chat_id, message, reply)
             finish_run(ns_run_id)
+    except asyncio.CancelledError:
+        cancelled = True
+        try:
+            cancel_run(ns_run_id, "client_disconnect")
+        except Exception:
+            pass
+        raise
     except Exception as e:
         finish_run(ns_run_id, "error")
         trace_log(

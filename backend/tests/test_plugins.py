@@ -156,6 +156,25 @@ class PersonalPluginTests(unittest.TestCase):
                 self.assertIn("could not be read", str(raised.exception))
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_a_corrupt_plugin_file_is_not_replaced(self):
+        from plugins import store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("plugins.store.data_root", return_value=root):
+                saved = store.create_plugin({"name": "Desk notes", "url": "http://127.0.0.1:9/mcp"})
+                path = root / "plugins" / saved["id"] / "plugin.json"
+                plugin = store._read(saved["id"])
+                self.assertIsNotNone(plugin)
+                original = path.read_bytes() + b"TRAILING"
+                path.write_bytes(original)
+                store._PLUGIN_CACHE.clear()
+                plugin["name"] = "Renamed"
+                with self.assertRaises(ValueError) as raised:
+                    store._write(plugin)
+                self.assertIn("could not be read", str(raised.exception))
+                self.assertEqual(path.read_bytes(), original)
+
     def test_an_unreadable_plugin_secret_is_not_treated_as_empty(self):
         from plugins.store import _secret_replace_ok
 

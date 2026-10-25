@@ -59,7 +59,32 @@ def _secret_path(plugin_id: str) -> Path:
     return _dir(plugin_id) / "secret.json"
 
 
+def _plugin_replace_ok(path: Path) -> bool:
+    """A missing or empty plugin.json can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return False
+    if size == 0:
+        return True
+    if size > _PLUGIN_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PLUGIN_FILE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, dict)
+
+
 def _atomic_write(path: Path, text: str) -> None:
+    if path.name == "plugin.json" and not _plugin_replace_ok(path):
+        raise ValueError("The plugin file could not be read.")
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8", newline="\n") as handle:

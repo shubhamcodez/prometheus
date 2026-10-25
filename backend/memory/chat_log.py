@@ -493,11 +493,58 @@ def _fsync_handle(handle) -> None:
         pass
 
 
-def _save(path: Path, data: dict) -> None:
+def _chat_text_is_readable(text: str) -> bool:
+    """True when the bytes are a chat JSON object or a JSONL header plus messages."""
+    if not (text or "").strip():
+        return True
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[1].lstrip().startswith("{"):
+        try:
+            header = json.loads(lines[0])
+        except json.JSONDecodeError:
+            return False
+        return isinstance(header, dict)
     try:
-        if path.is_file() and path.stat().st_size > _CHAT_FILE_MAX:
-            return
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(data, dict)
+
+
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty chat can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
     except OSError:
+        return False
+    if size == 0:
+        return True
+    if size > _CHAT_FILE_MAX:
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    stripped = text.lstrip()
+    if stripped.startswith("{") and '"alg"' in stripped[:240]:
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError:
+            return False
+        if isinstance(obj, dict) and "blob" in obj:
+            from auth.secret_box import open_json
+
+            opened = open_json(obj)
+            if not (isinstance(opened, dict) and isinstance(opened.get("text"), str)):
+                return False
+            text = opened["text"]
+    return _chat_text_is_readable(text)
+
+
+def _save(path: Path, data: dict) -> None:
+    if not _replace_allowed(path):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

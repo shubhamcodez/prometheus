@@ -924,6 +924,27 @@ class ChatLogTests(unittest.TestCase):
             cl._CHAT_DATA_CACHE.clear()
             cl._JSONL_PATHS.clear()
 
+    def test_a_corrupt_chat_file_is_not_replaced(self):
+        import memory.chat_log as cl
+
+        cl._CHAT_DATA_CACHE.clear()
+        cl._JSONL_PATHS.clear()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                path = root / "chat-keep.json"
+                path.write_text(
+                    '{"id":"chat-keep","title":"Ada","messages":[{"role":"user","content":"hi"}]} trailing\n',
+                    encoding="utf-8",
+                )
+                before = path.read_bytes()
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cl.append_chat_log("user", "hello", chat_id="chat-keep")
+                self.assertEqual(path.read_bytes(), before)
+        finally:
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_PATHS.clear()
+
     def test_recent_messages_stop_before_a_long_line(self):
         import memory.chat_log as cl
 

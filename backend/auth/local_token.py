@@ -108,18 +108,7 @@ def remote_cookie_ok(request, path: str) -> bool:
         raw = request.cookies.get(REMOTE_COOKIE)
     except Exception:
         return False
-    ok = verify_token((raw or "").strip())
-    # #region agent log
-    try:
-        with open(r"D:\JARVIS\debug-e87f17.log", "a", encoding="utf-8") as _fh:
-            _fh.write(
-                '{"sessionId":"e87f17","hypothesisId":"E","location":"local_token.py:remote_cookie_ok","message":"cookie check","data":{"path":%s,"ok":%s},"timestamp":%d}\n'
-                % (__import__("json").dumps(_bare_path(path)), "true" if ok else "false", int(__import__("time").time() * 1000))
-            )
-    except OSError:
-        pass
-    # #endregion
-    return ok
+    return verify_token((raw or "").strip())
 
 
 def request_has_valid_token(request, *, allow_query: bool = False) -> bool:

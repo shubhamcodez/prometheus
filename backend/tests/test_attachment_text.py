@@ -39,22 +39,59 @@ class AttachmentTextTests(unittest.TestCase):
         self.assertNotIn("\x00", body)
 
     def test_pasted_windows_path_is_read(self) -> None:
+        from unittest.mock import patch
+
+        from tools.folder_grants import add_grant
+
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "brief.docx"
+            root = Path(tmp)
+            path = root / "brief.docx"
             _docx(path, "The strategy sells cash-secured puts.")
-            body = format_user_content(str(path), None)
+            with (
+                patch("config.get_folder_grants", return_value=[]),
+                patch("config.set_folder_grants", lambda _g: None),
+                patch("config.get_workspace_root", return_value=str(root / "project")),
+            ):
+                (root / "project").mkdir()
+                add_grant(str(root), "read")
+                with patch("config.get_folder_grants", return_value=[{"path": str(root), "mode": "read"}]):
+                    body = format_user_content(str(path), None)
         self.assertIn("cash-secured puts", body)
         self.assertNotIn("word/document.xml", body)
 
-    def test_history_keeps_the_current_turn(self) -> None:
+    def test_a_pasted_path_outside_a_grant_is_not_read(self) -> None:
+        from unittest.mock import patch
+
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "note.docx"
+            root = Path(tmp)
+            secret = root / "secret.docx"
+            _docx(secret, "The strategy sells cash-secured puts.")
+            with (
+                patch("config.get_folder_grants", return_value=[]),
+                patch("config.get_workspace_root", return_value=str(root / "project")),
+            ):
+                (root / "project").mkdir()
+                body = format_user_content(str(secret), None)
+        self.assertNotIn("cash-secured puts", body)
+        self.assertNotIn("word/document.xml", body)
+
+    def test_history_keeps_the_current_turn(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "note.docx"
             _docx(path, "Sharpe ratio 1.46.")
-            messages = build_chat_messages(
-                str(path),
-                None,
-                history=[{"role": "assistant", "content": "Earlier note."}],
-            )
+            with patch(
+                "config.get_folder_grants",
+                return_value=[{"path": str(root), "mode": "read"}],
+            ), patch("config.get_workspace_root", return_value=str(root / "project")):
+                (root / "project").mkdir()
+                messages = build_chat_messages(
+                    str(path),
+                    None,
+                    history=[{"role": "assistant", "content": "Earlier note."}],
+                )
         roles = [item["role"] for item in messages]
         self.assertEqual(roles, ["assistant", "user"])
         self.assertIn("Sharpe ratio 1.46.", messages[-1]["content"])

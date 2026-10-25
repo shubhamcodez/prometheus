@@ -55,6 +55,36 @@ _WIN_PATH = re.compile(
 )
 
 
+def _pasted_path_allowed(path: str) -> bool:
+    """A pasted absolute path needs the linked project or an explicit folder grant."""
+    raw = (path or "").strip().strip('"')
+    if not raw:
+        return False
+    try:
+        target = Path(raw).expanduser().resolve()
+    except OSError:
+        return False
+    try:
+        from config import get_workspace_root
+
+        root = (get_workspace_root() or "").strip()
+        if root:
+            workspace = Path(root).expanduser().resolve()
+            try:
+                target.relative_to(workspace)
+                return True
+            except ValueError:
+                pass
+    except Exception:
+        pass
+    try:
+        from tools.folder_grants import grant_for
+
+        return grant_for(str(target)) is not None
+    except Exception:
+        return False
+
+
 def format_user_content(message: str, attachment_paths: Optional[list[str]] = None) -> str:
     """User text plus extracted attachment text. Never the raw zip bytes."""
     message = (message or "").strip()
@@ -67,6 +97,8 @@ def format_user_content(message: str, attachment_paths: Optional[list[str]] = No
         if block:
             parts.append(block)
     for path in document_paths_in_text(message):
+        if not _pasted_path_allowed(path):
+            continue
         block, key = _read_one(path, missing_ok=True)
         if not block or (key and key in seen):
             continue

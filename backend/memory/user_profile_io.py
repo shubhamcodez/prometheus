@@ -134,13 +134,34 @@ def read_user_profile() -> dict:
     return copy.deepcopy(_read_profile_shared())
 
 
+def _replace_allowed(path: Path) -> bool:
+    """Missing or empty may be created. Unreadable or wrong-shaped bytes stay."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return False
+    if size == 0:
+        return True
+    if size > _PROFILE_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PROFILE_FILE_MAX)
+            more = handle.read(1)
+        if more:
+            return False
+        loaded = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(loaded, dict)
+
+
 def write_user_profile(data: dict) -> None:
     global _PROFILE_CACHE, _PROFILE_STAMP, _FORMAT_CACHE
     path = _profile_path(create=True)
-    try:
-        if path.is_file() and path.stat().st_size > _PROFILE_FILE_MAX:
-            return
-    except OSError:
+    if not _replace_allowed(path):
         return
     merged = deep_merge_defaults(data)
     path.parent.mkdir(parents=True, exist_ok=True)

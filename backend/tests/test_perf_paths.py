@@ -4065,6 +4065,28 @@ class ProfilePromptTests(unittest.TestCase):
         self.assertEqual(after, before)
         self.assertNotIn("SECRET-TAIL", text)
 
+    def test_a_corrupt_profile_is_not_replaced(self):
+        from memory import user_profile_io as profile
+
+        profile._PROFILE_CACHE = None
+        profile._PROFILE_STAMP = None
+        profile._FORMAT_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "memory").mkdir()
+            path = root / "memory" / "user_profile.json"
+            path.write_text('{"identity":{"name":"Ada"}} trailing\n', encoding="utf-8")
+            before = path.read_bytes()
+            with (
+                patch("memory.user_profile_io.data_root", return_value=root),
+                patch("memory.user_profile_io._LEGACY_PROFILE_PATH", root / "missing-legacy.json"),
+            ):
+                profile.write_user_profile({"identity": {"name": "Grace"}})
+            self.assertEqual(path.read_bytes(), before)
+        profile._PROFILE_CACHE = None
+        profile._PROFILE_STAMP = None
+        profile._FORMAT_CACHE = None
+
     def test_a_huge_legacy_profile_is_not_copied(self):
         from memory import user_profile_io as profile
 

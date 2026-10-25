@@ -40,8 +40,11 @@ python -m unittest discover -s tests -p "test_*.py" -q
 - `python -m unittest discover -s tests -p "test_*.py"` → **1014 ran, 101 skipped, 0 fail, 0 error, ~46s**.
 - One real failure found once discover completed: corrupt usage day refused the next turn. Fixed by quarantining the bad file and opening a fresh day bucket.
 
+## Gold suite (2026-10-25)
+
+- `python -m benchmarks.runner --suite gold` → pass_rate **1.0** (5/5; mean_bias, off_by_one, json_last_key, slugify, multi_file_tax).
+
 ## Gaps
 
 - Full Edge E2E (`PROMETHEUS_BROWSER_E2E=1`) still ~20+ min; not a default gate.
-- `python -m benchmarks.runner --suite gold` not re-executed here.
 - Frontend unit tests are sparse; voice race covered by Node one-off + production module helpers.

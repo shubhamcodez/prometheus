@@ -51,6 +51,21 @@ class CloseoutTests(unittest.TestCase):
             self.assertIn(".env", result["skipped"])
             self.assertFalse((root / ".env").exists())
 
+    def test_handoff_export_does_not_read_outside_the_workspace(self):
+        from tools.remaining import export_handoff
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            root = base / "proj"
+            root.mkdir()
+            (root / "app.py").write_text("print(1)\n", encoding="utf-8")
+            (base / "secret.txt").write_text("OUTSIDE-SECRET\n", encoding="utf-8")
+            packed = export_handoff(root, ["app.py", "../secret.txt"])
+            self.assertEqual(packed["files"].get("app.py"), "print(1)\n")
+            self.assertNotIn("../secret.txt", packed["files"])
+            self.assertIn("../secret.txt", packed["skipped"])
+            self.assertNotIn("OUTSIDE-SECRET", str(packed))
+
     def test_handoff_skips_a_large_file_without_reading_it(self):
         from tools import remaining
 

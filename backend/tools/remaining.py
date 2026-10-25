@@ -755,16 +755,23 @@ def export_handoff(root: Path | str, rel_paths: list[str]) -> dict[str, Any]:
     ignore_rules = rules_for(base)
     files: dict[str, str] = {}
     skipped: list[str] = []
+    base_resolved = base.resolve()
     for rel in rel_paths:
         rel_s = str(rel).replace("\\", "/").lstrip("/")
         if deny_reason(rel_s, root=base, rules=ignore_rules):
             skipped.append(rel_s)
             continue
         path = base / rel_s
-        if not path.is_file():
+        try:
+            resolved = path.resolve()
+            resolved.relative_to(base_resolved)
+        except (OSError, ValueError):
+            skipped.append(rel_s)
+            continue
+        if not resolved.is_file():
             continue
         try:
-            size = path.stat().st_size
+            size = resolved.stat().st_size
         except OSError:
             skipped.append(rel_s)
             continue
@@ -772,12 +779,12 @@ def export_handoff(root: Path | str, rel_paths: list[str]) -> dict[str, Any]:
             skipped.append(rel_s)
             continue
         try:
-            with path.open("rb") as handle:
+            with resolved.open("rb") as handle:
                 head = handle.read(8192)
             if b"\x00" in head:
                 skipped.append(rel_s)
                 continue
-            files[rel_s] = path.read_text(encoding="utf-8", errors="replace")
+            files[rel_s] = resolved.read_text(encoding="utf-8", errors="replace")
         except OSError:
             skipped.append(rel_s)
     return {"ok": True, "files": files, "skipped": skipped}

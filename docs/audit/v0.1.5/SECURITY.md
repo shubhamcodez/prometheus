@@ -21,7 +21,12 @@
 
 ### Durable store integrity
 
-Unreadable or oversized JSON is left on disk instead of being replaced by an empty/default save (keys, bookmarks, offers, schedules/loops, approvals, agent state, Google tokens, user profile, usage-day, settings, custom-agent profiles, hooks, issue queue, MCP approvals, batch outbox, …).
+Unreadable or oversized JSON is left on disk instead of being replaced by an empty/default save (keys, bookmarks, offers, schedules/loops, approvals, agent state, Google tokens, user profile, usage-day, settings, custom-agent profiles, hooks, issue queue, MCP approvals, batch outbox, chat logs, plugin.json, memory strength, …).
+
+### Content / XSS / Office
+
+- Chat markdown allows only raster `data:image/(png|jpeg|gif|webp)` URLs; SVG data URLs are dropped (`markdownUrlTransform`, `96f41af`).
+- Office checker refuses workbook formulas that can shell out or fetch the network (`WEBSERVICE`, `CMD`, `DDE`, `FILTERXML`, …) before recalc (`eb5fcae`).
 
 ## Dependency scan (`poetry run pip-audit`)
 
@@ -44,3 +49,5 @@ Unreadable or oversized JSON is left on disk instead of being replaced by an emp
 - `tests.test_closeout` handoff escape, `ext::`, corrupt batch queue
 - `tests.test_launch_hardening` remote page token not in HTML
 - `tests.test_plugins` / `tests.test_product_asks` corrupt secret/hooks/queue/approvals
+- `tests.test_office_files.OfficeCheckTests.test_a_dangerous_formula_is_refused`
+- `frontend/src/markdownUrl.test.js` SVG data URL refusal

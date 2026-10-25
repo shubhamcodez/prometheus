@@ -2697,6 +2697,21 @@ def render_request_allowed(url: str) -> bool:
     return False
 
 
+def pinned_browser_continue(url: str) -> tuple[str, dict[str, str]] | None:
+    """Pin an http(s) browser request to the address that was already checked.
+
+    Returns (pinned_url, headers) for route.continue_, or None to abort.
+    """
+    low = (url or "").strip().lower()
+    if not low.startswith(("http://", "https://")):
+        return "", {}
+    try:
+        pinned, headers, _extensions = _pinned_fetch(url)
+    except OSError:
+        return None
+    return pinned, headers
+
+
 def _render_thin_page(url: str) -> str:
     """Open a shell page in the browser so script-filled text can be read."""
     try:

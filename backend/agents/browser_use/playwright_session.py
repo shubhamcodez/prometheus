@@ -455,6 +455,8 @@ class PlaywrightSession:
         self._context = self._browser.new_context(
             viewport={"width": 1280, "height": 800},
             accept_downloads=True,
+            # Routes rewrite https hosts to a checked public IP; SNI/Host keep the name.
+            ignore_https_errors=True,
         )
         self._page = self._context.new_page()
         self._version = 1
@@ -1791,21 +1793,27 @@ class PlaywrightSession:
         return f"Clicked {int(x)},{int(y)}"
 
     def _arm_public_routes(self) -> None:
-        """Abort http(s) requests that resolve to a private or loopback address."""
+        """Abort private targets. Pin http(s) to the address that was already checked."""
         if self._public_routes:
             return
-        from tools.web_research import host_resolves_public
+        from tools.web_research import pinned_browser_continue
 
         def handler(route):
             target = route.request.url or ""
             low = target.lower()
-            if low.startswith(("http://", "https://")) and not host_resolves_public(target):
-                route.abort()
-                return
             if low.startswith("javascript:"):
                 route.abort()
                 return
-            route.continue_()
+            pinned = pinned_browser_continue(target)
+            if pinned is None:
+                route.abort()
+                return
+            url, headers = pinned
+            if not url:
+                route.continue_()
+                return
+            merged = {**route.request.headers, **headers}
+            route.continue_(url=url, headers=merged)
 
         self._context.route("**/*", handler)
         self._public_routes = True
@@ -1834,13 +1842,19 @@ class PlaywrightSession:
 
     def refuse_private_navigation(self) -> None:
         """Do not let a research render request a local or private address."""
-        from tools.web_research import render_request_allowed
+        from tools.web_research import pinned_browser_continue
 
         def handler(route):
-            if render_request_allowed(route.request.url):
-                route.continue_()
-            else:
+            pinned = pinned_browser_continue(route.request.url)
+            if pinned is None:
                 route.abort()
+                return
+            url, headers = pinned
+            if not url:
+                route.continue_()
+                return
+            merged = {**route.request.headers, **headers}
+            route.continue_(url=url, headers=merged)
 
         self._page.route("**/*", handler)
 

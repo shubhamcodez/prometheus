@@ -5064,6 +5064,30 @@ class ResolvedUrlTests(unittest.TestCase):
         self.assertEqual(refused[0], "Refusing that URL")
         self.assertEqual(page.opened, "")
 
+    def test_a_browser_route_pins_the_checked_address(self):
+        import socket
+
+        from tools.web_research import pinned_browser_continue
+
+        lookups = {"n": 0}
+
+        def rebind(host, *args, **kwargs):
+            lookups["n"] += 1
+            if lookups["n"] == 1:
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+
+        with patch("tools.web_research.socket.getaddrinfo", rebind):
+            pinned = pinned_browser_continue("http://rebind.example/page")
+            again = pinned_browser_continue("http://rebind.example/page")
+        self.assertIsNotNone(pinned)
+        url, headers = pinned
+        self.assertTrue(url.startswith("http://8.8.8.8/"))
+        self.assertEqual(headers.get("Host"), "rebind.example")
+        self.assertIsNone(again)
+        self.assertEqual(pinned_browser_continue("about:blank"), ("", {}))
+        self.assertIsNone(pinned_browser_continue("http://127.0.0.1/secret"))
+
     def test_a_file_tab_stays_in_the_same_folder(self):
         folder = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
         page_url = (folder / "sites.html").as_uri()

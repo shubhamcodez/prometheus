@@ -186,7 +186,7 @@ def _secret_replace_ok(path: Path) -> bool:
             return True
         size = path.stat().st_size
     except OSError:
-        return True
+        return False
     if size == 0:
         return True
     if size > _SECRET_MAX:

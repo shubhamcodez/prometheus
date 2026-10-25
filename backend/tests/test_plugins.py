@@ -156,6 +156,18 @@ class PersonalPluginTests(unittest.TestCase):
                 self.assertIn("could not be read", str(raised.exception))
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_an_unreadable_plugin_secret_is_not_treated_as_empty(self):
+        from plugins.store import _secret_replace_ok
+
+        missing = Path("this-secret-is-not-on-disk.json")
+        self.assertFalse(missing.exists())
+        self.assertTrue(_secret_replace_ok(missing))
+        with (
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "stat", side_effect=OSError("denied")),
+        ):
+            self.assertFalse(_secret_replace_ok(Path("secret.json")))
+
     def test_archive_reads_plugin_json_and_rejects_a_path_escape(self):
         from plugins.store import install_archive
 

@@ -249,6 +249,20 @@ class ProductAskTests(unittest.TestCase):
         self.assertEqual(saved[0]["tool"], "shell")
         self.assertTrue(saved[0]["ask"])
 
+    def test_a_corrupt_hooks_file_is_not_replaced(self):
+        from tools.product_asks import add_hook
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".prometheus").mkdir()
+            path = root / ".prometheus" / "hooks.json"
+            original = b'[{"tool":"shell","ask":true}]TRAILING'
+            path.write_bytes(original)
+            added = add_hook(root, "write_file", ask=True)
+            self.assertFalse(added["ok"])
+            self.assertIn("could not be read", added.get("error") or "")
+            self.assertEqual(path.read_bytes(), original)
+
     def test_a_huge_pending_hook_is_not_loaded(self):
         from tools.product_asks import save_hook_pending, take_hook_pending
 
@@ -418,6 +432,19 @@ class ProductAskTests(unittest.TestCase):
             self.assertEqual(reads, [])
             self.assertEqual(path.read_text(encoding="utf-8"), before)
             self.assertNotIn("SECRET-TAIL", str(listed) + str(added))
+
+    def test_a_corrupt_issue_queue_is_not_replaced(self):
+        from tools.product_asks import enqueue_issues
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "issue-queue.json"
+            original = b'[{"id":"q1","text":"keep","status":"queued"}]TRAILING'
+            path.write_bytes(original)
+            with patch("tools.product_asks._queue_path", return_value=path):
+                added = enqueue_issues(["new bug"])
+            self.assertFalse(added["ok"])
+            self.assertIn("could not be read", added.get("error") or "")
+            self.assertEqual(path.read_bytes(), original)
 
     def test_update_plan_puts_the_step_on_the_progress_strip(self):
         from agents.run_control import get_run, set_current_ids, start_run

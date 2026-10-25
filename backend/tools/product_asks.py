@@ -236,6 +236,29 @@ def take_hook_pending(root: Path | str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _hooks_replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _HOOKS_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_HOOKS_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, list)
+
+
 def add_hook(root: Path | str, tool: str, *, ask: bool = False, hint: str = "", set_args: dict[str, str] | None = None) -> dict[str, Any]:
     """Append one hook. Existing rules are left in place."""
     name = (tool or "").strip()
@@ -243,23 +266,13 @@ def add_hook(root: Path | str, tool: str, *, ask: bool = False, hint: str = "", 
         return {"ok": False, "error": "name the tool"}
     path = Path(root) / ".prometheus" / "hooks.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not _hooks_replace_ok(path):
+        return {"ok": False, "error": "The hooks file could not be read."}
     data: list[Any] = []
-    if path.is_file():
-        try:
-            if path.stat().st_size > _HOOKS_MAX:
-                return {"ok": False, "error": "The hooks file is too large."}
-            with path.open("r", encoding="utf-8") as handle:
-                raw = handle.read(_HOOKS_MAX)
-                more = handle.read(1)
-            if more:
-                return {"ok": False, "error": "The hooks file is too large."}
-            loaded = json.loads(raw)
-            if isinstance(loaded, list):
-                data = loaded
-        except (OSError, json.JSONDecodeError):
-            data = []
-    if not isinstance(data, list):
-        data = []
+    if path.is_file() and path.stat().st_size > 0:
+        with path.open("r", encoding="utf-8") as handle:
+            loaded = json.loads(handle.read(_HOOKS_MAX))
+        data = loaded if isinstance(loaded, list) else []
     row: dict[str, Any] = {"tool": name}
     if ask:
         row["ask"] = True
@@ -644,18 +657,23 @@ def _read_issue_queue(path: Path) -> list | None:
         if more:
             return None
         data = json.loads(raw)
-    except (OSError, json.JSONDecodeError):
+    except OSError:
         return []
-    return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, UnicodeError):
+        return None
+    return data if isinstance(data, list) else None
 
 
 def enqueue_issues(items: list[str]) -> dict[str, Any]:
     path = _queue_path()
     current = _read_issue_queue(path)
     if current is None:
-        return {"ok": False, "error": "The issue queue is too large."}
-    if not isinstance(current, list):
-        current = []
+        try:
+            if path.is_file() and path.stat().st_size > _QUEUE_MAX:
+                return {"ok": False, "error": "The issue queue is too large."}
+        except OSError:
+            pass
+        return {"ok": False, "error": "The issue queue could not be read."}
     added = []
     for item in items:
         text = " ".join(str(item).split())
@@ -673,12 +691,15 @@ def list_issue_queue() -> list[dict[str, Any]]:
 
 def start_next_issue(chat_id: str = "") -> dict[str, Any]:
     """Mark the next queued issue started and park it for the scheduler."""
-    items = list_issue_queue()
+    path = _queue_path()
+    items = _read_issue_queue(path)
+    if items is None:
+        return {"ok": False, "error": "The issue queue could not be read."}
     chosen = next((item for item in items if item.get("status") == "queued"), None)
     if not chosen:
         return {"ok": False, "error": "nothing queued"}
     chosen["status"] = "started"
-    _queue_path().write_text(json.dumps(items, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(items, indent=2), encoding="utf-8")
     parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1, reason="issue")
     return {"ok": True, "item": chosen, "parked": parked.get("id")}
 
@@ -688,7 +709,10 @@ def finish_started_issue(prompt: str, chat_id: str = "") -> dict[str, Any]:
     text = " ".join((prompt or "").split())
     if text.lower().startswith("fix:"):
         text = text.split(":", 1)[1].strip()
-    items = list_issue_queue()
+    path = _queue_path()
+    items = _read_issue_queue(path)
+    if items is None:
+        return {"ok": False, "error": "The issue queue could not be read."}
     matched = False
     for item in items:
         if item.get("status") == "started" and item.get("text") == text:

@@ -23,12 +23,32 @@ def _pending_path(*, create: bool = False):
     return p
 
 
+def _pending_replace_ok(path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _PENDING_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_PENDING_FILE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, list)
+
+
 def _persist_pending_locked() -> None:
     path = _pending_path()
-    try:
-        if path.is_file() and path.stat().st_size > _PENDING_FILE_MAX:
-            return
-    except OSError:
+    if not _pending_replace_ok(path):
         return
     rows = []
     for rec in _PENDING.values():

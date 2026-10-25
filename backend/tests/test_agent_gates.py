@@ -431,6 +431,30 @@ class PendingFileTests(unittest.TestCase):
             hitl._PENDING.clear()
             hitl._PENDING.update(saved_pending)
 
+    def test_a_corrupt_approval_file_is_not_replaced(self):
+        from agents import hitl
+
+        saved_loaded = hitl._LOADED
+        saved_pending = dict(hitl._PENDING)
+        hitl._LOADED = False
+        hitl._PENDING.clear()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "memory").mkdir()
+                path = root / "memory" / "pending_approvals.json"
+                original = b'[{"id":"a1","status":"pending","summary":"keep me"}]TRAILING'
+                path.write_bytes(original)
+                with patch("agents.hitl.data_root", return_value=root):
+                    listed = hitl.list_pending()
+                    hitl.enqueue_approval(kind="shell", summary="new", args={})
+                self.assertEqual(listed, [])
+                self.assertEqual(path.read_bytes(), original)
+        finally:
+            hitl._LOADED = saved_loaded
+            hitl._PENDING.clear()
+            hitl._PENDING.update(saved_pending)
+
 
 if __name__ == "__main__":
     unittest.main()

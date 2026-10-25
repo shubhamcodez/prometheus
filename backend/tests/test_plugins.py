@@ -139,6 +139,23 @@ class PersonalPluginTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(got))
 
+    def test_a_corrupt_plugin_secret_is_not_replaced(self):
+        from plugins.store import create_plugin, update_plugin
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("plugins.store.data_root", return_value=root):
+                saved = create_plugin(
+                    {"name": "Desk notes", "url": "http://127.0.0.1:9/mcp", "token": "keep-me"}
+                )
+                path = root / "plugins" / saved["id"] / "secret.json"
+                original = path.read_bytes() + b"TRAILING"
+                path.write_bytes(original)
+                with self.assertRaises(ValueError) as raised:
+                    update_plugin(saved["id"], {"headers": {"X-Test": "1"}})
+                self.assertIn("could not be read", str(raised.exception))
+                self.assertEqual(path.read_bytes(), original)
+
     def test_archive_reads_plugin_json_and_rejects_a_path_escape(self):
         from plugins.store import install_archive
 

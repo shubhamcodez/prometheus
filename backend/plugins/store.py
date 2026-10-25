@@ -179,6 +179,35 @@ def _write(plugin: dict[str, Any]) -> dict[str, Any]:
     return plugin
 
 
+def _secret_replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable secret bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _SECRET_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_SECRET_MAX)
+            if handle.read(1):
+                return False
+        sealed = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    if not isinstance(sealed, dict):
+        return False
+    try:
+        opened = open_json(sealed)
+    except Exception:
+        return False
+    return isinstance(opened, dict)
+
+
 def _save_secret(plugin_id: str, token: str, headers: dict[str, Any] | None) -> bool:
     token = (token or "").strip()
     clean_headers: dict[str, str] = {}
@@ -191,6 +220,9 @@ def _save_secret(plugin_id: str, token: str, headers: dict[str, Any] | None) -> 
         clean_headers[name[:80]] = str(value)[:500]
         if len(clean_headers) > 12:
             break
+    path = _secret_path(plugin_id)
+    if not _secret_replace_ok(path):
+        raise ValueError("The plugin secret could not be read.")
     if not token and not clean_headers:
         secret = _secret_path(plugin_id)
         if secret.is_file():

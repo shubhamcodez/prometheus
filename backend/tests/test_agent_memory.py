@@ -199,6 +199,27 @@ class StandingMemoryTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertNotIn("SECRET-TAIL", str(loaded))
 
+    def test_a_corrupt_agent_file_is_not_replaced(self):
+        from custom_agents import store as agent_store
+        from custom_agents.store import create_agent, save_agent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with (
+                patch("custom_agents.store.data_root", return_value=root),
+                patch("custom_agents.store.agents_root", return_value=root / "custom_agents"),
+                patch("memory.chat_log.create_new_chat", return_value="chat-1"),
+                patch("memory.chat_log.rename_chat"),
+            ):
+                agent = create_agent(name="Inbox", brief="Watch mail")
+                path = root / "custom_agents" / agent["id"] / "agent.json"
+                path.write_text('{"id":"%s","name":"Ada"} trailing\n' % agent["id"], encoding="utf-8")
+                before = path.read_bytes()
+                agent_store._AGENT_CACHE.clear()
+                agent["name"] = "Grace"
+                save_agent(agent)
+            self.assertEqual(path.read_bytes(), before)
+
     def test_knowledge_upload_stops_at_the_size_cap(self):
         import asyncio
 

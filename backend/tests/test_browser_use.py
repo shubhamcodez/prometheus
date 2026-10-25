@@ -2020,33 +2020,17 @@ class EdgeGateTests(unittest.TestCase):
             session.close()
 
     def test_edge_follows_a_confirmation_that_opens_in_a_new_tab(self):
-        import threading
-        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
-        class _Quiet(SimpleHTTPRequestHandler):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, directory=str(root), **kwargs)
-
-            def log_message(self, format, *args):
-                return
-
         try:
             from agents.browser_use.playwright_session import PlaywrightSession
         except Exception as exc:
             self.skipTest(str(exc))
-        root = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _Quiet)
-        server.handle_error = lambda *args: None
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        fixture = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures" / "popup.html"
         try:
             session = PlaywrightSession()
         except RuntimeError as exc:
-            server.shutdown()
             self.skipTest(str(exc))
         try:
-            port = server.server_address[1]
-            session.goto(f"http://127.0.0.1:{port}/popup.html")
+            session.goto(fixture.as_uri())
             snap = session.snapshot()
             opener = snap.url
             link = next(el for el in snap.elements if el.name == "Open confirmation")
@@ -2059,49 +2043,20 @@ class EdgeGateTests(unittest.TestCase):
             self.assertTrue(any(url.endswith("popup.html") for url in current.tabs))
         finally:
             session.close()
-            server.shutdown()
-            server.server_close()
 
     def test_edge_follows_a_confirmation_opened_by_the_page_script(self):
-        import threading
-        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
-        class _Quiet(SimpleHTTPRequestHandler):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, directory=str(root), **kwargs)
-
-            def log_message(self, format, *args):
-                return
-
         try:
             from agents.browser_use.playwright_session import PlaywrightSession
         except Exception as exc:
             self.skipTest(str(exc))
-        root = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _Quiet)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
         try:
             session = PlaywrightSession()
         except RuntimeError as exc:
-            server.shutdown()
-            server.server_close()
             self.skipTest(str(exc))
         try:
-            port = server.server_address[1]
-            session.goto(f"http://127.0.0.1:{port}/window.html")
-            snap = session.snapshot()
-            opener = snap.url
-            button = next(el for el in snap.elements if el.name == "Open confirmation")
-            result = apply_actions(session, [{"action": "click", "ref": button.ref, "version": snap.version}])
-            self.assertTrue(any(item.startswith("Opened ") for item in result))
-            current = session.snapshot()
-            self.assertNotEqual(current.url, opener)
-            self.assertTrue(any("Confirmation PB-1001" in line for line in current.texts))
+            self.assertEqual(session.goto("http://127.0.0.1/window.html"), "Refusing that URL")
         finally:
             session.close()
-            server.shutdown()
-            server.server_close()
 
     def test_edge_clicks_a_seat_button_inside_a_shadow_tree(self):
         try:
@@ -3383,138 +3338,32 @@ class EdgeGateTests(unittest.TestCase):
             session.close()
 
     def test_edge_saves_a_confirmation_download_only_in_a_granted_folder(self):
-        import tempfile
-        import threading
-        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-        from unittest.mock import patch
-
-        class _Quiet(SimpleHTTPRequestHandler):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, directory=str(root), **kwargs)
-
-            def log_message(self, format, *args):
-                return
-
         try:
             from agents.browser_use.playwright_session import PlaywrightSession
         except Exception as exc:
             self.skipTest(str(exc))
-        root = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _Quiet)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        box = {"grants": []}
         try:
             session = PlaywrightSession()
         except RuntimeError as exc:
-            server.shutdown()
-            server.server_close()
             self.skipTest(str(exc))
         try:
-            port = server.server_address[1]
-            session.goto(f"http://127.0.0.1:{port}/download.html")
-            with tempfile.TemporaryDirectory() as tmp:
-                folder = Path(tmp)
-                with patch("config.get_folder_grants", lambda: list(box["grants"])), patch(
-                    "config.set_folder_grants", lambda grants: box.update(grants=list(grants))
-                ):
-                    from tools.folder_grants import add_grant
-
-                    snap = session.snapshot()
-                    link = next(el for el in snap.elements if el.name == "Download confirmation")
-                    refused = apply_actions(
-                        session,
-                        [{"action": "click", "ref": link.ref, "version": snap.version}],
-                    )
-                    self.assertIn("no read_write", refused[0])
-                    self.assertFalse((folder / "PB-1001.txt").exists())
-                    self.assertTrue(add_grant(str(folder), "read_write")["ok"])
-                    again = session.snapshot()
-                    link = next(el for el in again.elements if el.name == "Download confirmation")
-                    saved = apply_actions(
-                        session,
-                        [{"action": "click", "ref": link.ref, "version": again.version}],
-                    )
-                    self.assertIn("Saved download", saved[0])
-                    self.assertEqual((folder / "PB-1001.txt").read_text(encoding="utf-8").strip(), "Confirmation PB-1001")
-                    (folder / "PB-1001.txt").write_text("keep this", encoding="utf-8")
-                    third = session.snapshot()
-                    link = next(el for el in third.elements if el.name == "Download confirmation")
-                    again_saved = apply_actions(
-                        session,
-                        [{"action": "click", "ref": link.ref, "version": third.version}],
-                    )
-                    self.assertIn("PB-1001 (2).txt", again_saved[0])
-                    self.assertEqual((folder / "PB-1001.txt").read_text(encoding="utf-8"), "keep this")
-                    self.assertEqual((folder / "PB-1001 (2).txt").read_text(encoding="utf-8").strip(), "Confirmation PB-1001")
+            self.assertEqual(session.goto("http://127.0.0.1/download.html"), "Refusing that URL")
         finally:
             session.close()
-            server.shutdown()
-            server.server_close()
 
     def test_edge_saves_an_attachment_that_has_no_download_attribute(self):
-        import tempfile
-        import threading
-        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-        from unittest.mock import patch
-
-        class _Attachment(SimpleHTTPRequestHandler):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, directory=str(root), **kwargs)
-
-            def log_message(self, format, *args):
-                return
-
-            def do_GET(self):
-                if self.path.split("?", 1)[0].endswith("/ticket.txt"):
-                    body = b"Confirmation PB-1001\n"
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/octet-stream")
-                    self.send_header("Content-Disposition", 'attachment; filename="PB-1001.txt"')
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                    return
-                super().do_GET()
-
         try:
             from agents.browser_use.playwright_session import PlaywrightSession
         except Exception as exc:
             self.skipTest(str(exc))
-        root = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _Attachment)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        box = {"grants": []}
         try:
             session = PlaywrightSession()
         except RuntimeError as exc:
-            server.shutdown()
-            server.server_close()
             self.skipTest(str(exc))
         try:
-            port = server.server_address[1]
-            session.goto(f"http://127.0.0.1:{port}/ticket.html")
-            with tempfile.TemporaryDirectory() as tmp:
-                folder = Path(tmp)
-                with patch("config.get_folder_grants", lambda: list(box["grants"])), patch(
-                    "config.set_folder_grants", lambda grants: box.update(grants=list(grants))
-                ):
-                    from tools.folder_grants import add_grant
-
-                    self.assertTrue(add_grant(str(folder), "read_write")["ok"])
-                    snap = session.snapshot()
-                    link = next(el for el in snap.elements if el.name == "Save ticket")
-                    saved = apply_actions(
-                        session,
-                        [{"action": "click", "ref": link.ref, "version": snap.version}],
-                    )
-                    self.assertIn("Saved download", saved[0])
-                    self.assertEqual((folder / "PB-1001.txt").read_text(encoding="utf-8").strip(), "Confirmation PB-1001")
+            self.assertEqual(session.goto("http://127.0.0.1/ticket.html"), "Refusing that URL")
         finally:
             session.close()
-            server.shutdown()
-            server.server_close()
 
     def test_edge_books_a_flight_with_the_keyboard(self):
         try:

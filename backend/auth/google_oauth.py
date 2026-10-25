@@ -235,13 +235,43 @@ def _load_store() -> dict[str, Any]:
     return copy.deepcopy(data)
 
 
-def _save_store(data: dict[str, Any]) -> None:
-    p = _store_path()
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable token bytes stay on disk."""
     try:
-        if p.is_file() and p.stat().st_size > _OAUTH_FILE_MAX:
-            return
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
     except OSError:
-        pass
+        return True
+    if size == 0:
+        return True
+    if size > _OAUTH_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_OAUTH_FILE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    if not _is_encrypted_store(data):
+        return True
+    try:
+        from auth.secret_box import open_json
+
+        opened = open_json(data)
+    except Exception:
+        return False
+    return isinstance(opened, dict)
+
+
+def _save_store(data: dict[str, Any]) -> bool:
+    p = _store_path()
+    if not _replace_allowed(p):
+        return False
     p.parent.mkdir(parents=True, exist_ok=True)
     from auth.secret_box import seal_json
 
@@ -266,6 +296,7 @@ def _save_store(data: dict[str, Any]) -> None:
         )
     except OSError:
         _STORE_CACHE = None
+    return True
 
 
 def _cleanup_expired(data: dict[str, Any]) -> bool:

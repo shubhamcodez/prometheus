@@ -3273,6 +3273,22 @@ class GoogleStatusCacheTests(unittest.TestCase):
             self.assertNotIn("SECRET-TAIL", str(status))
         go._STORE_CACHE = None
 
+    def test_a_corrupt_oauth_store_is_not_replaced(self):
+        import os
+
+        from auth import google_oauth as go
+
+        go._STORE_CACHE = None
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "store.json"
+            original = b'{"sessions":{"s1":{"sub":"keep"}}}TRAILING'
+            path.write_bytes(original)
+            with patch.dict(os.environ, {"GOOGLE_OAUTH_STORE_PATH": str(path)}):
+                saved = go._save_store(go._empty_store())
+            self.assertFalse(saved)
+            self.assertEqual(path.read_bytes(), original)
+        go._STORE_CACHE = None
+
 
 class TreeStampTests(unittest.TestCase):
     def test_tree_stamp_skips_heavy_dirs_and_stays_stable(self):

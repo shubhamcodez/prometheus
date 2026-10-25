@@ -179,8 +179,9 @@ import {
   finalizeWorkspaceRedoPop,
   clearWorkspaceUndo,
 } from './workspaceUndoHistory'
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { markdownUrlTransform } from './markdownUrl.js'
 import './App.css'
 
 const REMARK_PLUGINS = [remarkGfm]
@@ -211,12 +212,6 @@ function readCodingLayoutWidths() {
     /* ignore */
   }
   return { explorer: EXPLORER_PANEL.default, chatRail: CHAT_RAIL_PANEL.default }
-}
-
-/** Embedded charts from the coding agent sandbox use data:image/... URLs. */
-function markdownUrlTransform(url) {
-  if (typeof url === 'string' && /^data:image\/(png|jpe?g|gif|webp|svg\+xml);/i.test(url)) return url
-  return defaultUrlTransform(url)
 }
 
 /** Plain text from ReactMarkdown element children. */

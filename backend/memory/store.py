@@ -149,13 +149,33 @@ def _read_strength_file() -> dict[str, Any]:
     return _copy_strength(data)
 
 
+def _strength_replace_ok(path: Path) -> bool:
+    """A missing or empty strength file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return False
+    if size == 0:
+        return True
+    if size > _STRENGTH_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_STRENGTH_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, dict)
+
+
 def _write_strength_file(data: dict[str, Any]) -> None:
     path = _strength_path()
-    try:
-        if path.is_file() and path.stat().st_size > _STRENGTH_MAX:
-            return
-    except OSError:
-        pass
+    if not _strength_replace_ok(path):
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
     try:
@@ -182,7 +202,8 @@ def _legacy_facts_path() -> Path:
 def _fact_id(key: str, body: str) -> str:
     """Stable id so the same key or the same sentence updates one row across restarts."""
     if key:
-        slug = re.sub(r"[^A-Za-z0-9_-]+", "", key)[:40]
+        # Keep word breaks so "foo bar" and "foobar" do not share a row.
+        slug = re.sub(r"[^A-Za-z0-9]+", "_", key).strip("_")[:40]
         if slug:
             return f"fact_{slug}"
         return "fact_" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]

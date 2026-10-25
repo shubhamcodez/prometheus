@@ -313,6 +313,19 @@ class MemoryStoreTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
         _STRENGTH_CACHE.clear()
 
+    def test_a_corrupt_strength_file_is_not_replaced(self):
+        from memory.store import _STRENGTH_CACHE, _write_strength_file
+
+        _STRENGTH_CACHE.clear()
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "strength.json"
+            path.write_text('{"c":{"strength":1}} trailing\n', encoding="utf-8")
+            before = path.read_bytes()
+            with patch("memory.store._strength_path", return_value=path):
+                _write_strength_file({"c": {"strength": 2.0, "last_used": 1.0, "uses": 1}})
+            self.assertEqual(path.read_bytes(), before)
+        _STRENGTH_CACHE.clear()
+
     def test_neighbor_link_follows_cosine(self):
         store = MemoryStore()
         store.add(Chunk(chunk_id="c0", content="a", source_type="chat", source_id="s"), [1.0, 0.0, 0.0])
@@ -642,6 +655,16 @@ class FactReplaceTests(unittest.TestCase):
         self.assertEqual((first or {}).get("text"), "name is Ada")
         self.assertIsNone(second)
         self.assertEqual(listed, ["name is Ada"])
+
+    def test_spaced_and_joined_keys_do_not_share_a_row(self):
+        store = MemoryStore()
+        store.persist = lambda: None
+        first = store.add_fact("foo bar is one", key="foo bar", embedding=[1.0, 0.0, 0.0])
+        second = store.add_fact("foobar is another", key="foobar", embedding=[0.0, 1.0, 0.0])
+        listed = sorted(row.get("text") for row in store.list_facts())
+        self.assertEqual((first or {}).get("id"), "fact_foo_bar")
+        self.assertEqual((second or {}).get("id"), "fact_foobar")
+        self.assertEqual(listed, ["foo bar is one", "foobar is another"])
 
     def test_concurrent_same_text_keeps_one_fact(self):
         import threading

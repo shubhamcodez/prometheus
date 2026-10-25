@@ -66,6 +66,25 @@ class CloseoutTests(unittest.TestCase):
             self.assertIn("../secret.txt", packed["skipped"])
             self.assertNotIn("OUTSIDE-SECRET", str(packed))
 
+    def test_handoff_export_does_not_follow_a_symlink_outside_the_workspace(self):
+        from tools.remaining import export_handoff
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            root = base / "proj"
+            root.mkdir()
+            outside = base / "secret.txt"
+            outside.write_text("OUTSIDE-SECRET\n", encoding="utf-8")
+            link = root / "notes.txt"
+            try:
+                link.symlink_to(outside)
+            except OSError:
+                self.skipTest("symlinks are not available")
+            packed = export_handoff(root, ["notes.txt"])
+            self.assertNotIn("notes.txt", packed["files"])
+            self.assertIn("notes.txt", packed["skipped"])
+            self.assertNotIn("OUTSIDE-SECRET", str(packed))
+
     def test_handoff_skips_a_large_file_without_reading_it(self):
         from tools import remaining
 

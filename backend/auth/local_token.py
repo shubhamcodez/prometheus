@@ -86,6 +86,42 @@ def token_from_headers(headers) -> Optional[str]:
     return None
 
 
+REMOTE_COOKIE = "prometheus-remote"
+_REMOTE_PATHS = frozenset({"/remote", "/remote/send"})
+
+
+def _bare_path(path: str) -> str:
+    return (path or "").split("?", 1)[0].rstrip("/") or "/"
+
+
+def query_token_allowed(method: str, path: str) -> bool:
+    """Browser navigations that cannot send the header. The token stays out of later pages."""
+    bare = _bare_path(path)
+    return (method == "GET" and bare.startswith("/auth/google/login")) or bare in _REMOTE_PATHS
+
+
+def remote_cookie_ok(request, path: str) -> bool:
+    """The phone page cookie opens only that page, not the rest of the API."""
+    if _bare_path(path) not in _REMOTE_PATHS:
+        return False
+    try:
+        raw = request.cookies.get(REMOTE_COOKIE)
+    except Exception:
+        return False
+    ok = verify_token((raw or "").strip())
+    # #region agent log
+    try:
+        with open(r"D:\JARVIS\debug-e87f17.log", "a", encoding="utf-8") as _fh:
+            _fh.write(
+                '{"sessionId":"e87f17","hypothesisId":"E","location":"local_token.py:remote_cookie_ok","message":"cookie check","data":{"path":%s,"ok":%s},"timestamp":%d}\n'
+                % (__import__("json").dumps(_bare_path(path)), "true" if ok else "false", int(__import__("time").time() * 1000))
+            )
+    except OSError:
+        pass
+    # #endregion
+    return ok
+
+
 def request_has_valid_token(request, *, allow_query: bool = False) -> bool:
     token = token_from_headers(request.headers)
     if verify_token(token):

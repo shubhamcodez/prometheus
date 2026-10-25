@@ -255,14 +255,11 @@ async def _require_local_api_token(request: Request, call_next):
 
     if route_skips_api_token(path, request.method):
         return await call_next(request)
-    from auth.local_token import request_has_valid_token
+    from auth.local_token import query_token_allowed, remote_cookie_ok, request_has_valid_token
 
-    bare = path.split("?", 1)[0].rstrip("/") or "/"
-    allow_query = (request.method == "GET" and path.startswith("/auth/google/login")) or bare in {
-        "/remote",
-        "/remote/send",
-    }
-    if request_has_valid_token(request, allow_query=allow_query):
+    if request_has_valid_token(request, allow_query=query_token_allowed(request.method, path)):
+        return await call_next(request)
+    if remote_cookie_ok(request, path):
         return await call_next(request)
     origin = (request.headers.get("origin") or "").strip()
     headers = {}
@@ -2188,11 +2185,30 @@ async def api_a2a_task_status(task_id: str):
     return result
 
 
-@app.get("/remote", response_class=HTMLResponse)
+def _remote_page_response(request: Request, page: str, status: int = 200) -> HTMLResponse:
+    from auth.local_token import REMOTE_COOKIE, verify_token
+
+    response = HTMLResponse(page, status_code=status)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    token = (request.query_params.get("token") or request.cookies.get(REMOTE_COOKIE) or "").strip()
+    if verify_token(token):
+        response.set_cookie(
+            REMOTE_COOKIE,
+            token,
+            max_age=12 * 60 * 60,
+            httponly=True,
+            samesite="lax",
+            path="/remote",
+        )
+    return response
+
+
+@app.get("/remote")
 async def api_remote_page(request: Request, chat: str = ""):
     from tools.product_asks import remote_page_html
 
-    return remote_page_html(chat, token=(request.query_params.get("token") or "").strip())
+    return _remote_page_response(request, remote_page_html(chat))
 
 
 class RemoteSendRequest(BaseModel):
@@ -2203,14 +2219,17 @@ class RemoteSendRequest(BaseModel):
 async def api_remote_send(request: Request, message: str = Form(""), chat: str = Form(""), view: str = Form("")):
     from tools.product_asks import queue_remote_message, remote_page_html
 
-    token = (request.query_params.get("token") or "").strip()
     result = queue_remote_message(message, chat)
     if view == "page":
         cid = str(result.get("chat_id") or chat or "")
         notice = "Sent. Waiting for the desktop session to answer." if result.get("ok") else (
             result.get("error") or "empty message"
         )
-        return HTMLResponse(remote_page_html(cid, notice, token=token), status_code=200 if result.get("ok") else 400)
+        return _remote_page_response(
+            request,
+            remote_page_html(cid, notice),
+            status=200 if result.get("ok") else 400,
+        )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "empty message")
     return result
@@ -3273,8 +3292,14 @@ async def api_google_auth_login(next_path: str = Query("/", alias="next")):
     try:
         auth_url = create_login_url(next_path=next_path)
     except Exception as e:
-        return RedirectResponse(url=callback_error_redirect(str(e)))
-    return RedirectResponse(url=auth_url)
+        resp = RedirectResponse(url=callback_error_redirect(str(e)))
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    resp = RedirectResponse(url=auth_url)
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/auth/google/callback")

@@ -204,6 +204,32 @@ class StopReasonTests(unittest.TestCase):
         self.assertNotIn("<script>", page)
         self.assertIn("Waiting for the desktop session", page)
         self.assertIn('name=view value=page', page)
+        secret = remote_page_html("phone-chat", "Sent. Waiting for the desktop session to answer.", token="super-secret-token")
+        self.assertNotIn("super-secret-token", secret)
+        self.assertNotIn("token=", secret)
+        self.assertIn('action="/remote/send"', secret)
+        self.assertIn("no-referrer", secret)
+        self.assertIn("/remote?chat=phone-chat", secret)
+
+    def test_remote_cookie_does_not_open_the_rest_of_the_api(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "prometheus-api-token"
+            with patch.dict(
+                "os.environ",
+                {"PROMETHEUS_API_TOKEN": "", "PROMETHEUS_API_TOKEN_PATH": str(path)},
+                clear=False,
+            ):
+                import auth.local_token as lt
+
+                lt._TOKEN = None
+                token = lt.get_or_create_token()
+                req = type("R", (), {"cookies": {lt.REMOTE_COOKIE: token}})()
+                self.assertTrue(lt.remote_cookie_ok(req, "/remote"))
+                self.assertTrue(lt.remote_cookie_ok(req, "/remote/send"))
+                self.assertFalse(lt.remote_cookie_ok(req, "/chat/send-message"))
+                self.assertFalse(lt.remote_cookie_ok(req, "/auth/google/login"))
+                self.assertFalse(lt.remote_cookie_ok(type("R", (), {"cookies": {}})(), "/remote"))
+                lt._TOKEN = None
 
     def test_finished_run_keeps_a_published_cost(self):
         from agents.run_control import add_tokens, finish_run, recent_costs, start_run
@@ -921,6 +947,26 @@ class BrandEnvAliasTests(unittest.TestCase):
         self.assertFalse(route_skips_api_token("/remote/send", "POST"))
         self.assertTrue(route_skips_api_token("/health", "GET"))
         self.assertTrue(route_skips_api_token("/auth/google/callback", "GET"))
+
+    def test_remote_page_keeps_the_token_out_of_the_html(self):
+        from auth.local_token import REMOTE_COOKIE, get_or_create_token, query_token_allowed, remote_cookie_ok
+        from tools.product_asks import remote_page_html
+
+        token = "keep-me-out-of-html"
+        page = remote_page_html("phone-chat", "Sent. Waiting for the desktop session to answer.", token=token)
+        self.assertNotIn(token, page)
+        self.assertNotIn("token=", page)
+        self.assertIn('action="/remote/send"', page)
+        self.assertIn("no-referrer", page)
+        self.assertTrue(query_token_allowed("GET", "/remote"))
+        self.assertTrue(query_token_allowed("POST", "/remote/send"))
+        self.assertFalse(query_token_allowed("GET", "/settings"))
+
+        class Req:
+            cookies = {REMOTE_COOKIE: get_or_create_token()}
+
+        self.assertTrue(remote_cookie_ok(Req(), "/remote/send"))
+        self.assertFalse(remote_cookie_ok(Req(), "/settings"))
 
     def test_packaged_shell_follows_the_settings_switch(self):
         from tools.shell_runner import is_shell_enabled

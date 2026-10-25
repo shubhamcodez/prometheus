@@ -351,14 +351,13 @@ def remote_page_html(chat_id: str = "", notice: str = "", token: str = "") -> st
         )
     transcript = "\n".join(blocks) or "<p>No messages in this chat yet.</p>"
     note = f"<p>{_html_escape(notice)}</p>" if notice else ""
-    tok = (token or "").strip()
-    token_q = f"&token={_html_escape(tok)}" if tok else ""
+    # The API token stays in a cookie set by /remote. It must not appear in the HTML.
     refresh = ""
     if notice and cid:
-        refresh = f'<meta http-equiv=refresh content="4;url=/remote?chat={_html_escape(cid)}{token_q}">'
-    action = "/remote/send" + (f"?token={_html_escape(tok)}" if tok else "")
+        refresh = f'<meta http-equiv=refresh content="4;url=/remote?chat={_html_escape(cid)}">'
     return f"""<!doctype html>
 <meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=referrer content=no-referrer>
 {refresh}
 <title>Prometheus</title>
 <style>
@@ -371,7 +370,7 @@ button{{margin-top:.5rem;font:inherit;padding:.5rem 1rem}}
 <h1>Prometheus</h1>
 {note}
 {transcript}
-<form method=post action="{action}">
+<form method=post action="/remote/send">
 <input type=hidden name=view value=page>
 <label>Chat <input name=chat value="{_html_escape(cid)}" placeholder="blank uses the open chat"></label>
 <textarea name=message rows=5 placeholder="Message this session"></textarea>

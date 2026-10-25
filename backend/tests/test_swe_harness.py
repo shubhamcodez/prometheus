@@ -330,6 +330,18 @@ class TestGitHistory(unittest.TestCase):
         finally:
             shutil.rmtree(dest, ignore_errors=True)
 
+    def test_recent_touched_files_skips_a_folder_without_git(self):
+        from unittest.mock import patch
+
+        from tools.git_history import recent_touched_files
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+            with patch("tools.git_history._run") as run:
+                self.assertEqual(recent_touched_files(root, limit=4), [])
+                run.assert_not_called()
+
     def test_a_large_diff_stops_before_the_tail(self):
         dest = Path(tempfile.mkdtemp(prefix="prometheus-git-"))
         try:

@@ -159,6 +159,8 @@ def git_blame(root: str | Path, path: str, *, limit: int = 40) -> dict[str, Any]
 
 def recent_touched_files(root: str | Path, limit: int = 8) -> list[str]:
     """Files touched in recent commits — cheap extra localization signal."""
+    if not is_git_repo(root):
+        return []
     n = max(1, min(int(limit or 8), 20))
     raw = _run(root, ["log", f"-n{n}", "--name-only", "--pretty=format:"])
     if not raw.get("ok"):

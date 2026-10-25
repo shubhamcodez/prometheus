@@ -27,10 +27,31 @@
 
 Cached bookmark reads are ~4× cheaper per call than forced cold reads on this machine. No regression vs “read every time” for the stamp-cache hot paths.
 
+## Critical-path latency suite (`python -m benchmarks.hot_paths`)
+
+Reproducible offline baselines (no LLM key). Artifact: `backend/benchmarks/data/last_hot_paths.json` (gitignored).
+
+| Path | p50 ms | mean ms | p95 ms | Notes |
+| --- | --- | --- | --- | --- |
+| Prompt assembly (24-turn history + memory block) | 0.45 | 0.46 | 0.48 | After harness/identity load |
+| Hybrid retrieval over 120 embedded rows | 5.1 | 5.1 | 6.0 | `embed_single` stubbed |
+| Explorer `tree_stamp` (80 files, skips `node_modules`) | 0.30 | 0.33 | 0.48 | Includes size in stamp |
+| SWE `localize` on a 2-file workspace | **98** | 104 | 137 | **Before** git skip: p50 **152** ms |
+
+### Before / after — localize without a `.git` folder
+
+| | p50 ms | mean ms |
+| --- | --- | --- |
+| Before (`recent_touched_files` always shelled `git log`) | 152 | 159 |
+| After (skip when `is_git_repo` is false) | 98 | 104 |
+| Delta | **−36%** | **−35%** |
+
+Root cause: every localize on a non-git tree waited on a failing `git log` (~60 ms). Fix in `tools/git_history.py` (`recent_touched_files`).
+
 ## Not completed this pass
 
-- Formal before/after latency baselines for full chat turn, SWE loop, and browser snapshot.
-- Profiling of embeddings / retrieval under large `items.jsonl`.
+- End-to-end chat turn and full SWE loop with a live model (API-bound).
+- Browser Playwright snapshot latency (needs browser process; Edge E2E remains opt-in).
 - Frontend bundle size / Tauri cold-start metrics.
 
 ## Notes

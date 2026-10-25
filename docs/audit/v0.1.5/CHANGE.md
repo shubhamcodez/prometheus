@@ -32,6 +32,7 @@ Version bumped in root/`frontend` `package.json`, `backend/pyproject.toml`, `src
 | `5e08ff5` | Explorer `tree_stamp` mixes file size so same-tick rewrites refresh the UI |
 | `96f41af` | Keep SVG data URLs out of chat markdown |
 | `eb5fcae` | Refuse workbook formulas that can shell out or fetch the network (`WEBSERVICE`, `CMD`, …) |
+| (this push) | Shell `run_shell_command` uses `spawn_limited` so timed-out trees run under a Job Object |
 
 Earlier audit commits already in 0.1.5 notes include oversized schedule/loop/key/strength guards, web fetch pin, CGNAT block, handoff dash remotes, memory persist race, critic/overlay copy gates, and related UI/runtime fixes.
 

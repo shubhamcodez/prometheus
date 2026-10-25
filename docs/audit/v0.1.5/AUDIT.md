@@ -21,7 +21,8 @@
 | High | Concurrent `add_fact` same-text dual rows | Fixed (`RLock` + one critical section) |
 | High | Voice turn save race (stale clear) | Fixed (generation guard) |
 | Medium | Playwright HTTPS uses `ignore_https_errors` when pinning IPs | Accepted tradeoff for SSRF pin; documented in security report |
-| Open | Broader dep/CVE scan, full CI matrix, formal perf baselines | Not finished as formal gates |
+| Closed | Full default discover + gold suite + dep floors | Pass (Edge E2E opt-in; pip/setuptools tooling residual) |
+| Open | Formal perf baselines / CI matrix beyond local discover | Not a release blocker for 0.1.5 |
 
 ## Architecture trust boundaries reviewed
 
@@ -33,4 +34,4 @@
 
 ## Verdict
 
-0.1.5 is shipped with documented hardening. Post-release commits after `36737fc` continue the same audit track. Remaining work is medium/low cleanup, dependency scanning, and fuller suite/CI evidence—not undeclared critical release blockers from the issues already fixed and tested.
+0.1.5 is shipped and tagged (`v0.1.5` → `36737fc`) with documented hardening. Default unittest discover, gold fixtures, and dependency floors are green. Remaining work is optional Edge E2E, tooling-only pip/setuptools advisories, and broader CI/perf baselines—not undeclared critical release blockers from the issues already fixed and tested.

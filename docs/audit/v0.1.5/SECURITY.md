@@ -26,14 +26,15 @@ Unreadable or oversized JSON is left on disk instead of being replaced by an emp
 ## Dependency scan (`poetry run pip-audit`)
 
 - **Before bump (2026-10-25):** 135 known vulns in 16 packages, including direct hits on `pillow` 12.1.1, `python-multipart` 0.0.22, `starlette` 0.52.1, `urllib3` 2.6.3, `requests` 2.32.5.
-- **After floor bumps + `poetry update`:** 34 known vulns in 11 packages. Cleared the prior direct hits on pillow / multipart / starlette / urllib3 / requests. Remaining are mostly transitive (`langchain-*`, `langsmith`, `langgraph-*`, `anyio`, `certifi`, `idna`, `filelock`, plus tooling `pip`/`poetry`/`setuptools`).
-- Artifacts: `docs/audit/v0.1.5/pip-audit.txt` (before), `pip-audit-after.txt` (after). Floors raised in `backend/pyproject.toml`.
+- **After first floors:** 34 known vulns in 11 packages (cleared pillow / multipart / starlette / urllib3 / requests).
+- **After LangChain/anyio/certifi floors (2026-10-25):** **9** known vulns in **2** packages — only tooling `pip` 26.0.1 and `setuptools` 84.0.0. Runtime app deps cleared of the prior advisory set.
+- Artifacts: `docs/audit/v0.1.5/pip-audit.txt` (before), `pip-audit-after.txt` (latest). Floors in `backend/pyproject.toml`.
 
 ## Residual risks
 
 - HTTPS pin + `ignore_https_errors` weakens cert validation for browser-driven public IPs (SSRF mitigation prioritized).
 - Shell remains a non-boundary in packaged installs unless explicitly enabled.
-- Transitive LangChain/LangGraph and certifi/idna advisories remain; not all cleared by direct pins.
+- Tooling-only `pip` / `setuptools` advisories remain on the Poetry host environment.
 - `export_handoff` is test/local oriented; keep treating cloud handoff payloads as untrusted.
 
 ## Regression coverage (sample)

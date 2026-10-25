@@ -17,20 +17,23 @@
 
 ## Git tag
 
-- No `v0.1.5` tag was observed on the local clone during this audit continuation. Creating/pushing an annotated tag should be an explicit operator step if desired.
+- Annotated tag `v0.1.5` → `36737fc` (*Release 0.1.5 with a local Usage page and the audit hardening notes.*), pushed to `origin`.
+- Post-release hardening continues on `main` after that commit (documented in `CHANGE.md`).
 
 ## Release gate status
 
-| Gate | Status |
-| --- | --- |
-| Version bump + changelog notes in README | Done |
-| Critical/high store + SSRF + handoff fixes with tests | Done (including post-release follow-ups) |
-| Focused hardening unittest batch | Pass (40 OK sample 2026-10-25) |
-| Full discover + benchmarks gold | Not re-confirmed in this continuation |
-| Dependency CVE scan | Not completed |
-| Tag + publish | Not authorized / tag not verified |
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Version bump + changelog notes in README | Done | Version files + README / DESKTOP.md |
+| Critical/high store + SSRF + handoff fixes with tests | Done | See `SECURITY.md`, `CHANGE.md` |
+| Full `unittest discover` (default, Edge opt-in) | Pass | 1014 ran, 101 skipped, 0 fail (~33–46s), 2026-10-25 |
+| Playwright Edge E2E | Opt-in | `PROMETHEUS_BROWSER_E2E=1` (~20+ min); not a default gate |
+| Benchmarks gold | Pass | `python -m benchmarks.runner --suite gold` → pass_rate 1.0 (5/5) |
+| Dependency CVE scan | Done (residual tooling) | `pip-audit`: 135 → 34 → **9** (only `pip` / `setuptools`) |
+| Tag | Done | `v0.1.5` @ `36737fc` |
+| Publish / deploy installers | Not authorized | Explicitly out of scope |
 
 ## Declaration
 
-**0.1.5 is released as a product build** (version files + installer + README).  
-**Do not treat the audit goal as “gates fully closed”** until full suite/CI, dependency scan, and optional tag are explicitly completed. Post-release hardening on `main` after `36737fc` is intentional and documented in `CHANGE.md` and sibling reports.
+**0.1.5 is released** (version files, installer build, README, annotated tag `v0.1.5`).  
+Audit gates above are closed for the default suite, gold fixtures, and dependency floors. Remaining: optional Edge E2E opt-in run, and tooling-only pip/setuptools advisories outside the app lockfile runtime path. Publish/deploy of installers still requires separate authorization.

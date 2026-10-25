@@ -13,7 +13,17 @@ export default function FolderGrants() {
   }
 
   useEffect(() => {
-    refresh().catch((e) => setNote(e?.message || 'Could not load folders.'))
+    let cancelled = false
+    listFolderGrants()
+      .then((data) => {
+        if (!cancelled) setGrants(Array.isArray(data?.grants) ? data.grants : [])
+      })
+      .catch((e) => {
+        if (!cancelled) setNote(e?.message || 'Could not load folders.')
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   async function onAdd() {

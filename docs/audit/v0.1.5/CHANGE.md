@@ -29,7 +29,7 @@ Version bumped in root/`frontend` `package.json`, `backend/pyproject.toml`, `src
 | `8c9cd81` | Share one Chromium across Edge browser gates so the suite finishes in minutes |
 | `dc232b2` | Corrupt chat or plugin.json left on disk instead of replaced |
 | `e69fc02` | Corrupt memory strength overlay left on disk instead of replaced |
-| *(pending)* | Explorer `tree_stamp` mixes file size so same-tick rewrites refresh the UI |
+| `5e08ff5` | Explorer `tree_stamp` mixes file size so same-tick rewrites refresh the UI |
 
 Earlier audit commits already in 0.1.5 notes include oversized schedule/loop/key/strength guards, web fetch pin, CGNAT block, handoff dash remotes, memory persist race, critic/overlay copy gates, and related UI/runtime fixes.
 

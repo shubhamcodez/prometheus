@@ -292,10 +292,12 @@ def _read_settings(path: Path) -> tuple[bool, dict[str, Any]]:
             if handle.read(1):
                 return False, {}
         raw = yaml.safe_load(text) or {}
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, yaml.YAMLError, UnicodeError) as exc:
         _LOG.warning("Failed to parse %s: %s", path, exc)
-        return True, {}
-    return True, raw if isinstance(raw, dict) else {}
+        return False, {}
+    if not isinstance(raw, dict):
+        return False, {}
+    return True, raw
 
 
 def _load_settings_for_update() -> dict[str, Any] | None:
@@ -438,17 +440,22 @@ def set_local_model_id(model_id: str) -> None:
     _write_merged_yaml(raw)
 
 
-def _load_raw_for_write() -> dict[str, Any]:
-    return dict(_load_raw_user_config())
+def _load_raw_for_write() -> dict[str, Any] | None:
+    yml = _yaml_to_load()
+    if yml is None:
+        return {}
+    ok, raw = _read_settings(yml)
+    if not ok:
+        return None
+    return raw
 
 
 def _write_merged_yaml(raw: dict[str, Any]) -> None:
     with _WRITE_LOCK:
-        try:
-            if CONFIG_YAML.is_file() and CONFIG_YAML.stat().st_size > _SETTINGS_MAX:
+        if CONFIG_YAML.is_file():
+            ok, _existing = _read_settings(CONFIG_YAML)
+            if not ok:
                 return
-        except OSError:
-            return
         CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
         merged = _deep_merge(copy.deepcopy(_DEFAULTS), raw)
         tmp = CONFIG_YAML.with_suffix(".yaml.tmp")
@@ -732,6 +739,8 @@ def set_run_mode(mode: str) -> str:
     if v not in _RUN_MODES:
         raise ValueError(f"run_mode must be one of {_RUN_MODES}")
     raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
     raw["run_mode"] = v
     _write_merged_yaml(raw)
     return v
@@ -763,6 +772,8 @@ def set_spend_limits(*, max_tokens_per_run: int | None = None, warn_tokens: int 
     if warn_tokens is not None:
         cur["warn_tokens"] = max(500, min(cur["max_tokens_per_run"], int(warn_tokens)))
     raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
     raw["spend"] = cur
     _write_merged_yaml(raw)
     return cur
@@ -811,6 +822,8 @@ def set_quiet_hours(
     if timezone:
         cur["timezone"] = str(timezone).strip()[:80] or "local"
     raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
     raw["quiet_hours"] = cur
     _write_merged_yaml(raw)
     return cur

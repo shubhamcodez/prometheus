@@ -1110,6 +1110,23 @@ class BrandEnvAliasTests(unittest.TestCase):
         finally:
             _invalidate_config_cache()
 
+    def test_a_corrupt_settings_file_is_not_replaced(self):
+        from config import _invalidate_config_cache, set_run_mode
+
+        _invalidate_config_cache()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                path = Path(td) / "prometheus-config.yaml"
+                path.write_text("llm_provider: xai\nmark: keep\n: broken\n", encoding="utf-8")
+                before = path.read_bytes()
+                with patch("config.CONFIG_YAML", path):
+                    _invalidate_config_cache()
+                    with self.assertRaises(ValueError):
+                        set_run_mode("agent")
+                self.assertEqual(path.read_bytes(), before)
+        finally:
+            _invalidate_config_cache()
+
     def test_a_huge_legacy_provider_file_is_not_read(self):
         from config import _invalidate_config_cache, get_llm_provider
 

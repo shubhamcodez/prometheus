@@ -96,20 +96,21 @@ def write_back_turn(
                     embedding = embed_single(openai_api_key, msg[:500]) or None
                 except Exception:
                     embedding = None
-            add_fact(
+            stored = add_fact(
                 msg[:500],
                 key=fact_key_for(msg),
                 source="writeback",
                 confidence=0.75,
                 embedding=embedding,
             )
-            out["facts_added"] = 1
-            try:
-                from observability.metrics import incr
+            if stored:
+                out["facts_added"] = 1
+                try:
+                    from observability.metrics import incr
 
-                incr("memory.writeback.facts")
-            except Exception:
-                pass
+                    incr("memory.writeback.facts")
+                except Exception:
+                    pass
     except Exception as exc:
         logger.warning("fact write-back failed: %s", exc)
         out["ok"] = False

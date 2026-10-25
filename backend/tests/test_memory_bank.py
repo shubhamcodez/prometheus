@@ -582,6 +582,14 @@ class MmrRerankTests(unittest.TestCase):
 
 
 class WritebackSlotTests(unittest.TestCase):
+    def test_a_dropped_fact_is_not_counted(self):
+        from memory.writeback import write_back_turn
+
+        with patch("memory.facts.add_fact", return_value=None):
+            missed = write_back_turn(chat_id="", user_message="My name is Ada")
+        self.assertEqual(missed["facts_added"], 0)
+        self.assertTrue(missed["ok"])
+
     def test_name_replaces_and_preferences_stay(self):
         from memory.writeback import write_back_turn
 

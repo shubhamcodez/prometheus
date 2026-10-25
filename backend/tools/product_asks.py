@@ -243,7 +243,7 @@ def _hooks_replace_ok(path: Path) -> bool:
             return True
         size = path.stat().st_size
     except OSError:
-        return True
+        return False
     if size == 0:
         return True
     if size > _HOOKS_MAX:
@@ -721,6 +721,6 @@ def finish_started_issue(prompt: str, chat_id: str = "") -> dict[str, Any]:
             break
     if not matched:
         return {"ok": False, "error": "no started issue matches that prompt"}
-    _queue_path().write_text(json.dumps(items, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(items, indent=2), encoding="utf-8")
     nxt = start_next_issue(chat_id)
     return {"ok": True, "finished": text, "next": nxt}

@@ -111,8 +111,11 @@ class RemainingTests(unittest.TestCase):
         self.assertTrue(made[0].endswith("repo-wt-0"))
 
     def test_fanout_copies_files_and_watch_sees_a_change(self):
+        from tools import remaining
         from tools.remaining import drain_events, fan_worktrees, watch_workspace
 
+        remaining._STAMPS.clear()
+        remaining._EVENTS.clear()
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "a.py").write_text("print(1)\n", encoding="utf-8")

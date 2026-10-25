@@ -643,6 +643,8 @@ def run_swe_loop(
             office_line = "\n\n**Office check:** passed."
 
     checkpoint_id = ""
+    if apply_writes and critic is not None and not critic.get("passed"):
+        apply_writes = False
     if apply_writes and ws.changed_paths():
         from agents.execution_policy import deny_if_blocked, force_hitl
 

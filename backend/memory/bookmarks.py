@@ -76,12 +76,24 @@ def _load() -> list[dict[str, Any]]:
         if more:
             return []
         data = json.loads(raw)
-        items = _copy_items(data) if isinstance(data, list) else []
+        if not isinstance(data, list):
+            return []
+        items = _copy_items(data)
     except (OSError, json.JSONDecodeError):
-        items = []
+        return []
     _CACHE = items
     _CACHE_STAMP = stamp
     return _copy_items(items)
+
+
+def _cache_matches(path: Path) -> bool:
+    if _CACHE is None or _CACHE_STAMP is None:
+        return False
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    return _CACHE_STAMP == (os.path.normcase(str(path)), int(st.st_mtime_ns), int(st.st_size))
 
 
 def _replace_allowed(path: Path) -> bool:
@@ -110,7 +122,7 @@ def _replace_allowed(path: Path) -> bool:
 def _store(items: list[dict[str, Any]]) -> bool:
     global _CACHE, _CACHE_STAMP
     path = _path(create=True)
-    if not _replace_allowed(path):
+    if not _cache_matches(path) and not _replace_allowed(path):
         return False
     kept = items[:200]
     _atomic_write(path, kept)

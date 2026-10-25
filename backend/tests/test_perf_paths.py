@@ -3087,6 +3087,24 @@ class AgentStateCacheTests(unittest.TestCase):
             self.assertNotIn("SECRET-TAIL", str(loaded))
         st._STATE_MEM.clear()
 
+    def test_a_corrupt_agent_state_is_not_replaced(self):
+        import agents.agent_state as st
+
+        st._STATE_MEM.clear()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            folder = root / "agent-state"
+            folder.mkdir()
+            path = folder / "chat-keep.json"
+            original = b'{"chat_id":"chat-keep","goal":"keep me"}TRAILING'
+            path.write_bytes(original)
+            with patch("agents.agent_state.chats_dir", return_value=root):
+                loaded = st.load_state("chat-keep")
+                st.save_state({"chat_id": "chat-keep", "goal": "replaced"})
+            self.assertEqual(loaded.get("goal"), "")
+            self.assertEqual(path.read_bytes(), original)
+        st._STATE_MEM.clear()
+
 
 class ObservabilityDirTests(unittest.TestCase):
     def test_observability_dirs_are_created_once_per_data_root(self):

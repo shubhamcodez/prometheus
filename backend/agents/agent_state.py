@@ -118,12 +118,35 @@ def load_state(chat_id: Optional[str]) -> dict[str, Any]:
                 return _detach_state(empty_state(chat_id))
             data = json.loads(raw)
         except (OSError, json.JSONDecodeError):
-            data = None
-        if isinstance(data, dict):
-            base = empty_state(chat_id)
-            base.update(data)
-            return _detach_state(_remember_state(chat_id, base))
-        return _detach_state(_remember_state(chat_id, empty_state(chat_id)))
+            return _detach_state(empty_state(chat_id))
+        if not isinstance(data, dict):
+            return _detach_state(empty_state(chat_id))
+        base = empty_state(chat_id)
+        base.update(data)
+        return _detach_state(_remember_state(chat_id, base))
+
+
+def _replace_allowed(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return True
+    if size == 0:
+        return True
+    if size > _STATE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_STATE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, dict)
 
 
 def save_state(state: dict[str, Any]) -> None:
@@ -132,15 +155,12 @@ def save_state(state: dict[str, Any]) -> None:
         return
     state["updated_at"] = time.time()
     path = _path_for(chat_id)
-    try:
-        if path.is_file() and path.stat().st_size > _STATE_MAX:
-            return
-    except OSError:
-        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     with _STATE_LOCK:
+        if not _replace_allowed(path):
+            return
         tmp.write_text(payload, encoding="utf-8")
         tmp.replace(path)
         _remember_state(chat_id, state)

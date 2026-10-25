@@ -23,7 +23,7 @@ Version bumped in root/`frontend` `package.json`, `backend/pyproject.toml`, `src
 | `d71eef0` | Browser route DNS pin |
 | `b8a9450` | Corrupt custom-agent profile |
 | `97f1d77` / `db8d649` | Corrupt user profile / usage-day |
-| (pending) | Opt-in Playwright Edge gates (`PROMETHEUS_BROWSER_E2E=1`); quarantine corrupt usage-day JSON so the next turn still logs |
+| `90b60ea` | Opt-in Playwright Edge gates (`PROMETHEUS_BROWSER_E2E=1`); quarantine corrupt usage-day JSON so the next turn still logs |
 
 Earlier audit commits already in 0.1.5 notes include oversized schedule/loop/key/strength guards, web fetch pin, CGNAT block, handoff dash remotes, memory persist race, critic/overlay copy gates, and related UI/runtime fixes.
 

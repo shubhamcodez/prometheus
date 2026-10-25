@@ -118,6 +118,8 @@ def _asset_is_opencl(asset: str) -> bool:
 
 def _marker_prefers_refresh(marker: dict[str, Any]) -> bool:
     """True when a cached OpenCL Adreno build should be replaced by win-cpu-arm64."""
+    if marker.get("cpu_refresh_attempted"):
+        return False
     prefs = _asset_preferences()
     if not prefs:
         return False
@@ -427,8 +429,12 @@ def ensure_binary(progress_cb=None) -> Path:
             exe.chmod(exe.stat().st_mode | 0o111)
         except OSError:
             pass
+    payload: dict[str, Any] = {"tag": tag, "exe": str(exe), "asset": name}
+    if _asset_is_opencl(name):
+        # Avoid re-downloading forever when no win-cpu-arm64 asset exists.
+        payload["cpu_refresh_attempted"] = True
     (runtime_dir() / "current.json").write_text(
-        json.dumps({"tag": tag, "exe": str(exe), "asset": name}, indent=2),
+        json.dumps(payload, indent=2),
         encoding="utf-8",
     )
     return exe
@@ -454,6 +460,8 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
     global _PROC
     stop_server()
     exe = ensure_binary()
+    marker = _read_marker()
+    asset = str(marker.get("asset") or "")
     args = [
         str(exe),
         "-m",
@@ -466,29 +474,57 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
         str(n_ctx),
         "--jinja",
     ]
+    # Adreno OpenCL builds OOM on multi-GB GGUFs unless layers stay on CPU.
+    if _asset_is_opencl(asset) or _asset_is_opencl(str(exe)):
+        args.extend(["-ngl", "0"])
     from tools.win_subprocess import popen_hidden
 
-    _PROC = popen_hidden(
-        args,
-        cwd=str(exe.parent),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    err_path = runtime_dir() / "llama-server.last.err"
+    try:
+        err_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    err_handle = open(err_path, "wb")
+    try:
+        _PROC = popen_hidden(
+            args,
+            cwd=str(exe.parent),
+            stdout=subprocess.DEVNULL,
+            stderr=err_handle,
+        )
+    except Exception:
+        err_handle.close()
+        raise
     base = f"http://127.0.0.1:{LLAMA_PORT}"
     deadline = time.time() + 90
     last_err = ""
-    while time.time() < deadline:
-        if _PROC.poll() is not None:
-            raise RuntimeError("llama-server exited before it became healthy.")
+    try:
+        while time.time() < deadline:
+            if _PROC.poll() is not None:
+                try:
+                    err_handle.flush()
+                except Exception:
+                    pass
+                detail = ""
+                try:
+                    detail = err_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                except OSError:
+                    detail = ""
+                raise RuntimeError(_friendly_load_error(detail))
+            try:
+                with httpx.Client(timeout=2.0) as client:
+                    h = client.get(f"{base}/health")
+                    if h.status_code == 200:
+                        return f"{base}/v1"
+            except Exception as e:
+                last_err = str(e)
+            time.sleep(0.4)
+        raise RuntimeError(f"llama-server did not start: {last_err or 'timeout'}")
+    finally:
         try:
-            with httpx.Client(timeout=2.0) as client:
-                h = client.get(f"{base}/health")
-                if h.status_code == 200:
-                    return f"{base}/v1"
-        except Exception as e:
-            last_err = str(e)
-        time.sleep(0.4)
-    raise RuntimeError(f"llama-server did not start: {last_err or 'timeout'}")
+            err_handle.close()
+        except Exception:
+            pass
 
 
 def openai_base_url() -> str:

@@ -863,6 +863,54 @@ class LlamaRuntimeTests(unittest.TestCase):
             self.assertFalse((huge / "llama-server.exe").exists())
             self.assertNotIn(b"SECRET-TAIL", archive.read_bytes())
 
+    def test_snapdragon_prefers_cpu_runtime_over_adreno_opencl(self):
+        from agents.hardware import _runtime_hint
+        from agents.llama_cpp_bin import _asset_preferences, _friendly_load_error, _marker_prefers_refresh
+
+        devices = [{"kind": "gpu", "name": "Adreno(TM) GPU", "vendor": "qualcomm", "memory_shared": True}]
+        with (
+            patch("agents.hardware.sys.platform", "win32"),
+            patch("agents.hardware.platform.machine", return_value="ARM64"),
+        ):
+            self.assertEqual(_runtime_hint(devices), "win-cpu-arm64")
+        with (
+            patch("agents.llama_cpp_bin._is_arm64", return_value=True),
+            patch("agents.llama_cpp_bin._hw_devices", return_value=devices),
+            patch("agents.llama_cpp_bin.sys.platform", "win32"),
+            patch(
+                "agents.hardware.hardware_snapshot",
+                return_value={"recommended_runtime": "win-cpu-arm64", "devices": devices},
+            ),
+        ):
+            prefs = _asset_preferences()
+            self.assertEqual(prefs[0], "win-cpu-arm64")
+            self.assertIn("win-opencl-adreno-arm64", prefs)
+            self.assertTrue(
+                _marker_prefers_refresh(
+                    {"asset": "llama-b1-bin-win-opencl-adreno-arm64.zip"}
+                )
+            )
+            self.assertFalse(
+                _marker_prefers_refresh(
+                    {
+                        "asset": "llama-b1-bin-win-opencl-adreno-arm64.zip",
+                        "cpu_refresh_attempted": True,
+                    }
+                )
+            )
+        self.assertIn(
+            "free memory",
+            _friendly_load_error(
+                "ggml_backend_cpu_buffer_type_alloc_buffer: failed to allocate buffer"
+            ).lower(),
+        )
+        self.assertIn(
+            "opencl",
+            _friendly_load_error(
+                "ggml_backend_opencl_buffer_type_alloc_buffer: failed to allocate OpenCL buffer"
+            ).lower(),
+        )
+
 
 class HiddenSubprocessTests(unittest.TestCase):
     def test_hidden_kwargs_on_windows(self):

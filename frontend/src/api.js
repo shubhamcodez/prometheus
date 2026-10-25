@@ -796,12 +796,13 @@ export async function undoPrompt(chatId, index = null, apply = true) {
   })
 }
 
-export async function rewindChat(chatId, keepCount = null) {
+export async function rewindChat(chatId, keepCount = null, restorePrompt = false) {
   return request('/chat/rewind', {
     method: 'POST',
     body: JSON.stringify({
       chat_id: chatId,
       keep_count: keepCount == null ? null : keepCount,
+      restore_prompt: Boolean(restorePrompt),
     }),
   })
 }

@@ -2129,8 +2129,17 @@ def list_branches(chat_id: str) -> list[dict]:
     return out
 
 
-def rewind_chat(chat_id: str, keep_count: Optional[int] = None) -> dict:
-    """Drop trailing messages. keep_count=None removes the last assistant turn (or last pair)."""
+def rewind_chat(
+    chat_id: str,
+    keep_count: Optional[int] = None,
+    *,
+    restore_prompt: bool = False,
+) -> dict:
+    """Drop trailing messages. keep_count=None removes the last assistant turn.
+
+    With restore_prompt=True, drop from the last user message through the end and
+    return that prompt so the composer can restore it as a draft.
+    """
     with _LOCK:
         path = _chat_path(chat_id)
         if not path.exists():
@@ -2140,14 +2149,27 @@ def rewind_chat(chat_id: str, keep_count: Optional[int] = None) -> dict:
         before = len(msgs)
         if not msgs:
             return {"ok": False, "error": "chat is empty"}
+        prompt = ""
         if keep_count is not None:
             keep = max(0, min(int(keep_count), len(msgs)))
             msgs = msgs[:keep]
+        elif restore_prompt:
+            idx = next(
+                (i for i in range(len(msgs) - 1, -1, -1) if (msgs[i] or {}).get("role") == "user"),
+                None,
+            )
+            if idx is None:
+                return {"ok": False, "error": "no user message to restore"}
+            prompt = str((msgs[idx] or {}).get("content") or "")
+            msgs = msgs[:idx]
         else:
             msgs = msgs[:-1]
         data["messages"] = msgs
         _save(path, data)
-        return {"ok": True, "kept": len(msgs), "dropped": before - len(msgs)}
+        out = {"ok": True, "kept": len(msgs), "dropped": before - len(msgs)}
+        if restore_prompt:
+            out["prompt"] = prompt
+        return out
 
 
 def undo_to_prompt(chat_id: str, index: Optional[int] = None, *, apply: bool = False) -> dict:

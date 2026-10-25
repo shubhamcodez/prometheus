@@ -52,6 +52,7 @@ import {
   workspaceTreeStamp,
   readWorkspaceFile,
   writeWorkspaceFile,
+  requestCodingComplete,
   listPendingApprovals,
   resolveAgentApproval,
   pickWorkspaceFolderNative,
@@ -147,7 +148,23 @@ import {
 import { getActiveFileMention, rankProjectPathMatches } from './projectPathSuggest'
 import { ProjectFileTree } from './ProjectFileTree'
 import { CodingEditSummaryCards } from './CodingEditSummaryCards'
+import { CodingIdeHost } from './CodingIdeHost'
 import { WorkspaceFileReview } from './WorkspaceFileReview'
+import GhostCompleteToggle from './GhostCompleteToggle'
+import {
+  normalizeRelPath,
+  upsertTab,
+  closeTab,
+  markSaved,
+  upsertTabContent,
+  tabFromPreview,
+} from './codingEditorState'
+import {
+  preferBackendWorkspaceWrite,
+  ensureWorkspaceLinked,
+  workspaceWriteErrorMessage,
+  recordWorkspaceUndoIfChanged,
+} from './codingDesktopWrite'
 import { stripPrometheusFileFencesForDisplay, hiddenDiffLabel } from './workspaceFileEdits'
 import { choiceLines } from './choiceLines'
 import { planProgressLine } from './planProgress'
@@ -1812,9 +1829,49 @@ function App() {
   })
   const [projectImportBusy, setProjectImportBusy] = useState(false)
   const [codingModeEnabled, setCodingModeEnabled] = useState(readStoredCodingMode)
-  const [filePreview, setFilePreview] = useState(null)
+  const [openTabs, setOpenTabs] = useState([])
+  const [activePath, setActivePath] = useState(null)
   /** Pending ```prometheus-file``` edits from last assistant turn (review before apply). */
   const [pendingWorkspaceEdits, setPendingWorkspaceEdits] = useState(null)
+  const filePreview = useMemo(() => {
+    const list = openTabs
+    if (!list.length) return null
+    const norm = activePath ? normalizeRelPath(activePath) : null
+    return (norm && list.find((t) => t.relPath === norm)) || list[0] || null
+  }, [openTabs, activePath])
+  const setFilePreview = useCallback((nextOrFn) => {
+    if (typeof nextOrFn === 'function') {
+      setOpenTabs((tabs) => {
+        const cur =
+          (activePath && tabs.find((t) => t.relPath === normalizeRelPath(activePath))) ||
+          tabs[0] ||
+          null
+        const next = nextOrFn(cur)
+        if (!next) {
+          queueMicrotask(() => setActivePath(null))
+          return []
+        }
+        const partial = tabFromPreview(next) || {
+          ...next,
+          relPath: normalizeRelPath(next.relPath),
+        }
+        queueMicrotask(() => setActivePath(partial.relPath))
+        return upsertTab(tabs, partial)
+      })
+      return
+    }
+    if (!nextOrFn) {
+      setOpenTabs([])
+      setActivePath(null)
+      return
+    }
+    const partial = tabFromPreview(nextOrFn) || {
+      ...nextOrFn,
+      relPath: normalizeRelPath(nextOrFn.relPath),
+    }
+    setOpenTabs((tabs) => upsertTab(tabs, partial))
+    setActivePath(partial.relPath)
+  }, [activePath])
   const [workspaceReviewFileIndex, setWorkspaceReviewFileIndex] = useState(0)
   /** Paths removed from the review queue (kept/discarded) so the right-rail cards stay in sync. */
   const [workspaceReviewHiddenPaths, setWorkspaceReviewHiddenPaths] = useState(() => new Set())
@@ -2810,34 +2867,74 @@ function App() {
         }
       }
       const str = typeof text === 'string' ? text : String(text ?? '')
-      try {
-        const disk = await writeWorkspaceFile(relPath, str)
-        if (disk?.ok) {
-          setFilePreview((p) => (p && p.relPath === relPath ? { ...p, body: str, source: 'disk' } : p))
-          const wl = workspaceLocalLabel.trim()
-          const rel = String(relPath || '').replace(/\\/g, '/')
-          if (rel) {
-            setWorkspaceRelPaths((prev) => {
-              if (prev.includes(rel)) return prev
-              const next = [...prev, rel]
-              try {
-                sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(next))
-              } catch {
-                /* ignore */
-              }
-              return next
-            })
-            workspaceTreeStampRef.current = ''
-          }
-          if (!skipUndoRecord && wl && beforeSnapshot !== str) {
-            void pushWorkspaceEdit(wl, relPath, beforeSnapshot, str)
-            setWorkspaceUndoTick((t) => t + 1)
-          }
-          return { ok: true }
+      const noteSaved = async (source) => {
+        setOpenTabs((tabs) => markSaved(tabs, relPath, str))
+        setOpenTabs((tabs) =>
+          upsertTab(tabs, {
+            relPath: normalizeRelPath(relPath),
+            body: str,
+            draft: str,
+            source,
+          }),
+        )
+        const wl = workspaceLocalLabel.trim()
+        const rel = String(relPath || '').replace(/\\/g, '/')
+        if (rel) {
+          setWorkspaceRelPaths((prev) => {
+            if (prev.includes(rel)) return prev
+            const next = [...prev, rel]
+            try {
+              sessionStorage.setItem('prometheus-workspace-paths', JSON.stringify(next))
+            } catch {
+              /* ignore */
+            }
+            return next
+          })
+          workspaceTreeStampRef.current = ''
         }
-      } catch {
-        /* fall through */
+        if (!skipUndoRecord && wl) {
+          const recorded = await recordWorkspaceUndoIfChanged(wl, relPath, beforeSnapshot, str)
+          if (recorded) setWorkspaceUndoTick((t) => t + 1)
+        }
       }
+
+      if (preferBackendWorkspaceWrite(workspaceDiskPath)) {
+        if (workspaceDiskPath) {
+          const linked = await ensureWorkspaceLinked(workspaceDiskPath)
+          if (!linked.ok) return linked
+        }
+        try {
+          const disk = await writeWorkspaceFile(relPath, str)
+          if (disk?.ok) {
+            await noteSaved('disk')
+            return { ok: true }
+          }
+          if (preferBackendWorkspaceWrite(workspaceDiskPath) && isDesktopShell()) {
+            return {
+              ok: false,
+              error: workspaceWriteErrorMessage(disk, workspaceDiskPath),
+            }
+          }
+        } catch (error) {
+          if (isDesktopShell()) {
+            return {
+              ok: false,
+              error: workspaceWriteErrorMessage(error, workspaceDiskPath),
+            }
+          }
+        }
+      } else {
+        try {
+          const disk = await writeWorkspaceFile(relPath, str)
+          if (disk?.ok) {
+            await noteSaved('disk')
+            return { ok: true }
+          }
+        } catch {
+          /* fall through */
+        }
+      }
+
       let h = projectRootHandleRef.current
       if (!h) {
         try {
@@ -2861,12 +2958,7 @@ function App() {
         }
         const r = await writeProjectFileText(h, relPath, str)
         if (r.ok) {
-          setFilePreview((p) => (p && p.relPath === relPath ? { ...p, body: str, source: 'handle' } : p))
-          const wl = workspaceLocalLabel.trim()
-          if (!skipUndoRecord && wl && beforeSnapshot !== str) {
-            void pushWorkspaceEdit(wl, relPath, beforeSnapshot, str)
-            setWorkspaceUndoTick((t) => t + 1)
-          }
+          await noteSaved('handle')
         }
         return r
       }
@@ -2874,16 +2966,12 @@ function App() {
       if (!label) return { ok: false, error: 'No project linked.' }
       const okCache = await putPreviewFileText(label, relPath, str)
       if (okCache) {
-        setFilePreview((p) => (p && p.relPath === relPath ? { ...p, body: str, source: 'cache' } : p))
-        if (!skipUndoRecord && beforeSnapshot !== str) {
-          void pushWorkspaceEdit(label, relPath, beforeSnapshot, str)
-          setWorkspaceUndoTick((t) => t + 1)
-        }
+        await noteSaved('cache')
         return { ok: true, cacheOnly: true }
       }
       return { ok: false, error: 'Could not update cached copy.' }
     },
-    [workspaceLocalLabel, resolveWorkspaceFileBase],
+    [workspaceLocalLabel, workspaceDiskPath, resolveWorkspaceFileBase],
   )
 
   const runOpenWorkspaceFile = useCallback(async (relPath) => {

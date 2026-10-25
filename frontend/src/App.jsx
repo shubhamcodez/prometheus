@@ -5,6 +5,7 @@ import { keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
 import { ChatGlyph, Icon } from './icons'
 import { appendTimeline, attachTimelineShot, rememberPendingShot } from './timelineMemory'
+import { resumeChatId, shouldAbortComposer } from './runTarget'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
   listChats,
@@ -4077,18 +4078,18 @@ function App() {
     setLivePlan([])
     screenshotPendingRef.current = {}
 
+    let chatId = opts.chatId || currentChatId
+    if (!chatId) {
+      chatId = (await getCurrentChatId()) || null
+      if (chatId) setCurrentChatIdState(chatId)
+    }
     try {
-      await appendChatLog('user', displayText, currentChatId, fileNames)
+      await appendChatLog('user', displayText, chatId, fileNames)
     } catch {
       /* ignore */
     }
 
-    let chatId = currentChatId
     try {
-      if (!chatId) {
-        chatId = (await getCurrentChatId()) || null
-        setCurrentChatIdState(chatId)
-      }
       let reply
       if (filesToSend.length > 0) {
         const fileResult = await sendMessageWithFiles(
@@ -4544,11 +4545,14 @@ function App() {
             tasks={controlTasks}
             runs={activeRuns}
             finishedCosts={finishedCosts}
-            onResumeTask={(t) => {
+            onResumeTask={async (t) => {
               setPanel('chats')
+              const target = resumeChatId(t, currentChatIdRef.current)
+              if (target && target !== currentChatIdRef.current) await selectChat(target)
               handleSend({
                 text: t.next_action || t.goal || 'Resume the paused task.',
                 resumeTaskId: t.id,
+                chatId: target || undefined,
               })
             }}
             onCancelTask={async (id) => {
@@ -4557,7 +4561,7 @@ function App() {
             }}
             onStopRun={async (id) => {
               await stopActiveRun(id)
-              abortRef.current?.abort()
+              if (shouldAbortComposer(id, lastRunIdRef.current)) abortRef.current?.abort()
               refreshControlPlane()
             }}
             onSteer={async (id, note) => {

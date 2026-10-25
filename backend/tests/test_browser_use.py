@@ -1,6 +1,7 @@
 """Browser loop, sandbox booking, and routing away from the desktop mouse."""
 from __future__ import annotations
 
+import os
 import unittest
 import tempfile
 from pathlib import Path
@@ -12,6 +13,15 @@ from agents.browser_use.sandbox import SandboxSession, run_sandbox_check, script
 from agents.browser_use.snapshot import Element, PageSnapshot
 from agents.execution_policy import assert_allowed
 from agents.supervisor import _sanitize_plan_entry
+
+# Full Edge/Playwright gates launch a browser per test (~3–34s each, ~20+ min total).
+# Default discover stays on sandbox + unit paths; opt in with PROMETHEUS_BROWSER_E2E=1.
+_BROWSER_E2E = os.environ.get("PROMETHEUS_BROWSER_E2E", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
 
 class _PayPage:
@@ -862,6 +872,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(page.clicks, [])
 
 
+@unittest.skipUnless(_BROWSER_E2E, "Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates")
 class EdgeGateTests(unittest.TestCase):
     def test_edge_fills_the_form_and_clicks_an_unlabeled_control(self):
         try:
@@ -4114,6 +4125,7 @@ class GrantFileTests(unittest.TestCase):
         self.assertEqual(raw, b"hello note")
 
 
+@unittest.skipUnless(_BROWSER_E2E, "Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates")
 class EdgeUploadTests(unittest.TestCase):
     def test_edge_uploads_only_into_a_file_field(self):
         import tempfile

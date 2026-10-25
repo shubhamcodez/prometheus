@@ -670,8 +670,26 @@ def _empty_gpu() -> dict[str, Any]:
     }
 
 
+def _quarantine_day(path: Path) -> Path | None:
+    """Move an unreadable day file aside so a fresh log can start."""
+    dest = path.with_suffix(path.suffix + ".corrupt")
+    n = 0
+    while dest.exists() and n < 20:
+        n += 1
+        dest = path.with_suffix(f"{path.suffix}.corrupt.{n}")
+    try:
+        path.replace(dest)
+        return dest
+    except OSError:
+        return None
+
+
 def _load_or_empty(day: str) -> dict[str, Any] | None:
-    """A missing or empty day starts blank. Unreadable bytes stay on disk."""
+    """A missing or empty day starts blank.
+
+    Oversized files are left alone (no write). Corrupt JSON is moved to
+    ``*.json.corrupt`` so the next turn can open a fresh day file.
+    """
     path = _day_path(day)
     try:
         if not path.is_file():
@@ -685,7 +703,9 @@ def _load_or_empty(day: str) -> dict[str, Any] | None:
         return None
     loaded = _load_day(path)
     if loaded is None:
-        return None
+        if _quarantine_day(path) is None:
+            return None
+        return _empty(day)
     return _normalize(day, loaded)
 
 

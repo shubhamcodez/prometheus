@@ -271,13 +271,15 @@ class UsageDailyTests(unittest.TestCase):
         self.assertIsInstance(sample["mem_percent"], float)
         self.assertGreater(sample["mem_total_gb"], 0)
 
-    def test_a_corrupt_usage_day_is_not_replaced(self):
+    def test_a_corrupt_usage_day_is_quarantined_not_silently_overwritten(self):
+        from observability.usage_daily import usage_report
+
         with tempfile.TemporaryDirectory() as td:
             with patch("observability.config._root", return_value=Path(td)):
                 path = Path(td) / "prometheus-observability" / "usage" / "2026-10-24.json"
                 path.parent.mkdir(parents=True)
-                path.write_text('{"requests": 4, "note": "keep"} trailing\n', encoding="utf-8")
-                before = path.read_bytes()
+                before = b'{"requests": 4, "note": "keep"} trailing\n'
+                path.write_bytes(before)
                 _record(
                     route="chat",
                     message="Hello",
@@ -286,7 +288,12 @@ class UsageDailyTests(unittest.TestCase):
                     duration_sec=1,
                     day="2026-10-24",
                 )
-                self.assertEqual(path.read_bytes(), before)
+                quarantined = path.with_suffix(path.suffix + ".corrupt")
+                self.assertTrue(quarantined.is_file())
+                self.assertEqual(quarantined.read_bytes(), before)
+                self.assertNotEqual(path.read_bytes(), before)
+                report = usage_report("day", today=date(2026, 10, 24), include_now=False)
+                self.assertEqual(report["totals"]["requests"], 1)
 
 
 if __name__ == "__main__":

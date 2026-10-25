@@ -16,28 +16,32 @@ python -m unittest tests.test_closeout.CloseoutTests.test_a_corrupt_batch_queue_
 python -m unittest tests.test_browser_use.ResolvedUrlTests.test_a_browser_route_pins_the_checked_address
 python -m unittest tests.test_web_research.WebResearchComparisonTests.test_a_second_lookup_cannot_move_the_fetch_to_loopback
 python -m unittest tests.test_launch_hardening.BrandEnvAliasTests.test_remote_page_keeps_the_token_out_of_the_html
+python -m unittest tests.test_usage_daily
+python -m unittest discover -s tests -p "test_*.py" -q
 ```
 
-**Latest focused batch (2026-10-25):** 40 tests OK in ~1.0s (hardening subset including full `tests.test_plugins`).
+**Latest focused batch (2026-10-25):** hardening subset + `tests.test_usage_daily` OK.
 
 ## New / extended regression themes
 
-- Corrupt / oversized durable JSON refuse-write
+- Corrupt / oversized durable JSON refuse-write (secrets, schedules, hooks, approvals)
+- Usage day corrupt JSON quarantined to `*.json.corrupt` so the next turn still logs
 - DNS pin for HTTP fetch and browser routes
 - Handoff path + remote helper refusal
 - Remote cookie auth without token-in-HTML
 - Voice turn save generation
 - Concurrent same-text `add_fact`
+- Playwright Edge gates opt-in via `PROMETHEUS_BROWSER_E2E=1` (default discover skips 101 Edge tests)
 
-## Full discover attempts (2026-10-25)
+## Full discover (2026-10-25, post-fix)
 
-- `python -m unittest discover -s tests -p "test_*.py" -q` via PowerShell `Tee-Object` exited `4294967295` after ~7.5 minutes with no Ran/OK summary (hung/killed; only deprecation warnings captured).
-- A second discover redirected to `unittest-discover.txt` was still running past ~7 minutes with no footer and was stopped.
-- Per-module sequential run also stalled (no module completion line after 10+ minutes). Suspected hang inside a long or blocking test rather than a clean FAIL.
-- Focused hardening subset after dependency bumps: 4 OK (plugins corrupt approval, hooks refuse, remote token HTML, DNS pin). `from main import app` succeeded on FastAPI 0.162 / Starlette 1.10.
+- Root cause of earlier “hang”: `EdgeGateTests` / `EdgeUploadTests` (~101 Playwright launches, ~3–34s each). Module was still progressing; observers with ~7–10 min walls looked hung (exit `4294967295`).
+- Fix: skip those classes unless `PROMETHEUS_BROWSER_E2E=1`. Sandbox + unit browser tests stay on.
+- `python -m unittest discover -s tests -p "test_*.py"` → **1014 ran, 101 skipped, 0 fail, 0 error, ~46s**.
+- One real failure found once discover completed: corrupt usage day refused the next turn. Fixed by quarantining the bad file and opening a fresh day bucket.
 
 ## Gaps
 
-- Full discover / CI matrix still not a green gate.
+- Full Edge E2E (`PROMETHEUS_BROWSER_E2E=1`) still ~20+ min; not a default gate.
 - `python -m benchmarks.runner --suite gold` not re-executed here.
 - Frontend unit tests are sparse; voice race covered by Node one-off + production module helpers.

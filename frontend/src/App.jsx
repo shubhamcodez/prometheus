@@ -5070,15 +5070,29 @@ function App() {
                       <button
                         type="button"
                         className="msg-action"
-                        title="Rewind: drop this reply"
-                        aria-label="Rewind: drop this reply"
+                        title="Rewind: drop this reply and restore your prompt"
+                        aria-label="Rewind: drop this reply and restore your prompt"
                         onClick={async () => {
                           if (!currentChatId) return
-                          if (!confirm('Drop the last assistant reply from this chat?')) return
                           try {
-                            await rewindChat(currentChatId)
+                            const result = await rewindChat(currentChatId, null, true)
+                            const prompt = typeof result?.prompt === 'string' ? result.prompt : ''
+                            if (prompt) {
+                              setInput(prompt)
+                              requestAnimationFrame(() => {
+                                const el = chatInputRef.current
+                                if (!el) return
+                                el.focus()
+                                el.setSelectionRange(prompt.length, prompt.length)
+                              })
+                            }
                             await selectChat(currentChatId)
                             await refreshChatList()
+                            setAppNotice(
+                              prompt
+                                ? 'Rewound — your message is back in the composer.'
+                                : 'Dropped the last reply.',
+                            )
                           } catch (e) {
                             setAppNotice(e?.message || 'Rewind failed.')
                           }

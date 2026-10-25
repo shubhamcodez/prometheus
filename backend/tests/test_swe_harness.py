@@ -301,6 +301,27 @@ class TestRewind(unittest.TestCase):
         finally:
             shutil.rmtree(dest, ignore_errors=True)
 
+    def test_restore_prompt_drops_pair_for_composer(self):
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-rew-"))
+        try:
+            with patch("memory.chat_log.chats_dir", return_value=dest):
+                from memory.chat_log import append_chat_log, create_new_chat, read_chat_log, rewind_chat
+
+                cid = create_new_chat()
+                append_chat_log("user", "hello", cid)
+                append_chat_log("assistant", "hi", cid)
+                append_chat_log("user", "again", cid)
+                append_chat_log("assistant", "ok", cid)
+                out = rewind_chat(cid, restore_prompt=True)
+                self.assertTrue(out.get("ok"), out)
+                self.assertEqual(out.get("prompt"), "again")
+                self.assertEqual(out.get("dropped"), 2)
+                msgs = read_chat_log(cid)
+                roles = [(m.get("role"), m.get("content")) for m in msgs]
+                self.assertEqual(roles, [("user", "hello"), ("assistant", "hi")])
+        finally:
+            shutil.rmtree(dest, ignore_errors=True)
+
 
 class TestGitHistory(unittest.TestCase):
     def test_log_and_recent(self):

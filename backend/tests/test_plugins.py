@@ -911,6 +911,25 @@ class PersonalPluginTests(unittest.TestCase):
             remaining._MCP.clear()
             remaining._MCP_LOADED = False
 
+    def test_a_corrupt_mcp_approval_file_is_not_replaced(self):
+        import tools.remaining as remaining
+        from tools.remaining import approve_mcp_tool
+
+        remaining._MCP.clear()
+        remaining._MCP_LOADED = False
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "approvals.json"
+                original = b'{"plg_abc":["tool_a"]}TRAILING'
+                path.write_bytes(original)
+                with patch("tools.remaining._plugin_approvals_path", return_value=path):
+                    remaining._load_plugin_approvals()
+                    saved = approve_mcp_tool("plg_" + ("ab" * 16), "ping")
+                self.assertTrue(saved.get("ok"))
+                self.assertEqual(path.read_bytes(), original)
+        finally:
+            remaining._MCP.clear()
+            remaining._MCP_LOADED = False
 
 if __name__ == "__main__":
     unittest.main()

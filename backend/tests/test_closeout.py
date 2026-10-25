@@ -512,6 +512,17 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertEqual(after, before)
 
+    def test_a_corrupt_batch_queue_is_not_replaced(self):
+        from tools.product_wave2 import _remember_batch
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "pending.json"
+            original = b'[{"id":"b1","chat_id":"c","prompt":"keep"}]TRAILING'
+            path.write_bytes(original)
+            with patch("tools.product_wave2._pending_batches_path", return_value=path):
+                _remember_batch("b2", "c2", "new")
+            self.assertEqual(path.read_bytes(), original)
+
     def test_a_long_batch_result_stops_before_the_tail(self):
         import json
 

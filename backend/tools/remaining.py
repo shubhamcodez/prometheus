@@ -492,14 +492,34 @@ def _load_plugin_approvals() -> None:
             loaded += 1
 
 
+def _approvals_replace_ok(path: Path) -> bool:
+    """A missing or empty file can be created. Unreadable bytes stay on disk."""
+    try:
+        if not path.is_file():
+            return True
+        size = path.stat().st_size
+    except OSError:
+        return False
+    if size == 0:
+        return True
+    if size > _MCP_FILE_MAX:
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            text = handle.read(_MCP_FILE_MAX)
+            if handle.read(1):
+                return False
+        data = json.loads(text)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return False
+    return isinstance(data, dict)
+
+
 def _save_plugin_approvals() -> None:
     path = _plugin_approvals_path()
     if path is None:
         return
-    try:
-        if path.is_file() and path.stat().st_size > _MCP_FILE_MAX:
-            return
-    except OSError:
+    if not _approvals_replace_ok(path):
         return
     payload = {
         server: sorted(names)

@@ -397,9 +397,11 @@ def _load_pending_batches() -> list[Any] | None:
             if handle.read(1):
                 return None
         rows = json.loads(text)
-    except (OSError, json.JSONDecodeError):
+    except OSError:
         return []
-    return rows if isinstance(rows, list) else []
+    except (json.JSONDecodeError, UnicodeError):
+        return None
+    return rows if isinstance(rows, list) else None
 
 
 def _trim_batches(rows: list[Any]) -> list[Any]:
@@ -503,7 +505,7 @@ def collect_ready_batches(getter=None, results_getter=None) -> list[dict[str, An
 
     path = _pending_batches_path()
     rows = _load_pending_batches()
-    if not rows:
+    if rows is None or not rows:
         return []
     rows = _trim_batches(rows)
     key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()

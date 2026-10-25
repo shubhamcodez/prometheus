@@ -253,7 +253,7 @@ class MemoryStore:
         self._count = 0
         self._gen = 0
         self._dirty = False
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._mat: Optional[np.ndarray] = None
         self._norms: Optional[np.ndarray] = None
         self._strength: Optional[np.ndarray] = None
@@ -1084,19 +1084,6 @@ class MemoryStore:
             return None
         key = (key or "")[:80]
         cid = _fact_id(key, body)
-        with self._lock:
-            drop_ids = []
-            for fact_id in list(self._ids_by_type.get("fact", ())):
-                if fact_id == cid:
-                    continue
-                chunk = self._chunk(fact_id)
-                if chunk is None or chunk.source_type != "fact":
-                    continue
-                meta = chunk.metadata or {}
-                same_key = bool(key) and str(meta.get("key") or "") == key
-                same_text = (chunk.content or "").lower() == body.lower()
-                if same_key or same_text:
-                    drop_ids.append(chunk.chunk_id)
         now = time.time()
         chunk = Chunk(
             chunk_id=cid,
@@ -1116,12 +1103,25 @@ class MemoryStore:
                 "ingested_at": now,
             },
         )
-        self.add(chunk, list(embedding or []))
-        stored = self._chunk(cid)
-        if stored is None or (stored.content or "") != body:
-            return None
-        for drop_id in drop_ids:
-            self.delete(drop_id)
+        with self._lock:
+            drop_ids = []
+            for fact_id in list(self._ids_by_type.get("fact", ())):
+                if fact_id == cid:
+                    continue
+                existing = self._chunk(fact_id)
+                if existing is None or existing.source_type != "fact":
+                    continue
+                meta = existing.metadata or {}
+                same_key = bool(key) and str(meta.get("key") or "") == key
+                same_text = (existing.content or "").lower() == body.lower()
+                if same_key or same_text:
+                    drop_ids.append(existing.chunk_id)
+            self.add(chunk, list(embedding or []))
+            stored = self._chunk(cid)
+            if stored is None or (stored.content or "") != body:
+                return None
+            for drop_id in drop_ids:
+                self.delete(drop_id)
         self.persist()
         return self._fact_view(stored)
 

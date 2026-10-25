@@ -643,6 +643,31 @@ class FactReplaceTests(unittest.TestCase):
         self.assertIsNone(second)
         self.assertEqual(listed, ["name is Ada"])
 
+    def test_concurrent_same_text_keeps_one_fact(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "items.jsonl"
+            with patch("memory.store._items_path", return_value=path):
+                store = MemoryStore()
+                store.persist = lambda: None
+                barrier = threading.Barrier(2)
+
+                def worker(key: str, emb: list[float]) -> None:
+                    barrier.wait(2)
+                    store.add_fact("hello", key=key, embedding=emb)
+
+                threads = [
+                    threading.Thread(target=worker, args=("a", [1.0, 0.0, 0.0])),
+                    threading.Thread(target=worker, args=("b", [0.0, 1.0, 0.0])),
+                ]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(5)
+                rows = [row for row in store.list_facts() if row.get("text") == "hello"]
+        self.assertEqual(len(rows), 1)
+
 
 class PersistRaceTests(unittest.TestCase):
     def test_a_slower_persist_does_not_erase_a_newer_row(self):

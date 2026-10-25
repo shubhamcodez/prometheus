@@ -7,17 +7,20 @@ package-mode = false
 
 [tool.poetry.dependencies]
 python = ">=3.11,<3.16"
-fastapi = ">=0.109.0"
+fastapi = ">=0.115.0"
 uvicorn = { extras = ["standard"], version = ">=0.27.0" }
 python-dotenv = ">=1.0.0"
 pyyaml = ">=6.0.1"
 openai = ">=1.12.0"
 httpx = ">=0.26.0"
 ddgs = ">=9.0.0"
-python-multipart = ">=0.0.9"
+python-multipart = ">=0.0.31"
 pyautogui = ">=0.9.54"
 mss = ">=9.0.0"
-pillow = ">=10.0.0"
+pillow = ">=13.0.0"
+urllib3 = ">=2.8.0"
+requests = ">=2.33.0"
+starlette = ">=1.1.0"
 websockets = ">=12.0"
 langgraph = ">=0.2.0"
 yfinance = ">=0.2.40"

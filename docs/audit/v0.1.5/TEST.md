@@ -29,8 +29,15 @@ python -m unittest tests.test_launch_hardening.BrandEnvAliasTests.test_remote_pa
 - Voice turn save generation
 - Concurrent same-text `add_fact`
 
+## Full discover attempts (2026-10-25)
+
+- `python -m unittest discover -s tests -p "test_*.py" -q` via PowerShell `Tee-Object` exited `4294967295` after ~7.5 minutes with no Ran/OK summary (hung/killed; only deprecation warnings captured).
+- A second discover redirected to `unittest-discover.txt` was still running past ~7 minutes with no footer and was stopped.
+- Per-module sequential run also stalled (no module completion line after 10+ minutes). Suspected hang inside a long or blocking test rather than a clean FAIL.
+- Focused hardening subset after dependency bumps: 4 OK (plugins corrupt approval, hooks refuse, remote token HTML, DNS pin). `from main import app` succeeded on FastAPI 0.162 / Starlette 1.10.
+
 ## Gaps
 
-- Full `python -m unittest discover` / CI matrix not re-run as a single release gate in this continuation.
+- Full discover / CI matrix still not a green gate.
 - `python -m benchmarks.runner --suite gold` not re-executed here.
 - Frontend unit tests are sparse; voice race covered by Node one-off + production module helpers.

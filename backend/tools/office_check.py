@@ -22,6 +22,13 @@ _OFFICE_SUFFIXES = {".pptx": "pptx", ".docx": "docx", ".xlsx": "xlsx"}
 _SLIDE_XML = re.compile(r"^ppt/slides/slide\d+\.xml$")
 _SHEET_XML = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
 _PLACEHOLDER = re.compile(r"lorem|\btodo\b|\[insert", re.IGNORECASE)
+# Shell, DDE, and network formulas. Normal math and references stay allowed.
+_DANGEROUS_FORMULA = re.compile(
+    r"(?i)(?:"
+    r"\b(?:CMD|DDE|EXEC|CALL|REGISTER|WEBSERVICE|FILTERXML|IMPORTXML|RTD)\s*\("
+    r"|CMD\s*\|"
+    r")"
+)
 _MAX_BYTES = 25_000_000
 _TEXT_CAP = 50_000
 _RASTER_PAGE_MAX = 40
@@ -140,6 +147,15 @@ def check_office_file(
         return report
 
     if kind == "xlsx":
+        dangerous = _dangerous_formula_errors(target)
+        if dangerous:
+            report["errors"].extend(dangerous)
+            report["recalc"] = "failed"
+            report["recalc_reason"] = dangerous[0]
+            report["render"] = "skipped"
+            report["render_reason"] = "xlsx is checked by formula recalc, not page render"
+            report["ok"] = False
+            return report
         recalc = _recalc_xlsx(target)
         report["recalc"] = recalc["recalc"]
         report["recalc_reason"] = recalc.get("reason") or ""
@@ -544,6 +560,15 @@ def _formula_text(value: Any) -> Optional[str]:
     if isinstance(text, str) and text.strip():
         return text if text.startswith("=") else "=" + text
     return None
+
+
+def _dangerous_formula_errors(path: Path) -> list[str]:
+    """Refuse workbook formulas that can shell out or fetch the network."""
+    errors: list[str] = []
+    for title, _index, coord, formula in _formula_cells(path):
+        if _DANGEROUS_FORMULA.search(formula or ""):
+            errors.append(f"dangerous formula at {title}!{coord}")
+    return errors
 
 
 def _json_value(value: Any) -> Any:

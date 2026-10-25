@@ -37,12 +37,13 @@ python -m unittest discover -s tests -p "test_*.py" -q
 
 - Root cause of earlier “hang”: `EdgeGateTests` / `EdgeUploadTests` (~101 Playwright launches, ~3–34s each). Module was still progressing; observers with ~7–10 min walls looked hung (exit `4294967295`).
 - Fix: skip those classes unless `PROMETHEUS_BROWSER_E2E=1`. Sandbox + unit browser tests stay on.
-- `python -m unittest discover -s tests -p "test_*.py"` → **1014 ran, 101 skipped, 0 fail, 0 error, ~46s**.
+- Earlier: `python -m unittest discover -s tests -p "test_*.py"` → **1014 ran, 101 skipped, 0 fail, 0 error, ~46s**.
 - One real failure found once discover completed: corrupt usage day refused the next turn. Fixed by quarantining the bad file and opening a fresh day bucket.
+- Re-run after chat/plugin/strength/tree-stamp hardening: **1019 ran, 101 skipped, 0 fail, ~66s**. First pass surfaced a flaky `TreeStampTests` (Windows same-size rewrite kept `mtime_ns`); fixed in `5e08ff5` by mixing file size into the stamp.
 
 ## Gold suite (2026-10-25)
 
-- `python -m benchmarks.runner --suite gold` → pass_rate **1.0** (5/5; mean_bias, off_by_one, json_last_key, slugify, multi_file_tax).
+- `python -m benchmarks.runner --suite gold` → pass_rate **1.0** (5/5; mean_bias, off_by_one, json_last_key, slugify, multi_file_tax). Re-confirmed after `5e08ff5`.
 
 ## Edge E2E with shared browser (2026-10-25)
 

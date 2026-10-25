@@ -241,6 +241,24 @@ class OfficeCheckTests(unittest.TestCase):
                 self.assertEqual(good["recalc"], "skipped")
                 self.assertEqual(good["render"], "skipped")
 
+    def test_a_dangerous_formula_is_refused(self):
+        from openpyxl import Workbook
+
+        from tools.office_check import check_office_file
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "evil.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws["A1"] = '=WEBSERVICE("http://127.0.0.1/secret")'
+            wb.save(str(path))
+            report = check_office_file(path, require_content=False)
+        self.assertFalse(report.get("ok"), report)
+        self.assertTrue(
+            any("dangerous" in str(err).lower() or "webservice" in str(err).lower() for err in report.get("errors") or []),
+            report,
+        )
+
     def test_formula_recalc_and_render_when_soffice_is_installed(self):
         from tools.office_check import check_office_file, soffice_executable
 

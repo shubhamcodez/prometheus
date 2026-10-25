@@ -3288,14 +3288,21 @@ async def api_google_auth_status(request: Request):
 
 
 @app.get("/auth/google/login")
-async def api_google_auth_login(next_path: str = Query("/", alias="next")):
+async def api_google_auth_login(next_path: str = Query("/", alias="next"), handoff: str = ""):
     try:
         auth_url = create_login_url(next_path=next_path)
     except Exception as e:
+        if (handoff or "").strip() == "1":
+            raise HTTPException(status_code=400, detail=str(e)) from e
         resp = RedirectResponse(url=callback_error_redirect(str(e)))
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Cache-Control"] = "no-store"
         return resp
+    if (handoff or "").strip() == "1":
+        return JSONResponse(
+            {"url": auth_url},
+            headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
+        )
     resp = RedirectResponse(url=auth_url)
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Cache-Control"] = "no-store"

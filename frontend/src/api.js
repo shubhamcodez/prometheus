@@ -455,12 +455,14 @@ export async function getGmailProfile() {
   return data;
 }
 
-export function getGoogleAuthLoginUrl(nextPath = '/settings') {
-  const base = getApiBase()
+export async function startGoogleLogin(nextPath = '/settings') {
   const path = nextPath && nextPath.startsWith('/') ? nextPath : '/settings'
-  let url = `${base}/auth/google/login?next=${encodeURIComponent(path)}`
-  if (_apiToken) url += `&token=${encodeURIComponent(_apiToken)}`
-  return url
+  const data = await request(`/auth/google/login?next=${encodeURIComponent(path)}&handoff=1`)
+  const url = typeof data?.url === 'string' ? data.url : ''
+  if (!url.startsWith('https://accounts.google.com/')) {
+    throw new Error('Google sign-in did not return an address.')
+  }
+  window.location.assign(url)
 }
 
 export async function googleLogout() {

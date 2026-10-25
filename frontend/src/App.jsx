@@ -23,7 +23,7 @@ import {
   getModelSetting,
   setModelSetting,
   getGoogleAuthStatus,
-  getGoogleAuthLoginUrl,
+  startGoogleLogin,
   getGmailProfile,
   googleLogout,
   googleDisconnect,
@@ -6695,10 +6695,15 @@ function App() {
                           <button
                             type="button"
                             className={`ui-btn${googleAuth.configured ? ' ui-btn--primary' : ''}`}
-                            disabled={!googleAuth.configured}
+                            disabled={!googleAuth.configured || googleAuthBusy}
                             title={!googleAuth.configured ? 'Google sign-in is not set up on this computer yet' : undefined}
-                            onClick={() => {
-                              window.location.href = getGoogleAuthLoginUrl('/settings')
+                            onClick={async () => {
+                              setGoogleAuthBusy(true)
+                              try {
+                                await startGoogleLogin('/settings')
+                              } catch {
+                                setGoogleAuthBusy(false)
+                              }
                             }}
                           >
                             Sign in with Google

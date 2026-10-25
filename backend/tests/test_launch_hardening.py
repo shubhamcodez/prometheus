@@ -231,6 +231,35 @@ class StopReasonTests(unittest.TestCase):
                 self.assertFalse(lt.remote_cookie_ok(type("R", (), {"cookies": {}})(), "/remote"))
                 lt._TOKEN = None
 
+    def test_google_login_handoff_does_not_put_the_app_token_in_the_url(self):
+        from fastapi.testclient import TestClient
+
+        import auth.local_token as lt
+        from main import app
+
+        lt._TOKEN = None
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "prometheus-api-token"
+            with patch.dict(
+                "os.environ",
+                {"PROMETHEUS_API_TOKEN": "", "PROMETHEUS_API_TOKEN_PATH": str(path)},
+                clear=False,
+            ):
+                lt._TOKEN = None
+                token = lt.get_or_create_token()
+                google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=app"
+                with patch("main.create_login_url", return_value=google):
+                    client = TestClient(app)
+                    res = client.get(
+                        "/auth/google/login?next=/settings&handoff=1",
+                        headers={"X-Prometheus-Token": token},
+                    )
+        lt._TOKEN = None
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json().get("url"), google)
+        self.assertNotIn(token, res.text)
+        self.assertNotIn("token=", str(res.request.url))
+
     def test_finished_run_keeps_a_published_cost(self):
         from agents.run_control import add_tokens, finish_run, recent_costs, start_run
 

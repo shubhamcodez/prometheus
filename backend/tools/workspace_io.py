@@ -304,12 +304,17 @@ def tree_stamp(max_files: int = 8000) -> dict[str, Any]:
                 continue
             rp = f"{rel}/{name}" if rel else name
             try:
-                modified = ent.stat(follow_symlinks=False).st_mtime_ns
+                st = ent.stat(follow_symlinks=False)
+                modified = st.st_mtime_ns
+                size = int(st.st_size)
             except OSError:
                 modified = 0
+                size = 0
             if modified > latest:
                 latest = modified
-            mix ^= hash((rp, modified))
+            # Size is part of the stamp so a same-tick rewrite with a new
+            # length still refreshes the explorer when mtime_ns does not move.
+            mix ^= hash((rp, modified, size))
             count += 1
             if count >= max_files:
                 break

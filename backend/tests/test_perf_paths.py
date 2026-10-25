@@ -3347,7 +3347,8 @@ class TreeStampTests(unittest.TestCase):
                 second = tree_stamp()
                 self.assertEqual(first["stamp"], second["stamp"])
                 self.assertEqual(first["count"], 3)
-                (nested / "b.txt").write_text("3", encoding="utf-8")
+                # Length must change: Windows can keep mtime_ns on a same-size rewrite.
+                (nested / "b.txt").write_text("changed", encoding="utf-8")
                 third = tree_stamp()
             self.assertNotEqual(first["stamp"], third["stamp"])
             self.assertTrue(third["ok"])

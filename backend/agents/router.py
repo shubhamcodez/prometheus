@@ -55,6 +55,14 @@ def classify_specialist_outcome(agent: str, reply: str, tool_used: Any) -> str:
     return "error" if failed else "complete"
 
 
+# Read-only specialists Ask/Plan may still run (yfinance quotes). Writes stay blocked.
+_ASK_PLAN_SAFE_TOOLS = frozenset({"finance"})
+
+
+def _plan_step_tool(step: dict) -> str:
+    return str(step.get("tool") or step.get("agent") or "").strip().lower()
+
+
 def apply_supervisor_gates(
     decision: Optional[dict],
     *,
@@ -64,7 +72,8 @@ def apply_supervisor_gates(
 ) -> dict:
     """Apply resume, the custom-agent allow-list, then Plan/Ask.
 
-    Plan and Ask empty the plan last, so a resumed task cannot reopen writes.
+    Plan and Ask drop write specialists last so a resumed task cannot reopen writes.
+    Read-only finance (market-data) is kept so Ask can answer quote/YTD questions.
     Architect keeps the plan; the write gate blocks execution of those writes.
     """
     from agents.execution_policy import mode_label
@@ -94,7 +103,7 @@ def apply_supervisor_gates(
     if tools is not None:
         agents = filter_supervisor_plan(agents, list(tools))
     if mode_name in ("ask", "plan"):
-        agents = []
+        agents = [item for item in agents if _plan_step_tool(item) in _ASK_PLAN_SAFE_TOOLS]
     out["agents"] = agents
     out["run_agent"] = bool(agents)
     if agents:
@@ -163,7 +172,7 @@ async def _supervisor_node(state: RouterState) -> RouterState:
         thread = {}
     from observability.spans import span
 
-    with span("supervisor", provider=provider):
+    with span("prometheus", provider=provider):
         if isinstance(existing, dict) and (existing.get("agents") or existing.get("agent") or existing.get("run_agent") is False):
             decision = existing
         else:
@@ -390,7 +399,7 @@ def _emit_supervisor_step(state: RouterState) -> None:
     if len(agents) > 1:
         chain = " → ".join((x.get("agent") or "?") for x in agents)
         next_steps = f"{next_steps}\n\nAgents: {chain}"
-    on_step(0, reasoning, "supervisor", next_steps, None, False)
+    on_step(0, reasoning, "prometheus", next_steps, None, False)
 
 
 def _wrap_on_step_for_plan(

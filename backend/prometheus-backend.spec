@@ -16,6 +16,9 @@ for name in ("prometheus-config.yaml",):
 worker = here / "tools" / "sandbox_worker.py"
 if worker.exists():
     datas.append((str(worker), "tools"))
+catalog = here / "plugins" / "catalog.json"
+if catalog.exists():
+    datas.append((str(catalog), "plugins"))
 
 hidden = []
 for pkg in (
@@ -46,6 +49,8 @@ for pkg in (
     "custom_agents",
     "observability",
     "integrations",
+    "plugins",
+    "harness",
 ):
     try:
         hidden += collect_submodules(pkg)

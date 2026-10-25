@@ -36,7 +36,7 @@ The frontend calls **`sendMessageStream`** → **POST `/chat/send-message/stream
    - Otherwise the stream ends with `{ done: true, ok: false, error: "empty message" }`.
 
 3. **Message present**  
-   - **Supervisor** runs once in `main.py` (sync, in a thread), with the last eight turns and the thread summary.  
+   - **Prometheus** (orchestrator) runs once in `main.py` (sync, in a thread), with the last eight turns and the thread summary.  
    - Returns `run_agent` and an **`agents`** list of subagent steps (`goal`, `skill`, and a tool only when the skill or a safety gate declares one). Cap: `MAX_AGENTS_PER_PLAN = 10`.  
    - `apply_supervisor_gates` runs here. Ask and Plan clear the list, including a leftover task. Agent, Draft, and Architect replace the list with that leftover task, then a custom agent drops a tool runtime that is not in its tool list. A step with no tool name stays.
 
@@ -67,7 +67,7 @@ Complaints short-circuit the same way. Otherwise the graph runs the supervisor i
 **Graph** (`agents/router.py`):
 
 1. **Start** — attachments and no message → **chat**; otherwise → **supervisor**.
-2. **Supervisor node** — `compute_supervisor_decision(...)`, then `apply_supervisor_gates`. Writes subagent steps (up to 10) and the first goal. Starts a run record when a plan will execute. Ask and Plan store an empty plan and do not call `resume_run`. `agents/task_spec.py` builds the task spec.
+2. **Prometheus node** — `compute_supervisor_decision(...)`, then `apply_supervisor_gates`. Writes subagent steps (up to 10) and the first goal. Starts a run record when a plan will execute. Ask and Plan drop write specialists (finance may remain). `agents/task_spec.py` builds the task spec.
 3. **After supervisor** — empty plan → **chat**; otherwise → **run_agent_plan**.
 4. **Chat node** — used by the non-streaming route and by any graph call that was not given a decision. Compact history, assemble context, run `tools/runner.py`, `client.chat(...)`. Sets **reply** and **route: "chat"**. Retrieval and tools run together. The streaming chat reply calls those same functions from `main.py` and does not enter this node.
 5. **run_agent_plan** — emit the supervisor step, then run each subagent in order through `agents/skill_subagent.py`. The subagent reads `SKILL.md`. If that skill declares `tools: desktop|coding|shell|finance|google`, that runtime runs with the skill text in the goal. Otherwise the subagent follows the markdown. Later steps see truncated earlier replies (last three). Optional web-search augment on the **first** step only. Step numbers are offset by 80 per step so they do not collide. A `resume_task_id` replaces the plan with the leftover durable task only in Agent, Draft, and Architect, then the custom-agent allow-list filters tool runtimes (`agents/tasks.py`, `apply_supervisor_gates`). Ask and Plan keep the empty plan. After the plan, `agents/control_loop.py` classifies a miss. It does not launch a second plan.
@@ -78,9 +78,9 @@ Website work uses **browser** (`agents/browser_use/`): a text snapshot and eleme
 
 ---
 
-## 5. Supervisor
+## 5. Prometheus (orchestrator)
 
-- **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("supervisor", …)`).
+- **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("prometheus", …)`).
 - **Output:** `run_agent`, **`agents`** (each step is `goal` plus `skill`), plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 10`.
 - **Heuristics** can still force a tool before the model call (coding, shell, finance, desktop, google, browser, mcp). That tool is stored on the step and mapped to a skill (`desktop-control`, `code-task`, `shell-task`, `market-data`, `google-workspace`, `browser-task`, `plugin-task`). A step that only names a skill is valid. A website, form, or booking is rewritten to the browser skill (`_browser_goal`). Calendar or mail text is rewritten to the Google skill (`_google_reroute_for`). `sandbox://` is not treated as a coding task.
 - The orchestrator only **plans**. The reply comes from **chat** or from the subagents. Desktop, coding, shell, finance, and Google remain the tool runtimes a skill can declare.

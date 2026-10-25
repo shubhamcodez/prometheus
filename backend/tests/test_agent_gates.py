@@ -107,6 +107,52 @@ class SupervisorGateTests(unittest.TestCase):
         self.assertEqual(out["agents"], [])
         self.assertFalse(out["run_agent"])
 
+    def test_ask_keeps_finance_and_drops_writes(self):
+        from agents.router import apply_supervisor_gates
+
+        decision = {
+            "run_agent": True,
+            "agents": [
+                {"agent": "finance", "tool": "finance", "skill": "market-data", "goal": "AAPL YTD"},
+                {"agent": "shell", "tool": "shell", "skill": "shell-task", "goal": "rm x"},
+            ],
+        }
+        ask = apply_supervisor_gates(decision, mode="ask")
+        self.assertEqual([step["tool"] for step in ask["agents"]], ["finance"])
+        self.assertTrue(ask["run_agent"])
+        self.assertEqual(ask["agent"], "finance")
+        plan = apply_supervisor_gates(decision, mode="plan")
+        self.assertEqual([step["tool"] for step in plan["agents"]], ["finance"])
+        shell_only = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"agent": "shell", "tool": "shell", "goal": "ls"}]},
+            mode="ask",
+        )
+        self.assertEqual(shell_only["agents"], [])
+        self.assertFalse(shell_only["run_agent"])
+
+
+class FinanceHeuristicTests(unittest.TestCase):
+    def test_company_shares_this_year_routes_to_finance(self):
+        from agents.supervisor import _heuristic_finance_task
+
+        q = "How have Apple and Microsoft shares done this year? Keep it short."
+        out = _heuristic_finance_task(q)
+        self.assertIsNotNone(out)
+        self.assertTrue(out["run_agent"])
+        self.assertEqual(out["agents"][0]["tool"], "finance")
+        self.assertEqual(out["agents"][0]["skill"], "market-data")
+
+    def test_ask_gate_keeps_heuristic_finance_plan(self):
+        from agents.router import apply_supervisor_gates
+        from agents.supervisor import _heuristic_finance_task
+
+        decision = _heuristic_finance_task(
+            "How have Apple and Microsoft shares done this year? Keep it short."
+        )
+        gated = apply_supervisor_gates(decision, mode="ask")
+        self.assertTrue(gated["run_agent"])
+        self.assertEqual(gated["agents"][0]["tool"], "finance")
+
 
 class SanitizeTests(unittest.TestCase):
     def test_calendar_mail_subgoal_reroutes_to_google(self):

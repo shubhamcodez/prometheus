@@ -6,15 +6,48 @@ plugin store. Nothing here is published.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 
+_CATALOG_MAX = 1_000_000
+
+
 def catalog_path() -> Path:
+    """Shipped catalog next to this module, then the frozen bundle, then data_root."""
+    for path in _catalog_candidates():
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            continue
     return Path(__file__).resolve().parent / "catalog.json"
 
 
-_CATALOG_MAX = 1_000_000
+def _catalog_candidates() -> list[Path]:
+    out: list[Path] = [Path(__file__).resolve().parent / "catalog.json"]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        out.append(Path(meipass) / "plugins" / "catalog.json")
+    try:
+        from config import data_root
+
+        out.append(data_root() / "plugins" / "catalog.json")
+    except Exception:
+        pass
+    if getattr(sys, "frozen", False):
+        out.append(Path(sys.executable).resolve().parent / "plugins" / "catalog.json")
+    # Keep order, drop duplicates.
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for path in out:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(path)
+    return unique
 
 
 def load_catalog() -> list[dict[str, Any]]:

@@ -1,4 +1,4 @@
-"""Agents: supervisor, desktop, coding, shell, finance, and router graph (LangGraph)."""
+"""Agents: Prometheus orchestrator, desktop, coding, shell, finance, and router graph (LangGraph)."""
 
 __all__ = [
     "run_desktop_agent",

@@ -1404,7 +1404,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                     {
                         "type": "status",
                         "phase": "supervisor_done",
-                        "message": "Supervisor → scheduled" if deferred.get("id") else "No schedule saved",
+                        "message": "Prometheus → scheduled" if deferred.get("id") else "No schedule saved",
                         "agent": None,
                         "agents": [],
                     }
@@ -1431,7 +1431,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 yield _sse_data({"done": True, "reply": early, "run_id": stream_run_id, "route": "agent_dialogue"})
                 return
 
-        yield _sse_data({"type": "status", "phase": "supervisor", "message": "Running supervisor…"})
+        yield _sse_data({"type": "status", "phase": "supervisor", "message": "Running Prometheus…"})
         recent_turns = []
         if chat_id:
             try:
@@ -1485,10 +1485,10 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         if is_task:
             if len(agents_plan) == 1:
                 ag = agents_plan[0].get("agent")
-                sup_msg = f"Supervisor → running {route_labels.get(ag, ag)}"
+                sup_msg = f"Prometheus → running {route_labels.get(ag, ag)}"
             else:
                 chain = " → ".join(route_labels.get(x.get("agent"), x.get("agent")) for x in agents_plan)
-                sup_msg = f"Supervisor → plan: {chain}"
+                sup_msg = f"Prometheus → plan: {chain}"
             yield _sse_data(
                 {
                     "type": "status",
@@ -1508,7 +1508,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 {
                     "type": "status",
                     "phase": "supervisor_done",
-                    "message": "Supervisor → chat (no agent run)",
+                    "message": "Prometheus → chat (no agent run)",
                     "agent": None,
                     "agents": [],
                 }
@@ -2826,6 +2826,30 @@ async def api_local_models_download(body: LocalModelRequest):
     from agents.local_models import download_model
 
     return await asyncio.to_thread(download_model, body.model_id)
+
+
+@app.post("/settings/local-models/cancel")
+async def api_local_models_cancel():
+    from agents.local_models import cancel_download
+
+    return await asyncio.to_thread(cancel_download)
+
+
+@app.post("/settings/local-models/delete")
+async def api_local_models_delete(body: LocalModelRequest):
+    from agents.local_models import delete_model
+    from agents.models.local_client import refresh_chat_model_label
+
+    result = await asyncio.to_thread(delete_model, body.model_id)
+    if get_local_model_id() == (body.model_id or "").strip():
+        set_local_model_id("")
+        if get_llm_provider() == "local":
+            set_llm_provider("openai")
+        try:
+            refresh_chat_model_label()
+        except Exception:
+            pass
+    return result
 
 
 @app.post("/settings/local-models/load")

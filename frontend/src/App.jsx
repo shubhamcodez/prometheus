@@ -4,7 +4,13 @@ import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
 import { ChatGlyph, Icon } from './icons'
-import { appendTimeline, attachTimelineShot, rememberPendingShot } from './timelineMemory'
+import {
+  appendTimeline,
+  attachTimelineShot,
+  latestTimelineMessage,
+  rememberPendingShot,
+  timelineIsRich,
+} from './timelineMemory'
 import { resumeChatId, shouldAbortComposer } from './runTarget'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
@@ -96,6 +102,8 @@ import {
   getLocalModels,
   getLocalModelJob,
   downloadLocalModel,
+  cancelLocalModelDownload,
+  deleteLocalModel,
   loadLocalModel,
   listCustomAgents,
   createCustomAgent,
@@ -882,7 +890,7 @@ function formatBytes(value) {
   return `${size.toFixed(digits)} ${units[unit]}`
 }
 
-function DownloadProgress({ job }) {
+function DownloadProgress({ job, onCancel }) {
   const busy = job?.status === 'downloading' || job?.status === 'loading'
   if (!busy) return null
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
@@ -890,6 +898,7 @@ function DownloadProgress({ job }) {
   const total = formatBytes(job.total)
   const amount = received && total ? `${received} of ${total}` : ''
   const known = Number(job.total) > 0
+  const canceling = /cancel/i.test(job.message || '')
   return (
     <div className="download-progress" role="status">
       <div className="download-progress__top">
@@ -906,9 +915,39 @@ function DownloadProgress({ job }) {
       >
         <span style={known ? { width: `${Math.max(pct, 2)}%` } : undefined} />
       </div>
-      {amount ? <p className="download-progress__meta">{amount}</p> : null}
+      <div className="download-progress__foot">
+        {amount ? <p className="download-progress__meta">{amount}</p> : <span />}
+        {typeof onCancel === 'function' ? (
+          <button
+            type="button"
+            className="ui-btn ui-btn--ghost download-progress__cancel"
+            disabled={canceling}
+            aria-label="Cancel download"
+            onClick={onCancel}
+          >
+            <Icon name="stop" />
+            {canceling ? 'Canceling…' : 'Cancel'}
+          </button>
+        ) : null}
+      </div>
     </div>
   )
+}
+
+const LOCAL_MODEL_TIER_LABEL = { small: 'Smaller', medium: 'Mid-size', large: 'Larger' }
+
+function groupLocalCatalog(catalog) {
+  const groups = [
+    { key: 'small', label: LOCAL_MODEL_TIER_LABEL.small, items: [] },
+    { key: 'medium', label: LOCAL_MODEL_TIER_LABEL.medium, items: [] },
+    { key: 'large', label: LOCAL_MODEL_TIER_LABEL.large, items: [] },
+  ]
+  const byKey = Object.fromEntries(groups.map((g) => [g.key, g]))
+  for (const m of catalog || []) {
+    const tier = byKey[m.tier] ? m.tier : m.size_gb <= 2 ? 'small' : m.size_gb <= 6 ? 'medium' : 'large'
+    byKey[tier].items.push(m)
+  }
+  return groups.filter((g) => g.items.length)
 }
 
 /** Bottom-left readout: "Seattle · 48°F". */
@@ -2739,7 +2778,7 @@ function App() {
         const job = await getLocalModelJob()
         if (cancelled) return
         setLocalJob(job)
-        if (job?.status === 'ready' || job?.status === 'error') {
+        if (job?.status === 'ready' || job?.status === 'error' || job?.status === 'cancelled') {
           refreshLocalModels()
           refreshModelSetting()
         }
@@ -3404,6 +3443,54 @@ function App() {
       else setSetupPromptError(message)
     } finally {
       setSetupPromptBusy(false)
+    }
+  }
+
+  const startLocalModelDownload = async (mid) => {
+    if (!mid) return
+    try {
+      await downloadLocalModel(mid)
+      setLocalJob({
+        status: 'downloading',
+        progress: 1,
+        model_id: mid,
+        message: 'Starting download…',
+      })
+      setLocalModelId(mid)
+      setModelProvider('local')
+    } catch (err) {
+      setAppNotice(err?.message || 'Download failed.')
+    }
+  }
+
+  const cancelLocalDownload = async () => {
+    try {
+      setLocalJob((prev) =>
+        prev ? { ...prev, message: prev.message?.includes('Cancel') ? prev.message : 'Canceling…' } : prev,
+      )
+      await cancelLocalModelDownload()
+      refreshLocalModels()
+    } catch (err) {
+      setAppNotice(err?.message || 'Could not cancel download.')
+    }
+  }
+
+  const removeLocalModel = async (mid) => {
+    if (!mid) return
+    const entry = (localModelsInfo?.catalog || []).find((m) => m.id === mid)
+    const label = entry?.name || mid
+    if (!window.confirm(`Delete ${label} from this computer?`)) return
+    try {
+      const data = await deleteLocalModel(mid)
+      if (data?.catalog) setLocalModelsInfo(data)
+      else await refreshLocalModels()
+      if (localModelId === mid) {
+        setLocalModelId('')
+        setModelProvider('openai')
+      }
+      await refreshModelSetting()
+    } catch (err) {
+      setAppNotice(err?.message || 'Could not delete that model.')
     }
   }
 
@@ -4166,6 +4253,7 @@ function App() {
     setLiveReply('')
     streamPrometheusStripRef.current = ''
     setStreamTimeline([])
+    setStreamTraceOpen(false)
     setLivePlan([])
     screenshotPendingRef.current = {}
 
@@ -5143,52 +5231,88 @@ function App() {
             </div>
           )
         })}
-        {(sending || liveReply || streamTimeline.length > 0) && (
+        {(sending || liveReply || streamTimeline.length > 0) && (() => {
+          const streamRich =
+            timelineIsRich(streamTimeline) || (Array.isArray(livePlan) && livePlan.length > 0)
+          const streamStatusLabel = latestTimelineMessage(streamTimeline) || 'Thinking…'
+          const showFullTimeline = streamTimeline.length > 0 && streamRich
+          const showCompactStatus =
+            sending && !liveReply && streamTimeline.length > 0 && !streamRich
+          const renderTimelineRows = () =>
+            streamTimeline.map((item, i) => (
+              <div
+                key={i}
+                className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}${sending && !liveReply && i === streamTimeline.length - 1 ? ' is-active' : ''}`}
+              >
+                <span className="stream-timeline-dot" aria-hidden="true" />
+                <div className="stream-timeline-body">
+                  <div className="stream-timeline-title">{item.message}</div>
+                  {item.detail ? (
+                    <details className="stream-timeline-detail">
+                      <summary>
+                        <ChatGlyph name="chevronRight" className="stream-timeline-detail__chevron" />
+                        Details
+                      </summary>
+                      <div className="stream-timeline-detail__body">{item.detail}</div>
+                    </details>
+                  ) : null}
+                  {item.screenshot ? (
+                    <figure className="stream-timeline-screenshot-wrap">
+                      <img
+                        src={`data:image/png;base64,${item.screenshot}`}
+                        alt={`Step ${item.step ?? i} screenshot`}
+                        className="stream-timeline-screenshot"
+                        loading="lazy"
+                      />
+                      <figcaption className="stream-timeline-screenshot-label">Screenshot used for this step</figcaption>
+                    </figure>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          return (
           <div className="msg msg-bot msg-streaming">
             <div className="msg-reply-head">
               <span className="msg-reply-name">Prometheus</span>
-              {sending && !liveReply && streamTimeline.length > 0 ? (
+              {sending && !liveReply && (streamRich || streamTimeline.length > 0) ? (
                 <span className="msg-live-chip">
                   <span className="msg-live-chip__dot" aria-hidden="true" />
                   Working
                 </span>
               ) : null}
             </div>
-            {streamTimeline.length > 0 && (
+            {showFullTimeline ? (
               <div className="stream-timeline" aria-live="polite">
-                {streamTimeline.map((item, i) => (
-                  <div
-                    key={i}
-                    className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}${sending && !liveReply && i === streamTimeline.length - 1 ? ' is-active' : ''}`}
-                  >
-                    <span className="stream-timeline-dot" aria-hidden="true" />
-                    <div className="stream-timeline-body">
-                      <div className="stream-timeline-title">{item.message}</div>
-                      {item.detail ? (
-                        <details className="stream-timeline-detail">
-                          <summary>
-                            <ChatGlyph name="chevronRight" className="stream-timeline-detail__chevron" />
-                            Details
-                          </summary>
-                          <div className="stream-timeline-detail__body">{item.detail}</div>
-                        </details>
-                      ) : null}
-                      {item.screenshot ? (
-                        <figure className="stream-timeline-screenshot-wrap">
-                          <img
-                            src={`data:image/png;base64,${item.screenshot}`}
-                            alt={`Step ${item.step ?? i} screenshot`}
-                            className="stream-timeline-screenshot"
-                            loading="lazy"
-                          />
-                          <figcaption className="stream-timeline-screenshot-label">Screenshot used for this step</figcaption>
-                        </figure>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
+                {renderTimelineRows()}
               </div>
-            )}
+            ) : null}
+            {showCompactStatus ? (
+              <div className="stream-status-compact" aria-live="polite">
+                <div className="msg-typing" role="status">
+                  <span className="msg-typing__dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span className="msg-typing__label">{streamStatusLabel}</span>
+                </div>
+                {streamTimeline.length > 1 ? (
+                  <details
+                    className="stream-trace-disclosure"
+                    open={streamTraceOpen}
+                    onToggle={(e) => setStreamTraceOpen(e.currentTarget.open)}
+                  >
+                    <summary>
+                      <ChatGlyph name="chevronRight" className="stream-trace-disclosure__chevron" />
+                      Process · {streamTimeline.length} steps
+                    </summary>
+                    <div className="stream-timeline stream-timeline--nested" aria-label="Process steps">
+                      {renderTimelineRows()}
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
             {liveReply ? (
               <div className="msg-bot-body msg-stream-reply-body">
                 <div className={`msg-markdown stream-reply-md${sending ? ' is-live' : ''}`}>
@@ -5215,7 +5339,8 @@ function App() {
               </div>
             ) : null}
           </div>
-        )}
+          )
+        })()}
         <div ref={messagesEndRef} />
       </div>
       {runControlBlock}
@@ -5819,7 +5944,7 @@ function App() {
           openFolderBusy={projectImportBusy}
           openFolderDisabled={projectImportBusy || sending}
         />
-        <DownloadProgress job={localJob} />
+        <DownloadProgress job={localJob} onCancel={cancelLocalDownload} />
         <main className="app-sheet">
       {chatPendingDelete ? (
         <ChatDeleteToast
@@ -6480,7 +6605,7 @@ function App() {
                             ) : null}
                           </div>
                         </div>
-                        <div className="settings-row">
+                                                <div className="settings-row">
                           <div className="settings-row__text">
                             <span className="settings-row__label">Suggested model</span>
                             <p className="settings-row__desc">
@@ -6493,37 +6618,134 @@ function App() {
                             </p>
                           </div>
                           <div className="settings-row__control">
-                            <button
-                              type="button"
-                              className="ui-btn"
-                              aria-label="Download suggested model"
-                              disabled={localJob?.status === 'downloading' || localJob?.status === 'loading'}
-                              onClick={async () => {
-                                const mid = localModelsInfo.suggested_model_id
-                                if (!mid) return
-                                try {
-                                  await downloadLocalModel(mid)
-                                  setLocalJob({
-                                    status: 'downloading',
-                                    progress: 1,
-                                    model_id: mid,
-                                    message: 'Starting download…',
-                                  })
-                                } catch (err) {
-                                  setAppNotice(err?.message || 'Download failed.')
-                                }
-                              }}
-                            >
-                              <Icon name="download" />
-                              Download
-                            </button>
+                            {(() => {
+                              const suggested = (localModelsInfo.catalog || []).find(
+                                (m) => m.id === localModelsInfo.suggested_model_id,
+                              )
+                              const busy =
+                                localJob?.status === 'downloading' || localJob?.status === 'loading'
+                              if (suggested?.installed) {
+                                return (
+                                  <span className="ui-chip ui-chip--success">
+                                    <Icon name="check" className="settings-chip-icon" />
+                                    Installed
+                                  </span>
+                                )
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  className="ui-btn"
+                                  aria-label="Download suggested model"
+                                  disabled={busy}
+                                  onClick={() => startLocalModelDownload(localModelsInfo.suggested_model_id)}
+                                >
+                                  <Icon name="download" />
+                                  Download
+                                </button>
+                              )
+                            })()}
                           </div>
-                          <DownloadProgress job={localJob} />
+                        </div>
+                        <div className="settings-row settings-row--stack">
+                          <div className="settings-row__text">
+                            <span className="settings-row__label">Available models</span>
+                            <p className="settings-row__desc">
+                              Smaller models use less memory. Larger ones need more RAM or VRAM. Download one, or delete
+                              a model you no longer need.
+                            </p>
+                          </div>
+                          <DownloadProgress job={localJob} onCancel={cancelLocalDownload} />
                           {localJob?.status === 'error' ? (
                             <p className="settings-inline-error" role="alert">
                               {localJob.error || localJob.message}
                             </p>
                           ) : null}
+                          {localJob?.status === 'cancelled' ? (
+                            <p className="settings-row__desc" role="status">
+                              Download canceled.
+                            </p>
+                          ) : null}
+                          <div className="settings-model-catalog">
+                            {groupLocalCatalog(localModelsInfo.catalog).map((group) => (
+                              <div key={group.key} className="settings-model-group">
+                                <h3 className="settings-model-group__title">{group.label}</h3>
+                                <ul className="settings-model-list">
+                                  {group.items.map((m) => {
+                                    const busy =
+                                      localJob?.status === 'downloading' || localJob?.status === 'loading'
+                                    const thisJob = busy && localJob?.model_id === m.id
+                                    return (
+                                      <li
+                                        key={m.id}
+                                        className={`settings-model-item${m.recommended ? ' settings-model-item--suggested' : ''}`}
+                                      >
+                                        <div className="settings-model-item__text">
+                                          <span className="settings-model-item__name">
+                                            {m.name}
+                                            {m.recommended ? (
+                                              <span className="ui-chip">Suggested</span>
+                                            ) : null}
+                                            {m.installed ? (
+                                              <span className="ui-chip ui-chip--success">Installed</span>
+                                            ) : null}
+                                            {!m.fits ? (
+                                              <span className="ui-chip">Large for this PC</span>
+                                            ) : null}
+                                          </span>
+                                          <span className="settings-model-item__meta">
+                                            {[
+                                              m.params,
+                                              m.quant,
+                                              m.size_gb != null ? `~${m.size_gb} GB` : '',
+                                              m.license,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </span>
+                                        </div>
+                                        <div className="settings-model-item__actions">
+                                          {thisJob ? (
+                                            <button
+                                              type="button"
+                                              className="ui-btn ui-btn--ghost"
+                                              aria-label={`Cancel download of ${m.name}`}
+                                              onClick={cancelLocalDownload}
+                                            >
+                                              <Icon name="stop" />
+                                              Cancel
+                                            </button>
+                                          ) : m.installed ? (
+                                            <button
+                                              type="button"
+                                              className="ui-btn ui-btn--ghost"
+                                              aria-label={`Delete ${m.name}`}
+                                              disabled={busy}
+                                              onClick={() => removeLocalModel(m.id)}
+                                            >
+                                              <Icon name="trash" />
+                                              Delete
+                                            </button>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className="ui-btn"
+                                              aria-label={`Download ${m.name}`}
+                                              disabled={busy}
+                                              onClick={() => startLocalModelDownload(m.id)}
+                                            >
+                                              <Icon name="download" />
+                                              Download
+                                            </button>
+                                          )}
+                                        </div>
+                                      </li>
+                                    )
+                                  })}
+                                </ul>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </>
                     ) : (

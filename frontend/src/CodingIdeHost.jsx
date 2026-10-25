@@ -2,7 +2,7 @@
  * Coding-mode workbench host: tabs + editor + ghost + inline hunks + review strip.
  * App owns openTabs / activePath / pendingWorkspaceEdits; this composes the UI.
  */
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo } from 'react'
 import { CodingWorkbench } from './CodingWorkbench'
 import { CodingHunkBar } from './CodingHunkBar'
 import { WorkspaceFileReview } from './WorkspaceFileReview'
@@ -60,21 +60,17 @@ export function CodingIdeHost({
   )
   const pending = active?.relPath ? pendingByPath[active.relPath] : null
 
-  const pathRef = useRef(active?.relPath || '')
-  pathRef.current = active?.relPath || ''
-
+  const ghostPath = active?.relPath || ''
   const ghostExt = useMemo(
     () =>
       createGhostCompleteExtension({
         enabled: () =>
-          Boolean(pathRef.current) &&
-          isCodingDesktop() &&
-          readGhostCompleteEnabled(),
-        getContext: () => ({ path: pathRef.current, language: undefined }),
+          Boolean(ghostPath) && isCodingDesktop() && readGhostCompleteEnabled(),
+        getContext: () => ({ path: ghostPath, language: undefined }),
         fetchComplete: (prefix, suffix, { signal, path, language }) =>
           requestCodingComplete({ path, prefix, suffix, language, signal }),
       }),
-    [],
+    [ghostPath],
   )
 
   const handleAcceptHunk = useCallback(

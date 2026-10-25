@@ -1,4 +1,9 @@
-"""Supervisor agent: decides whether to run agents, which ones (one or more), and goals per step."""
+"""Prometheus orchestrator: decides whether to run subagents, which ones, and goals per step.
+
+Routing should prefer the skill catalog (capability descriptions) over growing
+hand-written heuristics. Heuristics here are a fast path / safety net; write
+gates stay in execution_policy, not in prompt text.
+"""
 from __future__ import annotations
 
 import json
@@ -40,7 +45,7 @@ def _browser_goal(low: str) -> bool:
         )
     )
 
-_SUPERVISOR_SYSTEM = """You are the only Prometheus orchestrator. The user has one conversation with you. You do not assign a standing specialist. When a turn needs work, launch one or more subagents. A subagent can do the task because it reads a SKILL.md playbook. Adding a skill is what adds a kind of work. There is no fixed list of agents.
+_SUPERVISOR_SYSTEM = """You are Prometheus. You are the only orchestrator in this conversation. You do not assign a standing specialist. When a turn needs work, launch one or more subagents. A subagent can do the task because it reads a SKILL.md playbook. Adding a skill is what adds a kind of work. Route from the skill catalog descriptions below — there is no fixed list of agents.
 
 Reply with ONLY a JSON object, no markdown. Launch several subagents when the work splits, including parallel parts of one investigation:
 {
@@ -84,7 +89,7 @@ def _supervisor_system() -> str:
     from tools.product_asks import with_decisions
     from tools.skills import catalog_text, discover_skills
 
-    base = route_system("supervisor", _SUPERVISOR_SYSTEM, include_decisions=False)
+    base = route_system("prometheus", _SUPERVISOR_SYSTEM, include_decisions=False)
     parts = [base]
     catalog = catalog_text(discover_skills())
     if catalog:
@@ -437,6 +442,57 @@ def _heuristic_shell_task(message: str) -> Optional[dict]:
     return None
 
 
+# Common company names so "Apple/Microsoft shares this year" hits finance without tickers.
+_FINANCE_COMPANY_NAMES = (
+    "apple",
+    "microsoft",
+    "google",
+    "alphabet",
+    "amazon",
+    "nvidia",
+    "tesla",
+    "meta",
+    "facebook",
+    "netflix",
+    "amd",
+    "intel",
+    "berkshire",
+    "costco",
+    "walmart",
+    "disney",
+    "nike",
+    "coca-cola",
+    "coca cola",
+    "pepsi",
+    "jpmorgan",
+    "jp morgan",
+    "visa",
+    "mastercard",
+    "adobe",
+    "salesforce",
+    "oracle",
+    "ibm",
+    "uber",
+    "airbnb",
+    "spotify",
+    "paypal",
+    "squareup",
+    "block inc",
+)
+
+_FINANCE_SHARE_WORDS = (
+    "share",
+    "shares",
+    "stock",
+    "stocks",
+    "ticker",
+    "equity",
+    "equities",
+    "quote",
+    "quotes",
+)
+
+
 def _heuristic_finance_task(message: str) -> Optional[dict]:
     m = (message or "").strip()
     if not m:
@@ -464,6 +520,10 @@ def _heuristic_finance_task(message: str) -> Optional[dict]:
         "earnings",
         "quarterly revenue",
         "ytd performance",
+        " ytd",
+        "ytd ",
+        "year to date",
+        "year-to-date",
         "52 week high",
         "52-week",
         "compare aapl",
@@ -481,11 +541,18 @@ def _heuristic_finance_task(message: str) -> Optional[dict]:
             "1. Resolve tickers 2. Fetch yfinance 3. Analyze",
         )
     if re.search(r"\b[A-Z]{2,5}\b", m) and any(
-        w in low for w in ("stock", "stocks", "equity", "trading", "invest", "portfolio", "quote", "chart")
+        w in low for w in ("stock", "stocks", "equity", "trading", "invest", "portfolio", "quote", "chart", "share", "shares", "ytd")
     ):
         return _decision_with_agents(
             [{"agent": "finance", "goal": m}],
             "Heuristic: ticker symbol + investment context.",
+            "1. Resolve tickers 2. Fetch yfinance 3. Analyze",
+        )
+    company_hit = any(name in low for name in _FINANCE_COMPANY_NAMES if name.strip())
+    if company_hit and any(w in low for w in _FINANCE_SHARE_WORDS):
+        return _decision_with_agents(
+            [{"agent": "finance", "goal": m}],
+            "Heuristic: company name + shares/stocks.",
             "1. Resolve tickers 2. Fetch yfinance 3. Analyze",
         )
     return None

@@ -18,7 +18,7 @@ from .eval_runner import pass_at_k
 STATS_FILE = "optimization_stats.json"
 
 OPTIMIZER_SYSTEM = """You are an optimization analyst for an Prometheus-style agent system with:
-- A supervisor (LLM decides: chat vs desktop vs coding vs shell vs finance agent)
+- Prometheus orchestrator (LLM decides: chat vs desktop vs coding vs shell vs finance agent)
 - Desktop agent (screenshot + vision LLM → mouse + keyboard: click/double/right-click, type, press keys, hotkeys, scroll via pyautogui)
 - Coding agent (LLM writes Python → sandbox: stdlib + numpy/pandas/matplotlib/yfinance; no GUI)
 - Shell agent (LLM proposes host terminal commands; opt-in via PROMETHEUS_ENABLE_SHELL)
@@ -28,7 +28,7 @@ OPTIMIZER_SYSTEM = """You are an optimization analyst for an Prometheus-style ag
 Given trace stats (success rate, errors, tokens per provider) and eval pass@1 per model, and optionally sample failed runs or errors, output a JSON object with two arrays:
 
 1. "prompt_modification_instructions": list of objects with:
-   - "target": "supervisor" | "desktop" | "coding" | "shell" | "finance" | "chat" (which prompt to modify)
+   - "target": "prometheus" | "desktop" | "coding" | "shell" | "finance" | "chat" (which prompt to modify)
    - "instruction": concrete text to add or change in that prompt (e.g. "Add: If the user message is ambiguous, prefer chat and ask for clarification.")
    - "reason": one sentence why (e.g. "Eval failures showed confusion on vague goals.")
 

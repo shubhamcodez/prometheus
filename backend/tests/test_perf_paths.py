@@ -3393,7 +3393,7 @@ class HotPathCacheTests(unittest.TestCase):
                 _TEXT_CACHE.clear()
                 system = Path(tmp) / "harness" / "system"
                 system.mkdir(parents=True)
-                target = system / "supervisor.md"
+                target = system / "prometheus.md"
                 target.write_text("HARNESS_ONE\n", encoding="utf-8")
                 (Path(tmp) / "DECISIONS.md").write_text("decide the tail\n", encoding="utf-8")
                 reads = {"n": 0}
@@ -3402,7 +3402,7 @@ class HotPathCacheTests(unittest.TestCase):
                 def wrapped(self, mode="r", *args, **kwargs):
                     text_mode = mode if isinstance(mode, str) else "r"
                     if (
-                        self.name == "supervisor.md"
+                        self.name == "prometheus.md"
                         and "r" in text_mode
                         and "w" not in text_mode
                         and "a" not in text_mode
@@ -3414,11 +3414,11 @@ class HotPathCacheTests(unittest.TestCase):
                     patch.object(Path, "open", wrapped),
                     patch("config.get_workspace_root", return_value=tmp),
                 ):
-                    first = route_system("supervisor", "FALLBACK")
-                    second = route_system("supervisor", "FALLBACK")
+                    first = route_system("prometheus", "FALLBACK")
+                    second = route_system("prometheus", "FALLBACK")
                     self.assertEqual(reads["n"], 1)
                     target.write_text("HARNESS_TWO extra\n", encoding="utf-8")
-                    third = route_system("supervisor", "FALLBACK")
+                    third = route_system("prometheus", "FALLBACK")
             finally:
                 if previous is None:
                     os.environ.pop("PROMETHEUS_DATA_DIR", None)

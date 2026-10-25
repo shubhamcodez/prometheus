@@ -121,7 +121,7 @@ export async function sendMessage(
 
 /**
  * Stream send-message: calls onChunk(delta) as tokens arrive, then onDone(fullReply).
- * onStatus({ phase, message, ... }) for supervisor / context / agent progress.
+ * onStatus({ phase, message, ... }) for Prometheus / context / agent progress.
  * onAgentStep({ step, thought, action, description, result, done }) for each agent step (SSE omits screenshot; UI merges WS payloads into the same timeline row).
  * If the backend used a tool, calls onToolUsed(toolUsed) and returns { reply, tool_used }.
  */
@@ -406,6 +406,17 @@ export async function getLocalModelJob() {
 
 export async function downloadLocalModel(modelId) {
   return request('/settings/local-models/download', {
+    method: 'POST',
+    body: JSON.stringify({ model_id: modelId }),
+  })
+}
+
+export async function cancelLocalModelDownload() {
+  return request('/settings/local-models/cancel', { method: 'POST' })
+}
+
+export async function deleteLocalModel(modelId) {
+  return request('/settings/local-models/delete', {
     method: 'POST',
     body: JSON.stringify({ model_id: modelId }),
   })

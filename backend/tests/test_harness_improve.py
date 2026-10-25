@@ -121,8 +121,8 @@ class HarnessLoadTests(unittest.TestCase):
             try:
                 system = Path(tmp) / "harness" / "system"
                 system.mkdir(parents=True)
-                (system / "supervisor.md").write_text("HARNESS_SENTINEL\n", encoding="utf-8")
-                text = route_system("supervisor", "FALLBACK CONSTANT")
+                (system / "prometheus.md").write_text("HARNESS_SENTINEL\n", encoding="utf-8")
+                text = route_system("prometheus", "FALLBACK CONSTANT")
             finally:
                 if previous is None:
                     os.environ.pop("PROMETHEUS_DATA_DIR", None)

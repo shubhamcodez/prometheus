@@ -1495,6 +1495,64 @@
   font-size: var(--text-sm);
 }
 
+/* Chat-only turns: one live status line; full trail stays behind a disclosure. */
+.stream-status-compact {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.stream-trace-disclosure {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.stream-trace-disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  margin-left: calc(-1 * var(--space-1));
+  padding: 2px var(--space-1-5) 2px var(--space-1);
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.stream-trace-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.stream-trace-disclosure > summary:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.stream-trace-disclosure > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.stream-trace-disclosure__chevron {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.stream-trace-disclosure[open] .stream-trace-disclosure__chevron {
+  transform: rotate(90deg);
+}
+
+.stream-timeline--nested {
+  margin-top: var(--space-2);
+  margin-bottom: 0;
+}
+
 .stream-timeline-row {
   position: relative;
   display: flex;

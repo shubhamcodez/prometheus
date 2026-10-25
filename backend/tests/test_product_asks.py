@@ -155,7 +155,7 @@ class ProductAskTests(unittest.TestCase):
             with patch("config.get_workspace_root", return_value=str(root)):
                 prompts = {
                     name: route_system(name, f"{name} agent")
-                    for name in ("shell", "finance", "desktop", "coding", "explore", "supervisor", "google", "swe", "chat")
+                    for name in ("shell", "finance", "desktop", "coding", "explore", "prometheus", "google", "swe", "chat")
                 }
                 critic = with_decisions("You are a strict code critic.")
         for name, text in prompts.items():

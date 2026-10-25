@@ -556,7 +556,7 @@ class PersonalPluginTests(unittest.TestCase):
         from plugins.store import install_catalog_connector
 
         rows = load_catalog()
-        self.assertGreater(len(rows), 40)
+        self.assertGreater(len(rows), 100)
         seen = set()
         for row in rows:
             self.assertNotIn(row["id"], seen)
@@ -571,7 +571,13 @@ class PersonalPluginTests(unittest.TestCase):
         self.assertEqual(get_connector("github")["url"], "https://api.githubcopilot.com/mcp/")
         self.assertEqual(get_connector("linear")["url"], "https://mcp.linear.app/mcp")
         self.assertEqual(get_connector("gmail")["url"], "")
+        self.assertTrue(get_connector("stripe")["name"])
+        self.assertTrue(get_connector("zillow")["name"])
         self.assertFalse(get_connector("web-search")["installable"])
+        spec = Path(__file__).resolve().parents[1] / "prometheus-backend.spec"
+        self.assertTrue(spec.is_file())
+        self.assertIn("plugins", (spec.read_text(encoding="utf-8")))
+        self.assertIn("catalog.json", spec.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as tmp:
             with patch("plugins.store.data_root", return_value=Path(tmp)):
                 with self.assertRaises(ValueError):
@@ -613,6 +619,27 @@ class PersonalPluginTests(unittest.TestCase):
         self.assertEqual(reads, [])
         self.assertEqual(after, before)
         self.assertNotIn("SECRET-TAIL", str(huge))
+
+    def test_catalog_falls_back_to_data_root(self):
+        from plugins.catalog import catalog_path, load_catalog
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            drop = root / "plugins" / "catalog.json"
+            drop.parent.mkdir(parents=True)
+            drop.write_text(
+                '{"connectors":[{"id":"stripe","name":"Stripe","surfaces":["claude"]}]}',
+                encoding="utf-8",
+            )
+            missing = root / "missing" / "catalog.json"
+            with (
+                patch("plugins.catalog._catalog_candidates", return_value=[missing, drop]),
+                patch("config.data_root", return_value=root),
+            ):
+                self.assertEqual(catalog_path(), drop)
+                rows = load_catalog()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], "stripe")
 
     def test_enabled_plugin_is_named_for_the_coding_agent(self):
         from agents.swe_tools import catalog_prompt

@@ -35,7 +35,7 @@ function hunkLabel(hunk) {
   const useNew = hunk.newLines > 0
   const start = useNew ? hunk.newStart : hunk.oldStart
   const count = useNew ? hunk.newLines : hunk.oldLines
-  return count > 1 ? `Lines ${start}–${start + count - 1}` : `Line ${Math.max(1, start)}`
+  return count > 1 ? `Lines ${start}â€“${start + count - 1}` : `Line ${Math.max(1, start)}`
 }
 
 function buildBlocks(hunk) {
@@ -156,7 +156,7 @@ class HunkToolbarWidget extends WidgetType {
 
     const meta = document.createElement('span')
     meta.className = 'cm-inline-hunk-toolbar__meta'
-    meta.textContent = total > 1 ? `Change ${hunk.index + 1} of ${total} · ${hunk.label}` : hunk.label
+    meta.textContent = total > 1 ? `Change ${hunk.index + 1} of ${total} Â· ${hunk.label}` : hunk.label
     root.appendChild(meta)
 
     const stats = document.createElement('span')

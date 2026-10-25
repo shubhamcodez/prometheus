@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from agents.hardware import hardware_snapshot
 from config import data_root
 
 # Single-file GGUF where possible (bartowski / HuggingFaceTB). min_vram includes KV + runtime slop.
+# Keep a wide size range: tiny/small for weak PCs, mid for typical GPUs, a few large for high-end.
 CATALOG: list[dict[str, Any]] = [
     {
         "id": "smollm2-360m-q8",
@@ -27,16 +29,16 @@ CATALOG: list[dict[str, Any]] = [
         "transformers_id": "HuggingFaceTB/SmolLM2-360M-Instruct",
     },
     {
-        "id": "smollm2-1.7b-q4",
-        "name": "SmolLM2 1.7B Instruct (Q4)",
-        "license": "Apache-2.0",
-        "params": "1.7B",
+        "id": "llama32-1b-q4",
+        "name": "Llama 3.2 1B Instruct (Q4)",
+        "license": "Llama 3.2",
+        "params": "1B",
         "quant": "Q4_K_M",
-        "min_vram_gb": 2.4,
-        "size_gb": 1.1,
-        "repo_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
-        "filename_hints": ["q4_k_m", "Q4_K_M"],
-        "transformers_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+        "min_vram_gb": 1.8,
+        "size_gb": 0.8,
+        "repo_id": "bartowski/Llama-3.2-1B-Instruct-GGUF",
+        "filename_hints": ["Q4_K_M"],
+        "transformers_id": "meta-llama/Llama-3.2-1B-Instruct",
     },
     {
         "id": "qwen25-1.5b-q4",
@@ -49,6 +51,30 @@ CATALOG: list[dict[str, Any]] = [
         "repo_id": "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
         "filename_hints": ["Q4_K_M"],
         "transformers_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    },
+    {
+        "id": "smollm2-1.7b-q4",
+        "name": "SmolLM2 1.7B Instruct (Q4)",
+        "license": "Apache-2.0",
+        "params": "1.7B",
+        "quant": "Q4_K_M",
+        "min_vram_gb": 2.4,
+        "size_gb": 1.1,
+        "repo_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
+        "filename_hints": ["q4_k_m", "Q4_K_M"],
+        "transformers_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    },
+    {
+        "id": "gemma2-2b-q4",
+        "name": "Gemma 2 2B Instruct (Q4)",
+        "license": "Gemma",
+        "params": "2B",
+        "quant": "Q4_K_M",
+        "min_vram_gb": 2.8,
+        "size_gb": 1.6,
+        "repo_id": "bartowski/gemma-2-2b-it-GGUF",
+        "filename_hints": ["Q4_K_M"],
+        "transformers_id": "google/gemma-2-2b-it",
     },
     {
         "id": "qwen25-3b-q4",
@@ -87,6 +113,18 @@ CATALOG: list[dict[str, Any]] = [
         "transformers_id": None,
     },
     {
+        "id": "llama31-8b-q4",
+        "name": "Llama 3.1 8B Instruct (Q4)",
+        "license": "Llama 3.1",
+        "params": "8B",
+        "quant": "Q4_K_M",
+        "min_vram_gb": 7.5,
+        "size_gb": 4.9,
+        "repo_id": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+        "filename_hints": ["Q4_K_M"],
+        "transformers_id": None,
+    },
+    {
         "id": "qwen25-14b-q4",
         "name": "Qwen2.5 14B Instruct (Q4)",
         "license": "Apache-2.0",
@@ -110,7 +148,23 @@ CATALOG: list[dict[str, Any]] = [
         "filename_hints": ["Q4_K_M"],
         "transformers_id": None,
     },
+    {
+        "id": "qwen25-72b-q3",
+        "name": "Qwen2.5 72B Instruct (Q3)",
+        "license": "Apache-2.0",
+        "params": "72B",
+        "quant": "Q3_K_M",
+        "min_vram_gb": 36.0,
+        "size_gb": 36.0,
+        "repo_id": "bartowski/Qwen2.5-72B-Instruct-GGUF",
+        "filename_hints": ["Q3_K_M", "Q3_K_S"],
+        "transformers_id": None,
+    },
 ]
+
+
+class DownloadCancelled(Exception):
+    """Raised from the Hugging Face progress hook when the user cancels."""
 
 
 _LOCK = threading.Lock()
@@ -126,6 +180,7 @@ _JOB: dict[str, Any] = {
     "message": "",
     "model_id": "",
     "error": "",
+    "cancel_requested": False,
 }
 
 
@@ -230,12 +285,29 @@ def loaded_model_id() -> Optional[str]:
 
 def job_status() -> dict[str, Any]:
     with _LOCK:
-        return dict(_JOB)
+        out = dict(_JOB)
+    out.pop("cancel_requested", None)
+    return out
 
 
 def _set_job(**kwargs: Any) -> None:
     with _LOCK:
         _JOB.update(kwargs)
+
+
+def _cancel_requested() -> bool:
+    with _LOCK:
+        return bool(_JOB.get("cancel_requested"))
+
+
+def _catalog_tier(entry: dict[str, Any]) -> str:
+    """UI group: small / medium / large from disk size."""
+    size = float(entry.get("size_gb") or 0)
+    if size <= 2.0:
+        return "small"
+    if size <= 6.0:
+        return "medium"
+    return "large"
 
 
 def _usable_for_device(device: dict[str, Any], hw: dict[str, Any]) -> float:
@@ -308,6 +380,7 @@ def _public_entry(e: dict[str, Any], usable_gb: float) -> dict[str, Any]:
         "quant": e["quant"],
         "min_vram_gb": e["min_vram_gb"],
         "size_gb": e["size_gb"],
+        "tier": _catalog_tier(e),
         "repo_id": e["repo_id"],
         "huggingface_url": f"https://huggingface.co/{e['repo_id']}",
         "fits": float(e["min_vram_gb"]) <= usable_gb + 0.05,
@@ -386,11 +459,15 @@ class _HubProgress:
         return False
 
     def update(self, n=1):
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         try:
             self.n += float(n or 0)
         except (TypeError, ValueError):
             return None
         self._touch()
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         return None
 
     def close(self):
@@ -401,6 +478,8 @@ class _HubProgress:
             self.desc = str(desc)
 
     def _touch(self):
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         total = self.total
         received = max(0, int(self.n))
         size = max(0, int(total))
@@ -491,6 +570,7 @@ def download_model(model_id: str) -> dict[str, Any]:
                 "message": f"Starting {entry['name']}",
                 "model_id": entry["id"],
                 "error": "",
+                "cancel_requested": False,
             }
         )
     t = threading.Thread(target=_download_worker, args=(entry,), daemon=True)
@@ -498,13 +578,79 @@ def download_model(model_id: str) -> dict[str, Any]:
     return job_status()
 
 
+def cancel_download() -> dict[str, Any]:
+    """Ask the in-flight download/load worker to stop."""
+    with _LOCK:
+        status = _JOB.get("status")
+        if status not in ("downloading", "loading"):
+            out = dict(_JOB)
+            out.pop("cancel_requested", None)
+            return {**out, "ok": False, "error": "Nothing to cancel."}
+        _JOB["cancel_requested"] = True
+        _JOB["message"] = "Canceling…"
+    return {**job_status(), "ok": True}
+
+
+def delete_model(model_id: str) -> dict[str, Any]:
+    """Remove an installed local model from the index and delete its files when possible."""
+    mid = (model_id or "").strip()
+    entry = catalog_entry(mid)
+    if not entry:
+        raise ValueError(f"Unknown model: {mid}")
+    rec = installed_record(mid)
+    if not rec:
+        raise FileNotFoundError(f"{entry['name']} is not downloaded.")
+    with _LOCK:
+        if _JOB.get("status") in ("downloading", "loading") and _JOB.get("model_id") == mid:
+            raise RuntimeError("Cancel the download first, or wait for it to finish.")
+    if loaded_model_id() == mid:
+        with _LOCK:
+            old = _RUNTIME.get("llm")
+            _RUNTIME.update(
+                {
+                    "llm": None,
+                    "backend": None,
+                    "model_id": None,
+                    "chat_model": "local",
+                }
+            )
+        _close_old(old)
+    path = rec.get("path") or ""
+    kind = rec.get("kind") or "gguf"
+    idx = _read_index()
+    installed = idx.setdefault("installed", {})
+    installed.pop(mid, None)
+    _write_index(idx)
+    removed = False
+    if path:
+        p = Path(path)
+        try:
+            if kind == "transformers" and p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+                removed = not p.exists()
+            elif p.is_file():
+                p.unlink(missing_ok=True)
+                removed = not p.exists()
+            elif p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+                removed = not p.exists()
+        except OSError as e:
+            logging.getLogger("prometheus.models").warning("delete file failed: %s", e)
+    logging.getLogger("prometheus.models").info("deleted local model %s", mid)
+    return {"ok": True, "model_id": mid, "removed_files": removed, **public_status()}
+
+
 def _download_worker(entry: dict[str, Any]) -> None:
     try:
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         kind = _choose_download_kind(entry)
         if kind == "transformers":
             path = _download_transformers(entry)
         else:
             path = _download_gguf(entry)
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         idx = _read_index()
         idx["installed"][entry["id"]] = {
             "id": entry["id"],
@@ -515,10 +661,14 @@ def _download_worker(entry: dict[str, Any]) -> None:
         }
         _write_index(idx)
         _set_job(status="loading", progress=100, message="Download finished — preparing the model")
+        if _cancel_requested():
+            raise DownloadCancelled("Download canceled.")
         try:
             from agents.llama_cpp_bin import ensure_binary
 
             def _on_runtime(message, received=None, total=None, progress=None):
+                if _cancel_requested():
+                    raise DownloadCancelled("Download canceled.")
                 logging.getLogger("prometheus.models").info("%s", message)
                 fields = {"message": message, "progress": 100 if progress is None else progress}
                 if received is not None:
@@ -528,9 +678,21 @@ def _download_worker(entry: dict[str, Any]) -> None:
                 _set_job(**fields)
 
             ensure_binary(_on_runtime)
+        except DownloadCancelled:
+            raise
         except Exception as e:
             logging.getLogger("prometheus.models").exception("llama.cpp download failed")
             _set_job(message=f"Runtime download skipped: {e}")
+        if _cancel_requested():
+            _set_job(
+                status="cancelled",
+                progress=100,
+                message=f"Downloaded {entry['name']} (load skipped)",
+                model_id=entry["id"],
+                error="",
+                cancel_requested=False,
+            )
+            return
         load_model(entry["id"])
         logging.getLogger("prometheus.models").info("download ready %s", entry["name"])
         _set_job(
@@ -539,11 +701,20 @@ def _download_worker(entry: dict[str, Any]) -> None:
             message=f"Ready: {entry['name']}",
             model_id=entry["id"],
             error="",
+            cancel_requested=False,
+        )
+    except DownloadCancelled:
+        logging.getLogger("prometheus.models").info("download canceled %s", entry.get("id"))
+        _set_job(
+            status="cancelled",
+            message="Download canceled.",
+            error="",
+            cancel_requested=False,
         )
     except Exception as e:
         logging.getLogger("prometheus.models").exception("model download failed")
         detail = f"{type(e).__name__}: {e}"
-        _set_job(status="error", message=detail, error=detail)
+        _set_job(status="error", message=detail, error=detail, cancel_requested=False)
 
 
 def _n_gpu_layers() -> int:

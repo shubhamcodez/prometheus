@@ -20,6 +20,6 @@ GPT-5 and o-series models use `max_completion_tokens` on Chat Completions. `o1`,
 
 ## Local
 
-A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. One `llama-server` process, context 4096, no `--parallel` flag yet. See `agents/hardware.py` for the RAM and GPU probe.
+A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process, context 4096, no `--parallel` flag yet. See `agents/hardware.py` for the RAM and GPU probe.
 
 Host **shell** stays off in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. **Finance** uses yfinance. The coding sandbox also allows matplotlib, numpy, pandas, and yfinance. Market data is informational, not financial advice.

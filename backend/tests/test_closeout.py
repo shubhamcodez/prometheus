@@ -523,6 +523,22 @@ class CloseoutTests(unittest.TestCase):
                 _remember_batch("b2", "c2", "new")
             self.assertEqual(path.read_bytes(), original)
 
+    def test_a_corrupt_plugin_approvals_file_is_not_replaced(self):
+        from tools import remaining
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = root / "approvals.json"
+            original = b'{"plg_old":["ping"]}TRAILING'
+            path.write_bytes(original)
+            remaining._MCP.clear()
+            remaining._MCP_LOADED = True
+            with patch("tools.remaining._plugin_approvals_path", return_value=path):
+                remaining.approve_mcp_tool("plg_new", "ping")
+            self.assertEqual(path.read_bytes(), original)
+            remaining._MCP.clear()
+            remaining._MCP_LOADED = False
+
     def test_a_long_batch_result_stops_before_the_tail(self):
         import json
 

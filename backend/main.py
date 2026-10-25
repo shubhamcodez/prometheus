@@ -2082,6 +2082,7 @@ async def api_slash_catalog():
 class RewindChatRequest(BaseModel):
     chat_id: str
     keep_count: Optional[int] = None
+    restore_prompt: bool = False
 
 
 class UndoPromptRequest(BaseModel):
@@ -2095,7 +2096,11 @@ async def api_rewind_chat(body: RewindChatRequest):
     from memory.chat_log import rewind_chat
 
     _require_chat_id(body.chat_id)
-    result = rewind_chat(body.chat_id, keep_count=body.keep_count)
+    result = rewind_chat(
+        body.chat_id,
+        keep_count=body.keep_count,
+        restore_prompt=bool(body.restore_prompt),
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "rewind failed")
     return result

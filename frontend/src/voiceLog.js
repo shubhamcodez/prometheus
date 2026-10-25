@@ -130,6 +130,28 @@ export function createVoiceLogger(sessionId, { sink, dev = false, now = () => Da
   }
 }
 
+/** One in-flight save per holder. An older reply must not clear a newer one. */
+export function beginTurnSave(holder, signature) {
+  if (!holder || !signature) return 0
+  if (holder.savedSignature === signature || holder.pendingSignature === signature) return 0
+  holder.pendingSignature = signature
+  holder.saveGeneration = (holder.saveGeneration || 0) + 1
+  return holder.saveGeneration
+}
+
+export function finishTurnSave(holder, signature, generation) {
+  if (!holder || holder.saveGeneration !== generation) return false
+  holder.savedSignature = signature
+  holder.pendingSignature = ''
+  return true
+}
+
+export function releaseTurnSave(holder, signature, generation) {
+  if (!holder || holder.saveGeneration !== generation) return false
+  if (holder.pendingSignature === signature) holder.pendingSignature = ''
+  return true
+}
+
 export function newVoiceSessionId() {
   const bytes = new Uint8Array(4)
   if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes)

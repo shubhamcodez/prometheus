@@ -3,7 +3,7 @@
  * Mic audio in, spoken audio out, transcripts written back into the same log.
  */
 import { authHeaders, getApiBase } from './api'
-import { createVoiceLogger, newVoiceSessionId } from './voiceLog'
+import { beginTurnSave, createVoiceLogger, finishTurnSave, newVoiceSessionId, releaseTurnSave } from './voiceLog'
 
 const TARGET_RATE = 24000
 const LEAD_SEC = 0.15
@@ -254,16 +254,15 @@ export function createVoiceSession({
     if (!userText && !assistantText) return
     const signature = `${userText}\n${assistantText}`
     const holder = user || assistant
-    if (holder.savedSignature === signature || holder.pendingSignature === signature) return
-    holder.pendingSignature = signature
+    const generation = beginTurnSave(holder, signature)
+    if (!generation) return
     postJson('/voice/turn', {
       chat_id: boundChatId.current || undefined,
       user_text: userText,
       assistant_text: assistantText,
     })
       .then((data) => {
-        holder.savedSignature = signature
-        holder.pendingSignature = ''
+        if (!finishTurnSave(holder, signature, generation)) return
         if (user) user.saved = true
         if (data?.chat_id && data.chat_id !== boundChatId.current) {
           boundChatId.current = data.chat_id
@@ -272,7 +271,7 @@ export function createVoiceSession({
         onPersisted?.()
       })
       .catch((err) => {
-        if (holder.pendingSignature === signature) holder.pendingSignature = ''
+        releaseTurnSave(holder, signature, generation)
         fail('turn', err)
       })
   }

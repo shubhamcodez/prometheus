@@ -883,6 +883,55 @@ class TestRejectedFinish(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_a_cancel_during_finish_does_not_copy_the_overlay(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-cancel-"))
+        armed = {"on": False}
+
+        def stop(_run_id):
+            return "Stopped by user." if armed["on"] else None
+
+        def critic(*_a, **_k):
+            armed["on"] = True
+            return {"passed": True, "score": 1.0, "issues": []}
+
+        calls = iter(
+            [
+                json.dumps({"tool": "write_file", "args": {"path": "note.txt", "content": "changed\n"}}),
+                json.dumps({"tool": "run_tests", "args": {}}),
+                json.dumps({"tool": "finish", "args": {"summary": "done"}}),
+            ]
+        )
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            (root / "b.py").write_text("b = 1\n", encoding="utf-8")
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=lambda *_a, **_k: next(calls)),
+                patch("agents.swe_loop._CRITIC_RETRIES", 0),
+                patch("agents.swe_loop.critic_evaluate", side_effect=critic),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("tools.office_check.office_changed_reports", return_value=[]),
+                patch("agents.execution_policy.deny_if_blocked", return_value=False),
+                patch("agents.execution_policy.force_hitl", return_value=False),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                run_swe_loop(
+                    "add a note",
+                    str(root),
+                    api_key="test",
+                    apply_writes=True,
+                    max_steps=4,
+                    control_run_id="run-cancel",
+                )
+            self.assertFalse((root / "note.txt").exists())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

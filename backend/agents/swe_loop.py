@@ -645,6 +645,14 @@ def run_swe_loop(
     checkpoint_id = ""
     if apply_writes and critic is not None and not critic.get("passed"):
         apply_writes = False
+    if apply_writes and control_run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            if stop_reason(control_run_id):
+                apply_writes = False
+        except Exception:
+            pass
     if apply_writes and ws.changed_paths():
         from agents.execution_policy import deny_if_blocked, force_hitl
 

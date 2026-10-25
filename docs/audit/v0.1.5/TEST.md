@@ -44,7 +44,13 @@ python -m unittest discover -s tests -p "test_*.py" -q
 
 - `python -m benchmarks.runner --suite gold` → pass_rate **1.0** (5/5; mean_bias, off_by_one, json_last_key, slugify, multi_file_tax).
 
+## Edge E2E with shared browser (2026-10-25)
+
+- `PROMETHEUS_BROWSER_E2E=1` + `open_shared_browser(prefer_chromium=True)`: **EdgeGateTests 96 OK in ~88s** (was ~20+ min with one Edge process per test).
+- Five-sample avg ~2.2s/test after warm share (was often ~16s/test on cold Edge launch).
+- Driver remains Playwright; accuracy comes from the same Chromium/Edge page + snapshot JS. A raw-CDP agent driver is optional later, not required for the gate.
+
 ## Gaps
 
-- Full Edge E2E (`PROMETHEUS_BROWSER_E2E=1`) still ~20+ min; not a default gate.
+- Default discover still skips Edge unless `PROMETHEUS_BROWSER_E2E=1`.
 - Frontend unit tests are sparse; voice race covered by Node one-off + production module helpers.

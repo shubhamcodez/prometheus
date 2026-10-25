@@ -2,16 +2,25 @@
 
 The user's mouse is not used. On Windows this launches the installed Edge.
 Elsewhere it uses Playwright's Chromium (`playwright install chromium`).
+
+Tests can call ``open_shared_browser()`` once so each ``PlaywrightSession``
+reuses that process and only pays for a fresh context/page.
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 from .snapshot import Element, PageSnapshot, Region
 
 _DROP_MAX = 2_000_000
 _PAGE_TEXT_MAX = 200_000
+
+# Shared browser for suites that open many short sessions (Edge E2E tests).
+_SHARED_PW: Any = None
+_SHARED_BROWSER: Any = None
+_SHARED_HEADLESS: bool | None = None
 
 _COLLECT = """
 (args) => {
@@ -440,18 +449,71 @@ _COLLECT = """
 """
 
 
+def open_shared_browser(*, headless: bool = True, prefer_chromium: bool = True) -> None:
+    """Start one browser process for many ``PlaywrightSession`` instances."""
+    global _SHARED_PW, _SHARED_BROWSER, _SHARED_HEADLESS
+    if _SHARED_BROWSER is not None:
+        if _SHARED_HEADLESS is not None and _SHARED_HEADLESS != headless:
+            raise RuntimeError("shared browser already open with a different headless setting")
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Playwright is not installed. For real websites run "
+            "`pip install playwright` and `playwright install chromium`. "
+            "The practice site is sandbox:// and does not need it."
+        ) from exc
+    pw = sync_playwright().start()
+    try:
+        browser = _launch(pw, headless, prefer_chromium=prefer_chromium)
+    except Exception:
+        pw.stop()
+        raise
+    _SHARED_PW = pw
+    _SHARED_BROWSER = browser
+    _SHARED_HEADLESS = headless
+
+
+def close_shared_browser() -> None:
+    """Stop the process started by ``open_shared_browser``."""
+    global _SHARED_PW, _SHARED_BROWSER, _SHARED_HEADLESS
+    browser, pw = _SHARED_BROWSER, _SHARED_PW
+    _SHARED_BROWSER = None
+    _SHARED_PW = None
+    _SHARED_HEADLESS = None
+    if browser is not None:
+        try:
+            browser.close()
+        except Exception:
+            pass
+    if pw is not None:
+        try:
+            pw.stop()
+        except Exception:
+            pass
+
+
 class PlaywrightSession:
     def __init__(self, headless: bool = True) -> None:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError as exc:
-            raise RuntimeError(
-                "Playwright is not installed. For real websites run "
-                "`pip install playwright` and `playwright install chromium`. "
-                "The practice site is sandbox:// and does not need it."
-            ) from exc
-        self._pw = sync_playwright().start()
-        self._browser = _launch(self._pw, headless)
+        owns = _SHARED_BROWSER is None
+        if owns:
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Playwright is not installed. For real websites run "
+                    "`pip install playwright` and `playwright install chromium`. "
+                    "The practice site is sandbox:// and does not need it."
+                ) from exc
+            self._pw = sync_playwright().start()
+            self._browser = _launch(self._pw, headless)
+        else:
+            if _SHARED_HEADLESS is not None and _SHARED_HEADLESS != headless:
+                raise RuntimeError("shared browser headless setting does not match this session")
+            self._pw = _SHARED_PW
+            self._browser = _SHARED_BROWSER
+        self._owns_browser = owns
         self._context = self._browser.new_context(
             viewport={"width": 1280, "height": 800},
             accept_downloads=True,
@@ -1880,18 +1942,33 @@ class PlaywrightSession:
 
     def close(self) -> None:
         try:
+            self._context.close()
+        except Exception:
+            pass
+        if not self._owns_browser:
+            return
+        try:
             self._browser.close()
         finally:
             self._pw.stop()
 
 
-def _launch(pw, headless: bool):
-    """Prefer the browser already on the machine. Fall back to bundled Chromium."""
+def _launch(pw, headless: bool, *, prefer_chromium: bool = False):
+    """Prefer the browser already on the machine. Fall back to bundled Chromium.
+
+    Suites that share one process can pass ``prefer_chromium=True`` so the first
+    launch skips the slower system Edge channel when Playwright's Chromium is installed.
+    """
     errors: list[str] = []
     attempts: list[dict] = []
-    if sys.platform == "win32":
-        attempts.append({"channel": "msedge", "headless": headless})
-    attempts.append({"headless": headless})
+    if prefer_chromium:
+        attempts.append({"headless": headless})
+        if sys.platform == "win32":
+            attempts.append({"channel": "msedge", "headless": headless})
+    else:
+        if sys.platform == "win32":
+            attempts.append({"channel": "msedge", "headless": headless})
+        attempts.append({"headless": headless})
     for kwargs in attempts:
         try:
             return pw.chromium.launch(**kwargs)

@@ -14,14 +14,38 @@ from agents.browser_use.snapshot import Element, PageSnapshot
 from agents.execution_policy import assert_allowed
 from agents.supervisor import _sanitize_plan_entry
 
-# Full Edge/Playwright gates launch a browser per test (~3–34s each, ~20+ min total).
-# Default discover stays on sandbox + unit paths; opt in with PROMETHEUS_BROWSER_E2E=1.
+# Full Edge/Playwright gates need a real browser. Default discover stays on sandbox
+# + unit paths; opt in with PROMETHEUS_BROWSER_E2E=1. Those classes open one shared
+# Chromium for the suite (fresh context per test) so the run stays minutes, not ~20+.
 _BROWSER_E2E = os.environ.get("PROMETHEUS_BROWSER_E2E", "").strip().lower() in {
     "1",
     "true",
     "yes",
     "on",
 }
+
+
+class _SharedBrowserSuite(unittest.TestCase):
+    """One browser process for the whole Edge suite; each test still closes its context."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from agents.browser_use.playwright_session import open_shared_browser
+        except Exception as exc:
+            raise unittest.SkipTest(str(exc)) from exc
+        try:
+            open_shared_browser(headless=True, prefer_chromium=True)
+        except Exception as exc:
+            raise unittest.SkipTest(str(exc)) from exc
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            from agents.browser_use.playwright_session import close_shared_browser
+        except Exception:
+            return
+        close_shared_browser()
 
 
 class _PayPage:
@@ -873,7 +897,7 @@ class VisionTests(unittest.TestCase):
 
 
 @unittest.skipUnless(_BROWSER_E2E, "Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates")
-class EdgeGateTests(unittest.TestCase):
+class EdgeGateTests(_SharedBrowserSuite):
     def test_edge_fills_the_form_and_clicks_an_unlabeled_control(self):
         try:
             from agents.browser_use.playwright_session import PlaywrightSession
@@ -4126,7 +4150,7 @@ class GrantFileTests(unittest.TestCase):
 
 
 @unittest.skipUnless(_BROWSER_E2E, "Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates")
-class EdgeUploadTests(unittest.TestCase):
+class EdgeUploadTests(_SharedBrowserSuite):
     def test_edge_uploads_only_into_a_file_field(self):
         import tempfile
 

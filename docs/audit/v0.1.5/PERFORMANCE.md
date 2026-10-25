@@ -33,10 +33,11 @@ Reproducible offline baselines (no LLM key). Artifact: `backend/benchmarks/data/
 
 | Path | p50 ms | mean ms | p95 ms | Notes |
 | --- | --- | --- | --- | --- |
-| Prompt assembly (24-turn history + memory block) | 0.45 | 0.46 | 0.48 | After harness/identity load |
-| Hybrid retrieval over 120 embedded rows | 5.1 | 5.1 | 6.0 | `embed_single` stubbed |
-| Explorer `tree_stamp` (80 files, skips `node_modules`) | 0.30 | 0.33 | 0.48 | Includes size in stamp |
-| SWE `localize` on a 2-file workspace | **98** | 104 | 137 | **Before** git skip: p50 **152** ms |
+| Prompt assembly (24-turn history + memory block) | 0.46 | 0.54 | 0.87 | After harness/identity load |
+| Hybrid retrieval over 120 embedded rows | 4.4 | 4.6 | 5.9 | `embed_single` stubbed |
+| Explorer `tree_stamp` (80 files, skips `node_modules`) | 0.30 | 0.31 | 0.32 | Includes size in stamp |
+| SWE `localize` on a 2-file workspace | **95–103** | 98–109 | 128–143 | **Before** git skip: p50 **152** ms |
+| Browser sandbox text snapshot | 0.002 | 0.002 | 0.002 | Offline `SandboxSession` (no Playwright) |
 
 ### Before / after — localize without a `.git` folder
 
@@ -50,8 +51,8 @@ Root cause: every localize on a non-git tree waited on a failing `git log` (~60 
 
 ## Not completed this pass
 
-- End-to-end chat turn and full SWE loop with a live model (API-bound).
-- Browser Playwright snapshot latency (needs browser process; Edge E2E remains opt-in).
+- End-to-end chat turn and full SWE loop with a live model (API-bound wall time).
+- Live Playwright page snapshot (Edge E2E remains opt-in); offline sandbox snapshot is baselined above.
 - Frontend bundle size / Tauri cold-start metrics.
 
 ## Notes

@@ -36,6 +36,7 @@ import {
   agentStepsWsUrl,
   initApiAuth,
   authHeaders,
+  getApiBase,
   startShellSession,
   writeShellSession,
   runWorkspaceFile,
@@ -110,6 +111,7 @@ import {
 } from './api'
 import { MemoryMap } from './MemoryMap'
 import { ThemePicker } from './ThemePicker'
+import { syncThemedLogo } from './themedLogo'
 import {
   SYSTEM_THEME_ID,
   applyThemeToDocument,
@@ -917,7 +919,7 @@ function DownloadProgress({ job, onCancel }) {
       </div>
       <div className="download-progress__foot">
         {amount ? <p className="download-progress__meta">{amount}</p> : <span />}
-        {typeof onCancel === 'function' ? (
+        {typeof onCancel === 'function' && job?.status === 'downloading' ? (
           <button
             type="button"
             className="ui-btn ui-btn--ghost download-progress__cancel"
@@ -948,14 +950,6 @@ function groupLocalCatalog(catalog) {
     byKey[tier].items.push(m)
   }
   return groups.filter((g) => g.items.length)
-}
-
-/** Bottom-left readout: "Seattle · 48°F". */
-function cornerWeather(weather, place) {
-  const where = (weather?.place || place || '').trim()
-  if (!where) return ''
-  if (!weather || weather.loading || !weather.ok || weather.temperature == null) return where
-  return `${where} · ${weather.temperature}${weather.unit || '°'}`
 }
 
 /** One short line under the date: "Partly cloudy, 54°F in Seattle". */
@@ -1985,8 +1979,40 @@ function App() {
   const sendStartedAtRef = useRef(0)
   const activeRunsRef = useRef([])
   const sendingRef = useRef(false)
+  const sendingChatIdRef = useRef(null)
+  const sendGenRef = useRef(0)
+  const [sendingChatId, setSendingChatId] = useState(null)
   const messageQueueRef = useRef([])
   const queueHeldRef = useRef(false)
+  const agentDbg = (hypothesisId, location, message, data = {}) => {
+    // #region agent log
+    const payload = {
+      sessionId: '113bd6',
+      runId: 'post-fix',
+      hypothesisId,
+      location,
+      message,
+      data,
+      timestamp: Date.now(),
+    }
+    fetch('http://127.0.0.1:7380/ingest/5ab7e2c3-cec8-4497-ae1f-71c750ce26b3', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '113bd6' },
+      body: JSON.stringify(payload),
+    }).catch(() => {})
+    try {
+      fetch(`${getApiBase()}/debug/agent-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify(payload),
+      }).catch(() => {})
+    } catch {
+      /* ignore */
+    }
+    // #endregion
+  }
+  const queueItemText = (item) => (typeof item === 'string' ? item : String(item?.text || ''))
+  const queueItemChatId = (item) => (typeof item === 'string' ? null : item?.chatId || null)
 
   useEffect(() => {
     introduceWizardRef.current = introduceWizard
@@ -2583,8 +2609,24 @@ function App() {
   }, [activeRuns])
 
   const stopEverything = useCallback(async () => {
+    agentDbg('H4', 'App.jsx:stopEverything', 'stopEverything called', {
+      sending: sendingRef.current,
+      sendingChatId: sendingChatIdRef.current,
+      queueLen: messageQueueRef.current.length,
+      currentChatId: currentChatIdRef.current,
+    })
     voiceRef.current?.stop('client')
     abortRef.current?.abort()
+    // Clear the composer stop state immediately — local model turns can sit in
+    // "Thinking…" for a long time before the first SSE chunk, and abort alone
+    // does not always unwind the UI until the server thread finishes.
+    sendGenRef.current += 1
+    sendingRef.current = false
+    sendingChatIdRef.current = null
+    setSendingChatId(null)
+    setSending(false)
+    setLiveReply(null)
+    setStreamTimeline([])
     const ids = new Set()
     if (lastRunIdRef.current) ids.add(lastRunIdRef.current)
     for (const r of activeRunsRef.current || []) {
@@ -2602,12 +2644,20 @@ function App() {
 
   const selectChat = useCallback(async (chatId) => {
     try {
-      await stopEverything()
+      // Hang up voice on switch. Do not abort a text turn — stream UI is scoped
+      // to sendingChatId so another chat never shows that in-progress reply.
+      voiceRef.current?.stop('chat-change')
       await setCurrentChat(chatId)
       setCurrentChatIdState(chatId)
       setTranscriptFrom(null)
       const msgs = await readChatLog(chatId)
       setMessages(msgs || [])
+      if (sendingRef.current && sendingChatIdRef.current === chatId) {
+        const partial = streamPrometheusStripRef.current
+        setLiveReply(partial ? stripPrometheusFileFencesForDisplay(partial) : '')
+      } else {
+        setLiveReply(null)
+      }
       try {
         const rated = await listChatReactions(chatId)
         setMessageVotes(rated?.votes && typeof rated.votes === 'object' ? rated.votes : {})
@@ -2625,7 +2675,7 @@ function App() {
     } catch (e) {
       console.error(e)
     }
-  }, [stopEverything])
+  }, [])
 
   useEffect(() => {
     refreshLocalModels()
@@ -2808,6 +2858,7 @@ function App() {
 
   useEffect(() => {
     applyThemeToDocument(activeThemeId)
+    syncThemedLogo(activeThemeId)
   }, [activeThemeId])
 
   useEffect(() => {
@@ -3260,7 +3311,9 @@ function App() {
     window.history.replaceState({}, '', next)
   }, [panel])
 
-  const chatWelcomeOpen = messages.length === 0 && !sending && !liveReply && streamTimeline.length === 0
+  const streamActiveHere =
+    Boolean(sending && sendingChatId && currentChatId && sendingChatId === currentChatId)
+  const chatWelcomeOpen = messages.length === 0 && !streamActiveHere
 
   useEffect(() => {
     const scroller = messagesEndRef.current?.parentElement
@@ -3373,12 +3426,31 @@ function App() {
         setModelProvider('local')
         return
       }
-      if (entry && entry.installed && !entry.loaded) {
-        await loadLocalModel(mid)
-      }
-      await setModelSetting('local', mid)
+      // Persist + paint the new selection first so the dropdown does not sit on
+      // the old provider while weights load into memory (can take many seconds).
       setModelProvider('local')
       setLocalModelId(mid)
+      await setModelSetting('local', mid)
+      if (entry && entry.installed && !entry.loaded) {
+        setLocalJob({
+          status: 'loading',
+          progress: 0,
+          model_id: mid,
+          message: 'Loading model into memory…',
+        })
+        try {
+          await loadLocalModel(mid)
+          setLocalJob({ status: 'ready', model_id: mid, message: 'Model ready' })
+        } catch (loadErr) {
+          setLocalJob({
+            status: 'error',
+            model_id: mid,
+            error: loadErr?.message || 'Could not load model.',
+            message: loadErr?.message || 'Could not load model.',
+          })
+          throw loadErr
+        }
+      }
       refreshLocalModels()
     } catch (err) {
       setAppNotice(err?.message || 'Could not save model setting.')
@@ -4217,14 +4289,54 @@ function App() {
     if (!raw && filesToSend.length === 0 && !extraWs && !projectContextActive) {
       return
     }
+    let chatId = opts.chatId || currentChatId
+    if (!chatId) {
+      chatId = (await getCurrentChatId()) || null
+      if (chatId) {
+        currentChatIdRef.current = chatId
+        setCurrentChatIdState(chatId)
+      }
+    }
     if (sendingRef.current && !opts.fromQueue) {
-      if (raw) {
-        messageQueueRef.current = [...messageQueueRef.current, raw]
+      const busyFor = sendingChatIdRef.current
+      // Same chat only: queue follow-ups. Other chats must not block each other.
+      if (busyFor && chatId && busyFor === chatId) {
+        agentDbg('H2', 'App.jsx:handleSend:queue', 'same-chat send queued', {
+          raw: String(raw || '').slice(0, 80),
+          chatId,
+          busyFor,
+          queueLen: messageQueueRef.current.length + 1,
+        })
+        if (raw) {
+          messageQueueRef.current = [...messageQueueRef.current, { text: raw, chatId }]
+          setMessageQueue(messageQueueRef.current)
+          setInput('')
+          setFileMention(null)
+        }
+        return
+      }
+      if (busyFor && chatId && busyFor !== chatId) {
+        agentDbg('H2', 'App.jsx:handleSend:crossChat', 'cross-chat send — abort other turn', {
+          raw: String(raw || '').slice(0, 80),
+          chatId,
+          busyFor,
+        })
+        abortRef.current?.abort()
+        // Fall through: new sendGen below supersedes the aborted turn's cleanup.
+      } else if (raw) {
+        agentDbg('H2', 'App.jsx:handleSend:queueFallback', 'send blocked — queued', {
+          raw: String(raw || '').slice(0, 80),
+          chatId,
+          busyFor,
+        })
+        messageQueueRef.current = [...messageQueueRef.current, { text: raw, chatId: chatId || currentChatId }]
         setMessageQueue(messageQueueRef.current)
         setInput('')
         setFileMention(null)
+        return
+      } else {
+        return
       }
-      return
     }
     setInput('')
     setFileMention(null)
@@ -4243,25 +4355,37 @@ function App() {
         ? `${displayText} · Project: ${label}`
         : `Project: ${label}`
     }
-    appendMessage(displayText, true, fileNames)
+    const viewMatchesSend = () => currentChatIdRef.current === chatId
+    // Show the user line in the open transcript when this turn belongs to it.
+    if (!opts.chatId || opts.chatId === currentChatIdRef.current) {
+      appendMessage(displayText, true, fileNames)
+    }
+    const myGen = ++sendGenRef.current
     sendingRef.current = true
+    sendingChatIdRef.current = chatId
+    setSendingChatId(chatId)
     sendStartedAtRef.current = Date.now()
     setSending(true)
+    agentDbg('H1', 'App.jsx:handleSend:start', 'send started', {
+      chatId,
+      currentChatId: currentChatIdRef.current,
+      raw: String(raw || '').slice(0, 80),
+      fromQueue: !!opts.fromQueue,
+      queueLen: messageQueueRef.current.length,
+      myGen,
+    })
     const ac = new AbortController()
     abortRef.current = ac
     lastRunIdRef.current = null
-    setLiveReply('')
+    if (viewMatchesSend()) {
+      setLiveReply('')
+      setStreamTimeline([])
+      setStreamTraceOpen(false)
+      setLivePlan([])
+    }
     streamPrometheusStripRef.current = ''
-    setStreamTimeline([])
-    setStreamTraceOpen(false)
-    setLivePlan([])
     screenshotPendingRef.current = {}
 
-    let chatId = opts.chatId || currentChatId
-    if (!chatId) {
-      chatId = (await getCurrentChatId()) || null
-      if (chatId) setCurrentChatIdState(chatId)
-    }
     try {
       await appendChatLog('user', displayText, chatId, fileNames)
     } catch {
@@ -4284,8 +4408,15 @@ function App() {
         )
         if (fileResult?.run_id) lastRunIdRef.current = fileResult.run_id
         reply = typeof fileResult === 'string' ? fileResult : fileResult?.reply
-        appendMessage(reply, false)
         await appendChatLog('assistant', reply, chatId)
+        if (viewMatchesSend()) appendMessage(reply, false)
+        else if (currentChatIdRef.current === chatId) {
+          try {
+            setMessages((await readChatLog(chatId)) || [])
+          } catch {
+            /* ignore */
+          }
+        }
       } else {
         const formatAgentStep = (d) => {
           const n = d.step
@@ -4328,6 +4459,9 @@ function App() {
             signal: ac.signal,
             onRun: (id) => {
               lastRunIdRef.current = id
+              if (ac.signal.aborted) {
+                stopActiveRun(id).catch(() => {})
+              }
             },
             webSearchQuery: extraWs.trim() || null,
             codingMode: projectContextActive,
@@ -4337,7 +4471,9 @@ function App() {
             onUsage: (u) => setLiveUsage(u),
             onChunk: (delta) => {
               streamPrometheusStripRef.current += delta
-              setLiveReply(stripPrometheusFileFencesForDisplay(streamPrometheusStripRef.current))
+              if (viewMatchesSend()) {
+                setLiveReply(stripPrometheusFileFencesForDisplay(streamPrometheusStripRef.current))
+              }
             },
             onStatus: (d) => {
               if (d.phase === 'done') return
@@ -4364,7 +4500,7 @@ function App() {
                     parsed = null
                   }
                 }
-                if (Array.isArray(parsed?.plan)) setLivePlan(parsed.plan)
+                if (viewMatchesSend() && Array.isArray(parsed?.plan)) setLivePlan(parsed.plan)
               }
               const row = formatAgentStep(d)
               const pending = screenshotPendingRef.current[d.step]
@@ -4375,11 +4511,33 @@ function App() {
               setStreamTimeline((prev) => appendTimeline(prev, { ...row, screenshot }))
             },
         })
+        if (ac.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError')
+        }
         reply = streamResult?.reply ?? streamResult ?? ''
+        agentDbg('H3', 'App.jsx:handleSend:streamOk', 'stream returned', {
+          chatId,
+          replyLen: String(reply || '').length,
+          replyPreview: String(reply || '').slice(0, 80),
+          runId: streamResult?.run_id || null,
+          viewMatch: viewMatchesSend(),
+          myGen,
+          liveGen: sendGenRef.current,
+        })
         if (streamResult?.run_id) lastRunIdRef.current = streamResult.run_id
-        if (streamResult?.tool_used) appendToolMessage(streamResult.tool_used)
-        if (streamResult?.file_edits?.length) {
-          setPendingWorkspaceEdits({ id: Date.now(), files: streamResult.file_edits })
+        await appendChatLog('assistant', reply || '', chatId)
+        if (viewMatchesSend()) {
+          if (streamResult?.tool_used) appendToolMessage(streamResult.tool_used)
+          if (streamResult?.file_edits?.length) {
+            setPendingWorkspaceEdits({ id: Date.now(), files: streamResult.file_edits })
+          }
+          appendMessage(reply || '', false)
+        } else if (currentChatIdRef.current === chatId) {
+          try {
+            setMessages((await readChatLog(chatId)) || [])
+          } catch {
+            /* ignore */
+          }
         }
         if (streamResult?.pending_approvals?.length) {
           setPendingApprovals(streamResult.pending_approvals)
@@ -4389,46 +4547,92 @@ function App() {
           if (shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
           notifyPrometheus('Prometheus finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
         }
-        appendMessage(reply || '', false)
-        await appendChatLog('assistant', reply || '', chatId)
         refreshControlPlane()
+        if (viewMatchesSend()) {
+          try {
+            const meta = await getChatMeta(chatId)
+            setChatMeta(meta)
+            if (Array.isArray(meta?.plan) && meta.plan.length) setLivePlan(meta.plan)
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      if (viewMatchesSend()) {
+        setLiveReply(null)
+        setStreamTimeline([])
+      }
+    } catch (err) {
+      agentDbg('H1', 'App.jsx:handleSend:catch', 'send failed', {
+        chatId,
+        name: err?.name || null,
+        code: err?.code || null,
+        errMsg: String(err?.message || err || '').slice(0, 200),
+        viewMatch: viewMatchesSend(),
+        myGen,
+        liveGen: sendGenRef.current,
+      })
+      const superseded = myGen !== sendGenRef.current
+      if (!superseded && viewMatchesSend()) {
+        setLiveReply(null)
+        setStreamTimeline([])
+      }
+      screenshotPendingRef.current = {}
+      const aborted = err?.name === 'AbortError' || /aborted/i.test(err?.message || '')
+      // Superseded by another chat's send — don't paint "Stopped." into this transcript.
+      if (!superseded) {
+        if (!aborted && shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
+        const msg = aborted
+          ? 'Stopped.'
+          : err?.message || 'Sorry, something went wrong. Please try again.'
         try {
-          const meta = await getChatMeta(chatId)
-          setChatMeta(meta)
-          if (Array.isArray(meta?.plan) && meta.plan.length) setLivePlan(meta.plan)
+          await appendChatLog('assistant', msg, chatId || currentChatId)
         } catch {
           /* ignore */
         }
-      }
-      setLiveReply(null)
-      setStreamTimeline([])
-    } catch (err) {
-      setLiveReply(null)
-      setStreamTimeline([])
-      screenshotPendingRef.current = {}
-      const aborted = err?.name === 'AbortError' || /aborted/i.test(err?.message || '')
-      if (!aborted && shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
-      const msg = aborted
-        ? 'Stopped.'
-        : err?.message || 'Sorry, something went wrong. Please try again.'
-      appendMessage(msg, false)
-      try {
-        await appendChatLog('assistant', msg, chatId || currentChatId)
-      } catch {
-        /* ignore */
+        if (viewMatchesSend()) appendMessage(msg, false)
       }
     }
-    abortRef.current = null
-    sendingRef.current = false
-    setSending(false)
-    refreshChatList()
-    refreshUsage()
-    const queued = messageQueueRef.current
-    if (queued.length && !queueHeldRef.current) {
-      const [next, ...rest] = queued
-      messageQueueRef.current = rest
-      setMessageQueue(rest)
-      setTimeout(() => handleSend({ text: next, fromQueue: true }), 0)
+    const stillMine = myGen === sendGenRef.current
+    agentDbg('H4', 'App.jsx:handleSend:finallyClear', stillMine ? 'sending cleared' : 'send superseded — skip clear', {
+      chatId,
+      queueLen: messageQueueRef.current.length,
+      queueHeld: queueHeldRef.current,
+      currentChatId: currentChatIdRef.current,
+      myGen,
+      liveGen: sendGenRef.current,
+      stillMine,
+    })
+    if (stillMine) {
+      if (abortRef.current === ac) abortRef.current = null
+      sendingRef.current = false
+      sendingChatIdRef.current = null
+      setSendingChatId(null)
+      setSending(false)
+      refreshChatList()
+      refreshUsage()
+      const queued = messageQueueRef.current
+      if (queued.length && !queueHeldRef.current) {
+        const idx = queued.findIndex((item) => {
+          const qid = queueItemChatId(item)
+          return !qid || qid === chatId
+        })
+        if (idx >= 0) {
+          const next = queued[idx]
+          const rest = queued.filter((_, i) => i !== idx)
+          messageQueueRef.current = rest
+          setMessageQueue(rest)
+          setTimeout(
+            () =>
+              handleSend({
+                text: queueItemText(next),
+                chatId: queueItemChatId(next) || chatId,
+                fromQueue: true,
+              }),
+            0,
+          )
+        }
+      }
     }
   }
 
@@ -4536,7 +4740,7 @@ function App() {
   }
 
   const onPrimaryAction = () => {
-    if (sending) {
+    if (streamActiveHere) {
       stopEverything().catch(() => {})
       return
     }
@@ -4617,23 +4821,13 @@ function App() {
     }
     if (e.key === 'Tab' && sendingRef.current && input.trim()) {
       e.preventDefault()
-      const text = input.trim()
-      messageQueueRef.current = [...messageQueueRef.current, text]
-      setMessageQueue(messageQueueRef.current)
-      setInput('')
+      handleSend({})
       return
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       if (voiceRef.current && input.trim()) {
         sendComposerText()
-        return
-      }
-      if (sendingRef.current && input.trim()) {
-        const text = input.trim()
-        messageQueueRef.current = [...messageQueueRef.current, text]
-        setMessageQueue(messageQueueRef.current)
-        setInput('')
         return
       }
       handleSend({})
@@ -4700,7 +4894,15 @@ function App() {
       const [first, ...rest] = messageQueueRef.current
       messageQueueRef.current = rest
       setMessageQueue(rest)
-      setTimeout(() => handleSend({ text: first, fromQueue: true }), 0)
+      setTimeout(
+        () =>
+          handleSend({
+            text: queueItemText(first),
+            chatId: queueItemChatId(first) || currentChatIdRef.current,
+            fromQueue: true,
+          }),
+        0,
+      )
     }
   }
 
@@ -5231,18 +5433,18 @@ function App() {
             </div>
           )
         })}
-        {(sending || liveReply || streamTimeline.length > 0) && (() => {
+        {streamActiveHere && (sending || liveReply || streamTimeline.length > 0) && (() => {
           const streamRich =
             timelineIsRich(streamTimeline) || (Array.isArray(livePlan) && livePlan.length > 0)
           const streamStatusLabel = latestTimelineMessage(streamTimeline) || 'Thinking…'
           const showFullTimeline = streamTimeline.length > 0 && streamRich
           const showCompactStatus =
-            sending && !liveReply && streamTimeline.length > 0 && !streamRich
+            streamActiveHere && !liveReply && streamTimeline.length > 0 && !streamRich
           const renderTimelineRows = () =>
             streamTimeline.map((item, i) => (
               <div
                 key={i}
-                className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}${sending && !liveReply && i === streamTimeline.length - 1 ? ' is-active' : ''}`}
+                className={`stream-timeline-row stream-timeline-${item.kind} stream-phase-${item.phase || ''}${item.screenshot ? ' stream-timeline-has-screenshot' : ''}${streamActiveHere && !liveReply && i === streamTimeline.length - 1 ? ' is-active' : ''}`}
               >
                 <span className="stream-timeline-dot" aria-hidden="true" />
                 <div className="stream-timeline-body">
@@ -5274,7 +5476,7 @@ function App() {
           <div className="msg msg-bot msg-streaming">
             <div className="msg-reply-head">
               <span className="msg-reply-name">Prometheus</span>
-              {sending && !liveReply && (streamRich || streamTimeline.length > 0) ? (
+              {streamActiveHere && !liveReply && (streamRich || streamTimeline.length > 0) ? (
                 <span className="msg-live-chip">
                   <span className="msg-live-chip__dot" aria-hidden="true" />
                   Working
@@ -5315,7 +5517,7 @@ function App() {
             ) : null}
             {liveReply ? (
               <div className="msg-bot-body msg-stream-reply-body">
-                <div className={`msg-markdown stream-reply-md${sending ? ' is-live' : ''}`}>
+                <div className={`msg-markdown stream-reply-md${streamActiveHere ? ' is-live' : ''}`}>
                   <ReactMarkdown
                     remarkPlugins={REMARK_PLUGINS}
                     urlTransform={markdownUrlTransform}
@@ -5328,7 +5530,7 @@ function App() {
                   <CopyResponseButton text={liveReply} />
                 </div>
               </div>
-            ) : sending && streamTimeline.length === 0 ? (
+            ) : streamActiveHere && streamTimeline.length === 0 ? (
               <div className="msg-typing" role="status">
                 <span className="msg-typing__dots" aria-hidden="true">
                   <span />
@@ -5401,7 +5603,9 @@ function App() {
               </button>
             </div>
             <div className="message-queue__items">
-              {messageQueue.map((t, i) => (
+              {messageQueue.map((item, i) => {
+                const t = queueItemText(item)
+                return (
                 <button
                   key={`${i}-${t.slice(0, 12)}`}
                   type="button"
@@ -5415,7 +5619,8 @@ function App() {
                   </span>
                   <Icon name="x" className="message-queue__x" />
                 </button>
-              ))}
+                )
+              })}
             </div>
           </div>
         ) : null}
@@ -5705,9 +5910,9 @@ function App() {
               <button
                 type="button"
                 id="chat-send"
-                className={`chat-primary-btn${sending ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !sending ? ' chat-primary-btn--live' : ''}${!sending && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
+                className={`chat-primary-btn${streamActiveHere ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !streamActiveHere ? ' chat-primary-btn--live' : ''}${!streamActiveHere && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
                 aria-label={
-                  sending
+                  streamActiveHere
                     ? 'Stop'
                     : input.trim()
                       ? 'Send'
@@ -5716,7 +5921,7 @@ function App() {
                         : 'Start voice'
                 }
                 title={
-                  sending
+                  streamActiveHere
                     ? 'Stop'
                     : input.trim()
                       ? voiceLive
@@ -5726,10 +5931,10 @@ function App() {
                         ? 'End voice'
                         : 'Start voice. Use headphones so the microphone does not hear the reply.'
                 }
-                aria-pressed={voiceLive && !input.trim() && !sending ? true : undefined}
+                aria-pressed={voiceLive && !input.trim() && !streamActiveHere ? true : undefined}
                 onClick={onPrimaryAction}
               >
-                {sending ? (
+                {streamActiveHere ? (
                   STOP_SQUARE_ICON
                 ) : input.trim() ? (
                   SEND_ARROW_ICON
@@ -5847,7 +6052,7 @@ function App() {
         chats={generalChats}
         currentChatId={currentChatId}
         panel={panel}
-        liveChatIds={new Set([...activeRuns.map((r) => r.chat_id), sending ? currentChatId : ''].filter(Boolean))}
+        liveChatIds={new Set([...activeRuns.map((r) => r.chat_id), sendingChatId || ''].filter(Boolean))}
         onSelectChat={(chatId) => {
           if (chatId !== currentChatId) selectChat(chatId)
           setPanel('chats')
@@ -5857,6 +6062,11 @@ function App() {
           try {
             await stopEverything()
             const chatId = await createNewChat()
+            agentDbg('H2', 'App.jsx:onNewChat', 'new chat created', {
+              chatId,
+              sendingAfterStop: sendingRef.current,
+              queueLen: messageQueueRef.current.length,
+            })
             setCurrentChatIdState(chatId)
             setMessages([])
             await setRunMode('ask')
@@ -5911,7 +6121,7 @@ function App() {
         onOpenPlugins={() => setPanel('plugins')}
         onOpenSettings={() => setPanel('settings')}
         userName={nameFromFacts(facts)}
-        userDetail={cornerWeather(homeWeather, homeLocation) || 'Chats stay on this PC'}
+        userDetail="Chats stay on this PC"
       />
       <div className="app-main">
         <TitleBar
@@ -6337,12 +6547,12 @@ function App() {
                           : 'These send one at a time after the current reply.'}
                       </p>
                       <ul className="activity-rows">
-                        {messageQueue.map((t, i) => (
-                          <li key={`${i}-${t.slice(0, 12)}`} className="activity-row activity-queue-item">
+                        {messageQueue.map((item, i) => (
+                          <li key={`${i}-${queueItemText(item).slice(0, 12)}`} className="activity-row activity-queue-item">
                             <span className="activity-queue-item__index" aria-hidden="true">
                               {i + 1}
                             </span>
-                            <p className="activity-queue-item__text">{t}</p>
+                            <p className="activity-queue-item__text">{queueItemText(item)}</p>
                             <button
                               type="button"
                               className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm activity-row__remove"
@@ -6537,27 +6747,38 @@ function App() {
                         <label className="settings-row__label" htmlFor="settings-model-provider">
                           Provider
                         </label>
-                        <p className="settings-row__desc">Cloud models need an API key. Local models run on this PC.</p>
+                        <p className="settings-row__desc">
+                          Cloud models need an API key. Local choices are models already downloaded on this PC —
+                          download more under Available models below.
+                        </p>
                       </div>
                       <div className="settings-row__control settings-row__control--wide">
                         <select
                           id="settings-model-provider"
                           className="ui-input settings-model-select"
-                          value={modelProvider === 'local' && localModelId ? `local:${localModelId}` : modelProvider}
+                          value={
+                            modelProvider === 'local' && localModelId
+                              ? `local:${localModelId}`
+                              : modelProvider === 'local'
+                                ? 'openai'
+                                : modelProvider
+                          }
                           onChange={handleModelChange}
                           aria-label="Model provider"
                         >
                           <option value="openai">OpenAI (GPT)</option>
                           <option value="xai">xAI (Grok)</option>
-                          <optgroup label="Local (Hugging Face)">
-                            {(localModelsInfo?.catalog || []).map((m) => (
-                              <option key={m.id} value={`local:${m.id}`}>
-                                {m.name}
-                                {m.recommended ? ' · suggested' : ''}
-                                {m.installed ? ' · installed' : ''}
-                                {!m.fits ? ' · large for this PC' : ''}
-                              </option>
-                            ))}
+                          <optgroup label="Downloaded on this PC">
+                            {(localModelsInfo?.catalog || [])
+                              .filter((m) => m.installed)
+                              .map((m) => (
+                                <option key={m.id} value={`local:${m.id}`}>
+                                  {m.name}
+                                  {m.loaded ? ' · loaded' : ''}
+                                  {m.recommended ? ' · suggested' : ''}
+                                  {!m.fits ? ' · large for this PC' : ''}
+                                </option>
+                              ))}
                           </optgroup>
                         </select>
                       </div>

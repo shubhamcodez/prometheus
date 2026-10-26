@@ -10,6 +10,7 @@
     "allow-pick-workspace-folder",
     "allow-backend-health-hint",
     "allow-api-token",
+    "allow-set-theme-icon",
     "updater:default",
     "process:allow-restart",
     "notification:default",

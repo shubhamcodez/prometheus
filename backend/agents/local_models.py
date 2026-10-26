@@ -835,6 +835,13 @@ def _close_old(old: Any) -> None:
 
 def ensure_ready(model_id: Optional[str] = None) -> None:
     mid = (model_id or loaded_model_id() or "").strip()
+    if not mid:
+        try:
+            from config import get_local_model_id
+
+            mid = (get_local_model_id() or "").strip()
+        except Exception:
+            mid = ""
     if mid and loaded_model_id() == mid and _RUNTIME.get("llm") is not None:
         return
     if not mid:
@@ -842,6 +849,16 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
     if not is_installed(mid):
         raise RuntimeError(f"Local model {mid} is not downloaded. Use Settings → Download.")
     load_model(mid)
+
+
+def _generation_cancelled() -> bool:
+    try:
+        from agents.run_control import current_run_id, is_cancelled
+
+        rid = current_run_id()
+        return bool(rid and is_cancelled(rid))
+    except Exception:
+        return False
 
 
 def generate_chat(
@@ -852,6 +869,8 @@ def generate_chat(
 ):
     if _RUNTIME.get("llm") is None:
         ensure_ready()
+    if _generation_cancelled():
+        return
     backend = _RUNTIME.get("backend")
     llm = _RUNTIME.get("llm")
     clean = []
@@ -878,9 +897,13 @@ def generate_chat(
                 stream=True,
             )
             for chunk in stream_obj:
+                if _generation_cancelled():
+                    return
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if delta:
                     yield delta
+            return
+        if _generation_cancelled():
             return
         resp = client.chat.completions.create(
             model="local",
@@ -896,12 +919,16 @@ def generate_chat(
                 messages=clean, max_tokens=max_tokens, stream=True
             )
             for chunk in it:
+                if _generation_cancelled():
+                    return
                 delta = (
                     ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
                     or ""
                 )
                 if delta:
                     yield delta
+            return
+        if _generation_cancelled():
             return
         out = llm.create_chat_completion(messages=clean, max_tokens=max_tokens)
         text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content") or ""

@@ -270,6 +270,52 @@ async def _require_local_api_token(request: Request, call_next):
     return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers=headers)
 
 
+class _DebugAccessMiddleware:
+    """Pure ASGI access log — does not buffer streaming chat responses."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.perf_counter()
+        status_holder = {"code": 0}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                status_holder["code"] = int(message.get("status") or 0)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            try:
+                from config import get_debug_enabled
+                from observability.debug_log import record_access
+
+                if get_debug_enabled():
+                    method = scope.get("method") or "?"
+                    path = scope.get("path") or "/"
+                    client = ""
+                    peer = scope.get("client")
+                    if peer and len(peer) >= 2:
+                        client = f"{peer[0]}:{peer[1]}"
+                    record_access(
+                        method,
+                        path,
+                        status_holder["code"],
+                        (time.perf_counter() - started) * 1000.0,
+                        client=client,
+                    )
+            except Exception:
+                pass
+
+
+app.add_middleware(_DebugAccessMiddleware)
+
+
 # WebSocket connections for desktop-agent-step broadcasts
 _ws_connections: list[WebSocket] = []
 _ws_lock = asyncio.Lock()
@@ -1077,6 +1123,33 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
     stream_run = start_run(chat_id=chat_id or "", task_id="")
     stream_run_id = stream_run.get("run_id")
+    # #region agent log
+    try:
+        import time as _dbg_time
+        with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
+            _dbg.write(
+                json.dumps(
+                    {
+                        "sessionId": "113bd6",
+                        "runId": "pre-fix",
+                        "hypothesisId": "H5",
+                        "location": "main.py:send_message_stream:entry",
+                        "message": "stream endpoint entered",
+                        "data": {
+                            "chat_id": chat_id,
+                            "msg_len": len(message or ""),
+                            "msg_preview": (message or "")[:80],
+                            "provider": provider,
+                            "run_id": stream_run_id,
+                        },
+                        "timestamp": int(_dbg_time.time() * 1000),
+                    }
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+    # #endregion
 
     async def _stream_chat_reply(
         api_key_,
@@ -1474,11 +1547,43 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         )
         from tools.web_search import resolve_web_search_query
 
+        # Rebind via a new name first: assigning to ws_q in this nested
+        # generator would make every ws_q reference local and crash on the
+        # explicit=ws_q read (UnboundLocalError) before the first chat chunk.
+        explicit_ws = (body.web_search_query or "").strip()
         ws_q = resolve_web_search_query(
             message=message or "",
-            explicit=ws_q or "",
+            explicit=explicit_ws,
             decision=decision,
         )
+        # #region agent log
+        try:
+            import time as _dbg_time
+            with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
+                _dbg.write(
+                    json.dumps(
+                        {
+                            "sessionId": "113bd6",
+                            "runId": "pre-fix",
+                            "hypothesisId": "H5",
+                            "location": "main.py:event_stream:after_supervisor",
+                            "message": "supervisor resolved",
+                            "data": {
+                                "run_agent": bool(decision.get("run_agent")),
+                                "agents": len(decision.get("agents") or []),
+                                "web_search": bool(decision.get("web_search")),
+                                "ws_q_len": len(ws_q or ""),
+                                "chat_id": chat_id,
+                                "run_id": stream_run_id,
+                            },
+                            "timestamp": int(_dbg_time.time() * 1000),
+                        }
+                    )
+                    + "\n"
+                )
+        except Exception:
+            pass
+        # #endregion
         agents_plan = decision.get("agents") or []
         goal = (decision.get("goal") or message).strip()
         is_task = bool(decision.get("run_agent")) and len(agents_plan) > 0
@@ -1809,6 +1914,49 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 pass
             finish_run(stream_run_id, "cancelled")
             raise
+        except Exception as exc:
+            # Always finish the SSE so the UI leaves "Thinking…" instead of
+            # hanging on a truncated stream when a generator step raises.
+            err = str(exc) or exc.__class__.__name__
+            # #region agent log
+            try:
+                import time as _dbg_time
+                with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
+                    _dbg.write(
+                        json.dumps(
+                            {
+                                "sessionId": "113bd6",
+                                "runId": "pre-fix",
+                                "hypothesisId": "H5",
+                                "location": "main.py:_guarded_stream:exc",
+                                "message": "stream generator exception",
+                                "data": {
+                                    "err": err[:240],
+                                    "exc_type": type(exc).__name__,
+                                    "run_id": stream_run_id,
+                                    "chat_id": chat_id,
+                                },
+                                "timestamp": int(_dbg_time.time() * 1000),
+                            }
+                        )
+                        + "\n"
+                    )
+            except Exception:
+                pass
+            # #endregion
+            try:
+                finish_run(stream_run_id, "error")
+            except Exception:
+                pass
+            yield _sse_data(
+                {
+                    "done": True,
+                    "ok": False,
+                    "error": err,
+                    "reply": f"Sorry, something went wrong: {err}",
+                    "run_id": stream_run_id,
+                }
+            )
         finally:
             try:
                 from agents.run_control import get_run
@@ -3041,7 +3189,10 @@ async def api_set_debug(body: SetDebugEnabledRequest):
     from observability.debug_log import record
 
     enabled = set_debug_enabled(bool(body.enabled))
-    record("Debugging on." if enabled else "Debugging off.")
+    if enabled:
+        record("Debugging on. HTTP requests and backend logs will appear here.")
+    else:
+        record("Debugging off.")
     return {"debug_enabled": enabled}
 
 
@@ -3053,6 +3204,27 @@ async def api_debug_output(after: int = 0):
     if not _debug_enabled_now():
         return {"enabled": False, "lines": []}
     return {"enabled": True, "lines": lines_after(after, limit=200)}
+
+
+@app.post("/debug/agent-log")
+async def api_debug_agent_log(request: Request):
+    """Session debug NDJSON sink (Cursor debug mode). Always append-only; no secrets."""
+    # #region agent log
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {"raw": str(payload)[:500]}
+    payload.setdefault("sessionId", "113bd6")
+    payload.setdefault("timestamp", int(time.time() * 1000))
+    try:
+        with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+    # #endregion
+    return {"ok": True}
 
 
 @app.get("/settings/keys-status")

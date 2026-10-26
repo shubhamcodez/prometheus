@@ -12,8 +12,11 @@ export const THEMES = [
   { id: 'sage', name: 'Sage Daylight', scheme: 'light', tagline: 'Bright, airy, and calm.' },
   { id: 'obsidian', name: 'Obsidian Flame', scheme: 'dark', tagline: 'Green-black, lit by the flame.' },
   { id: 'aurora', name: 'Aurora', scheme: 'dark', tagline: 'Frosted glass under the northern lights.' },
-  { id: 'qsilabs', name: 'QSILabs Website', scheme: 'light', tagline: 'The website: white page, violet, and serif.' },
+  { id: 'amethyst', name: 'Amethyst', scheme: 'light', tagline: 'White page, violet ink, and serif.' },
 ]
+
+/** Old stored ids that still resolve to a live theme. */
+const RETIRED_THEME_IDS = { qsilabs: 'amethyst' }
 
 export const SYSTEM_THEME = {
   id: SYSTEM_THEME_ID,
@@ -26,7 +29,7 @@ export const SYSTEM_THEME = {
 const THEME_IDS = new Set(THEMES.map((t) => t.id))
 
 export function isThemeChoice(id) {
-  return id === SYSTEM_THEME_ID || THEME_IDS.has(id)
+  return id === SYSTEM_THEME_ID || THEME_IDS.has(id) || id in RETIRED_THEME_IDS
 }
 
 export function systemPrefersDark() {
@@ -40,7 +43,9 @@ export function systemPrefersDark() {
 /** Concrete theme id for a stored choice ("system" becomes Sage or Obsidian; unknown ids become the default). */
 export function resolveThemeId(choice, prefersDark = systemPrefersDark()) {
   if (choice === SYSTEM_THEME_ID) return prefersDark ? SYSTEM_THEME.dark : SYSTEM_THEME.light
-  return THEME_IDS.has(choice) ? choice : DEFAULT_THEME_ID
+  if (THEME_IDS.has(choice)) return choice
+  if (choice in RETIRED_THEME_IDS) return RETIRED_THEME_IDS[choice]
+  return DEFAULT_THEME_ID
 }
 
 /** 'light' | 'dark' for a concrete theme id. */
@@ -52,6 +57,11 @@ export function themeScheme(themeId) {
 export function readStoredThemeChoice() {
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY)
+    if (v in RETIRED_THEME_IDS) {
+      const next = RETIRED_THEME_IDS[v]
+      storeThemeChoice(next)
+      return next
+    }
     if (isThemeChoice(v)) return v
   } catch {
     /* ignore */

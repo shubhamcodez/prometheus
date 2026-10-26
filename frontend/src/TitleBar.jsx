@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { LogoMark } from './LogoMark'
 import { ShellIcon } from './ShellIcon'
 
 const PAGE_TITLES = { settings: 'Settings', activity: 'Activity', usage: 'Usage', plugins: 'Plugins' }
@@ -122,7 +123,7 @@ export function TitleBar({
   return (
     <header className="app-titlebar">
       <span className="app-titlebar__logo" aria-hidden="true">
-        <img src="/prometheus.svg" alt="" />
+        <LogoMark />
       </span>
       <div className="app-titlebar__start">
         {pageTitle ? (

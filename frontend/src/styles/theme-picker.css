@@ -122,12 +122,20 @@
 }
 
 .theme-mini__logo {
+  display: block;
   width: 10px;
   height: 10px;
   margin-bottom: 2px;
+  overflow: hidden;
   border-radius: 50%;
-  background: var(--logo-tile-bg) url("/prometheus.svg") center / cover no-repeat;
+  background: var(--logo-ground, var(--logo-tile-bg));
   box-shadow: 0 0 6px var(--logo-glow);
+}
+
+.theme-mini__logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .theme-mini__row {

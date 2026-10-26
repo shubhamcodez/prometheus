@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { LogoMark } from './LogoMark'
 import { DEFAULT_THEME_ID, SYSTEM_THEME, THEMES } from './themes'
 import { Icon } from './icons'
 import './styles/theme-picker.css'
@@ -10,7 +11,9 @@ function MiniApp() {
   return (
     <span className="theme-mini" aria-hidden>
       <span className="theme-mini__side">
-        <span className="theme-mini__logo" />
+        <span className="theme-mini__logo">
+          <LogoMark />
+        </span>
         <span className="theme-mini__row theme-mini__row--w70" />
         <span className="theme-mini__row theme-mini__row--active" />
         <span className="theme-mini__row theme-mini__row--w58" />

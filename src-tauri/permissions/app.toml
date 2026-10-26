@@ -12,3 +12,8 @@ commands.allow = ["backend_health_hint"]
 identifier = "allow-api-token"
 description = "Read the local API token for the sidecar"
 commands.allow = ["api_token"]
+
+[[permission]]
+identifier = "allow-set-theme-icon"
+description = "Paint the window icon and matching shortcuts in the active theme"
+commands.allow = ["set_theme_icon"]

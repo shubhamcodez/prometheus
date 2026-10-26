@@ -12,6 +12,7 @@ use tauri_plugin_shell::ShellExt;
 
 #[cfg(windows)]
 mod win_brand;
+mod theme_icon;
 
 enum RunningBackend {
     Dev(Child),
@@ -33,7 +34,7 @@ fn hide_console(cmd: &mut Command) {
     }
 }
 
-fn repo_root() -> PathBuf {
+pub(crate) fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(|p| p.to_path_buf())
@@ -210,7 +211,7 @@ fn pick_workspace_folder() -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
-fn packaged_data_dir() -> PathBuf {
+pub(crate) fn packaged_data_dir() -> PathBuf {
     let appdata = std::env::var("APPDATA")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_else(|_| ".".into());
@@ -287,7 +288,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pick_workspace_folder,
             backend_health_hint,
-            api_token
+            api_token,
+            theme_icon::set_theme_icon
         ])
         .setup(|app| {
             #[cfg(windows)]

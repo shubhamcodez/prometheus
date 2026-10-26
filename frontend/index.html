@@ -4,12 +4,15 @@
     <meta charset="UTF-8" />
     <script>
       (function () {
-        var themes = { sage: 'light', obsidian: 'dark', aurora: 'dark', qsilabs: 'light' };
+        var themes = { sage: 'light', obsidian: 'dark', aurora: 'dark', amethyst: 'light' };
+        var retired = { qsilabs: 'amethyst' };
         var id = 'sage';
         try {
           var t = localStorage.getItem('prometheus-theme');
           if (t === 'system') {
             id = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'obsidian' : 'sage';
+          } else if (t && retired[t]) {
+            id = retired[t];
           } else if (t && themes[t]) {
             id = t;
           }

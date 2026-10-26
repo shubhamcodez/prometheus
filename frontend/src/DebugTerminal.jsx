@@ -92,7 +92,9 @@ export default function DebugTerminal() {
             </pre>
           ))
         ) : (
-          <p className="debug-terminal__empty">Waiting for output. Model downloads and errors show up here.</p>
+          <p className="debug-terminal__empty">
+            Waiting for output. API requests, status codes, and backend logs show up here.
+          </p>
         )}
       </div>
       <form

@@ -8,10 +8,11 @@
  *   sage      Sage Daylight — light, the default. A white sheet floating on a mint-washed frame.
  *   obsidian  Obsidian Flame — dark. Green-black, lit by the logo; a glass sidebar, no sheet.
  *   aurora    Aurora — dark and bold. Frosted glass panels over aurora curtains and a gold horizon.
- *   qsilabs   QSILabs Website — light. Copied from the QSILabs site tokens, not the Prometheus logo.
+ *   amethyst  Amethyst — light. White page, violet ink, serif display (site-inspired tokens, not the logo).
  *
  * Sage, Obsidian, and Aurora are built from the logo (public/prometheus.svg): sage #6FA486, mint core #DBF3E3,
- * gold #CFAE5D, black ground #060807. QSILabs Website uses the site's own tokens (D:\QSILabs\src\index.css).
+ * gold #CFAE5D, black ground #060807. Each theme recolors that mark with --logo-ground, --logo-flame,
+ * --logo-core, and --logo-ember. Amethyst uses violet for the same four stops.
  *
  * Component CSS uses the semantic tokens (--bg-*, --text-*, --border*, --accent*, status, code, diff, syntax) and
  * the layout tokens (--app-backdrop, --sidebar-*, --sheet-*, --titlebar-*, --glass-*, --card-*, --composer-*,
@@ -254,8 +255,12 @@
 
   --send-bg: linear-gradient(180deg, #438262 0%, #356e50 100%);
   --send-fg: #ffffff;
-  --logo-tile-bg: #060606;
-  --logo-glow: rgba(203, 240, 219, 0.9);
+  --logo-ground: #12261c;
+  --logo-flame: #3f8f64;
+  --logo-core: #e7f6ee;
+  --logo-ember: #d4b15c;
+  --logo-tile-bg: #12261c;
+  --logo-glow: rgba(190, 230, 208, 0.95);
 
   --preview-backdrop: linear-gradient(160deg, #e2efe7, #e9f0ec 60%);
 }
@@ -435,6 +440,10 @@
 
   --send-bg: radial-gradient(circle at 50% 28%, #f1fbf5 0%, #cdebd9 58%, #a9d6bc 100%);
   --send-fg: #0a120d;
+  --logo-ground: #060807;
+  --logo-flame: #6fa486;
+  --logo-core: #dbf3e3;
+  --logo-ember: #cfae5d;
   --logo-tile-bg: #060807;
   --logo-glow: rgba(111, 164, 134, 0.38);
 
@@ -639,8 +648,12 @@
 
   --send-bg: radial-gradient(120% 120% at 30% 18%, #f8e6ad 0%, #e6c36f 45%, #c4973f 100%);
   --send-fg: #1b1405;
-  --logo-tile-bg: #060606;
-  --logo-glow: rgba(63, 214, 170, 0.38);
+  --logo-ground: #02140e;
+  --logo-flame: #8fe6c4;
+  --logo-core: #f4fffb;
+  --logo-ember: #e8c36a;
+  --logo-tile-bg: #02140e;
+  --logo-glow: rgba(143, 230, 196, 0.48);
 
   --preview-backdrop:
     radial-gradient(1px 36px at 50% 100%, transparent, rgba(214, 255, 236, 0.42) 12%, rgba(214, 255, 236, 0.1) 60%,
@@ -652,13 +665,12 @@
     linear-gradient(#04130e, #04130e);
 }
 
-/* ───────────────────────────── QSILabs Website (light · the site's central theme) ─────────────────────────────
- * Tokens copied from D:\QSILabs\src\index.css (:root) and the surfaces in D:\QSILabs\src\App.css.
+/* ───────────────────────────── Amethyst (light · white page, violet, serif) ─────────────────────────────
  * The page is white with black text. Cards are tint. Borders are the hairline. Buttons are violet,
  * and the hover is purple. The scrolled nav is white at 92% with a 10px blur and a hairline.
  * Display type is Source Serif 4; body type is Inter. The one radius token is 16px; buttons are pills.
  */
-[data-theme="qsilabs"] {
+[data-theme="amethyst"] {
   color-scheme: light;
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -816,8 +828,12 @@
 
   --send-bg: #7c3aed;
   --send-fg: #ffffff;
-  --logo-tile-bg: #0a0a0a;
-  --logo-glow: rgba(124, 58, 237, 0.28);
+  --logo-ground: #160826;
+  --logo-flame: #8b5cf6;
+  --logo-core: #f4efff;
+  --logo-ember: #c4b5fd;
+  --logo-tile-bg: #160826;
+  --logo-glow: rgba(139, 92, 246, 0.45);
 
   --preview-backdrop: #f3effc;
 }

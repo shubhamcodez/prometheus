@@ -1472,6 +1472,13 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             tools=list(custom_profile.get("tools") or []) if custom_profile else None,
             resume_agents=resume_agents,
         )
+        from tools.web_search import resolve_web_search_query
+
+        ws_q = resolve_web_search_query(
+            message=message or "",
+            explicit=ws_q or "",
+            decision=decision,
+        )
         agents_plan = decision.get("agents") or []
         goal = (decision.get("goal") or message).strip()
         is_task = bool(decision.get("run_agent")) and len(agents_plan) > 0
@@ -1489,6 +1496,8 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             else:
                 chain = " → ".join(route_labels.get(x.get("agent"), x.get("agent")) for x in agents_plan)
                 sup_msg = f"Prometheus → plan: {chain}"
+            if ws_q:
+                sup_msg = f"{sup_msg} (+ web search)"
             yield _sse_data(
                 {
                     "type": "status",
@@ -1504,11 +1513,16 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 }
             )
         else:
+            chat_msg = (
+                "Prometheus → chat (web search)"
+                if decision.get("web_search") or ws_q
+                else "Prometheus → chat (no agent run)"
+            )
             yield _sse_data(
                 {
                     "type": "status",
                     "phase": "supervisor_done",
-                    "message": "Prometheus → chat (no agent run)",
+                    "message": chat_msg,
                     "agent": None,
                     "agents": [],
                 }

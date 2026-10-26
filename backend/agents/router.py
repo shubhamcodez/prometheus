@@ -298,7 +298,13 @@ async def _chat_node(state: RouterState) -> RouterState:
     from .task_spec import format_task_spec_for_prompt
     from observability.spans import span
 
-    wq = (state.get("web_search_query") or "").strip() or None
+    from tools.web_search import resolve_web_search_query
+
+    wq = resolve_web_search_query(
+        message=message or "",
+        explicit=state.get("web_search_query") or "",
+        decision=state.get("supervisor_decision"),
+    ) or None
     allowed = state.get("custom_agent_tools")
 
     def _retrieve() -> tuple[str, int]:

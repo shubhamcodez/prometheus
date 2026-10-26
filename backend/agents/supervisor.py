@@ -54,6 +54,7 @@ Reply with ONLY a JSON object, no markdown. Launch several subagents when the wo
     { "skill": "code-task", "goal": "what this subagent should finish" },
     { "skill": "market-data", "goal": "what the other subagent should finish" }
   ],
+  "web_search": false,
   "reasoning": "one sentence",
   "next_steps": "how you will combine their results"
 }
@@ -62,6 +63,7 @@ One subagent:
 {
   "run_agent": true,
   "agents": [ { "skill": "name-from-the-catalog", "goal": "one clear sentence" } ],
+  "web_search": false,
   "reasoning": "...",
   "next_steps": "..."
 }
@@ -70,7 +72,17 @@ When you can answer in conversation and no subagent is needed:
 {
   "run_agent": false,
   "agents": [],
+  "web_search": false,
   "reasoning": "...",
+  "next_steps": ""
+}
+
+For a chat answer that needs live internet (current events, breaking news, "what's happening in…", prices/news that change fast, anything past your knowledge cutoff), set "web_search": true and usually leave agents empty. Example:
+{
+  "run_agent": false,
+  "agents": [],
+  "web_search": true,
+  "reasoning": "Needs fresh open-web facts.",
   "next_steps": ""
 }
 
@@ -79,6 +91,7 @@ Rules:
 - Do not invent agent types. Do not output desktop, coding, shell, finance, google, or browser as the step. Those words are tools a skill may declare, not agents you assign.
 - Use several subagents when the user asks for parallel work or the task splits into independent parts. Ten is allowed.
 - A website, form, or booking goal uses the browser-task skill. A screen, click, or chess goal uses desktop-control. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix. An enabled personal plugin uses the plugin-task skill, and the goal names that plugin and the tool.
+- `web_search` is a boolean. Set it true only when answering correctly requires live open-web evidence you do not already have (epistemic necessity / fast-changing facts). Do not set it for stable knowledge, pure coding, desktop clicks, or when a catalog skill already covers the data (e.g. market-data for tickers). Prefer web_search over browser-task for news and lookup questions.
 - Be decisive. Output only valid JSON.
 
 """
@@ -105,10 +118,21 @@ def _supervisor_system() -> str:
     return with_decisions("\n\n".join(parts))
 
 
+def _coerce_web_search(raw: object) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    text = str(raw or "").strip().lower()
+    return text in {"1", "true", "yes", "y"}
+
+
 def _decision_with_agents(
     agents: list[dict],
     reasoning: str = "",
     next_steps: str = "",
+    *,
+    web_search: bool = False,
 ) -> dict:
     cleaned: list[dict] = []
     for item in agents or []:
@@ -126,7 +150,7 @@ def _decision_with_agents(
             ent["index"] = item["index"]
         cleaned.append(ent)
     if not cleaned:
-        return {
+        out = {
             "run_agent": False,
             "agents": [],
             "agent": None,
@@ -134,8 +158,11 @@ def _decision_with_agents(
             "reasoning": (reasoning or "").strip(),
             "next_steps": (next_steps or "").strip(),
         }
+        if web_search:
+            out["web_search"] = True
+        return out
     first = cleaned[0]
-    return {
+    out = {
         "run_agent": True,
         "agents": cleaned,
         "agent": first.get("tool") or first.get("skill"),
@@ -143,6 +170,9 @@ def _decision_with_agents(
         "reasoning": (reasoning or "").strip(),
         "next_steps": (next_steps or "").strip(),
     }
+    if web_search:
+        out["web_search"] = True
+    return out
 
 
 def _coding_override_for(low: str) -> bool:
@@ -854,6 +884,7 @@ def supervisor_decision(
 
     reasoning = (out.get("reasoning") or "").strip()
     next_steps = (out.get("next_steps") or "").strip()
+    want_web = _coerce_web_search(out.get("web_search"))
 
     agents_out = _parse_agents_array(out, user_message)
 
@@ -874,11 +905,11 @@ def supervisor_decision(
 
     if not agents_out:
         if not bool(out.get("run_agent")):
-            return _decision_with_agents([], reasoning, next_steps)
+            return _decision_with_agents([], reasoning, next_steps, web_search=want_web)
         extra = " (Planned agents were invalid or empty.)" if reasoning else "No valid agent plan."
-        return _decision_with_agents([], (reasoning + extra).strip(), next_steps)
+        return _decision_with_agents([], (reasoning + extra).strip(), next_steps, web_search=want_web)
 
-    return _decision_with_agents(agents_out, reasoning, next_steps)
+    return _decision_with_agents(agents_out, reasoning, next_steps, web_search=want_web)
 
 
 def compute_supervisor_decision(

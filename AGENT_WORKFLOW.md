@@ -81,6 +81,7 @@ Website work uses **browser** (`agents/browser_use/`): a text snapshot and eleme
 ## 5. Prometheus (orchestrator)
 
 - **Model:** the chat model for the current provider. The system prompt can be overridden by the shared harness (`harness/store.py` `route_system("prometheus", …)`).
+- **Internet:** JSON may include `"web_search": true` when the answer needs live open-web facts (current events, fast-changing news). That is not a subagent; chat tools then run web search. The UI globe toggle and `search the web for …` still work. Prefer this over browser-task for news lookups.
 - **Output:** `run_agent`, **`agents`** (each step is `goal` plus `skill`), plus **`agent` / `goal`** copied from the first step, `reasoning`, `next_steps`. Cap: `MAX_AGENTS_PER_PLAN = 10`.
 - **Heuristics** can still force a tool before the model call (coding, shell, finance, desktop, google, browser, mcp). That tool is stored on the step and mapped to a skill (`desktop-control`, `code-task`, `shell-task`, `market-data`, `google-workspace`, `browser-task`, `plugin-task`). A step that only names a skill is valid. A website, form, or booking is rewritten to the browser skill (`_browser_goal`). Calendar or mail text is rewritten to the Google skill (`_google_reroute_for`). `sandbox://` is not treated as a coding task.
 - The orchestrator only **plans**. The reply comes from **chat** or from the subagents. Desktop, coding, shell, finance, and Google remain the tool runtimes a skill can declare.

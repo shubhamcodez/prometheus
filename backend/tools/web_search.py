@@ -34,6 +34,24 @@ def try_extract_web_search_query(message: str) -> Optional[str]:
     return None
 
 
+def resolve_web_search_query(
+    *,
+    message: str = "",
+    explicit: str = "",
+    decision: Optional[dict] = None,
+) -> str:
+    """Client toggle/explicit query wins; else Prometheus may set decision.web_search."""
+    q = (explicit or "").strip()
+    if q:
+        return q
+    extracted = try_extract_web_search_query(message or "")
+    if extracted:
+        return extracted
+    if isinstance(decision, dict) and decision.get("web_search"):
+        return (message or "").strip()
+    return ""
+
+
 def _effective_max_results(requested: int) -> int:
     """Clamp to a sensible band (default ~10, cap 12). Override with PROMETHEUS_WEB_SEARCH_MAX_RESULTS."""
     import os
@@ -170,9 +188,11 @@ def augment_goal_with_web_search(state: dict) -> tuple[str, Optional[dict]]:
     """
     msg = (state.get("message") or "").strip()
     goal = (state.get("goal") or "").strip() or msg
-    wq = (state.get("web_search_query") or "").strip()
-    if not wq:
-        wq = try_extract_web_search_query(msg) or ""
+    wq = resolve_web_search_query(
+        message=msg,
+        explicit=state.get("web_search_query") or "",
+        decision=state.get("supervisor_decision"),
+    )
     if not wq:
         return goal, None
     text = web_search_text(wq)

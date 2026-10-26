@@ -154,6 +154,36 @@ class FinanceHeuristicTests(unittest.TestCase):
         self.assertEqual(gated["agents"][0]["tool"], "finance")
 
 
+class WebSearchDecisionTests(unittest.TestCase):
+    def test_prometheus_web_search_flag_resolves_query(self):
+        from tools.web_search import resolve_web_search_query
+
+        q = "what's happening in Iran"
+        self.assertEqual(
+            resolve_web_search_query(message=q, explicit="", decision={"web_search": True}),
+            q,
+        )
+        self.assertEqual(
+            resolve_web_search_query(message=q, explicit="", decision={"web_search": False}),
+            "",
+        )
+        self.assertEqual(
+            resolve_web_search_query(message=q, explicit="override", decision={"web_search": True}),
+            "override",
+        )
+
+    def test_decision_with_agents_keeps_web_search(self):
+        from agents.router import apply_supervisor_gates
+        from agents.supervisor import _decision_with_agents
+
+        decision = _decision_with_agents([], "Needs fresh facts.", "", web_search=True)
+        self.assertTrue(decision.get("web_search"))
+        self.assertFalse(decision.get("run_agent"))
+        gated = apply_supervisor_gates(decision, mode="ask")
+        self.assertTrue(gated.get("web_search"))
+        self.assertEqual(gated.get("agents"), [])
+
+
 class SanitizeTests(unittest.TestCase):
     def test_calendar_mail_subgoal_reroutes_to_google(self):
         from agents.supervisor import _sanitize_plan_entry

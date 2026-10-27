@@ -181,6 +181,7 @@ fn pack_ico(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
 fn square_ico(rgba: &[u8], size: u32) -> Vec<u8> {
     pack_ico(&[(size, dib_image(rgba, size as usize))])
 }

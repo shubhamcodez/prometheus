@@ -1,15 +1,19 @@
 # Build the Windows Prometheus installer from the repo root.
 #
-#   .\build.ps1                 # this machine's arch, reuse caches when possible
+#   .\build.ps1                 # incremental: skip Poetry/PyInstaller/npm when inputs match
+#   .\build.ps1 -Fast           # skip Poetry + PyInstaller; frontend + Tauri only (needs an existing sidecar)
 #   .\build.ps1 -Rebuild        # force Poetry, PyInstaller, and npm again
-#   .\build.ps1 -Arch arm64 -Rebuild
-#   .\build.ps1 -Arch x64
+#   .\build.ps1 -Arch arm64
 #
-# Output lands in releases\Prometheus_<version>_<arch>-setup.exe
+# Coding / backend Python changes: use the default (or -Rebuild once).
+# UI-only changes after a full build: use -Fast.
+#
+# Output: releases\Prometheus_<version>_<arch>-setup.exe
 param(
   [ValidateSet("native", "x64", "arm64")]
   [string]$Arch = "native",
-  [switch]$Rebuild
+  [switch]$Rebuild,
+  [switch]$Fast
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +22,10 @@ if (-not $Root) {
   $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 }
 Set-Location $Root
+
+if ($Fast -and $Rebuild) {
+  throw "Use either -Fast or -Rebuild, not both."
+}
 
 # Updater signing reads this from the process env (not from .env).
 # An empty password matches an unencrypted key at %USERPROFILE%\.tauri\prometheus.key.
@@ -30,9 +38,17 @@ if (-not (Test-Path -LiteralPath $script)) {
   throw "Missing $script"
 }
 
-$forward = @{ Arch = $Arch; Rebuild = [bool]$Rebuild }
+$mode = "incremental"
+if ($Rebuild) { $mode = "rebuild" }
+elseif ($Fast) { $mode = "fast" }
 
-Write-Host "==> .\build.ps1 -Arch $Arch$(if ($Rebuild) { ' -Rebuild' })"
+$forward = @{
+  Arch = $Arch
+  Rebuild = [bool]$Rebuild
+  Fast = [bool]$Fast
+}
+
+Write-Host "==> .\build.ps1 -Arch $Arch ($mode)"
 & $script @forward
 if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE

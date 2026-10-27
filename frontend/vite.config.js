@@ -39,6 +39,10 @@ function injectPrometheusToken(proxyReq) {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    chunkSizeWarningLimit: 2000,
+    reportCompressedSize: false,
+  },
   server: {
     port: 5173,
     proxy: {

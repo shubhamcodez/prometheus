@@ -106,11 +106,21 @@
   box-shadow: var(--focus-ring);
 }
 
-@supports selector(:target-current) {
-  .settings-nav__link:target-current {
-    background: var(--accent-soft);
-    color: var(--accent-text);
-  }
+/* Highlight the nav link whose section is the current :target (hash). */
+.settings-page:has(#settings-appearance:target) .settings-nav__link[href='#settings-appearance'],
+.settings-page:has(#settings-coding:target) .settings-nav__link[href='#settings-coding'],
+.settings-page:has(#settings-model:target) .settings-nav__link[href='#settings-model'],
+.settings-page:has(#settings-keys:target) .settings-nav__link[href='#settings-keys'],
+.settings-page:has(#settings-privacy:target) .settings-nav__link[href='#settings-privacy'],
+.settings-page:has(#settings-google:target) .settings-nav__link[href='#settings-google'],
+.settings-page:has(#settings-memory:target) .settings-nav__link[href='#settings-memory'],
+.settings-page:has(#settings-memory-map:target) .settings-nav__link[href='#settings-memory-map'],
+.settings-page:has(#settings-checkpoints:target) .settings-nav__link[href='#settings-checkpoints'],
+.settings-page:has(#settings-advanced:target) .settings-nav__link[href='#settings-advanced'],
+.settings-nav__link[aria-current='true'],
+.settings-nav__link[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 /* ── Cards ── */

@@ -279,9 +279,9 @@ def _xlsx_text(path: Path) -> str:
 
 
 def _pdf_text(path: Path) -> str:
-    import fitz
+    import pymupdf
 
-    document = fitz.open(path)
+    document = pymupdf.open(path)
     try:
         chunks: list[str] = []
         used = 0

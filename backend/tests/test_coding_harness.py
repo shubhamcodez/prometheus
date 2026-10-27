@@ -128,7 +128,7 @@ CART = textwrap.dedent(
 
 
 def _assets(root: Path) -> None:
-    import fitz
+    import pymupdf
     from docx import Document
     from PIL import Image
 
@@ -150,7 +150,7 @@ def _assets(root: Path) -> None:
     document = Document()
     document.add_paragraph("Step penalty is -0.04.")
     document.save(root / "notes" / "brief.docx")
-    pdf = fitz.open()
+    pdf = pymupdf.open()
     page = pdf.new_page()
     page.insert_text((72, 72), "Step penalty is -0.04.")
     pdf.save(root / "notes" / "sheet.pdf")

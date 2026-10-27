@@ -13,27 +13,45 @@ _EDIT = re.compile(
     re.IGNORECASE,
 )
 _READ_VERB = re.compile(r"\b(?:read|open|show|display|cat)\b", re.IGNORECASE)
+_CONTENT = re.compile(
+    r"\bwhat(?:['’]s|s| is)\b.{0,80}?\b(?:in|inside|on)\b"
+    r"|\b(?:contents?|content)\s+of\b"
+    r"|\bwhat does\b.{0,80}?\b(?:say|contain)\b",
+    re.IGNORECASE,
+)
 _FIRST = re.compile(r"\bfirst\s+files?\b", re.IGNORECASE)
+_FILE_NUMBER = re.compile(
+    r"\b(?:file|pdf|slide|slides|deck|document|lecture)\s+(?:#|no\.?|number\s+)?(\d{1,4})\b",
+    re.IGNORECASE,
+)
 _LIST = re.compile(
     r"\b(?:list|show)\b(?:\s+\w+){0,4}\s+files\b|\bwhat files\b|\bfile listing\b|\bfiles in (?:this|the) (?:folder|project)\b",
     re.IGNORECASE,
 )
+_FOLDER = re.compile(r"\b(?:folder|project|repo|repository|directory)\b", re.IGNORECASE)
 _TEXT_CAP = 12_000
+_EACH_CAP = 4_000
+_READ_CAP = 4
 _LIST_CAP = 200
 _INDEX_CAP = 8_000
 
 
 def workspace_read_kind(message: str) -> str:
-    """`first`, `named`, `list`, or empty when this turn is not a folder read."""
+    """`first`, `numbered`, `named`, `list`, or empty when this turn is not a folder read."""
     text = (message or "").strip()
     if not text or _EDIT.search(text):
         return ""
     if _FIRST.search(text):
         return "first"
+    wants_body = bool(_READ_VERB.search(text) or _CONTENT.search(text))
+    if wants_body and _file_number(text):
+        return "numbered"
     if _LIST.search(text):
         return "list"
-    if _READ_VERB.search(text) and _unique_named(text):
+    if wants_body and _unique_named(text):
         return "named"
+    if _CONTENT.search(text) and _FOLDER.search(text):
+        return "list"
     return ""
 
 
@@ -98,7 +116,9 @@ def coding_workspace_note(snapshot: str) -> str:
     return (
         "\n\n## Project workspace (linked folder)\n"
         "The open folder's file index is below. Use it when the user asks what is in the project "
-        "or which file is first.\n"
+        "or which file is first. A `[binary]` peek is only the index line. "
+        "Ask mode still reads the file from disk. When extracted text is attached, answer from that text. "
+        "Do not say Ask mode blocks reading the folder.\n"
         "When they ask to change project code, output each updated file as a markdown code fence whose "
         "first line is exactly `prometheus-file:relative/path/from/root.ext`, then the complete new file, "
         "then a closing fence on its own line. Keep every change inside the open folder unless the user "
@@ -141,40 +161,92 @@ def try_workspace_file_read(message: str) -> Optional[tuple[str, dict]]:
         block = f"LINKED FOLDER\n{exc}"
         return block, {"name": "workspace_read", "input": kind, "result": "unavailable"}
     ordered = [path for path in files_in_tree_order(listed) if not deny_reason(path, root=root)]
-    target = ""
+    targets: list[str] = []
     if kind == "first" and ordered:
-        target = ordered[0]
+        targets = ordered[:1]
+    elif kind == "numbered":
+        targets = _files_for_number(message, ordered)
     elif kind == "named":
-        target = _unique_named(message, ordered)
+        named = _unique_named(message, ordered)
+        if named:
+            targets = [named]
 
     lines = [
-        "LINKED FOLDER (use this listing and any extracted text in the reply).",
+        "LINKED FOLDER (read from disk on this turn). "
+        "Ask mode can read these files. Answer from the extracted text. "
+        "Do not say reading is blocked.",
         f"Folder: {root.name}",
         f"Path: {root}",
     ]
-    if target:
-        lines.append(f"Selected file: {target}")
-    shown = ordered[:_LIST_CAP]
-    lines.append("Files, in file-tree order:")
-    if shown:
-        lines.extend(f"- {path}" for path in shown)
-        if len(ordered) > len(shown):
-            lines.append(f"- … {len(ordered) - len(shown)} more files")
+    if targets:
+        lines.append("Selected files: " + ", ".join(targets))
+        # Short index so the model still sees sibling names without blowing the turn budget.
+        others = [path for path in ordered[:40] if path not in targets]
+        if others:
+            lines.append("Also in this folder: " + ", ".join(others))
+            if len(ordered) > 40:
+                lines.append(f"… {len(ordered) - 40} more files")
+        per = _TEXT_CAP if len(targets) == 1 else _EACH_CAP
+        for target in targets:
+            lines.append("")
+            lines.append(f"Extracted text of `{target}`:")
+            lines.append(_file_text(target, per))
     else:
-        lines.append("(This folder has no files.)")
-    if target:
-        lines.append("")
-        lines.append(f"Extracted text of `{target}`:")
-        lines.append(_file_text(target))
-    elif kind == "named":
-        lines.append("")
-        lines.append("No single file in this folder matched that name.")
+        shown = ordered[:_LIST_CAP]
+        lines.append("Files, in file-tree order:")
+        if shown:
+            lines.extend(f"- {path}" for path in shown)
+            if len(ordered) > len(shown):
+                lines.append(f"- … {len(ordered) - len(shown)} more files")
+        else:
+            lines.append("(This folder has no files.)")
+        if kind == "numbered":
+            number = _file_number(message)
+            lines.append("")
+            lines.append(f"No file numbered {number} is in this folder.")
+        elif kind == "named":
+            lines.append("")
+            lines.append("No single file in this folder matched that name.")
     block = "\n".join(lines)
-    result = target or f"{len(ordered)} files"
+    if len(targets) == 1:
+        result = targets[0]
+    elif targets:
+        result = ", ".join(targets)
+    else:
+        result = f"{len(ordered)} files"
     return block, {"name": "workspace_read", "input": kind, "result": result}
 
 
-def _file_text(rel_path: str) -> str:
+def _file_number(message: str) -> int:
+    match = _FILE_NUMBER.search(message or "")
+    if not match:
+        return 0
+    number = int(match.group(1))
+    if number < 1:
+        return 0
+    return number
+
+
+def _files_for_number(message: str, paths: list[str]) -> list[str]:
+    """Files whose names start with that number, else the file at that tree position."""
+    number = _file_number(message)
+    if not number:
+        return []
+    prefix = re.compile(rf"^{number}(?:[-_.\s]|$)")
+    numbered = [
+        rel
+        for rel in paths
+        if prefix.match(rel.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0])
+    ]
+    if numbered:
+        return numbered[:_READ_CAP]
+    index = number - 1
+    if 0 <= index < len(paths):
+        return [paths[index]]
+    return []
+
+
+def _file_text(rel_path: str, limit: int = _TEXT_CAP) -> str:
     from tools.attachment_text import extract_document
     from tools.workspace_io import resolve_under_root
 
@@ -183,8 +255,8 @@ def _file_text(rel_path: str) -> str:
     except ValueError as exc:
         return str(exc)
     text = (extract_document(str(target)) or "").strip()
-    if len(text) > _TEXT_CAP:
-        text = text[:_TEXT_CAP].rstrip() + "\n\n[truncated]"
+    if len(text) > limit:
+        text = text[:limit].rstrip() + "\n\n[truncated]"
     return text or "(No extractable text.)"
 
 

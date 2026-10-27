@@ -83,6 +83,8 @@ def plan_mode_system_note() -> str:
     if mode == "ask":
         return (
             "RUN MODE: ASK. Answer the question. Do not edit files, run shell, send email, or use the desktop. "
+            "Reading files in the linked folder is allowed. When extracted text is attached, answer from that text. "
+            "Do not say Ask mode blocks reading the disk. "
             "Market data lookups and web search (when Prometheus marks the turn) are allowed. New chats open in Ask."
         )
     if mode == "plan":

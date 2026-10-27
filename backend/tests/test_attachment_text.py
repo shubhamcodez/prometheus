@@ -272,7 +272,7 @@ class PdfTextTests(unittest.TestCase):
                 return None
 
         document = Document()
-        with patch("fitz.open", return_value=document), patch("tools.attachment_text._PDF_PAGE_MAX", 1):
+        with patch("pymupdf.open", return_value=document), patch("tools.attachment_text._PDF_PAGE_MAX", 1):
             text = _pdf_text(Path("note.pdf"))
         self.assertIn("KEEP", text)
         self.assertNotIn("SECRET-TAIL", text)

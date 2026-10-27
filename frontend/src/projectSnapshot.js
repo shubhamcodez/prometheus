@@ -1,6 +1,9 @@
 /**
  * Build the same style of markdown snapshot as backend tools/project_repository.py,
  * from files the user selected in the browser (no server path required).
+ *
+ * Preview caching is a dynamic import so this file does not cycle with
+ * projectFileCache.js (which imports helpers from here).
  */
 
 const SKIP_DIR_NAMES = new Set([

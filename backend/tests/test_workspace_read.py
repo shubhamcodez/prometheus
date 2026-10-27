@@ -58,18 +58,19 @@ class WorkspaceReadTests(unittest.TestCase):
             ):
                 block, tool = try_workspace_file_read("read first file")
         self.assertEqual(tool["result"], "src/z.py")
-        self.assertIn("Selected file: src/z.py", block)
+        self.assertIn("Selected files: src/z.py", block)
         self.assertIn("print(1)", block)
-        self.assertIn("- a.txt", block)
+        self.assertIn("Also in this folder:", block)
+        self.assertIn("a.txt", block)
         self.assertNotIn("alpha body", block)
         self.assertNotIn("second file", block)
 
     def test_named_pdf_text_is_extracted(self) -> None:
-        import fitz
+        import pymupdf
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            doc = fitz.open()
+            doc = pymupdf.open()
             page = doc.new_page()
             page.insert_text((72, 72), "Hello from the lecture")
             doc.save(root / "1-explore-data.pdf")
@@ -104,8 +105,74 @@ class WorkspaceReadTests(unittest.TestCase):
         )
         self.assertIn("1-explore-data.pdf", note)
         self.assertIn("ML", note)
+        self.assertIn("Ask mode still reads", note)
         self.assertNotIn("cannot open files on disk", note)
         self.assertNotIn("full body", note)
+
+    def test_whats_in_file_1_reads_every_numbered_pdf(self) -> None:
+        import pymupdf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, sentence in (
+                ("1-explore-data.pdf", "Explore the columns before training"),
+                ("1-intro-ml.pdf", "Introduction to supervised learning"),
+                ("10-deployment.pdf", "Ship the model last"),
+                ("2-linear.pdf", "Linear models come next"),
+            ):
+                doc = pymupdf.open()
+                page = doc.new_page()
+                page.insert_text((72, 72), sentence)
+                doc.save(root / name)
+                doc.close()
+            _clear_ws_caches()
+            with (
+                patch("config.get_workspace_root", return_value=str(root)),
+                patch("tools.workspace_io.get_workspace_root", return_value=str(root)),
+            ):
+                self.assertEqual(workspace_read_kind("what's in file 1?"), "numbered")
+                block, tool = try_workspace_file_read("what's in file 1?")
+        self.assertEqual(tool["result"], "1-explore-data.pdf, 1-intro-ml.pdf")
+        self.assertIn("Explore the columns before training", block)
+        self.assertIn("Introduction to supervised learning", block)
+        self.assertNotIn("Ship the model last", block)
+        self.assertNotIn("Linear models come next", block)
+        self.assertIn("Do not say reading is blocked", block)
+
+    def test_a_content_question_without_a_file_is_not_a_read(self) -> None:
+        self.assertEqual(workspace_read_kind("what's the weather"), "")
+        self.assertEqual(workspace_read_kind("what's in file 1 and fix the typo"), "")
+
+    def test_file_number_falls_back_to_tree_position(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.txt").write_text("alpha body", encoding="utf-8")
+            (root / "b.txt").write_text("beta body", encoding="utf-8")
+            _clear_ws_caches()
+            with (
+                patch("config.get_workspace_root", return_value=str(root)),
+                patch("tools.workspace_io.get_workspace_root", return_value=str(root)),
+            ):
+                block, tool = try_workspace_file_read("what's in file 1?")
+        self.assertEqual(tool["result"], "a.txt")
+        self.assertIn("alpha body", block)
+        self.assertNotIn("beta body", block)
+
+    def test_extracted_text_survives_the_dynamic_budget(self) -> None:
+        from memory.prompt_assembly import assemble_turn_context
+
+        padding = "INDEX LINE about the folder\n" * 140
+        tool = (
+            "LINKED FOLDER (read from disk on this turn).\n"
+            + padding
+            + "Extracted text of `1-explore-data.pdf`:\nExplore the columns before training"
+        )
+        pack = assemble_turn_context(
+            user_message="what's in file 1?",
+            memory_context="remembered fact " * 4000,
+            tool_system=tool,
+        )
+        self.assertIn("Explore the columns before training", pack.system)
 
     def test_coding_mode_reads_in_chat(self) -> None:
         from agents.supervisor import compute_supervisor_decision
@@ -113,6 +180,9 @@ class WorkspaceReadTests(unittest.TestCase):
         read = compute_supervisor_decision("k", "xai", "read first file", coding_mode=True)
         self.assertFalse(read["run_agent"])
         self.assertEqual(read["agents"], [])
+        numbered = compute_supervisor_decision("k", "xai", "what's in file 1?", coding_mode=True)
+        self.assertFalse(numbered["run_agent"])
+        self.assertEqual(numbered["agents"], [])
         edit = compute_supervisor_decision(
             "k", "xai", "read first file and fix the typo", coding_mode=True
         )

@@ -569,8 +569,20 @@ def _normalize_turn_file(raw):
         return None
 
 
-def _active_file_form(raw: Optional[str]):
-    text = (raw or "").strip()
+def _form_str(raw) -> str:
+    """Plain string from a Form field. Direct unit-test calls may pass Form() itself."""
+    if isinstance(raw, str):
+        return raw.strip()
+    if raw is None:
+        return ""
+    default = getattr(raw, "default", None)
+    if isinstance(default, str):
+        return default.strip()
+    return ""
+
+
+def _active_file_form(raw):
+    text = _form_str(raw)
     if not text:
         return None
     try:
@@ -3747,15 +3759,15 @@ async def send_message_with_files(
             path.write_bytes(data)
             paths.append(str(path))
         body = SendMessageRequest(
-            message=message.strip(),
+            message=_form_str(message),
             attachment_paths=paths if paths else None,
-            chat_id=chat_id,
-            web_search_query=(web_search_query or "").strip() or None,
-            coding_mode=bool(coding_mode),
-            coding_project_snapshot=(coding_project_snapshot or "").strip() or None,
+            chat_id=_form_str(chat_id) or None,
+            web_search_query=_form_str(web_search_query) or None,
+            coding_mode=bool(coding_mode) if isinstance(coding_mode, bool) else bool(getattr(coding_mode, "default", False)),
+            coding_project_snapshot=_form_str(coding_project_snapshot) or None,
             active_file=_active_file_form(active_file),
-            custom_agent_id=(custom_agent_id or "").strip() or None,
-            resume_task_id=(resume_task_id or "").strip() or None,
+            custom_agent_id=_form_str(custom_agent_id) or None,
+            resume_task_id=_form_str(resume_task_id) or None,
         )
         result = await send_message(body, request)
         return result

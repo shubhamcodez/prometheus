@@ -20,6 +20,19 @@ catalog = here / "plugins" / "catalog.json"
 if catalog.exists():
     datas.append((str(catalog), "plugins"))
 
+# Packages whose optional subtrees break collect_submodules (missing meta
+# package, circular imports). Skip those leaves; the app does not import them.
+_SKIP_PREFIXES = (
+    "langchain_openai.middleware",
+    "openai.lib.streaming.agents",
+    "openai.agents",
+)
+
+
+def _keep_submodule(name: str) -> bool:
+    return not any(name == prefix or name.startswith(prefix + ".") for prefix in _SKIP_PREFIXES)
+
+
 hidden = []
 for pkg in (
     "uvicorn",
@@ -53,7 +66,7 @@ for pkg in (
     "harness",
 ):
     try:
-        hidden += collect_submodules(pkg)
+        hidden += collect_submodules(pkg, filter=_keep_submodule)
     except Exception:
         pass
 
@@ -66,7 +79,14 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["langchain_openai.middleware", "pytest"],
+    excludes=[
+        "langchain",
+        "langchain_openai.middleware",
+        "openai.lib.streaming.agents",
+        "openai.agents",
+        "pytest",
+        "tkinter",
+    ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

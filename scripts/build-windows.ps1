@@ -5,10 +5,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch x64
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Rebuild
+#   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Fast
 param(
   [ValidateSet("native", "x64", "arm64")]
   [string]$Arch = "native",
-  [switch]$Rebuild
+  [switch]$Rebuild,
+  # Reuse an existing sidecar and Poetry env. Use for frontend/Tauri-only changes.
+  [switch]$Fast
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -157,6 +160,10 @@ if ($triple -ne $hostTriple) {
   if ($LASTEXITCODE -ne 0) { throw "rustup target add $triple failed with exit code $LASTEXITCODE" }
 }
 
+if ($Fast -and $Rebuild) {
+  throw "Use either -Fast or -Rebuild, not both."
+}
+
 Write-Host "==> Poetry deps"
 $previousPython = ""
 Push-Location "$Root\backend"
@@ -175,8 +182,14 @@ $poetryStampPath = Join-Path $Root "backend\dist\poetry.stamp"
 $poetryStamp = Get-BuildStamp "poetry" ""
 $samePython = (Normalize-Dir (Get-VenvHome $previousPython)) -eq (Normalize-Dir (Split-Path $python))
 $switchedPoetry = $false
+$sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
 try {
-  if ($samePython -and (Test-SavedStamp $poetryStampPath $poetryStamp)) {
+  if ($Fast) {
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+      throw "-Fast needs backend\dist\prometheus-backend.exe. Run once without -Fast (or with -Rebuild)."
+    }
+    Write-Host "==> Poetry deps (skipped, -Fast)"
+  } elseif ($samePython -and (Test-SavedStamp $poetryStampPath $poetryStamp)) {
     Write-Host "==> Poetry deps (unchanged)"
   } else {
     Push-Location "$Root\backend"
@@ -203,10 +216,11 @@ try {
     Write-Host "==> Icons (already present)"
   }
 
-  $sidecar = Join-Path $Root "backend\dist\prometheus-backend.exe"
   $sidecarStampPath = Join-Path $Root "backend\dist\sidecar.stamp"
   $sidecarStamp = Get-BuildStamp "sidecar" ""
-  if ((Test-Path -LiteralPath $sidecar) -and (Test-SavedStamp $sidecarStampPath $sidecarStamp)) {
+  if ($Fast) {
+    Write-Host "==> PyInstaller sidecar (skipped, -Fast)"
+  } elseif ((Test-Path -LiteralPath $sidecar) -and (Test-SavedStamp $sidecarStampPath $sidecarStamp)) {
     Write-Host "==> PyInstaller sidecar (unchanged)"
   } else {
     Write-Host "==> PyInstaller sidecar"

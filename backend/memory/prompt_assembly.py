@@ -18,6 +18,19 @@ from .tokens import clip_to_tokens, estimate_tokens
 
 _STABLE_LOCK = Lock()
 _STABLE_CACHE: tuple[tuple[str, ...], int, str] | None = None
+_LINKED_FOLDER_TOKENS = 2500
+
+
+def _split_linked_folder(tool_system: str) -> tuple[str, str]:
+    """Keep a folder read outside the dynamic clip so the file text is not dropped."""
+    text = (tool_system or "").strip()
+    marker = "LINKED FOLDER"
+    idx = text.find(marker)
+    if idx < 0:
+        return text, ""
+    if idx != 0 and text[idx - 2 : idx] != "\n\n":
+        return text, ""
+    return text[:idx].strip(), text[idx:].strip()
 
 
 def _cached_stable_text(parts: list[str], budget: int) -> str:
@@ -115,6 +128,8 @@ def assemble_turn_context(
     b = _budgets()
     stable: list[str] = []
     dynamic: list[str] = []
+    other_tools, folder_read = _split_linked_folder(tool_system)
+    tool_system = other_tools
 
     try:
         from harness.store import route_system
@@ -283,6 +298,10 @@ def assemble_turn_context(
     stable_text = _cached_stable_text(stable, b["system_stable_tokens"])
     dynamic_text = clip_to_tokens("\n\n".join(p for p in dynamic if p), b["system_dynamic_tokens"])
     system = "\n\n".join(p for p in (stable_text, dynamic_text) if p).strip()
+    if folder_read:
+        kept = clip_to_tokens(folder_read, _LINKED_FOLDER_TOKENS)
+        if kept:
+            system = (system + "\n\nTOOL RESULTS:\n" + kept).strip()
 
     hist_in = list(history or [])
     um = (user_message or "").strip()

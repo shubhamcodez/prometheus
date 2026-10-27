@@ -1,3 +1,4 @@
+import { getWorkspaceStatus, linkWorkspace } from './api.js'
 import { pushWorkspaceEdit } from './workspaceUndoHistory.js'
 
 function browserWindow() {
@@ -43,7 +44,6 @@ export async function ensureWorkspaceLinked(diskPath) {
   }
 
   try {
-    const { getWorkspaceStatus, linkWorkspace } = await import('./api.js')
     const status = await getWorkspaceStatus()
     if (
       status?.linked &&

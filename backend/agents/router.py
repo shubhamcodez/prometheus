@@ -69,6 +69,7 @@ def apply_supervisor_gates(
     tools: Optional[list] = None,
     resume_agents: Optional[list] = None,
     mode: Optional[str] = None,
+    coding_mode: bool = False,
 ) -> dict:
     """Apply resume, the custom-agent allow-list, then Plan/Ask.
 
@@ -103,7 +104,10 @@ def apply_supervisor_gates(
     if tools is not None:
         agents = filter_supervisor_plan(agents, list(tools))
     if mode_name in ("ask", "plan"):
-        agents = [item for item in agents if _plan_step_tool(item) in _ASK_PLAN_SAFE_TOOLS]
+        allowed = set(_ASK_PLAN_SAFE_TOOLS)
+        if coding_mode and mode_name == "ask":
+            allowed.add("coding")
+        agents = [item for item in agents if _plan_step_tool(item) in allowed]
     out["agents"] = agents
     out["run_agent"] = bool(agents)
     if agents:
@@ -201,6 +205,7 @@ async def _supervisor_node(state: RouterState) -> RouterState:
         decision,
         tools=list(tools) if tools is not None else None,
         resume_agents=resume_agents,
+        coding_mode=bool(state.get("coding_mode")),
     )
     agents = decision.get("agents") or []
     goal = (
@@ -377,6 +382,24 @@ async def _chat_node(state: RouterState) -> RouterState:
         history_prefix_offset=history_offset,
     )
     system_content = pack.system or None
+    folder_note = ""
+    try:
+        from tools.workspace_read import coding_workspace_note
+
+        folder_note = coding_workspace_note(state.get("coding_project_context") or "")
+    except Exception:
+        folder_note = ""
+    if folder_note:
+        system_content = ((system_content or "") + folder_note).strip()
+    try:
+        from config import get_workspace_root
+        from tools.coding_harness import harness_context
+
+        opened = harness_context(message or "", state.get("active_file"), get_workspace_root() or None)
+        if opened:
+            system_content = ((system_content or "") + "\n\n" + opened).strip()
+    except Exception:
+        pass
     with span("llm", provider=provider, route="chat") as sp:
         reply = await asyncio.to_thread(
             client.chat,
@@ -560,6 +583,8 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
                     project_context=state.get("coding_project_context") or None,
                     google_session_id=state.get("google_session_id"),
                     custom_agent_tools=state.get("custom_agent_tools"),
+                    coding_mode=bool(state.get("coding_mode")),
+                    active_file=state.get("active_file"),
                 )
         except Exception as e:
             reply = f"**{agent}** failed: {e}"

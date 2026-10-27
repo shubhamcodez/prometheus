@@ -60,6 +60,19 @@ def run_tools_for_turn(
         if tool_used is None:
             tool_used = w_tool
 
+    if _allowed("workspace_read"):
+        try:
+            from tools.workspace_read import try_workspace_file_read
+
+            read = try_workspace_file_read(message or "")
+        except Exception:
+            read = None
+        if read:
+            block, read_tool = read
+            system_blocks.append(block)
+            if tool_used is None:
+                tool_used = read_tool
+
     low = (message or "").lower()
     if _allowed("github_issue") and any(k in low for k in ("issue #", "issues/", "implement #", "fix #")):
         try:

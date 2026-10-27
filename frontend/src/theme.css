@@ -5,14 +5,18 @@
  * first paint). Any element may also carry data-theme to render a preview in another theme (the Settings theme
  * cards do this), so every theme block declares the same full set of tokens.
  *
- *   sage      Sage Daylight — light, the default. A white sheet floating on a mint-washed frame.
- *   obsidian  Obsidian Flame — dark. Green-black, lit by the logo; a glass sidebar, no sheet.
- *   aurora    Aurora — dark and bold. Frosted glass panels over aurora curtains and a gold horizon.
- *   amethyst  Amethyst — light. White page, violet ink, serif display (site-inspired tokens, not the logo).
+ *   sage       Sage Daylight — light, the default. A white sheet floating on a mint-washed frame.
+ *   obsidian   Obsidian Flame — dark. Green-black, lit by the logo; a glass sidebar, no sheet.
+ *   aurora     Aurora — dark and bold. Frosted glass panels over aurora curtains and a gold horizon.
+ *   amethyst   Amethyst — light. White page, violet ink, serif display (site-inspired tokens, not the logo).
+ *   parchment  Parchment — light. A cream sheet on warm paper, walnut ink, copper accent.
+ *   harbor     Harbor — dark. Frosted navy glass under a pale surface light.
+ *   cinder     Cinder — dark. A charcoal sheet in a room lit by the hearth.
  *
  * Sage, Obsidian, and Aurora are built from the logo (public/prometheus.svg): sage #6FA486, mint core #DBF3E3,
  * gold #CFAE5D, black ground #060807. Each theme recolors that mark with --logo-ground, --logo-flame,
- * --logo-core, and --logo-ember. Amethyst uses violet for the same four stops.
+ * --logo-core, and --logo-ember. Amethyst uses violet, Parchment copper, Harbor steel blue, and Cinder ember
+ * for the same four stops.
  *
  * Component CSS uses the semantic tokens (--bg-*, --text-*, --border*, --accent*, status, code, diff, syntax) and
  * the layout tokens (--app-backdrop, --sidebar-*, --sheet-*, --titlebar-*, --glass-*, --card-*, --composer-*,
@@ -836,6 +840,504 @@
   --logo-glow: rgba(139, 92, 246, 0.45);
 
   --preview-backdrop: #f3effc;
+}
+
+/* ───────────────────────────── Parchment (light · warm paper and copper) ───────────────────────────── */
+[data-theme="parchment"] {
+  color-scheme: light;
+
+  --bg-app: #f3eadc;
+  --bg-surface: #fffdf8;
+  --bg-surface-2: #faf4ea;
+  --bg-sunken: #f6efe4;
+  --bg-hover: rgba(90, 52, 28, 0.06);
+  --bg-active: rgba(90, 52, 28, 0.1);
+  --bg-input: #fffdf8;
+  --bg-overlay: rgba(42, 28, 16, 0.4);
+  --bg-tooltip: #2c2118;
+  --text-tooltip: #f8f1e6;
+
+  --border-subtle: #eadfce;
+  --border: #dccdb6;
+  --border-strong: #c4b094;
+
+  --text-primary: #2a2118;
+  --text-body: #3a2e22;
+  --text-secondary: #5c4a3a;
+  --text-muted: #6f5c4a;
+  --text-disabled: #b3a492;
+  --text-inverse: #fffdf8;
+
+  --accent: #9a4e28;
+  --accent-hover: #864326;
+  --accent-strong: #6e381c;
+  --accent-solid: #9a4e28;
+  --accent-solid-hover: #864326;
+  --on-accent: #fffdf8;
+  --accent-soft: #f6e6d6;
+  --accent-soft-hover: #edd6c0;
+  --accent-soft-border: #e0c2a4;
+  --accent-text: #8a4522;
+  --accent-glow: rgba(154, 78, 40, 0.32);
+  --focus-ring-color: rgba(154, 78, 40, 0.42);
+
+  --accent-2: #b8862a;
+  --accent-2-soft: #f7edd4;
+  --accent-2-text: #7a5810;
+
+  --success: #3d7a4a;
+  --success-soft: #e6f2e6;
+  --success-text: #2a5c36;
+  --warning: #b8860b;
+  --warning-soft: #fbf3d8;
+  --warning-text: #7a5808;
+  --danger: #b84538;
+  --danger-soft: #fbeae6;
+  --danger-text: #8f3228;
+  --danger-solid: #a83c30;
+  --danger-solid-hover: #8f3228;
+  --on-danger: #ffffff;
+  --info: #3a6d94;
+  --info-soft: #e6f0f7;
+  --info-text: #2a5474;
+
+  --code-bg: #faf4ea;
+  --code-inline-bg: rgba(90, 52, 28, 0.08);
+  --code-text: #2f261c;
+  --code-border: #eadfce;
+
+  --syn-keyword: #8a3d6b;
+  --syn-string: #2f6b45;
+  --syn-number: #9a5b12;
+  --syn-comment: #8a7764;
+  --syn-function: #2f5f96;
+  --syn-type: #1a6e68;
+  --syn-variable: #2f261c;
+  --syn-property: #a04a22;
+  --syn-operator: #6a5644;
+  --syn-tag: #a83c30;
+  --syn-attr: #8a5a10;
+  --syn-punct: #7d6a56;
+
+  --diff-add-bg: #e7f3e4;
+  --diff-add-text: #24633a;
+  --diff-add-gutter: #d0e6cc;
+  --diff-add-word: #b7d9b4;
+  --diff-del-bg: #fbeae6;
+  --diff-del-text: #8f3228;
+  --diff-del-gutter: #f4d2cb;
+  --diff-del-word: #efbdb4;
+
+  --shadow-xs: 0 1px 2px rgba(72, 46, 22, 0.06);
+  --shadow-sm: 0 1px 2px rgba(72, 46, 22, 0.05), 0 4px 14px -6px rgba(72, 46, 22, 0.16);
+  --shadow-md: 0 1px 2px rgba(72, 46, 22, 0.05), 0 14px 36px -14px rgba(72, 46, 22, 0.26);
+  --shadow-lg: 0 2px 4px rgba(72, 46, 22, 0.05), 0 18px 40px -14px rgba(72, 46, 22, 0.3);
+  --shadow-xl: 0 4px 12px rgba(72, 46, 22, 0.06), 0 28px 64px -18px rgba(72, 46, 22, 0.34);
+  --shadow-inset: inset 0 1px 0 rgba(255, 253, 248, 0.8);
+
+  --scrollbar-thumb: rgba(72, 46, 22, 0.18);
+  --scrollbar-thumb-hover: rgba(72, 46, 22, 0.32);
+  --selection-bg: rgba(196, 122, 64, 0.28);
+
+  --bubble-user-bg: #f3e4d2;
+  --bubble-user-text: #2a2118;
+  --bubble-user-border: #e4d0b8;
+
+  --terminal-bg: #f6efe4;
+  --terminal-text: #2f261c;
+
+  --chart-1: #c46a3a;
+  --chart-2: #c4a04a;
+  --chart-3: #3a6d94;
+  --chart-4: #8a4a78;
+  --chart-5: #b85a48;
+  --chart-6: #3d7a62;
+
+  --app-backdrop:
+    radial-gradient(520px 420px at -40px -40px, rgba(244, 214, 176, 0.95), transparent 72%),
+    radial-gradient(520px 520px at -60px calc(100% + 80px), rgba(232, 210, 176, 0.8), transparent 70%),
+    radial-gradient(900px 300px at 70% -120px, rgba(250, 236, 214, 0.9), transparent 70%),
+    linear-gradient(180deg, #f7f0e4 0%, #efe4d2 100%);
+
+  --sidebar-bg: transparent;
+  --sidebar-border: transparent;
+  --sidebar-blur: none;
+  --sidebar-shadow: none;
+  --sidebar-text: #5c4a3a;
+  --sidebar-muted: #6f5c4a;
+  --sidebar-item-hover: rgba(255, 253, 248, 0.62);
+  --sidebar-item-active: #fffdf8;
+  --sidebar-item-active-text: #2a2118;
+  --sidebar-item-active-shadow: 0 0 0 1px #eadfce, 0 1px 2px rgba(72, 46, 22, 0.05),
+    0 4px 14px -6px rgba(72, 46, 22, 0.16);
+  --sidebar-label-bg: #efe4d4;
+
+  --sheet-bg: #fffdf8;
+  --sheet-border: rgba(72, 46, 22, 0.08);
+  --sheet-shadow: 0 1px 2px rgba(72, 46, 22, 0.05), 0 10px 30px -12px rgba(72, 46, 22, 0.18);
+  --sheet-radius: 16px;
+  --sheet-blur: none;
+
+  --titlebar-bg: transparent;
+  --titlebar-border: transparent;
+
+  --glass-bg: #fffdf8;
+  --glass-border: #eadfce;
+  --glass-blur: none;
+
+  --card-bg: #fffdf8;
+  --card-border: #eadfce;
+  --card-blur: none;
+
+  --composer-bg: #fffdf8;
+  --composer-border: #dccdb6;
+  --composer-shadow: 0 2px 4px rgba(72, 46, 22, 0.04), 0 16px 40px -16px rgba(72, 46, 22, 0.28);
+  --composer-glow: none;
+
+  --send-bg: linear-gradient(180deg, #c46a3a 0%, #9a4e28 100%);
+  --send-fg: #fffdf8;
+  --logo-ground: #2a1c12;
+  --logo-flame: #c46a3a;
+  --logo-core: #f8efe2;
+  --logo-ember: #e2b15a;
+  --logo-tile-bg: #2a1c12;
+  --logo-glow: rgba(232, 196, 150, 0.95);
+
+  --preview-backdrop: linear-gradient(160deg, #f3e4d0, #f7f0e4 60%);
+}
+
+/* ───────────────────────────── Harbor (dark · navy glass under a pale surface light) ───────────────────────────── */
+[data-theme="harbor"] {
+  color-scheme: dark;
+
+  --bg-app: #071018;
+  --bg-surface: #101a26;
+  --bg-surface-2: #152233;
+  --bg-sunken: #0a121c;
+  --bg-hover: rgba(214, 230, 245, 0.05);
+  --bg-active: rgba(214, 230, 245, 0.09);
+  --bg-input: #0a121c;
+  --bg-overlay: rgba(2, 6, 12, 0.66);
+  --bg-tooltip: #1a2838;
+  --text-tooltip: #e8f0f8;
+
+  --border-subtle: rgba(214, 230, 245, 0.07);
+  --border: rgba(214, 230, 245, 0.12);
+  --border-strong: rgba(214, 230, 245, 0.18);
+
+  --text-primary: #e8f0f8;
+  --text-body: #c5d2e0;
+  --text-secondary: #93a6ba;
+  --text-muted: #8ea3b8;
+  --text-disabled: #55687c;
+  --text-inverse: #071018;
+
+  --accent: #7eb6d9;
+  --accent-hover: #9cc8e6;
+  --accent-strong: #b5d6ee;
+  --accent-solid: #8ec0e0;
+  --accent-solid-hover: #a8d2ec;
+  --on-accent: #071018;
+  --accent-soft: rgba(126, 182, 217, 0.14);
+  --accent-soft-hover: rgba(126, 182, 217, 0.22);
+  --accent-soft-border: rgba(126, 182, 217, 0.32);
+  --accent-text: #b5d6ee;
+  --accent-glow: rgba(126, 182, 217, 0.42);
+  --focus-ring-color: rgba(142, 192, 224, 0.45);
+
+  --accent-2: #d4b56a;
+  --accent-2-soft: rgba(212, 181, 106, 0.12);
+  --accent-2-text: #e6cc88;
+
+  --success: #5ec99a;
+  --success-soft: rgba(94, 201, 154, 0.13);
+  --success-text: #8ee0b8;
+  --warning: #e3b54a;
+  --warning-soft: rgba(227, 181, 74, 0.13);
+  --warning-text: #edcb7a;
+  --danger: #f0776a;
+  --danger-soft: rgba(240, 119, 106, 0.13);
+  --danger-text: #f7a197;
+  --danger-solid: #c24a3e;
+  --danger-solid-hover: #a74035;
+  --on-danger: #ffffff;
+  --info: #8ec0e0;
+  --info-soft: rgba(142, 192, 224, 0.14);
+  --info-text: #b5d6ee;
+
+  --code-bg: #0a121c;
+  --code-inline-bg: rgba(214, 230, 245, 0.07);
+  --code-text: #dce6f0;
+  --code-border: rgba(214, 230, 245, 0.08);
+
+  --syn-keyword: #e6cc88;
+  --syn-string: #8fd4b4;
+  --syn-number: #f0b48a;
+  --syn-comment: #7d92a6;
+  --syn-function: #9cc8ee;
+  --syn-type: #8fd0e0;
+  --syn-variable: #dce6f0;
+  --syn-property: #f0b0c0;
+  --syn-operator: #a8b8c8;
+  --syn-tag: #f09a8c;
+  --syn-attr: #e6cc88;
+  --syn-punct: #93a6ba;
+
+  --diff-add-bg: rgba(94, 201, 154, 0.12);
+  --diff-add-text: #9fe3c4;
+  --diff-add-gutter: rgba(94, 201, 154, 0.2);
+  --diff-add-word: rgba(94, 201, 154, 0.28);
+  --diff-del-bg: rgba(240, 119, 106, 0.12);
+  --diff-del-text: #f8ada4;
+  --diff-del-gutter: rgba(240, 119, 106, 0.2);
+  --diff-del-word: rgba(240, 119, 106, 0.3);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -12px rgba(0, 0, 0, 0.8);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 36px -20px rgba(0, 0, 0, 0.9);
+  --shadow-lg: 0 2px 8px rgba(0, 0, 0, 0.45), 0 30px 70px -24px rgba(0, 0, 0, 0.9);
+  --shadow-xl: 0 10px 30px -12px rgba(0, 0, 0, 0.65), 0 40px 80px -30px rgba(0, 0, 0, 0.9);
+  --shadow-inset: inset 0 1px 0 rgba(214, 230, 245, 0.06);
+
+  --scrollbar-thumb: rgba(214, 230, 245, 0.12);
+  --scrollbar-thumb-hover: rgba(214, 230, 245, 0.22);
+  --selection-bg: rgba(126, 182, 217, 0.35);
+
+  --bubble-user-bg: rgba(126, 182, 217, 0.14);
+  --bubble-user-text: #e8f0f8;
+  --bubble-user-border: rgba(142, 192, 224, 0.22);
+
+  --terminal-bg: #060d14;
+  --terminal-text: #dce6f0;
+
+  --chart-1: #8ec0e0;
+  --chart-2: #e6cc88;
+  --chart-3: #7eb6d9;
+  --chart-4: #c4b0e6;
+  --chart-5: #f0b48a;
+  --chart-6: #7fd0c4;
+
+  /* A pale light sits on the surface; the room below stays navy. */
+  --app-backdrop:
+    radial-gradient(1100px 420px at 50% -120px, rgba(180, 214, 236, 0.22), transparent 68%),
+    radial-gradient(640px 360px at 8% -40px, rgba(126, 182, 217, 0.16), transparent 70%),
+    radial-gradient(900px 520px at 100% 110%, rgba(8, 18, 36, 0.72), transparent 70%),
+    linear-gradient(180deg, #0c1a2a 0%, #071018 46%, #050c14 100%);
+
+  --sidebar-bg:
+    linear-gradient(180deg, rgba(16, 32, 48, 0.42) 0%, rgba(10, 20, 32, 0.62) 100%);
+  --sidebar-border: rgba(214, 230, 245, 0.1);
+  --sidebar-blur: blur(22px) saturate(150%);
+  --sidebar-shadow: inset 0 1px 0 rgba(214, 230, 245, 0.08), 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+  --sidebar-text: #c5d2e0;
+  --sidebar-muted: #8ea3b8;
+  --sidebar-item-hover: rgba(214, 230, 245, 0.05);
+  --sidebar-item-active: linear-gradient(90deg, rgba(126, 182, 217, 0.22), rgba(126, 182, 217, 0.06));
+  --sidebar-item-active-text: #e8f0f8;
+  --sidebar-item-active-shadow: inset 0 0 0 1px rgba(126, 182, 217, 0.28), inset 0 1px 0 rgba(214, 230, 245, 0.08);
+  --sidebar-label-bg: #0c1824;
+
+  --sheet-bg: rgba(10, 20, 32, 0.72);
+  --sheet-border: rgba(214, 230, 245, 0.1);
+  --sheet-shadow: inset 0 1px 0 rgba(214, 230, 245, 0.06), 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+  --sheet-radius: 16px;
+  --sheet-blur: blur(18px) saturate(140%);
+
+  --titlebar-bg: transparent;
+  --titlebar-border: rgba(214, 230, 245, 0.07);
+
+  --glass-bg: rgba(14, 26, 40, 0.82);
+  --glass-border: rgba(214, 230, 245, 0.12);
+  --glass-blur: blur(24px) saturate(150%);
+
+  --card-bg: rgba(12, 22, 34, 0.78);
+  --card-border: rgba(214, 230, 245, 0.1);
+  --card-blur: none;
+
+  --composer-bg: rgba(14, 26, 40, 0.92);
+  --composer-border: rgba(142, 192, 224, 0.28);
+  --composer-shadow: inset 0 1px 0 rgba(214, 230, 245, 0.08), 0 18px 50px -12px rgba(0, 0, 0, 0.7);
+  --composer-glow: radial-gradient(60% 80% at 50% 80%, rgba(126, 182, 217, 0.18), transparent 72%);
+
+  --send-bg: radial-gradient(circle at 50% 28%, #f4fbff 0%, #c5dff0 58%, #8eb8d4 100%);
+  --send-fg: #071018;
+  --logo-ground: #061018;
+  --logo-flame: #6aa8d6;
+  --logo-core: #e8f4fc;
+  --logo-ember: #d4c07a;
+  --logo-tile-bg: #061018;
+  --logo-glow: rgba(106, 168, 214, 0.42);
+
+  --preview-backdrop:
+    radial-gradient(120% 70% at 50% -20%, rgba(160, 200, 230, 0.35), transparent 62%),
+    linear-gradient(#071018, #071018);
+}
+
+/* ───────────────────────────── Cinder (dark · charcoal lit by the hearth) ───────────────────────────── */
+[data-theme="cinder"] {
+  color-scheme: dark;
+
+  --bg-app: #14110e;
+  --bg-surface: #1e1914;
+  --bg-surface-2: #261f19;
+  --bg-sunken: #100e0b;
+  --bg-hover: rgba(245, 228, 204, 0.05);
+  --bg-active: rgba(245, 228, 204, 0.09);
+  --bg-input: #120f0c;
+  --bg-overlay: rgba(8, 6, 4, 0.66);
+  --bg-tooltip: #2a221b;
+  --text-tooltip: #f6efe6;
+
+  --border-subtle: rgba(245, 228, 204, 0.07);
+  --border: rgba(245, 228, 204, 0.11);
+  --border-strong: rgba(245, 228, 204, 0.18);
+
+  --text-primary: #f6efe6;
+  --text-body: #d8cdc0;
+  --text-secondary: #b3a394;
+  --text-muted: #a89888;
+  --text-disabled: #6d6156;
+  --text-inverse: #14110e;
+
+  --accent: #e08a45;
+  --accent-hover: #f0a266;
+  --accent-strong: #f6b888;
+  --accent-solid: #e08a45;
+  --accent-solid-hover: #f0a266;
+  --on-accent: #1a1008;
+  --accent-soft: rgba(224, 138, 69, 0.14);
+  --accent-soft-hover: rgba(224, 138, 69, 0.22);
+  --accent-soft-border: rgba(224, 138, 69, 0.34);
+  --accent-text: #f3b27a;
+  --accent-glow: rgba(224, 138, 69, 0.45);
+  --focus-ring-color: rgba(224, 138, 69, 0.45);
+
+  --accent-2: #e6c36a;
+  --accent-2-soft: rgba(230, 195, 106, 0.12);
+  --accent-2-text: #f0d48a;
+
+  --success: #6dcb8a;
+  --success-soft: rgba(109, 203, 138, 0.13);
+  --success-text: #9ee0b4;
+  --warning: #e6c36a;
+  --warning-soft: rgba(230, 195, 106, 0.14);
+  --warning-text: #f0d48a;
+  --danger: #f08a72;
+  --danger-soft: rgba(240, 138, 114, 0.14);
+  --danger-text: #f7b4a4;
+  --danger-solid: #c45a42;
+  --danger-solid-hover: #a84c38;
+  --on-danger: #fff8f4;
+  --info: #8eb4d4;
+  --info-soft: rgba(142, 180, 212, 0.13);
+  --info-text: #b5d0e6;
+
+  --code-bg: #120f0c;
+  --code-inline-bg: rgba(245, 228, 204, 0.07);
+  --code-text: #efe6dc;
+  --code-border: rgba(245, 228, 204, 0.08);
+
+  --syn-keyword: #f0d48a;
+  --syn-string: #9ed4ae;
+  --syn-number: #f0a878;
+  --syn-comment: #8f8276;
+  --syn-function: #9ec4e6;
+  --syn-type: #e0b48a;
+  --syn-variable: #efe6dc;
+  --syn-property: #f0b0a0;
+  --syn-operator: #c4b4a4;
+  --syn-tag: #f09a84;
+  --syn-attr: #f0d48a;
+  --syn-punct: #b3a394;
+
+  --diff-add-bg: rgba(109, 203, 138, 0.12);
+  --diff-add-text: #b0e8c2;
+  --diff-add-gutter: rgba(109, 203, 138, 0.2);
+  --diff-add-word: rgba(109, 203, 138, 0.28);
+  --diff-del-bg: rgba(240, 138, 114, 0.12);
+  --diff-del-text: #f8b8a8;
+  --diff-del-gutter: rgba(240, 138, 114, 0.2);
+  --diff-del-word: rgba(240, 138, 114, 0.3);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -12px rgba(0, 0, 0, 0.8);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4), 0 18px 36px -20px rgba(0, 0, 0, 0.9);
+  --shadow-lg: 0 2px 8px rgba(0, 0, 0, 0.45), 0 30px 70px -24px rgba(0, 0, 0, 0.9);
+  --shadow-xl: 0 10px 30px -12px rgba(0, 0, 0, 0.65), 0 40px 80px -30px rgba(0, 0, 0, 0.9);
+  --shadow-inset: inset 0 1px 0 rgba(245, 228, 204, 0.06);
+
+  --scrollbar-thumb: rgba(245, 228, 204, 0.12);
+  --scrollbar-thumb-hover: rgba(245, 228, 204, 0.22);
+  --selection-bg: rgba(224, 138, 69, 0.32);
+
+  --bubble-user-bg: rgba(224, 138, 69, 0.14);
+  --bubble-user-text: #f6efe6;
+  --bubble-user-border: rgba(224, 138, 69, 0.24);
+
+  --terminal-bg: #100e0b;
+  --terminal-text: #efe6dc;
+
+  --chart-1: #e08a45;
+  --chart-2: #e6c36a;
+  --chart-3: #8eb4d4;
+  --chart-4: #d4a0c0;
+  --chart-5: #d46a4f;
+  --chart-6: #6dcb8a;
+
+  /* The hearth glows under the composer; the rest of the room stays charcoal. */
+  --app-backdrop:
+    radial-gradient(820px 480px at 78% 112%, rgba(224, 138, 69, 0.32), transparent 68%),
+    radial-gradient(520px 360px at 6% -8%, rgba(240, 196, 120, 0.14), transparent 70%),
+    radial-gradient(1100px 700px at 50% 120%, rgba(90, 36, 12, 0.28), transparent 72%),
+    linear-gradient(180deg, #1a1511 0%, #120f0c 100%);
+
+  --sidebar-bg:
+    linear-gradient(180deg, rgba(42, 32, 24, 0.46) 0%, rgba(22, 16, 12, 0.68) 100%);
+  --sidebar-border: rgba(245, 228, 204, 0.1);
+  --sidebar-blur: blur(22px) saturate(140%);
+  --sidebar-shadow: inset 0 1px 0 rgba(245, 228, 204, 0.08), 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+  --sidebar-text: #d8cdc0;
+  --sidebar-muted: #a89888;
+  --sidebar-item-hover: rgba(245, 228, 204, 0.05);
+  --sidebar-item-active: linear-gradient(90deg, rgba(224, 138, 69, 0.24), rgba(224, 138, 69, 0.06));
+  --sidebar-item-active-text: #f6efe6;
+  --sidebar-item-active-shadow: inset 0 0 0 1px rgba(224, 138, 69, 0.3), inset 0 1px 0 rgba(245, 228, 204, 0.08);
+  --sidebar-label-bg: #1a1511;
+
+  --sheet-bg: #1c1713;
+  --sheet-border: rgba(245, 228, 204, 0.08);
+  --sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
+  --sheet-radius: 16px;
+  --sheet-blur: none;
+
+  --titlebar-bg: transparent;
+  --titlebar-border: transparent;
+
+  --glass-bg: rgba(32, 24, 18, 0.86);
+  --glass-border: rgba(245, 228, 204, 0.12);
+  --glass-blur: blur(24px) saturate(140%);
+
+  --card-bg: #221c17;
+  --card-border: rgba(245, 228, 204, 0.08);
+  --card-blur: none;
+
+  --composer-bg: rgba(28, 22, 16, 0.96);
+  --composer-border: rgba(224, 138, 69, 0.28);
+  --composer-shadow: inset 0 1px 0 rgba(245, 228, 204, 0.06), 0 18px 50px -12px rgba(0, 0, 0, 0.7);
+  --composer-glow: radial-gradient(55% 80% at 70% 90%, rgba(224, 138, 69, 0.28), transparent 70%);
+
+  --send-bg: radial-gradient(120% 120% at 30% 18%, #f8d7a8 0%, #e08a45 48%, #b85a28 100%);
+  --send-fg: #1a1008;
+  --logo-ground: #120e0a;
+  --logo-flame: #e08a45;
+  --logo-core: #fff4e6;
+  --logo-ember: #f0c56a;
+  --logo-tile-bg: #120e0a;
+  --logo-glow: rgba(224, 138, 69, 0.45);
+
+  --preview-backdrop:
+    radial-gradient(90% 70% at 80% 110%, rgba(224, 120, 48, 0.55), transparent 68%),
+    linear-gradient(#161310, #161310);
 }
 
 /* ───────────────────────────── Derived tokens (every theme) ───────────────────────────── */

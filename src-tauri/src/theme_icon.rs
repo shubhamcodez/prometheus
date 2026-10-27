@@ -21,7 +21,9 @@ fn is_current(generation: u64) -> bool {
 
 fn theme_icon_name(theme_id: &str) -> Result<String, String> {
     match theme_id {
-        "sage" | "obsidian" | "aurora" | "amethyst" => Ok(format!("prometheus-theme-{theme_id}.ico")),
+        "sage" | "obsidian" | "aurora" | "amethyst" | "parchment" | "harbor" | "cinder" => {
+            Ok(format!("prometheus-theme-{theme_id}.ico"))
+        }
         _ => Err("unknown theme".into()),
     }
 }

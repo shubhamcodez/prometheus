@@ -28,6 +28,7 @@ import {
   setChatsStoragePath,
   getModelSetting,
   setModelSetting,
+  setModelGeneration,
   getGoogleAuthStatus,
   startGoogleLogin,
   getGmailProfile,
@@ -36,7 +37,6 @@ import {
   agentStepsWsUrl,
   initApiAuth,
   authHeaders,
-  getApiBase,
   startShellSession,
   writeShellSession,
   runWorkspaceFile,
@@ -168,6 +168,10 @@ import {
   markSaved,
   upsertTabContent,
   tabFromPreview,
+  activeFilePayload,
+  workspaceFileKind,
+  tabPartialFromWorkspaceRead,
+  refreshTabFromWorkspaceRead,
 } from './codingEditorState'
 import {
   preferBackendWorkspaceWrite,
@@ -893,24 +897,33 @@ function formatBytes(value) {
 }
 
 function DownloadProgress({ job, onCancel }) {
-  const busy = job?.status === 'downloading' || job?.status === 'loading'
+  const status = job?.status
+  const busy = status === 'downloading' || status === 'loading' || status === 'removing'
   if (!busy) return null
+  const loading = status === 'loading'
+  const removing = status === 'removing'
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
   const received = formatBytes(job.received)
   const total = formatBytes(job.total)
-  const amount = received && total ? `${received} of ${total}` : ''
-  const known = Number(job.total) > 0
+  const amount = !removing && received && total ? `${received} of ${total}` : ''
+  const known = status === 'downloading' && Number(job.total) > 0
   const canceling = /cancel/i.test(job.message || '')
+  const fallbackLabel = removing
+    ? 'Removing model…'
+    : loading
+      ? 'Loading model weights…'
+      : 'Downloading…'
+  const sideLabel = known ? `${pct}%` : removing ? 'Removing…' : loading ? 'Loading…' : 'Downloading…'
   return (
     <div className="download-progress" role="status">
       <div className="download-progress__top">
-        <span className="download-progress__label">{job.message || 'Downloading…'}</span>
-        <span className="download-progress__pct">{known ? `${pct}%` : 'Downloading…'}</span>
+        <span className="download-progress__label">{job.message || fallbackLabel}</span>
+        <span className="download-progress__pct">{sideLabel}</span>
       </div>
       <div
         className={`download-progress__bar${known ? '' : ' download-progress__bar--busy'}`}
         role="progressbar"
-        aria-label="Download progress"
+        aria-label={removing ? 'Remove progress' : loading ? 'Model load progress' : 'Download progress'}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={known ? pct : undefined}
@@ -919,7 +932,7 @@ function DownloadProgress({ job, onCancel }) {
       </div>
       <div className="download-progress__foot">
         {amount ? <p className="download-progress__meta">{amount}</p> : <span />}
-        {typeof onCancel === 'function' && job?.status === 'downloading' ? (
+        {typeof onCancel === 'function' && status === 'downloading' ? (
           <button
             type="button"
             className="ui-btn ui-btn--ghost download-progress__cancel"
@@ -1783,9 +1796,13 @@ function App() {
   const [attachments, setAttachments] = useState([])
   const [storagePath, setStoragePath] = useState('')
   const [modelProvider, setModelProvider] = useState('openai')
+  const [modelEffort, setModelEffort] = useState('')
+  const [modelFast, setModelFast] = useState(false)
+  const [modelCapabilities, setModelCapabilities] = useState(null)
   const [localModelId, setLocalModelId] = useState('')
   const [localModelsInfo, setLocalModelsInfo] = useState(null)
   const [localJob, setLocalJob] = useState(null)
+  const localWarmKeyRef = useRef('')
   const [googleAuth, setGoogleAuth] = useState({
     configured: false,
     connected: false,
@@ -1796,6 +1813,7 @@ function App() {
   const [sending, setSending] = useState(false)
   const [liveReply, setLiveReply] = useState(null)
   const [streamTimeline, setStreamTimeline] = useState([])
+  const [streamTraceOpen, setStreamTraceOpen] = useState(false)
   const [livePlan, setLivePlan] = useState([])
   const [planStepsOpen, setPlanStepsOpen] = useState(false)
   /** Screenshots arrive on WebSocket; SSE step may arrive first or second — stash by step id */
@@ -1863,6 +1881,8 @@ function App() {
   const [projectImportBusy, setProjectImportBusy] = useState(false)
   const [codingModeEnabled, setCodingModeEnabled] = useState(readStoredCodingMode)
   const [openTabs, setOpenTabs] = useState([])
+  const openTabsRef = useRef([])
+  openTabsRef.current = openTabs
   const [activePath, setActivePath] = useState(null)
   /** Pending ```prometheus-file``` edits from last assistant turn (review before apply). */
   const [pendingWorkspaceEdits, setPendingWorkspaceEdits] = useState(null)
@@ -1984,33 +2004,6 @@ function App() {
   const [sendingChatId, setSendingChatId] = useState(null)
   const messageQueueRef = useRef([])
   const queueHeldRef = useRef(false)
-  const agentDbg = (hypothesisId, location, message, data = {}) => {
-    // #region agent log
-    const payload = {
-      sessionId: '113bd6',
-      runId: 'post-fix',
-      hypothesisId,
-      location,
-      message,
-      data,
-      timestamp: Date.now(),
-    }
-    fetch('http://127.0.0.1:7380/ingest/5ab7e2c3-cec8-4497-ae1f-71c750ce26b3', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '113bd6' },
-      body: JSON.stringify(payload),
-    }).catch(() => {})
-    try {
-      fetch(`${getApiBase()}/debug/agent-log`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(payload),
-      }).catch(() => {})
-    } catch {
-      /* ignore */
-    }
-    // #endregion
-  }
   const queueItemText = (item) => (typeof item === 'string' ? item : String(item?.text || ''))
   const queueItemChatId = (item) => (typeof item === 'string' ? null : item?.chatId || null)
 
@@ -2431,6 +2424,9 @@ function App() {
       const data = await getModelSetting()
       setModelProvider(data?.provider || 'openai')
       setLocalModelId(data?.local_model_id || '')
+      setModelEffort(data?.effort || '')
+      setModelFast(!!data?.fast)
+      if (data?.capabilities) setModelCapabilities(data.capabilities)
     } catch {
       setModelProvider('openai')
     }
@@ -2609,12 +2605,6 @@ function App() {
   }, [activeRuns])
 
   const stopEverything = useCallback(async () => {
-    agentDbg('H4', 'App.jsx:stopEverything', 'stopEverything called', {
-      sending: sendingRef.current,
-      sendingChatId: sendingChatIdRef.current,
-      queueLen: messageQueueRef.current.length,
-      currentChatId: currentChatIdRef.current,
-    })
     voiceRef.current?.stop('client')
     abortRef.current?.abort()
     // Clear the composer stop state immediately — local model turns can sit in
@@ -2627,6 +2617,7 @@ function App() {
     setSending(false)
     setLiveReply(null)
     setStreamTimeline([])
+    setStreamTraceOpen(false)
     const ids = new Set()
     if (lastRunIdRef.current) ids.add(lastRunIdRef.current)
     for (const r of activeRunsRef.current || []) {
@@ -2819,15 +2810,30 @@ function App() {
   }, [panel, refreshSettings])
 
   useEffect(() => {
-    const busy = localJob?.status === 'downloading' || localJob?.status === 'loading'
-    if (panel !== 'settings' && !busy) return undefined
-    if (!busy) return undefined
+    const busy =
+      localJob?.status === 'downloading' ||
+      localJob?.status === 'loading' ||
+      localJob?.status === 'removing'
+    const watchLocal = modelProvider === 'local'
+    if (panel !== 'settings' && !busy && !watchLocal) return undefined
     let cancelled = false
     const pull = async () => {
       try {
         const job = await getLocalModelJob()
         if (cancelled) return
-        setLocalJob(job)
+        // Don't resurrect a finished remove as a download bar from a stale poll.
+        setLocalJob((prev) => {
+          if (prev?.status === 'removing' && (job?.status === 'idle' || job?.status === 'ready')) {
+            return { ...job, status: 'idle', message: '', received: 0, total: 0, progress: 0 }
+          }
+          if (prev?.status === 'idle' && job?.status === 'ready' && !job?.model_id) {
+            return { ...job, status: 'idle', message: '', received: 0, total: 0 }
+          }
+          return job
+        })
+        if (job?.runtime) {
+          setLocalModelsInfo((prev) => (prev ? { ...prev, runtime: job.runtime, job } : prev))
+        }
         if (job?.status === 'ready' || job?.status === 'error' || job?.status === 'cancelled') {
           refreshLocalModels()
           refreshModelSetting()
@@ -2837,12 +2843,63 @@ function App() {
       }
     }
     pull()
-    const t = setInterval(pull, 800)
+    const t = setInterval(pull, busy || watchLocal ? 800 : 4000)
     return () => {
       cancelled = true
       clearInterval(t)
     }
-  }, [panel, localJob?.status, refreshLocalModels, refreshModelSetting])
+  }, [panel, localJob?.status, modelProvider, refreshLocalModels, refreshModelSetting])
+
+  // Warm-load weights when Local is selected so the header shows Loading… then ready.
+  useEffect(() => {
+    if (modelProvider !== 'local' || !localModelId) return undefined
+    const entry = (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)
+    const runtimeReady = !!(localModelsInfo?.runtime?.ready && localModelsInfo?.loaded_model_id === localModelId)
+    if (!entry?.installed || entry.loaded || runtimeReady) {
+      if (runtimeReady || entry?.loaded) localWarmKeyRef.current = localModelId
+      return undefined
+    }
+    if (localJob?.status === 'downloading' || localJob?.status === 'loading') return undefined
+    if (localJob?.status === 'error' && localJob?.model_id === localModelId) return undefined
+    if (localWarmKeyRef.current === `try:${localModelId}`) return undefined
+    localWarmKeyRef.current = `try:${localModelId}`
+    let cancelled = false
+    ;(async () => {
+      setLocalJob({
+        status: 'loading',
+        progress: 0,
+        model_id: localModelId,
+        message: 'Loading model weights into memory…',
+      })
+      try {
+        await loadLocalModel(localModelId)
+        if (cancelled) return
+        localWarmKeyRef.current = localModelId
+        setLocalJob({ status: 'ready', model_id: localModelId, message: 'Model ready' })
+        refreshLocalModels()
+      } catch (err) {
+        if (cancelled) return
+        setLocalJob({
+          status: 'error',
+          model_id: localModelId,
+          error: err?.message || 'Could not load model.',
+          message: err?.message || 'Could not load model.',
+        })
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    modelProvider,
+    localModelId,
+    localModelsInfo?.catalog,
+    localModelsInfo?.runtime?.ready,
+    localModelsInfo?.loaded_model_id,
+    localJob?.status,
+    localJob?.model_id,
+    refreshLocalModels,
+  ])
 
   useEffect(() => {
     refreshPendingApprovals()
@@ -3177,6 +3234,18 @@ function App() {
         error: null,
         source: null,
       })
+      if (workspaceFileKind(relPath) !== 'text') {
+        try {
+          const remote = await readWorkspaceFile(relPath)
+          const partial = tabPartialFromWorkspaceRead(relPath, remote)
+          if (partial) {
+            setFilePreview({ title, ...partial })
+            return
+          }
+        } catch {
+          /* Fall through to the folder handle when the API has no copy. */
+        }
+      }
       try {
         let h = projectRootHandleRef.current
         if (!h) {
@@ -3311,8 +3380,11 @@ function App() {
     window.history.replaceState({}, '', next)
   }, [panel])
 
-  const streamActiveHere =
-    Boolean(sending && sendingChatId && currentChatId && sendingChatId === currentChatId)
+  // Show Thinking when this view owns the in-flight turn, including the first
+  // message before a chat id is assigned (sendingChatId may still be null).
+  const streamActiveHere = Boolean(
+    sending && (!sendingChatId || !currentChatId || sendingChatId === currentChatId),
+  )
   const chatWelcomeOpen = messages.length === 0 && !streamActiveHere
 
   useEffect(() => {
@@ -3408,9 +3480,27 @@ function App() {
     }
   }
 
-  const handleModelChange = async (e) => {
-    const value = e.target.value
+  const applyGeneration = async ({ effort, fast }) => {
     try {
+      const data = await setModelGeneration({ effort, fast })
+      if (data?.effort != null) setModelEffort(data.effort)
+      if (data?.fast != null) setModelFast(!!data.fast)
+      if (data?.capabilities) setModelCapabilities(data.capabilities)
+    } catch (err) {
+      setAppNotice(err?.message || 'Could not save thinking effort.')
+    }
+  }
+
+  const applyModelChoice = async (value) => {
+    try {
+      if (typeof value === 'string' && value.startsWith('effort:')) {
+        await applyGeneration({ effort: value.slice(7) })
+        return
+      }
+      if (value === 'fast:toggle') {
+        await applyGeneration({ fast: !modelFast })
+        return
+      }
       if (value === 'openai' || value === 'xai') {
         await setModelSetting(value)
         setModelProvider(value)
@@ -3424,22 +3514,26 @@ function App() {
         setLocalJob({ status: 'downloading', progress: 1, model_id: mid, message: 'Starting download…' })
         setLocalModelId(mid)
         setModelProvider('local')
+        localWarmKeyRef.current = ''
         return
       }
       // Persist + paint the new selection first so the dropdown does not sit on
       // the old provider while weights load into memory (can take many seconds).
       setModelProvider('local')
       setLocalModelId(mid)
+      localWarmKeyRef.current = ''
       await setModelSetting('local', mid)
       if (entry && entry.installed && !entry.loaded) {
+        localWarmKeyRef.current = `try:${mid}`
         setLocalJob({
           status: 'loading',
           progress: 0,
           model_id: mid,
-          message: 'Loading model into memory…',
+          message: 'Loading model weights into memory…',
         })
         try {
           await loadLocalModel(mid)
+          localWarmKeyRef.current = mid
           setLocalJob({ status: 'ready', model_id: mid, message: 'Model ready' })
         } catch (loadErr) {
           setLocalJob({
@@ -3455,6 +3549,10 @@ function App() {
     } catch (err) {
       setAppNotice(err?.message || 'Could not save model setting.')
     }
+  }
+
+  const handleModelChange = async (e) => {
+    await applyModelChoice(e.target.value)
   }
 
   const dismissSetupPrompt = () => {
@@ -3552,16 +3650,33 @@ function App() {
     const entry = (localModelsInfo?.catalog || []).find((m) => m.id === mid)
     const label = entry?.name || mid
     if (!window.confirm(`Delete ${label} from this computer?`)) return
+    localWarmKeyRef.current = ''
+    // Clear selection first so warm-load cannot restart this model mid-delete.
+    if (localModelId === mid) {
+      setLocalModelId('')
+      setModelProvider('openai')
+    }
+    setLocalJob({
+      status: 'removing',
+      progress: 0,
+      received: 0,
+      total: 0,
+      model_id: mid,
+      message: `Removing ${label}…`,
+    })
     try {
       const data = await deleteLocalModel(mid)
       if (data?.catalog) setLocalModelsInfo(data)
       else await refreshLocalModels()
-      if (localModelId === mid) {
-        setLocalModelId('')
-        setModelProvider('openai')
-      }
+      setLocalJob({ status: 'idle', progress: 0, received: 0, total: 0, model_id: '', message: '' })
       await refreshModelSetting()
     } catch (err) {
+      setLocalJob({
+        status: 'error',
+        model_id: mid,
+        error: err?.message || 'Could not delete that model.',
+        message: err?.message || 'Could not delete that model.',
+      })
       setAppNotice(err?.message || 'Could not delete that model.')
     }
   }
@@ -3677,6 +3792,19 @@ function App() {
     }
   }
 
+  const refreshCleanEditorTabs = async () => {
+    const tabs = openTabsRef.current || []
+    for (const tab of tabs) {
+      if (!tab?.relPath || tab.dirty || tab.loading) continue
+      try {
+        const remote = await readWorkspaceFile(tab.relPath)
+        setOpenTabs((prev) => refreshTabFromWorkspaceRead(prev, tab.relPath, remote))
+      } catch {
+        /* A tab that the API cannot read stays as it was. */
+      }
+    }
+  }
+
   const reloadWorkspaceTree = async () => {
     if (workspaceClearedRef.current) return
     setProjectImportBusy(true)
@@ -3710,6 +3838,7 @@ function App() {
           const listed = await listWorkspaceFiles()
           if (!cancelled && listed?.ok && Array.isArray(listed.paths)) {
             applyWorkspacePaths(listed.paths)
+            refreshCleanEditorTabs()
           }
         }
       } catch {
@@ -3968,10 +4097,100 @@ function App() {
     localModelsInfo?.loaded_model_id === localModelId ||
     (localModelsInfo?.catalog || []).some((m) => m.id === localModelId && (m.installed || m.loaded))
   )
+  const localRuntimeReady = !!(
+    localSelected &&
+    (
+      localModelsInfo?.loaded_model_id === localModelId ||
+      (localModelsInfo?.runtime?.ready && localModelsInfo?.loaded_model_id === localModelId) ||
+      (localJob?.status === 'ready' && localJob?.model_id === localModelId)
+    )
+  )
+  const localModelLoading = !!(
+    localSelected &&
+    localInstalled &&
+    !localRuntimeReady &&
+    (localJob?.status === 'loading' || localModelsInfo?.runtime?.status === 'loading')
+  )
+  // Cloud: keys. Local: downloaded is enough to chat (server may still be loading).
   const modelReady = cloudReady || localInstalled || (localSelected && !localModelsInfo)
+  const headerModelReady = modelProvider === 'local' ? localRuntimeReady : modelReady
   const setupMessage = localSelected && localModelsInfo && !localInstalled
     ? 'That model is not on this computer yet. Open Settings and download it.'
     : 'Add an API key in Settings, or download a local model, before chatting.'
+
+  const titlebarModelOptions = (() => {
+    const opts = [
+      {
+        value: 'openai',
+        label: 'OpenAI (GPT)',
+        hint: keysStatus.openai_set ? '' : 'Needs key',
+        enabled: true,
+        active: modelProvider === 'openai',
+      },
+      {
+        value: 'xai',
+        label: 'xAI (Grok)',
+        hint: keysStatus.xai_set ? '' : 'Needs key',
+        enabled: true,
+        active: modelProvider === 'xai',
+      },
+    ]
+    const installed = (localModelsInfo?.catalog || []).filter((m) => m.installed)
+    if (installed.length) {
+      opts.push({ key: 'local-head', heading: true, label: 'On this PC' })
+      for (const m of installed) {
+        const active = modelProvider === 'local' && localModelId === m.id
+        const loading = active && localModelLoading
+        const ready = active && localRuntimeReady
+        opts.push({
+          value: `local:${m.id}`,
+          label: m.name,
+          hint: loading ? 'Loading…' : ready || m.loaded ? 'Ready' : m.recommended ? 'Suggested' : '',
+          enabled: true,
+          active,
+        })
+      }
+    }
+    const cap = modelCapabilities?.[modelProvider] || null
+    const efforts = cap?.efforts || []
+    if (efforts.length || cap?.note || cap?.fast || cap?.fast_note) {
+      opts.push({ key: 'effort-head', heading: true, label: 'Effort' })
+      for (const effort of efforts) {
+        opts.push({
+          value: `effort:${effort.id}`,
+          label: effort.label,
+          hint: effort.id === modelEffort ? 'On' : effort.id === cap.default ? 'Default' : '',
+          enabled: true,
+          active: effort.id === modelEffort,
+        })
+      }
+      if (!efforts.length && cap?.note) {
+        opts.push({
+          key: 'effort-none',
+          label: 'Not available',
+          hint: '',
+          enabled: false,
+        })
+      }
+      if (cap?.fast) {
+        opts.push({
+          value: 'fast:toggle',
+          label: 'Fast',
+          hint: modelFast ? 'On' : 'Off',
+          enabled: true,
+          active: modelFast,
+        })
+      } else if (cap?.fast_note) {
+        opts.push({
+          key: 'fast-unavailable',
+          label: 'Fast',
+          hint: 'Unavailable',
+          enabled: false,
+        })
+      }
+    }
+    return opts
+  })()
 
   const handleSend = async (opts = {}) => {
     const raw = (opts.text != null ? String(opts.text) : input).trim()
@@ -4301,12 +4520,6 @@ function App() {
       const busyFor = sendingChatIdRef.current
       // Same chat only: queue follow-ups. Other chats must not block each other.
       if (busyFor && chatId && busyFor === chatId) {
-        agentDbg('H2', 'App.jsx:handleSend:queue', 'same-chat send queued', {
-          raw: String(raw || '').slice(0, 80),
-          chatId,
-          busyFor,
-          queueLen: messageQueueRef.current.length + 1,
-        })
         if (raw) {
           messageQueueRef.current = [...messageQueueRef.current, { text: raw, chatId }]
           setMessageQueue(messageQueueRef.current)
@@ -4316,19 +4529,9 @@ function App() {
         return
       }
       if (busyFor && chatId && busyFor !== chatId) {
-        agentDbg('H2', 'App.jsx:handleSend:crossChat', 'cross-chat send — abort other turn', {
-          raw: String(raw || '').slice(0, 80),
-          chatId,
-          busyFor,
-        })
         abortRef.current?.abort()
         // Fall through: new sendGen below supersedes the aborted turn's cleanup.
       } else if (raw) {
-        agentDbg('H2', 'App.jsx:handleSend:queueFallback', 'send blocked — queued', {
-          raw: String(raw || '').slice(0, 80),
-          chatId,
-          busyFor,
-        })
         messageQueueRef.current = [...messageQueueRef.current, { text: raw, chatId: chatId || currentChatId }]
         setMessageQueue(messageQueueRef.current)
         setInput('')
@@ -4366,33 +4569,33 @@ function App() {
     setSendingChatId(chatId)
     sendStartedAtRef.current = Date.now()
     setSending(true)
-    agentDbg('H1', 'App.jsx:handleSend:start', 'send started', {
-      chatId,
-      currentChatId: currentChatIdRef.current,
-      raw: String(raw || '').slice(0, 80),
-      fromQueue: !!opts.fromQueue,
-      queueLen: messageQueueRef.current.length,
-      myGen,
-    })
     const ac = new AbortController()
     abortRef.current = ac
     lastRunIdRef.current = null
-    if (viewMatchesSend()) {
-      setLiveReply('')
-      setStreamTimeline([])
-      setStreamTraceOpen(false)
-      setLivePlan([])
-    }
     streamPrometheusStripRef.current = ''
     screenshotPendingRef.current = {}
 
     try {
-      await appendChatLog('user', displayText, chatId, fileNames)
-    } catch {
-      /* ignore */
-    }
+      // UI reset must stay inside try: a throw here used to leave sending=true forever.
+      if (viewMatchesSend()) {
+        setLiveReply('')
+        setStreamTimeline([])
+        setStreamTraceOpen(false)
+        setLivePlan([])
+      }
+      try {
+        const appendedId = await appendChatLog('user', displayText, chatId, fileNames)
+        if (!chatId && appendedId) {
+          chatId = appendedId
+          sendingChatIdRef.current = chatId
+          setSendingChatId(chatId)
+          currentChatIdRef.current = chatId
+          setCurrentChatIdState(chatId)
+        }
+      } catch {
+        /* ignore */
+      }
 
-    try {
       let reply
       if (filesToSend.length > 0) {
         const fileResult = await sendMessageWithFiles(
@@ -4405,6 +4608,7 @@ function App() {
           null,
           ac.signal,
           opts.resumeTaskId || null,
+          projectContextActive ? activeFilePayload(filePreview) : null,
         )
         if (fileResult?.run_id) lastRunIdRef.current = fileResult.run_id
         reply = typeof fileResult === 'string' ? fileResult : fileResult?.reply
@@ -4466,6 +4670,7 @@ function App() {
             webSearchQuery: extraWs.trim() || null,
             codingMode: projectContextActive,
             codingProjectSnapshot: projectContextActive ? cSnap || null : null,
+            activeFile: projectContextActive ? activeFilePayload(filePreview) : null,
             customAgentId: null,
             resumeTaskId: opts.resumeTaskId || null,
             onUsage: (u) => setLiveUsage(u),
@@ -4515,15 +4720,6 @@ function App() {
           throw new DOMException('Aborted', 'AbortError')
         }
         reply = streamResult?.reply ?? streamResult ?? ''
-        agentDbg('H3', 'App.jsx:handleSend:streamOk', 'stream returned', {
-          chatId,
-          replyLen: String(reply || '').length,
-          replyPreview: String(reply || '').slice(0, 80),
-          runId: streamResult?.run_id || null,
-          viewMatch: viewMatchesSend(),
-          myGen,
-          liveGen: sendGenRef.current,
-        })
         if (streamResult?.run_id) lastRunIdRef.current = streamResult.run_id
         await appendChatLog('assistant', reply || '', chatId)
         if (viewMatchesSend()) {
@@ -4548,6 +4744,7 @@ function App() {
           notifyPrometheus('Prometheus finished', String(streamResult?.reply || reply || 'Done.').split('\n')[0])
         }
         refreshControlPlane()
+        if (projectContextActive) refreshCleanEditorTabs()
         if (viewMatchesSend()) {
           try {
             const meta = await getChatMeta(chatId)
@@ -4563,19 +4760,11 @@ function App() {
         setStreamTimeline([])
       }
     } catch (err) {
-      agentDbg('H1', 'App.jsx:handleSend:catch', 'send failed', {
-        chatId,
-        name: err?.name || null,
-        code: err?.code || null,
-        errMsg: String(err?.message || err || '').slice(0, 200),
-        viewMatch: viewMatchesSend(),
-        myGen,
-        liveGen: sendGenRef.current,
-      })
       const superseded = myGen !== sendGenRef.current
       if (!superseded && viewMatchesSend()) {
         setLiveReply(null)
         setStreamTimeline([])
+        setStreamTraceOpen(false)
       }
       screenshotPendingRef.current = {}
       const aborted = err?.name === 'AbortError' || /aborted/i.test(err?.message || '')
@@ -4594,15 +4783,6 @@ function App() {
       }
     }
     const stillMine = myGen === sendGenRef.current
-    agentDbg('H4', 'App.jsx:handleSend:finallyClear', stillMine ? 'sending cleared' : 'send superseded — skip clear', {
-      chatId,
-      queueLen: messageQueueRef.current.length,
-      queueHeld: queueHeldRef.current,
-      currentChatId: currentChatIdRef.current,
-      myGen,
-      liveGen: sendGenRef.current,
-      stillMine,
-    })
     if (stillMine) {
       if (abortRef.current === ac) abortRef.current = null
       sendingRef.current = false
@@ -6062,11 +6242,6 @@ function App() {
           try {
             await stopEverything()
             const chatId = await createNewChat()
-            agentDbg('H2', 'App.jsx:onNewChat', 'new chat created', {
-              chatId,
-              sendingAfterStop: sendingRef.current,
-              queueLen: messageQueueRef.current.length,
-            })
             setCurrentChatIdState(chatId)
             setMessages([])
             await setRunMode('ask')
@@ -6141,9 +6316,27 @@ function App() {
                 ? 'Grok'
                 : 'GPT'
           }
-          modelProvider={modelProvider === 'local' ? 'Local' : modelProvider === 'xai' ? 'xAI' : 'OpenAI'}
-          modelReady={!setupKnown || modelReady}
-          onOpenModel={() => {
+          modelProvider={
+            localModelLoading
+              ? 'Loading…'
+              : [
+                  modelProvider === 'local' ? 'Local' : modelProvider === 'xai' ? 'xAI' : 'OpenAI',
+                  (() => {
+                    const cap = modelCapabilities?.[modelProvider]
+                    const effort = (cap?.efforts || []).find((e) => e.id === modelEffort)
+                    if (!effort || modelEffort === cap?.default) return ''
+                    return effort.label
+                  })(),
+                  modelFast && modelCapabilities?.[modelProvider]?.fast ? 'Fast' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+          }
+          modelReady={!setupKnown || headerModelReady}
+          modelLoading={localModelLoading}
+          modelOptions={titlebarModelOptions}
+          onSelectModel={applyModelChoice}
+          onOpenModelSettings={() => {
             setPanel('settings')
             window.setTimeout(() => document.getElementById('settings-model')?.scrollIntoView({ block: 'start' }), 60)
           }}
@@ -6154,7 +6347,25 @@ function App() {
           openFolderBusy={projectImportBusy}
           openFolderDisabled={projectImportBusy || sending}
         />
-        <DownloadProgress job={localJob} onCancel={cancelLocalDownload} />
+        <DownloadProgress
+          job={
+            localJob?.status === 'loading' ||
+            localJob?.status === 'downloading' ||
+            localJob?.status === 'removing'
+              ? localJob
+              : localModelLoading
+                ? {
+                    status: 'loading',
+                    progress: 0,
+                    received: 0,
+                    total: 0,
+                    model_id: localModelId,
+                    message: 'Loading model weights into memory…',
+                  }
+                : null
+          }
+          onCancel={cancelLocalDownload}
+        />
         <main className="app-sheet">
       {chatPendingDelete ? (
         <ChatDeleteToast
@@ -6783,6 +6994,60 @@ function App() {
                         </select>
                       </div>
                     </div>
+                    {(() => {
+                      const cap = modelCapabilities?.[modelProvider]
+                      if (!cap) return null
+                      const efforts = cap.efforts || []
+                      if (!efforts.length && !cap.fast && !cap.note && !cap.fast_note) return null
+                      return (
+                        <div className="settings-row">
+                          <div className="settings-row__text">
+                            <label className="settings-row__label" htmlFor="settings-model-effort">
+                              Thinking effort
+                            </label>
+                            <p className="settings-row__desc">
+                              {efforts.length
+                                ? cap.note ||
+                                  'Higher effort spends more time thinking before it answers. Fast uses a quicker service tier when the API offers one.'
+                                : cap.note}
+                              {cap.fast_note ? ` ${cap.fast_note}` : ''}
+                            </p>
+                          </div>
+                          <div className="settings-row__control settings-row__control--wide">
+                            {efforts.length ? (
+                              <select
+                                id="settings-model-effort"
+                                className="ui-input settings-model-select"
+                                value={modelEffort || cap.default || efforts[0].id}
+                                onChange={(e) => applyGeneration({ effort: e.target.value })}
+                                aria-label="Thinking effort"
+                              >
+                                {efforts.map((effort) => (
+                                  <option key={effort.id} value={effort.id}>
+                                    {effort.label}
+                                    {effort.id === cap.default ? ' (default)' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                            {cap.fast ? (
+                              <>
+                                <span className="settings-row__label">Fast</span>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  className="settings-switch"
+                                  aria-checked={modelFast}
+                                  aria-label="Fast mode"
+                                  title="Fast service tier"
+                                  onClick={() => applyGeneration({ fast: !modelFast })}
+                                />
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                      )
+                    })()}
                     {localModelsInfo ? (
                       <>
                         <div className="settings-row settings-row--stack">
@@ -6844,7 +7109,9 @@ function App() {
                                 (m) => m.id === localModelsInfo.suggested_model_id,
                               )
                               const busy =
-                                localJob?.status === 'downloading' || localJob?.status === 'loading'
+                                localJob?.status === 'downloading' ||
+                                localJob?.status === 'loading' ||
+                                localJob?.status === 'removing'
                               if (suggested?.installed) {
                                 return (
                                   <span className="ui-chip ui-chip--success">
@@ -6894,8 +7161,11 @@ function App() {
                                 <ul className="settings-model-list">
                                   {group.items.map((m) => {
                                     const busy =
-                                      localJob?.status === 'downloading' || localJob?.status === 'loading'
+                                      localJob?.status === 'downloading' ||
+                                      localJob?.status === 'loading' ||
+                                      localJob?.status === 'removing'
                                     const thisJob = busy && localJob?.model_id === m.id
+                                    const thisRemoving = localJob?.status === 'removing' && localJob?.model_id === m.id
                                     return (
                                       <li
                                         key={m.id}
@@ -6926,7 +7196,9 @@ function App() {
                                           </span>
                                         </div>
                                         <div className="settings-model-item__actions">
-                                          {thisJob ? (
+                                          {thisRemoving ? (
+                                            <span className="ui-chip">Removing…</span>
+                                          ) : thisJob && localJob?.status === 'downloading' ? (
                                             <button
                                               type="button"
                                               className="ui-btn ui-btn--ghost"
@@ -6936,6 +7208,8 @@ function App() {
                                               <Icon name="stop" />
                                               Cancel
                                             </button>
+                                          ) : thisJob ? (
+                                            <span className="ui-chip">Loading…</span>
                                           ) : m.installed ? (
                                             <button
                                               type="button"

@@ -96,6 +96,8 @@ def run_subagent(
     google_session_id: Optional[str] = None,
     custom_agent_tools: Optional[list] = None,
     workspace_root: Optional[str] = None,
+    coding_mode: bool = False,
+    active_file: Optional[dict] = None,
 ) -> tuple[str, Optional[dict]]:
     """Do one goal by reading a skill. The skill's tool, when it declares one, is how the work runs."""
     brief, names = brief_for_subagent(goal, skill_name or None, workspace_root)
@@ -130,7 +132,10 @@ def run_subagent(
             api_key,
             provider,
             project_context=project_context,
+            workspace_root=workspace_root,
             run_id=run_id,
+            coding_mode=coding_mode,
+            active_file=active_file,
         )
     if runtime == "shell":
         from agents.shell_agent import run_shell_agent

@@ -549,7 +549,12 @@ def _usable_gb(devices: list[dict[str, Any]], ram_gb: float | None) -> tuple[flo
 
 
 def _runtime_hint(devices: list[dict[str, Any]]) -> str:
-    """Which llama.cpp flavor this machine should download."""
+    """Which llama.cpp flavor this machine should download (fastest *supported* runtime).
+
+    Stock llama.cpp GGUF servers do not use Qualcomm Hexagon NPU. Adreno OpenCL
+    builds cannot reserve memory for typical multi-GB chat GGUFs, so Snapdragon
+    Windows picks the CPU ARM64 build. Discrete NVIDIA uses CUDA; AMD prefers Vulkan.
+    """
     names = " ".join(str(d.get("name") or "") for d in devices).lower()
     vendors = {str(d.get("vendor") or "") for d in devices}
     arm = platform.machine().lower() in ("arm64", "aarch64")

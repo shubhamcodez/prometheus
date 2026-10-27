@@ -1,9 +1,12 @@
 """Hard run-mode gates. Prompt instructions cannot bypass these."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, Optional
 
 from config import get_run_mode
+
+_HARNESS_WRITES: ContextVar[bool] = ContextVar("coding_harness_writes", default=False)
 
 WRITE_KINDS = frozenset({"shell", "workspace_write", "google_write", "desktop", "browser"})
 
@@ -19,10 +22,38 @@ def mode_label(mode: Optional[str] = None) -> str:
     return (mode or get_run_mode() or "agent").strip().lower()
 
 
+def harness_writes_enabled() -> bool:
+    return bool(_HARNESS_WRITES.get())
+
+
+class harness_write_scope:
+    """Coding mode may write the linked folder while Ask is still the chat default."""
+
+    def __init__(self, enabled: bool = True):
+        self.enabled = bool(enabled)
+        self._token = None
+
+    def __enter__(self):
+        self._token = _HARNESS_WRITES.set(self.enabled)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if self._token is not None:
+            _HARNESS_WRITES.reset(self._token)
+        return False
+
+
+def coding_harness_may_write(mode: Optional[str] = None) -> bool:
+    """Ask and Agent apply coding-harness edits. Plan, Architect, and Draft do not."""
+    return mode_label(mode) in ("ask", "agent")
+
+
 def assert_allowed(kind: str) -> Optional[str]:
     """Return an error string if this action is blocked, else None."""
     mode = mode_label()
     k = (kind or "").strip().lower()
+    if k == "workspace_write" and harness_writes_enabled():
+        return None
     if mode in ("ask", "plan", "architect") and k in WRITE_KINDS:
         return _BLOCK_MSG[mode].format(kind=k.replace("_", " "))
     return None

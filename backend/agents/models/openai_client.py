@@ -66,6 +66,14 @@ def _build_messages(
     return build_chat_messages(message, attachment_paths, history, system_content)
 
 
+def _generation_kwargs() -> dict:
+    from agents.models.effort import generation_kwargs
+    from config import get_model_generation
+
+    saved = get_model_generation("openai")
+    return generation_kwargs("openai", effort=saved.get("effort"), fast=bool(saved.get("fast")))
+
+
 def chat(
     api_key: str,
     message: str,
@@ -76,7 +84,11 @@ def chat(
     """Chat: single message or full history. Optional system_content (e.g. memory context)."""
     client = _client(api_key)
     messages = _build_messages(message, attachment_paths, history, system_content)
-    resp = client.chat.completions.create(model=CHAT_MODEL, messages=messages)
+    resp = client.chat.completions.create(
+        model=CHAT_MODEL,
+        messages=messages,
+        **_generation_kwargs(),
+    )
     return (resp.choices[0].message.content or "No response.").strip()
 
 
@@ -101,6 +113,7 @@ def chat_stream(
         model=CHAT_MODEL,
         messages=messages,
         stream=True,
+        **_generation_kwargs(),
     )
     for chunk in stream:
         if chunk.choices and chunk.choices[0].delta.content:

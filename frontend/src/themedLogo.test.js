@@ -25,7 +25,7 @@ test('bytesToBase64 matches the standard alphabet', () => {
 
 test('every theme defines its own logo flame', () => {
   const css = readFileSync(new URL('./theme.css', import.meta.url), 'utf8')
-  const flames = ['sage', 'obsidian', 'aurora', 'amethyst'].map((id) => {
+  const flames = ['sage', 'obsidian', 'aurora', 'amethyst', 'parchment', 'harbor', 'cinder'].map((id) => {
     const marker = `[data-theme="${id}"]`
     const start = css.indexOf(marker)
     assert.ok(start >= 0, id)

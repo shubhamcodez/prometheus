@@ -938,7 +938,22 @@ def compute_supervisor_decision(
     if desk:
         return desk
     if coding_mode and um:
-        reasoning = "Coding mode: user routed to the coding agent (sandbox + optional workspace file updates)."
+        from tools.coding_harness import coding_mode_routes_to_agent
+        from tools.workspace_read import workspace_read_kind
+
+        if workspace_read_kind(um):
+            return _decision_with_agents(
+                [],
+                "The open folder is read in chat. The file listing and requested text are attached.",
+                "",
+            )
+        if not coding_mode_routes_to_agent(um):
+            return _decision_with_agents(
+                [],
+                "Coding mode question stays in chat. The open editor file is attached when one is open.",
+                "",
+            )
+        reasoning = "Coding mode: user routed to the coding harness (open file, grep, then edit)."
         next_s = (
             "1. Use the project snapshot (open folder) for paths and file bodies. "
             "2. Run Python in the sandbox when analysis, plots, or computation are needed; otherwise propose file updates directly. "

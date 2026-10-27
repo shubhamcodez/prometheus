@@ -80,6 +80,21 @@ class LocalModelManageTests(unittest.TestCase):
         with self.assertRaises(lm.DownloadCancelled):
             bar.update(1)
 
+    def test_hub_progress_exposes_tqdm_lock_api(self):
+        from agents import local_models as lm
+
+        lock = lm._HubProgress.get_lock()
+        self.assertIsNotNone(lock)
+        other = object()
+        lm._HubProgress.set_lock(other)
+        self.assertIs(lm._HubProgress.get_lock(), other)
+        lm._HubProgress.set_lock(lock)
+
+    def test_hub_progress_is_iterable(self):
+        from agents import local_models as lm
+
+        self.assertEqual(list(lm._HubProgress([1, 2, 3], desc="nums")), [1, 2, 3])
+
     def test_delete_removes_index_and_file(self):
         from agents import local_models as lm
 

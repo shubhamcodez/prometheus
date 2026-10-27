@@ -127,6 +127,12 @@ def document_paths_in_text(text: str) -> list[str]:
     return found
 
 
+def extract_document(path: str) -> str:
+    """Text of one file. PDF and Office stay prose, not raw bytes."""
+    block, _key = _read_one(path, missing_ok=False)
+    return block
+
+
 def _read_one(path: str, *, missing_ok: bool) -> tuple[str, str]:
     raw = (path or "").strip().strip('"')
     if not raw:

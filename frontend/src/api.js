@@ -7,23 +7,30 @@ function detectDesktopShell() {
 }
 
 let _apiToken = ''
+let _authReady = null
 
 export async function initApiAuth() {
-  if (typeof window === 'undefined' || _apiToken) return
+  if (typeof window === 'undefined') return
+  if (_apiToken) return
   if (!detectDesktopShell()) return
-  for (let i = 0; i < 20; i += 1) {
-    try {
-      const { invoke } = await import('@tauri-apps/api/core')
-      const t = await invoke('api_token')
-      if (typeof t === 'string' && t.trim()) {
-        _apiToken = t.trim()
-        return
+  if (!_authReady) {
+    _authReady = (async () => {
+      for (let i = 0; i < 20; i += 1) {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core')
+          const t = await invoke('api_token')
+          if (typeof t === 'string' && t.trim()) {
+            _apiToken = t.trim()
+            return
+          }
+        } catch {
+          /* browser / missing command */
+        }
+        await new Promise((r) => setTimeout(r, 200))
       }
-    } catch {
-      /* browser / missing command */
-    }
-    await new Promise((r) => setTimeout(r, 200))
+    })()
   }
+  await _authReady
 }
 
 export function authHeaders() {
@@ -65,6 +72,7 @@ export function messageFromHttpBody(text, status) {
 }
 
 async function request(path, options = {}) {
+  await initApiAuth()
   const url = path.startsWith('http') ? path : `${getApiBase()}${path}`;
   const headers = { ...authHeaders(), ...(options.headers || {}) };
   if (options.body != null && !headers['Content-Type'] && !headers['content-type']) {
@@ -142,9 +150,11 @@ export async function sendMessageStream(
     codingProjectSnapshot = null,
     customAgentId = null,
     resumeTaskId = null,
+    activeFile = null,
     signal = null,
   },
 ) {
+  await initApiAuth()
   const base = getApiBase()
   const res = await fetch(base + '/chat/send-message/stream', {
     method: 'POST',
@@ -160,6 +170,7 @@ export async function sendMessageStream(
       coding_project_snapshot: codingProjectSnapshot || null,
       custom_agent_id: customAgentId || null,
       resume_task_id: resumeTaskId || null,
+      active_file: activeFile || null,
     }),
   })
   if (!res.ok) throw new Error(messageFromHttpBody(await res.text(), res.status))
@@ -247,13 +258,6 @@ export async function sendMessageStream(
             }
             if (data.error && !reply) reply = data.error
             full = reply || full
-            // #region agent log
-            {
-              const payload = {sessionId:'113bd6',runId:'post-fix',hypothesisId:'H3',location:'api.js:sendMessageStream:done',message:'SSE done event',data:{chatId,replyLen:String(reply||'').length,hasError:!!data.error,error:data.error?String(data.error).slice(0,160):null,runId:data.run_id||null},timestamp:Date.now()}
-              fetch('http://127.0.0.1:7380/ingest/5ab7e2c3-cec8-4497-ae1f-71c750ce26b3',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'113bd6'},body:JSON.stringify(payload)}).catch(()=>{})
-              fetch(`${getApiBase()}/debug/agent-log`,{method:'POST',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify(payload)}).catch(()=>{})
-            }
-            // #endregion
             if (data.tool_used) onToolUsed?.(data.tool_used)
             flushRemaining()
             onDone?.(reply || '', edits)
@@ -273,22 +277,8 @@ export async function sendMessageStream(
     }
   }
   flushRemaining()
-  // #region agent log
-  {
-    const payload = {sessionId:'113bd6',runId:'post-fix',hypothesisId:'H5',location:'api.js:sendMessageStream:closed',message:'SSE closed without done',data:{chatId,fullLen:full.length,aborted:!!signal?.aborted},timestamp:Date.now()}
-    fetch('http://127.0.0.1:7380/ingest/5ab7e2c3-cec8-4497-ae1f-71c750ce26b3',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'113bd6'},body:JSON.stringify(payload)}).catch(()=>{})
-    fetch(`${getApiBase()}/debug/agent-log`,{method:'POST',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify(payload)}).catch(()=>{})
-  }
-  // #endregion
   throw closedStreamError(signal)
   } catch (err) {
-    // #region agent log
-    {
-      const payload = {sessionId:'113bd6',runId:'post-fix',hypothesisId:'H5',location:'api.js:sendMessageStream:catch',message:'stream reader error',data:{chatId,name:err?.name||null,code:err?.code||null,errMsg:String(err?.message||err||'').slice(0,200),aborted:!!signal?.aborted},timestamp:Date.now()}
-      fetch('http://127.0.0.1:7380/ingest/5ab7e2c3-cec8-4497-ae1f-71c750ce26b3',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'113bd6'},body:JSON.stringify(payload)}).catch(()=>{})
-      fetch(`${getApiBase()}/debug/agent-log`,{method:'POST',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify(payload)}).catch(()=>{})
-    }
-    // #endregion
     if (rafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId)
       rafId = 0
@@ -313,18 +303,21 @@ export async function sendMessageWithFiles(
   customAgentId = null,
   signal = null,
   resumeTaskId = null,
+  activeFile = null,
 ) {
   const form = new FormData();
   form.append('message', message || '');
   form.append('chat_id', chatId ?? '');
   if (webSearchQuery) form.append('web_search_query', webSearchQuery);
   if (codingMode) form.append('coding_mode', 'true');
+  if (activeFile) form.append('active_file', JSON.stringify(activeFile));
   if (codingProjectSnapshot) form.append('coding_project_snapshot', codingProjectSnapshot);
   if (customAgentId) form.append('custom_agent_id', customAgentId);
   if (resumeTaskId) form.append('resume_task_id', resumeTaskId);
   for (const f of files) {
     form.append('files', f);
   }
+  await initApiAuth()
   const base = getApiBase();
   const url = base + '/chat/send-message-with-files';
   const res = await fetch(url, {
@@ -341,10 +334,11 @@ export async function sendMessageWithFiles(
 export async function appendChatLog(role, content, chatId = null, files = null) {
   const body = { role, content, chat_id: chatId || undefined }
   if (Array.isArray(files) && files.length) body.files = files
-  await request('/chat/append', {
+  const data = await request('/chat/append', {
     method: 'POST',
     body: JSON.stringify(body),
   });
+  return data?.chat_id || chatId || null
 }
 
 export async function listChats() {
@@ -396,6 +390,9 @@ export async function getModelSetting() {
   return {
     provider: data?.provider || 'openai',
     local_model_id: data?.local_model_id || '',
+    effort: data?.effort || '',
+    fast: !!data?.fast,
+    capabilities: data?.capabilities || null,
   };
 }
 
@@ -415,6 +412,17 @@ export async function setModelSetting(provider, localModelId = null) {
     body: JSON.stringify({ provider: p, local_model_id: mid || null }),
   });
   return p;
+}
+
+/** Thinking effort and fast tier for the current provider. */
+export async function setModelGeneration({ effort, fast } = {}) {
+  const body = {}
+  if (effort != null) body.effort = effort
+  if (fast != null) body.fast = fast
+  return request('/settings/model', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 export async function getLocalModels() {

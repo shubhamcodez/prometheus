@@ -334,11 +334,31 @@ pub fn run() {
                     if let Ok(mut guard) = state.0.lock() {
                         match guard.take() {
                             Some(RunningBackend::Dev(mut child)) => {
+                                // PyInstaller/poetry trees outlive a plain kill of the
+                                // root pid; taskkill /T reaps the whole process tree.
+                                let pid = child.id();
                                 let _ = child.kill();
+                                #[cfg(windows)]
+                                {
+                                    let _ = Command::new("taskkill")
+                                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                                        .stdout(Stdio::null())
+                                        .stderr(Stdio::null())
+                                        .status();
+                                }
                                 let _ = child.wait();
                             }
                             Some(RunningBackend::Sidecar(child)) => {
+                                let pid = child.pid();
                                 let _ = child.kill();
+                                #[cfg(windows)]
+                                {
+                                    let _ = Command::new("taskkill")
+                                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                                        .stdout(Stdio::null())
+                                        .stderr(Stdio::null())
+                                        .status();
+                                }
                             }
                             None => {}
                         }

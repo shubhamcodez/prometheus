@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import shutil
@@ -101,7 +102,8 @@ def _read_marker() -> dict[str, Any]:
     try:
         if marker.stat().st_size > _MARKER_MAX:
             return {}
-        with marker.open("r", encoding="utf-8") as handle:
+        # utf-8-sig strips a BOM some Windows editors leave behind.
+        with marker.open("r", encoding="utf-8-sig") as handle:
             text = handle.read(_MARKER_MAX)
             if handle.read(1):
                 return {}
@@ -118,16 +120,19 @@ def _asset_is_opencl(asset: str) -> bool:
 
 def _marker_prefers_refresh(marker: dict[str, Any]) -> bool:
     """True when a cached OpenCL Adreno build should be replaced by win-cpu-arm64."""
-    if marker.get("cpu_refresh_attempted"):
-        return False
     prefs = _asset_preferences()
     if not prefs:
         return False
     asset = str(marker.get("asset") or "")
     if not asset or not _asset_is_opencl(asset):
         return False
+    # Only stop retrying when a prior download already proved no CPU asset exists.
+    if marker.get("cpu_refresh_attempted") and "cpu" not in asset.lower():
+        # Still OpenCL after a CPU attempt — leave it unless prefs strongly want CPU
+        # and the marker is stale from an older Prometheus build (no flag meaning).
+        return False
     top = prefs[0].lower()
-    return "cpu" in top and top not in asset.lower()
+    return "cpu" in top and "cpu" not in asset.lower()
 
 
 def _friendly_load_error(stderr: str) -> str:
@@ -232,24 +237,17 @@ def _find_server_exe(root: Path) -> Path | None:
 
 
 def binary_path() -> Optional[Path]:
-    marker = runtime_dir() / "current.json"
-    if marker.is_file():
+    data = _read_marker()
+    if data:
+        exe = Path(str(data.get("exe") or ""))
         try:
-            if marker.stat().st_size <= _MARKER_MAX:
-                with marker.open("r", encoding="utf-8") as handle:
-                    text = handle.read(_MARKER_MAX)
-                    if not handle.read(1):
-                        data = json.loads(text)
-                        exe = Path(str(data.get("exe") or ""))
-                        try:
-                            resolved = exe.resolve()
-                            resolved.relative_to(runtime_dir().resolve())
-                        except (OSError, ValueError):
-                            return None
-                        if resolved.is_file():
-                            return resolved
-        except (OSError, json.JSONDecodeError):
-            pass
+            resolved = exe.resolve()
+            resolved.relative_to(runtime_dir().resolve())
+        except (OSError, ValueError):
+            resolved = None
+        else:
+            if resolved.is_file():
+                return resolved
     return _find_server_exe(runtime_dir())
 
 
@@ -361,9 +359,30 @@ def _download_asset(client, url: str, dest: Path, progress_cb, name: str) -> Non
         raise
 
 
+def _infer_asset_label(exe: Optional[Path], marker: dict[str, Any]) -> str:
+    asset = str(marker.get("asset") or "")
+    if asset:
+        return asset
+    root = runtime_dir()
+    try:
+        for z in root.glob("*.zip"):
+            name = z.name
+            if _asset_is_opencl(name) or "cpu" in name.lower():
+                return name
+    except OSError:
+        pass
+    if exe and _asset_is_opencl(str(exe)):
+        return "opencl-adreno"
+    return ""
+
+
 def ensure_binary(progress_cb=None) -> Path:
     existing = binary_path()
-    marker = _read_marker()
+    marker = dict(_read_marker())
+    if not marker.get("asset"):
+        inferred = _infer_asset_label(existing, marker)
+        if inferred:
+            marker["asset"] = inferred
     if existing and not _marker_prefers_refresh(marker):
         return existing
     if existing and _marker_prefers_refresh(marker):
@@ -430,8 +449,10 @@ def ensure_binary(progress_cb=None) -> Path:
         except OSError:
             pass
     payload: dict[str, Any] = {"tag": tag, "exe": str(exe), "asset": name}
-    if _asset_is_opencl(name):
-        # Avoid re-downloading forever when no win-cpu-arm64 asset exists.
+    prefs = _asset_preferences()
+    wanted_cpu = bool(prefs and "cpu" in prefs[0].lower())
+    if _asset_is_opencl(name) and wanted_cpu:
+        # CPU was preferred but this release only shipped OpenCL for ARM — stop looping.
         payload["cpu_refresh_attempted"] = True
     (runtime_dir() / "current.json").write_text(
         json.dumps(payload, indent=2),
@@ -440,28 +461,194 @@ def ensure_binary(progress_cb=None) -> Path:
     return exe
 
 
-def stop_server() -> None:
+def stop_server(*, force: bool = False) -> None:
     global _PROC
     if _PROC is None:
+        _kill_port_listeners()
         return
     try:
         _PROC.terminate()
-        _PROC.wait(timeout=8)
+        _PROC.wait(timeout=1.2 if force else 8)
     except Exception:
         try:
             _PROC.kill()
         except Exception:
             pass
+    try:
+        if _PROC is not None and _PROC.poll() is None:
+            _PROC.kill()
+    except Exception:
+        pass
     _PROC = None
+    _kill_port_listeners()
+
+
+def _kill_port_listeners() -> None:
+    """Clear a leftover llama-server that this process no longer owns (sidecar restart)."""
+    if sys.platform != "win32":
+        return
+    try:
+        out = subprocess.check_output(
+            ["netstat", "-ano"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception:
+        return
+    needle = f":{LLAMA_PORT} "
+    pids: set[int] = set()
+    for line in out.splitlines():
+        if needle not in line or "LISTENING" not in line.upper():
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        try:
+            pids.add(int(parts[-1]))
+        except ValueError:
+            continue
+    for pid in pids:
+        if pid <= 0:
+            continue
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F", "/T"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception:
+            pass
+
+
+def _cpu_thread_count() -> int:
+    n = os.cpu_count() or 4
+    # Leave a couple of cores for the UI/sidecar; never go below 2.
+    return max(2, min(n, max(2, n - 2)))
+
+
+def _health_ready(base: str) -> tuple[bool, str]:
+    """True when llama-server has finished loading (not merely listening)."""
+    try:
+        with httpx.Client(timeout=httpx.Timeout(0.8, connect=0.35)) as client:
+            h = client.get(f"{base}/health")
+            body = ""
+            try:
+                body = h.text or ""
+            except Exception:
+                body = ""
+            low = body.lower()
+            if h.status_code == 503 or "loading model" in low:
+                return False, "loading"
+            if h.status_code != 200:
+                return False, f"http {h.status_code}"
+            try:
+                data = h.json()
+            except Exception:
+                data = None
+            if isinstance(data, dict):
+                status = str(data.get("status") or "").lower()
+                if status and status not in ("ok", "healthy", "ready"):
+                    return False, status or "not-ready"
+            return True, "ok"
+    except Exception as e:
+        return False, str(e)
+
+
+def probe_health() -> dict[str, Any]:
+    """UI-facing server state: idle | loading | ready | dead."""
+    base = f"http://127.0.0.1:{LLAMA_PORT}"
+    alive = server_process_alive()
+    ok, detail = _health_ready(base)
+    if ok:
+        return {
+            "status": "ready",
+            "ready": True,
+            "detail": "ok",
+            "process_alive": alive,
+            "runtime": active_runtime_label(),
+        }
+    if detail == "loading" or (alive and detail not in ("ok",)):
+        return {
+            "status": "loading",
+            "ready": False,
+            "detail": detail or "loading",
+            "process_alive": alive,
+            "runtime": active_runtime_label(),
+        }
+    if alive:
+        return {
+            "status": "loading",
+            "ready": False,
+            "detail": detail or "starting",
+            "process_alive": True,
+            "runtime": active_runtime_label(),
+        }
+    return {
+        "status": "idle",
+        "ready": False,
+        "detail": detail or "idle",
+        "process_alive": False,
+        "runtime": active_runtime_label(),
+    }
+
+
+def server_process_alive() -> bool:
+    return _PROC is not None and _PROC.poll() is None
+
+
+def wait_until_ready(*, timeout_sec: float = 120.0) -> bool:
+    """Poll /health until the model is loaded or the process dies."""
+    base = f"http://127.0.0.1:{LLAMA_PORT}"
+    deadline = time.time() + max(5.0, float(timeout_sec))
+    while time.time() < deadline:
+        if _PROC is not None and _PROC.poll() is not None:
+            # Process died — but an orphan on the same port may still be loading.
+            ok, detail = _health_ready(base)
+            if ok:
+                return True
+            if detail != "loading":
+                return False
+        else:
+            ok, _ = _health_ready(base)
+            if ok:
+                return True
+        time.sleep(0.5)
+    return False
+
+
+def last_server_error_tail(limit: int = 1200) -> str:
+    err_path = runtime_dir() / "llama-server.last.err"
+    try:
+        return err_path.read_text(encoding="utf-8", errors="replace")[-limit:]
+    except OSError:
+        return ""
 
 
 def start_server(model_path: str, n_ctx: int = 4096) -> str:
     """Start llama-server and return the OpenAI-compatible base URL."""
     global _PROC
+    base = f"http://127.0.0.1:{LLAMA_PORT}"
+    # Keep a healthy server that this process already owns.
+    if server_process_alive():
+        ok, detail = _health_ready(base)
+        if ok:
+            return f"{base}/v1"
+        if detail == "loading" and wait_until_ready(timeout_sec=180.0):
+            return f"{base}/v1"
+    # Orphan from a previous sidecar: wait if it is mid-load, else replace it.
+    ok, detail = _health_ready(base)
+    if ok:
+        return f"{base}/v1"
+    if detail == "loading" and wait_until_ready(timeout_sec=180.0):
+        return f"{base}/v1"
     stop_server()
     exe = ensure_binary()
     marker = _read_marker()
     asset = str(marker.get("asset") or "")
+    threads = _cpu_thread_count()
     args = [
         str(exe),
         "-m",
@@ -472,10 +659,20 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
         str(LLAMA_PORT),
         "-c",
         str(n_ctx),
+        # One slot: multi-slot defaults multiply KV RAM and slow first load.
+        "-np",
+        "1",
+        "-t",
+        str(threads),
         "--jinja",
     ]
-    # Adreno OpenCL builds OOM on multi-GB GGUFs unless layers stay on CPU.
+    # Dedicated NVIDIA can offload layers; Adreno OpenCL OOMs on multi-GB GGUFs.
     if _asset_is_opencl(asset) or _asset_is_opencl(str(exe)):
+        args.extend(["-ngl", "0"])
+    elif "cuda" in asset.lower() or "cuda" in str(exe).lower():
+        args.extend(["-ngl", "99"])
+    else:
+        # CPU / Vulkan ARM builds: keep weights on CPU unless CUDA was selected.
         args.extend(["-ngl", "0"])
     from tools.win_subprocess import popen_hidden
 
@@ -495,8 +692,8 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
     except Exception:
         err_handle.close()
         raise
-    base = f"http://127.0.0.1:{LLAMA_PORT}"
-    deadline = time.time() + 90
+    # 7B Q4 on Snapdragon CPU often needs >90s to map weights into RAM.
+    deadline = time.time() + 240
     last_err = ""
     try:
         while time.time() < deadline:
@@ -511,15 +708,16 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
                 except OSError:
                     detail = ""
                 raise RuntimeError(_friendly_load_error(detail))
-            try:
-                with httpx.Client(timeout=2.0) as client:
-                    h = client.get(f"{base}/health")
-                    if h.status_code == 200:
-                        return f"{base}/v1"
-            except Exception as e:
-                last_err = str(e)
+            ok, detail = _health_ready(base)
+            if ok:
+                return f"{base}/v1"
+            last_err = detail
             time.sleep(0.4)
-        raise RuntimeError(f"llama-server did not start: {last_err or 'timeout'}")
+        raise RuntimeError(
+            f"llama-server did not finish loading the model: {last_err or 'timeout'}. "
+            "On Snapdragon PCs Prometheus uses the CPU runtime (Adreno OpenCL cannot hold "
+            "typical chat GGUFs; Hexagon NPU is not available to llama.cpp)."
+        )
     finally:
         try:
             err_handle.close()
@@ -529,3 +727,20 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
 
 def openai_base_url() -> str:
     return f"http://127.0.0.1:{LLAMA_PORT}/v1"
+
+
+def active_runtime_label() -> str:
+    """Short label for Settings / errors (cpu / opencl / cuda / …)."""
+    marker = _read_marker()
+    asset = str(marker.get("asset") or "").lower()
+    if "opencl" in asset or "adreno" in asset:
+        return "opencl-adreno"
+    if "cuda" in asset:
+        return "cuda"
+    if "vulkan" in asset:
+        return "vulkan"
+    if "cpu" in asset:
+        return "cpu"
+    if asset:
+        return asset.split("bin-", 1)[-1].replace(".zip", "")[:40] or "llama.cpp"
+    return "llama.cpp"

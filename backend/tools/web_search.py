@@ -16,6 +16,7 @@ _SEARCH_CACHE = TtlCache(ttl_sec=_SEARCH_TTL_SEC, max_entries=_SEARCH_CACHE_MAX)
 
 _EXTRACT_PATTERNS = [
     re.compile(r"(?is)^\s*search\s+(?:the\s+)?web\s+for\s+(.+)$"),
+    re.compile(r"(?is)^\s*search\s+(?:the\s+)?web\s*:\s*(.+)$"),
     re.compile(r"(?is)^\s*web\s*search\s*:\s*(.+)$"),
     re.compile(r"(?is)^\s*google\s+search\s*:\s*(.+)$"),
 ]

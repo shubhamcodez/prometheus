@@ -408,6 +408,15 @@ def _strip_workspace_edits_from_reply(reply: str) -> tuple[str, list | None]:
     return clean, edits if edits else None
 
 
+def _reply_counts_as_success(reply: str) -> bool:
+    """Empty / placeholder replies are failures for observability (Usage success rate)."""
+    text = (reply or "").strip()
+    if not text:
+        return False
+    low = text.lower()
+    return low not in {"no response.", "no response", "stopped."}
+
+
 def _maybe_append_goal_critic(chat_id: Optional[str], message: str, reply: str, tool_used) -> str:
     """When `/goal` is set, run the critic once against that condition after the turn."""
     if not chat_id or not (reply or "").strip():
@@ -540,6 +549,7 @@ class SendMessageRequest(BaseModel):
     web_search_query: Optional[str] = None
     coding_mode: bool = False
     coding_project_snapshot: Optional[str] = None  # browser-built index from open folder
+    active_file: Optional[dict] = None  # file open in the coding editor
     custom_agent_id: Optional[str] = None
     resume_task_id: Optional[str] = None
 
@@ -548,6 +558,26 @@ class ChatbotResponseRequest(BaseModel):
     message: str = ""
     attachment_paths: Optional[list[str]] = None
     web_search_query: Optional[str] = None
+
+
+def _normalize_turn_file(raw):
+    try:
+        from tools.coding_harness import normalize_active_file
+
+        return normalize_active_file(raw)
+    except Exception:
+        return None
+
+
+def _active_file_form(raw: Optional[str]):
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return _normalize_turn_file(parsed)
 
 
 def _prepare_coding_project_context(coding_mode: bool, snapshot: Optional[str] = None) -> str:
@@ -677,8 +707,10 @@ class SetStoragePathRequest(BaseModel):
 
 
 class SetModelRequest(BaseModel):
-    provider: str  # "openai", "xai", or "local"
+    provider: Optional[str] = None  # "openai", "xai", or "local"
     local_model_id: Optional[str] = None
+    effort: Optional[str] = None
+    fast: Optional[bool] = None
 
 
 class LocalModelRequest(BaseModel):
@@ -926,11 +958,14 @@ async def send_message(body: SendMessageRequest, request: Request):
                 payload.get("screenshot"),
             )
 
-    coding_ctx = await asyncio.to_thread(
-        _prepare_coding_project_context,
-        body.coding_mode,
-        body.coding_project_snapshot,
-    )
+    if body.coding_mode and (body.coding_project_snapshot or "").strip():
+        coding_ctx = await asyncio.to_thread(
+            _prepare_coding_project_context,
+            body.coding_mode,
+            body.coding_project_snapshot,
+        )
+    else:
+        coding_ctx = ""
     custom_profile = _custom_agent_for_turn(body.custom_agent_id, chat_id, message)
     custom_sys = (
         build_agent_system_prompt(custom_profile, message) if custom_profile else None
@@ -966,6 +1001,7 @@ async def send_message(body: SendMessageRequest, request: Request):
         "google_session_id": _google_session_cookie(request),
         "coding_mode": bool(body.coding_mode),
         "coding_project_context": coding_ctx,
+        "active_file": _normalize_turn_file(getattr(body, "active_file", None)),
         "custom_agent_id": custom_profile["id"] if custom_profile else None,
         "custom_agent_system": custom_sys,
         "custom_agent_tools": list(custom_profile.get("tools") or []) if custom_profile else None,
@@ -1020,12 +1056,14 @@ async def send_message(body: SendMessageRequest, request: Request):
                 append_chat_log("tool", json.dumps(tool_used), chat_id=chat_id)
             extra = _trace_extra(result)
             extra["step_count"] = len((result.get("agent_state") or {}).get("plan") or [])
+            ok = _reply_counts_as_success(reply)
             trace_log(
                 provider=provider,
                 route=route,
                 message=message,
                 reply=reply,
-                success=True,
+                success=ok,
+                error=None if ok else "empty_or_placeholder_reply",
                 duration_sec=time.perf_counter() - start,
                 extra=extra,
             )
@@ -1104,11 +1142,14 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
     chat_id = body.chat_id
     has_attachments = len(attachment_paths) > 0
     client = get_llm_client(provider)
-    coding_ctx = await asyncio.to_thread(
-        _prepare_coding_project_context,
-        body.coding_mode,
-        body.coding_project_snapshot,
-    )
+    if body.coding_mode and (body.coding_project_snapshot or "").strip():
+        coding_ctx = await asyncio.to_thread(
+            _prepare_coding_project_context,
+            body.coding_mode,
+            body.coding_project_snapshot,
+        )
+    else:
+        coding_ctx = ""
     custom_profile = _custom_agent_for_turn(body.custom_agent_id, chat_id, message)
     if not custom_profile:
         note = remember_note_from_message(message or "")
@@ -1123,33 +1164,6 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
     stream_run = start_run(chat_id=chat_id or "", task_id="")
     stream_run_id = stream_run.get("run_id")
-    # #region agent log
-    try:
-        import time as _dbg_time
-        with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
-            _dbg.write(
-                json.dumps(
-                    {
-                        "sessionId": "113bd6",
-                        "runId": "pre-fix",
-                        "hypothesisId": "H5",
-                        "location": "main.py:send_message_stream:entry",
-                        "message": "stream endpoint entered",
-                        "data": {
-                            "chat_id": chat_id,
-                            "msg_len": len(message or ""),
-                            "msg_preview": (message or "")[:80],
-                            "provider": provider,
-                            "run_id": stream_run_id,
-                        },
-                        "timestamp": int(_dbg_time.time() * 1000),
-                    }
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
 
     async def _stream_chat_reply(
         api_key_,
@@ -1230,12 +1244,18 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 google_session_id=google_session_id or "",
             )
         if provider_ is not None and trace_user_message_ is not None:
+            ok = (not cancelled) and _reply_counts_as_success(reply)
             trace_log(
                 provider=provider_,
                 route="chat",
                 message=trace_user_message_,
                 reply=reply,
-                success=not cancelled,
+                success=ok,
+                error=(
+                    "cancelled"
+                    if cancelled
+                    else (None if ok else "empty_or_placeholder_reply")
+                ),
                 duration_sec=time.perf_counter() - t0,
                 extra={"cancelled": True} if cancelled else None,
             )
@@ -1348,17 +1368,24 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         )
         sys_final = (pack.system or "").strip() or None
         if (coding_ctx or "").strip():
-            inj = (
-                "\n\n## Project workspace (linked folder)\n"
-                "The client sends a snapshot of the user's **currently open folder**. When they ask you to fix, implement, "
-                "or refactor **project** code, output each updated file as a markdown code fence whose **first line** is "
-                "exactly `prometheus-file:relative/path/from/root.ext` (then a newline), then the **complete** new file contents "
-                "(full file, not a patch), then a closing line ` ``` ` (three backticks) alone. "
-                "Use forward slashes; one fence per file. The UI shows a diff and applies changes on the user's machine. "
-                "Keep every change inside the open folder unless the user names another location. "
-                "Other code fences are for examples only; only `prometheus-file:` openers become pending workspace edits."
-            )
-            sys_final = (sys_final + inj) if sys_final else inj.strip()
+            from tools.workspace_read import coding_workspace_note
+
+            note = coding_workspace_note(coding_ctx)
+            if note:
+                sys_final = (sys_final + note) if sys_final else note.strip()
+        opened = _normalize_turn_file(getattr(body, "active_file", None))
+        if opened or (body.coding_mode and message):
+            from tools.coding_harness import harness_context
+
+            try:
+                from config import get_workspace_root
+
+                harness_root = get_workspace_root()
+            except Exception:
+                harness_root = ""
+            extra = harness_context(message or "", opened, harness_root or None)
+            if extra:
+                sys_final = ((sys_final or "") + "\n\n" + extra).strip()
         try:
             observe("context.system_tokens", float(pack.stats.get("system_tokens") or 0))
             observe("context.stable_tokens", float(pack.stats.get("stable_tokens") or 0))
@@ -1544,6 +1571,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             decision,
             tools=list(custom_profile.get("tools") or []) if custom_profile else None,
             resume_agents=resume_agents,
+            coding_mode=bool(body.coding_mode),
         )
         from tools.web_search import resolve_web_search_query
 
@@ -1556,34 +1584,6 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             explicit=explicit_ws,
             decision=decision,
         )
-        # #region agent log
-        try:
-            import time as _dbg_time
-            with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
-                _dbg.write(
-                    json.dumps(
-                        {
-                            "sessionId": "113bd6",
-                            "runId": "pre-fix",
-                            "hypothesisId": "H5",
-                            "location": "main.py:event_stream:after_supervisor",
-                            "message": "supervisor resolved",
-                            "data": {
-                                "run_agent": bool(decision.get("run_agent")),
-                                "agents": len(decision.get("agents") or []),
-                                "web_search": bool(decision.get("web_search")),
-                                "ws_q_len": len(ws_q or ""),
-                                "chat_id": chat_id,
-                                "run_id": stream_run_id,
-                            },
-                            "timestamp": int(_dbg_time.time() * 1000),
-                        }
-                    )
-                    + "\n"
-                )
-        except Exception:
-            pass
-        # #endregion
         agents_plan = decision.get("agents") or []
         goal = (decision.get("goal") or message).strip()
         is_task = bool(decision.get("run_agent")) and len(agents_plan) > 0
@@ -1702,6 +1702,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             "google_session_id": google_session_id,
             "coding_mode": bool(body.coding_mode),
             "coding_project_context": coding_ctx,
+            "active_file": _normalize_turn_file(getattr(body, "active_file", None)),
             "custom_agent_id": custom_profile["id"] if custom_profile else None,
             "custom_agent_system": build_agent_system_prompt(custom_profile, message) if custom_profile else None,
             "custom_agent_tools": list(custom_profile.get("tools") or []) if custom_profile else None,
@@ -1828,12 +1829,14 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 if tool_used and chat_id:
                     append_chat_log("tool", json.dumps(tool_used), chat_id=chat_id)
                 extra = _trace_extra(result)
+                ok = _reply_counts_as_success(reply)
                 trace_log(
                     provider=provider,
                     route=route,
                     message=message,
                     reply=reply,
-                    success=True,
+                    success=ok,
+                    error=None if ok else "empty_or_placeholder_reply",
                     duration_sec=time.perf_counter() - stream_start,
                     extra=extra,
                 )
@@ -1918,32 +1921,6 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             # Always finish the SSE so the UI leaves "Thinking…" instead of
             # hanging on a truncated stream when a generator step raises.
             err = str(exc) or exc.__class__.__name__
-            # #region agent log
-            try:
-                import time as _dbg_time
-                with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as _dbg:
-                    _dbg.write(
-                        json.dumps(
-                            {
-                                "sessionId": "113bd6",
-                                "runId": "pre-fix",
-                                "hypothesisId": "H5",
-                                "location": "main.py:_guarded_stream:exc",
-                                "message": "stream generator exception",
-                                "data": {
-                                    "err": err[:240],
-                                    "exc_type": type(exc).__name__,
-                                    "run_id": stream_run_id,
-                                    "chat_id": chat_id,
-                                },
-                                "timestamp": int(_dbg_time.time() * 1000),
-                            }
-                        )
-                        + "\n"
-                    )
-            except Exception:
-                pass
-            # #endregion
             try:
                 finish_run(stream_run_id, "error")
             except Exception:
@@ -1976,7 +1953,8 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
 # --- Chat log ---
 @app.post("/chat/append")
-async def api_append_chat_log(body: AppendChatLogRequest):
+def api_append_chat_log(body: AppendChatLogRequest):
+    """Sync handler so file I/O + chat lock run off the event loop."""
     role = (body.role or "").strip()
     if role not in ("user", "assistant", "tool"):
         raise HTTPException(status_code=400, detail="role must be user, assistant, or tool")
@@ -1986,12 +1964,12 @@ async def api_append_chat_log(body: AppendChatLogRequest):
     if body.chat_id:
         _require_chat_id(body.chat_id)
     try:
-        append_chat_log(role, content, chat_id=body.chat_id, files=body.files)
+        cid = append_chat_log(role, content, chat_id=body.chat_id, files=body.files)
     except InvalidChatId as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {}
+    return {"chat_id": cid}
 
 
 @app.post("/voice/session")
@@ -2932,23 +2910,39 @@ async def api_set_chats_storage_path(body: SetStoragePathRequest):
 
 
 # --- Settings: LLM model / provider ---
+def _model_settings_payload() -> dict:
+    from agents.models.effort import capabilities
+    from config import get_model_generation
+
+    provider = get_llm_provider()
+    generation = get_model_generation(provider)
+    return {
+        "provider": provider,
+        "local_model_id": get_local_model_id() or None,
+        "effort": generation.get("effort") or "",
+        "fast": bool(generation.get("fast")),
+        "capabilities": capabilities(),
+    }
+
+
 @app.get("/settings/model")
 async def api_get_model():
-    """Return current LLM provider and local model id if any."""
-    return {
-        "provider": get_llm_provider(),
-        "local_model_id": get_local_model_id() or None,
-    }
+    """Return current LLM provider, local model id, and effort/fast options."""
+    return _model_settings_payload()
 
 
 @app.post("/settings/model")
 async def api_set_model(body: SetModelRequest):
-    """Set LLM provider to openai, xai, or local."""
+    """Set LLM provider, and optionally thinking effort or fast mode."""
+    from config import set_model_generation
+
     p = (body.provider or "").strip().lower()
     if p.startswith("local:"):
         body.local_model_id = p.split(":", 1)[1]
         p = "local"
-    set_llm_provider(p)
+    if p:
+        set_llm_provider(p)
+    provider = get_llm_provider()
     if p == "local" and (body.local_model_id or "").strip():
         mid = body.local_model_id.strip()
         set_local_model_id(mid)
@@ -2956,10 +2950,9 @@ async def api_set_model(body: SetModelRequest):
 
         if is_installed(mid):
             await asyncio.to_thread(load_model, mid)
-    return {
-        "provider": get_llm_provider(),
-        "local_model_id": get_local_model_id() or None,
-    }
+    if body.effort is not None or body.fast is not None:
+        set_model_generation(provider, effort=body.effort, fast=body.fast)
+    return _model_settings_payload()
 
 
 @app.get("/settings/hardware")
@@ -3204,27 +3197,6 @@ async def api_debug_output(after: int = 0):
     if not _debug_enabled_now():
         return {"enabled": False, "lines": []}
     return {"enabled": True, "lines": lines_after(after, limit=200)}
-
-
-@app.post("/debug/agent-log")
-async def api_debug_agent_log(request: Request):
-    """Session debug NDJSON sink (Cursor debug mode). Always append-only; no secrets."""
-    # #region agent log
-    try:
-        payload = await request.json()
-    except Exception:
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {"raw": str(payload)[:500]}
-    payload.setdefault("sessionId", "113bd6")
-    payload.setdefault("timestamp", int(time.time() * 1000))
-    try:
-        with open(r"D:\JARVIS\debug-113bd6.log", "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
-    except Exception:
-        pass
-    # #endregion
-    return {"ok": True}
 
 
 @app.get("/settings/keys-status")
@@ -3746,6 +3718,7 @@ async def send_message_with_files(
     web_search_query: Optional[str] = Form(None),
     coding_mode: bool = Form(False),
     coding_project_snapshot: Optional[str] = Form(None),
+    active_file: Optional[str] = Form(None),
     custom_agent_id: Optional[str] = Form(None),
     resume_task_id: Optional[str] = Form(None),
     files: list[UploadFile] = File(default=[]),
@@ -3780,6 +3753,7 @@ async def send_message_with_files(
             web_search_query=(web_search_query or "").strip() or None,
             coding_mode=bool(coding_mode),
             coding_project_snapshot=(coding_project_snapshot or "").strip() or None,
+            active_file=_active_file_form(active_file),
             custom_agent_id=(custom_agent_id or "").strip() or None,
             resume_task_id=(resume_task_id or "").strip() or None,
         )

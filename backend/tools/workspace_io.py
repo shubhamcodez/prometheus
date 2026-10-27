@@ -347,6 +347,10 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
         size = target.stat().st_size
     except OSError as e:
         return {"ok": False, "error": str(e), "path": rel_path}
+    suffix = target.suffix.lower()
+    rich = _read_rich_or_image(rel_path, target, suffix, size)
+    if rich is not None:
+        return rich
     if size > max_bytes:
         return {
             "ok": False,
@@ -357,7 +361,7 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
             "path": rel_path,
             "bytes": size,
         }
-    if target.suffix.lower() == ".ipynb":
+    if suffix == ".ipynb":
         from tools.product_wave2 import notebook_text
 
         parsed = notebook_text(target)
@@ -537,9 +541,64 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
         )
     except Exception:
         pass
-    target.write_text(text, encoding="utf-8")
+    if target.suffix.lower() in {".docx", ".pdf", ".pptx", ".xlsx"}:
+        from tools.format_edit import write_rich_bytes
+
+        target.write_bytes(write_rich_bytes(target.suffix.lower(), text))
+    else:
+        target.write_text(text, encoding="utf-8")
     _clear_ws_caches()
     return {"ok": True, "path": rel_path}
+
+
+_IMAGE_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+}
+
+
+def _read_rich_or_image(rel_path: str, target: Path, suffix: str, size: int) -> Optional[dict[str, Any]]:
+    """PDF, Office, and images open as editor content instead of a binary refusal."""
+    if suffix in {".pdf", ".docx", ".pptx", ".xlsx"}:
+        if size > 8_000_000:
+            return {"ok": False, "error": "That file is over 8 MB.", "path": rel_path, "kind": "rich"}
+        try:
+            data = target.read_bytes()
+            from tools.format_edit import editor_text
+
+            return {
+                "ok": True,
+                "path": rel_path,
+                "file": rel_path,
+                "content": editor_text(target.name, data),
+                "kind": "rich",
+            }
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc), "path": rel_path, "kind": "rich"}
+    if suffix not in _IMAGE_MIME:
+        return None
+    if size > 2_000_000:
+        return {"ok": False, "error": "That image is over 2 MB.", "path": rel_path, "kind": "image"}
+    try:
+        import base64
+
+        data = target.read_bytes()
+        from tools.format_edit import read_rich_text
+
+        return {
+            "ok": True,
+            "path": rel_path,
+            "file": rel_path,
+            "content": read_rich_text(target.name, data),
+            "kind": "image",
+            "image": f"data:{_IMAGE_MIME[suffix]};base64,{base64.b64encode(data).decode('ascii')}",
+        }
+    except OSError as exc:
+        return {"ok": False, "error": str(exc), "path": rel_path, "kind": "image"}
 
 
 def snapshot() -> dict[str, Any]:

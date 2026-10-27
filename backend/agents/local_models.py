@@ -283,10 +283,65 @@ def loaded_model_id() -> Optional[str]:
     return _RUNTIME.get("model_id")
 
 
+def runtime_status() -> dict[str, Any]:
+    """Whether weights are in memory / llama-server is ready for chat."""
+    backend = _RUNTIME.get("backend")
+    mid = loaded_model_id() or ""
+    if backend == "llama_server" or (backend is None and llama_server_available()):
+        try:
+            from agents.llama_cpp_bin import probe_health
+
+            probe = probe_health()
+        except Exception as e:
+            probe = {
+                "status": "idle",
+                "ready": False,
+                "detail": str(e),
+                "process_alive": False,
+                "runtime": "llama.cpp",
+            }
+        probe = dict(probe)
+        probe["model_id"] = mid
+        probe["backend"] = backend or "llama_server"
+        return probe
+    if _RUNTIME.get("llm") is not None and mid:
+        return {
+            "status": "ready",
+            "ready": True,
+            "detail": "ok",
+            "process_alive": True,
+            "runtime": backend or "local",
+            "model_id": mid,
+            "backend": backend,
+        }
+    return {
+        "status": "idle",
+        "ready": False,
+        "detail": "idle",
+        "process_alive": False,
+        "runtime": backend or "none",
+        "model_id": mid,
+        "backend": backend,
+    }
+
+
 def job_status() -> dict[str, Any]:
     with _LOCK:
         out = dict(_JOB)
     out.pop("cancel_requested", None)
+    runtime = runtime_status()
+    out["runtime"] = runtime
+    # Surface in-flight weight loads even when chat kicked them off (not Settings).
+    # Never override an explicit remove / download / error with a health flicker.
+    if (
+        out.get("status") not in ("downloading", "error", "removing", "idle")
+        and runtime.get("status") == "loading"
+    ):
+        out["status"] = "loading"
+        if not out.get("message"):
+            out["message"] = "Loading model weights into memory…"
+        if runtime.get("model_id") and not out.get("model_id"):
+            out["model_id"] = runtime["model_id"]
     return out
 
 
@@ -367,6 +422,7 @@ def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
         },
         "catalog": [_public_entry(e, usable) for e in CATALOG],
         "loaded_model_id": loaded_model_id(),
+        "runtime": runtime_status(),
         "job": job_status(),
     }
 
@@ -441,60 +497,72 @@ def _prepare_hub_download() -> None:
     disable_progress_bars()
 
 
-class _HubProgress:
-    """Download progress for the settings bar. Never writes to the console."""
+def _make_hub_progress_class():
+    """Build a quiet tqdm.std subclass (not HF's) so downloads stay iterable."""
+    from tqdm.std import tqdm as std_tqdm
 
-    def __init__(self, *args, **kwargs):
-        self.total = float(kwargs.get("total") or 0)
-        self.n = float(kwargs.get("initial") or 0)
-        self.desc = str(kwargs.get("desc") or "model")
-        self._bucket = -1
-        self._touch()
+    devnull = open(os.devnull, "w", encoding="utf-8")
 
-    def __enter__(self):
-        return self
+    class HubProgress(std_tqdm):
+        """Quiet tqdm that drives the in-app download bar.
 
-    def __exit__(self, *exc):
-        self.close()
-        return False
+        Subclass tqdm.std — not huggingface_hub.utils.tqdm — so HF's
+        `_create_progress_bar` does not inject disable=True after
+        disable_progress_bars() (that freezes n at 0 and breaks iteration).
+        """
 
-    def update(self, n=1):
-        if _cancel_requested():
-            raise DownloadCancelled("Download canceled.")
-        try:
-            self.n += float(n or 0)
-        except (TypeError, ValueError):
-            return None
-        self._touch()
-        if _cancel_requested():
-            raise DownloadCancelled("Download canceled.")
-        return None
+        monitor_interval = 0
 
-    def close(self):
-        return None
+        def __init__(self, *args, **kwargs):
+            kwargs = dict(kwargs)
+            kwargs.setdefault("file", devnull)
+            kwargs["disable"] = False
+            kwargs.setdefault("leave", False)
+            kwargs.setdefault("dynamic_ncols", False)
+            kwargs.setdefault("mininterval", 0.25)
+            super().__init__(*args, **kwargs)
+            self._bucket = -1
+            self._touch()
 
-    def set_description(self, desc=None, refresh=True):
-        if desc:
-            self.desc = str(desc)
+        def update(self, n=1):
+            if _cancel_requested():
+                raise DownloadCancelled("Download canceled.")
+            result = super().update(n)
+            self._touch()
+            if _cancel_requested():
+                raise DownloadCancelled("Download canceled.")
+            return result
 
-    def _touch(self):
-        if _cancel_requested():
-            raise DownloadCancelled("Download canceled.")
-        total = self.total
-        received = max(0, int(self.n))
-        size = max(0, int(total))
-        pct = 0 if size <= 0 else min(100, int(100 * min(1.0, received / size)))
-        label = self.desc if len(self.desc) <= 48 else self.desc[:45] + "…"
-        _set_job(
-            progress=pct,
-            message=f"Downloading {label}",
-            received=received,
-            total=size,
-        )
-        bucket = pct // 10
-        if bucket != self._bucket:
-            self._bucket = bucket
-            logging.getLogger("prometheus.models").info("download %s %s%%", label, pct)
+        def _touch(self):
+            if _cancel_requested():
+                raise DownloadCancelled("Download canceled.")
+            try:
+                total = float(self.total or 0)
+            except (TypeError, ValueError):
+                total = 0.0
+            try:
+                received = max(0, int(self.n or 0))
+            except (TypeError, ValueError):
+                received = 0
+            size = max(0, int(total))
+            pct = 0 if size <= 0 else min(100, int(100 * min(1.0, received / size)))
+            desc = str(getattr(self, "desc", None) or "model")
+            label = desc if len(desc) <= 48 else desc[:45] + "…"
+            _set_job(
+                progress=pct,
+                message=f"Downloading {label}",
+                received=received,
+                total=size,
+            )
+            bucket = pct // 10
+            if bucket != self._bucket:
+                self._bucket = bucket
+                logging.getLogger("prometheus.models").info("download %s %s%%", label, pct)
+
+    return HubProgress
+
+
+_HubProgress = _make_hub_progress_class()
 
 
 def _download_gguf(entry: dict[str, Any]) -> str:
@@ -591,6 +659,33 @@ def cancel_download() -> dict[str, Any]:
     return {**job_status(), "ok": True}
 
 
+def _unlink_with_retries(path: Path, *, kind: str, attempts: int = 8) -> bool:
+    """Delete model files; retry briefly while Windows releases a mmap lock."""
+    for i in range(max(1, attempts)):
+        try:
+            if kind == "transformers" and path.is_dir():
+                shutil.rmtree(path, ignore_errors=False)
+            elif path.is_file():
+                path.unlink(missing_ok=True)
+            elif path.is_dir():
+                shutil.rmtree(path, ignore_errors=False)
+            if not path.exists():
+                return True
+        except OSError as e:
+            logging.getLogger("prometheus.models").warning(
+                "delete file attempt %s failed: %s", i + 1, e
+            )
+        time.sleep(0.25 * (i + 1))
+    try:
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return not path.exists()
+
+
 def delete_model(model_id: str) -> dict[str, Any]:
     """Remove an installed local model from the index and delete its files when possible."""
     mid = (model_id or "").strip()
@@ -603,6 +698,23 @@ def delete_model(model_id: str) -> dict[str, Any]:
     with _LOCK:
         if _JOB.get("status") in ("downloading", "loading") and _JOB.get("model_id") == mid:
             raise RuntimeError("Cancel the download first, or wait for it to finish.")
+    _set_job(
+        status="removing",
+        progress=0,
+        received=0,
+        total=0,
+        message=f"Removing {entry['name']}…",
+        model_id=mid,
+        error="",
+        cancel_requested=False,
+    )
+    # Drop the index first so Settings stops listing it while files are cleared.
+    path = rec.get("path") or ""
+    kind = rec.get("kind") or "gguf"
+    idx = _read_index()
+    installed = idx.setdefault("installed", {})
+    installed.pop(mid, None)
+    _write_index(idx)
     if loaded_model_id() == mid:
         with _LOCK:
             old = _RUNTIME.get("llm")
@@ -614,28 +726,26 @@ def delete_model(model_id: str) -> dict[str, Any]:
                     "chat_model": "local",
                 }
             )
-        _close_old(old)
-    path = rec.get("path") or ""
-    kind = rec.get("kind") or "gguf"
-    idx = _read_index()
-    installed = idx.setdefault("installed", {})
-    installed.pop(mid, None)
-    _write_index(idx)
+        _close_old(old, force=True)
+        # Give Windows a moment to release the GGUF mmap before unlink.
+        time.sleep(0.2)
     removed = False
     if path:
-        p = Path(path)
-        try:
-            if kind == "transformers" and p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-                removed = not p.exists()
-            elif p.is_file():
-                p.unlink(missing_ok=True)
-                removed = not p.exists()
-            elif p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-                removed = not p.exists()
-        except OSError as e:
-            logging.getLogger("prometheus.models").warning("delete file failed: %s", e)
+        removed = _unlink_with_retries(Path(path), kind=kind)
+        if not removed:
+            logging.getLogger("prometheus.models").warning(
+                "deleted index for %s but file still present: %s", mid, path
+            )
+    _set_job(
+        status="idle",
+        progress=0,
+        received=0,
+        total=0,
+        message="",
+        model_id="",
+        error="",
+        cancel_requested=False,
+    )
     logging.getLogger("prometheus.models").info("deleted local model %s", mid)
     return {"ok": True, "model_id": mid, "removed_files": removed, **public_status()}
 
@@ -738,86 +848,122 @@ def load_model(model_id: str) -> dict[str, Any]:
         raise FileNotFoundError(f"{entry['name']} is not downloaded yet.")
     path = rec["path"]
     kind = rec.get("kind") or "gguf"
-    if kind == "gguf":
-        if llama_cpp_available():
-            from llama_cpp import Llama
+    _set_job(
+        status="loading",
+        progress=0,
+        received=0,
+        total=0,
+        message=f"Loading {entry['name']} into memory…",
+        model_id=entry["id"],
+        error="",
+        cancel_requested=False,
+    )
+    try:
+        if kind == "gguf":
+            # Prefer the sidecar server: health probes + UI loading state work there.
+            # In-process llama_cpp is a fallback when the binary is unavailable.
+            if llama_server_available():
+                from agents.llama_cpp_bin import start_server
 
-            llm = Llama(
-                model_path=path,
-                n_ctx=4096,
-                n_gpu_layers=_n_gpu_layers(),
-                verbose=False,
-            )
-            with _LOCK:
-                old = _RUNTIME.get("llm")
-                _RUNTIME.update(
-                    {
-                        "llm": llm,
-                        "backend": "llama_cpp",
-                        "model_id": entry["id"],
-                        "chat_model": entry["name"],
-                    }
+                _set_job(message=f"Loading {entry['name']} into memory…")
+                base = start_server(path)
+                with _LOCK:
+                    old = _RUNTIME.get("llm")
+                    _RUNTIME.update(
+                        {
+                            "llm": {"base_url": base},
+                            "backend": "llama_server",
+                            "model_id": entry["id"],
+                            "chat_model": entry["name"],
+                        }
+                    )
+                _close_old(old)
+            elif llama_cpp_available():
+                from llama_cpp import Llama
+
+                llm = Llama(
+                    model_path=path,
+                    n_ctx=4096,
+                    n_gpu_layers=_n_gpu_layers(),
+                    verbose=False,
                 )
-            _close_old(old)
+                with _LOCK:
+                    old = _RUNTIME.get("llm")
+                    _RUNTIME.update(
+                        {
+                            "llm": llm,
+                            "backend": "llama_cpp",
+                            "model_id": entry["id"],
+                            "chat_model": entry["name"],
+                        }
+                    )
+                _close_old(old)
+            else:
+                raise RuntimeError(
+                    "No local llama.cpp runtime is available. Open Settings and retry; "
+                    "Prometheus will download the CPU/GPU build for this PC."
+                )
         else:
-            from agents.llama_cpp_bin import start_server
+            if not transformers_available():
+                raise RuntimeError(
+                    "Weights are on disk, but transformers/torch is not installed. "
+                    "Run: pip install transformers torch"
+                )
+            import torch
+            from transformers import AutoModelForCausalLM, AutoTokenizer
 
-            _set_job(message="Starting local llama.cpp server")
-            base = start_server(path)
+            tok = AutoTokenizer.from_pretrained(path, trust_remote_code=False)
+            model = AutoModelForCausalLM.from_pretrained(
+                path,
+                trust_remote_code=False,
+                torch_dtype=torch.float32,
+                low_cpu_mem_usage=True,
+            )
+            model.eval()
             with _LOCK:
                 old = _RUNTIME.get("llm")
                 _RUNTIME.update(
                     {
-                        "llm": {"base_url": base},
-                        "backend": "llama_server",
+                        "llm": {"model": model, "tok": tok},
+                        "backend": "transformers",
                         "model_id": entry["id"],
                         "chat_model": entry["name"],
                     }
                 )
             _close_old(old)
-    else:
-        if not transformers_available():
-            raise RuntimeError(
-                "Weights are on disk, but transformers/torch is not installed. "
-                "Run: pip install transformers torch"
-            )
-        import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-
-        tok = AutoTokenizer.from_pretrained(path, trust_remote_code=False)
-        model = AutoModelForCausalLM.from_pretrained(
-            path,
-            trust_remote_code=False,
-            torch_dtype=torch.float32,
-            low_cpu_mem_usage=True,
+    except Exception as e:
+        _set_job(
+            status="error",
+            message=str(e),
+            error=str(e),
+            model_id=entry["id"],
+            cancel_requested=False,
         )
-        model.eval()
-        with _LOCK:
-            old = _RUNTIME.get("llm")
-            _RUNTIME.update(
-                {
-                    "llm": {"model": model, "tok": tok},
-                    "backend": "transformers",
-                    "model_id": entry["id"],
-                    "chat_model": entry["name"],
-                }
-            )
-        _close_old(old)
+        raise
     try:
         from agents.models.local_client import refresh_chat_model_label
 
         refresh_chat_model_label()
     except Exception:
         pass
+    _set_job(
+        status="ready",
+        progress=100,
+        message=f"Ready: {entry['name']}",
+        model_id=entry["id"],
+        error="",
+        cancel_requested=False,
+    )
     return {
         "ok": True,
         "model_id": entry["id"],
         "backend": _RUNTIME["backend"],
         "name": entry["name"],
+        "runtime": runtime_status(),
     }
 
 
-def _close_old(old: Any) -> None:
+def _close_old(old: Any, *, force: bool = False) -> None:
     if old is None:
         return
     try:
@@ -826,7 +972,7 @@ def _close_old(old: Any) -> None:
         elif isinstance(old, dict) and old.get("base_url"):
             from agents.llama_cpp_bin import stop_server
 
-            stop_server()
+            stop_server(force=force)
         elif isinstance(old, dict) and old.get("model") is not None:
             del old["model"]
     except Exception:
@@ -843,7 +989,14 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
         except Exception:
             mid = ""
     if mid and loaded_model_id() == mid and _RUNTIME.get("llm") is not None:
-        return
+        if _RUNTIME.get("backend") == "llama_server":
+            from agents.llama_cpp_bin import server_process_alive, wait_until_ready
+
+            if server_process_alive() and wait_until_ready(timeout_sec=2.0):
+                return
+            # Stale handle (process died or still loading) — reload.
+        else:
+            return
     if not mid:
         mid = public_status().get("suggested_model_id") or CATALOG[0]["id"]
     if not is_installed(mid):
@@ -859,6 +1012,13 @@ def _generation_cancelled() -> bool:
         return bool(rid and is_cancelled(rid))
     except Exception:
         return False
+
+
+def _is_model_loading_error(exc: BaseException) -> bool:
+    text = str(exc or "").lower()
+    return "loading model" in text or (
+        "503" in text and ("unavailable" in text or "loading" in text)
+    )
 
 
 def generate_chat(
@@ -888,29 +1048,88 @@ def generate_chat(
     if backend == "llama_server":
         from openai import OpenAI
 
-        client = OpenAI(api_key="local", base_url=llm["base_url"])
-        if stream:
-            stream_obj = client.chat.completions.create(
-                model="local",
-                messages=clean,
-                max_tokens=max_tokens,
-                stream=True,
-            )
-            for chunk in stream_obj:
-                if _generation_cancelled():
-                    return
-                delta = chunk.choices[0].delta.content if chunk.choices else None
-                if delta:
-                    yield delta
-            return
-        if _generation_cancelled():
-            return
-        resp = client.chat.completions.create(
-            model="local",
-            messages=clean,
-            max_tokens=max_tokens,
+        from agents.llama_cpp_bin import (
+            active_runtime_label,
+            server_process_alive,
+            wait_until_ready,
         )
-        yield (resp.choices[0].message.content or "").strip()
+
+        # First token can race the load; wait rather than surfacing a raw 503.
+        mid = loaded_model_id() or ""
+        _set_job(
+            status="loading",
+            message="Loading model weights into memory…",
+            model_id=mid,
+            error="",
+        )
+        if not server_process_alive() or not wait_until_ready(timeout_sec=240.0):
+            ensure_ready()
+            llm = _RUNTIME.get("llm")
+            if not llm or not wait_until_ready(timeout_sec=120.0):
+                from agents.llama_cpp_bin import last_server_error_tail
+
+                tail = (last_server_error_tail(400) or "").strip()
+                hint = f" Detail: {tail}" if tail else ""
+                _set_job(
+                    status="error",
+                    message="Local model failed to become ready",
+                    error="load timeout",
+                    model_id=mid,
+                )
+                raise RuntimeError(
+                    "Local model is still loading or failed to start "
+                    f"(runtime={active_runtime_label()}). First load on CPU can take "
+                    "one to a few minutes; try again, or pick a smaller model in Settings."
+                    f"{hint}"
+                )
+        _set_job(
+            status="ready",
+            progress=100,
+            message="Model ready",
+            model_id=loaded_model_id() or mid,
+            error="",
+        )
+
+        client = OpenAI(api_key="local", base_url=llm["base_url"])
+        last_exc: BaseException | None = None
+        for attempt in range(40):
+            if _generation_cancelled():
+                return
+            try:
+                if stream:
+                    stream_obj = client.chat.completions.create(
+                        model="local",
+                        messages=clean,
+                        max_tokens=max_tokens,
+                        stream=True,
+                    )
+                    for chunk in stream_obj:
+                        if _generation_cancelled():
+                            return
+                        delta = chunk.choices[0].delta.content if chunk.choices else None
+                        if delta:
+                            yield delta
+                    return
+                resp = client.chat.completions.create(
+                    model="local",
+                    messages=clean,
+                    max_tokens=max_tokens,
+                )
+                yield (resp.choices[0].message.content or "").strip()
+                return
+            except Exception as exc:
+                last_exc = exc
+                if _is_model_loading_error(exc) and attempt < 39:
+                    time.sleep(1.0)
+                    continue
+                break
+        if last_exc is not None and _is_model_loading_error(last_exc):
+            raise RuntimeError(
+                "Local model was still loading when the reply started "
+                f"(runtime={active_runtime_label()}). Wait until Settings shows it ready, then retry."
+            ) from last_exc
+        if last_exc is not None:
+            raise last_exc
         return
 
     if backend == "llama_cpp":

@@ -4,7 +4,15 @@ import { ShellIcon } from './ShellIcon'
 
 const PAGE_TITLES = { settings: 'Settings', activity: 'Activity', usage: 'Usage', plugins: 'Plugins' }
 
-function ChatMenu({ title, items }) {
+function MenuShell({
+  buttonClassName,
+  buttonLabel,
+  buttonExtra,
+  menuLabel,
+  items,
+  disabled,
+  menuAlign = 'start',
+}) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
   const buttonRef = useRef(null)
@@ -53,11 +61,12 @@ function ChatMenu({ title, items }) {
       <button
         ref={buttonRef}
         type="button"
-        className="app-titlebar__title"
+        className={buttonClassName}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={title}
+        disabled={disabled}
+        title={typeof buttonLabel === 'string' ? buttonLabel : menuLabel}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && !open) {
@@ -66,34 +75,65 @@ function ChatMenu({ title, items }) {
           }
         }}
       >
-        <span className="app-titlebar__title-text">{title}</span>
+        {buttonExtra}
         <ShellIcon name="chevronDown" size={14} />
       </button>
       {open ? (
-        <div ref={menuRef} id={menuId} className="app-titlebar__menu" role="menu" aria-label="Chat" onKeyDown={onMenuKeyDown}>
+        <div
+          ref={menuRef}
+          id={menuId}
+          className={`app-titlebar__menu${menuAlign === 'end' ? ' app-titlebar__menu--end' : ''}`}
+          role="menu"
+          aria-label={menuLabel}
+          onKeyDown={onMenuKeyDown}
+        >
           {items.map((item) =>
             item.separator ? (
               <div key={item.key} className="app-titlebar__menu-sep" role="separator" />
+            ) : item.heading ? (
+              <div key={item.key} className="app-titlebar__menu-heading" role="presentation">
+                {item.label}
+              </div>
             ) : (
               <button
                 key={item.key}
                 type="button"
                 role="menuitem"
-                className={`app-titlebar__menu-item${item.danger ? ' app-titlebar__menu-item--danger' : ''}`}
+                className={`app-titlebar__menu-item${item.danger ? ' app-titlebar__menu-item--danger' : ''}${
+                  item.active ? ' app-titlebar__menu-item--active' : ''
+                }`}
                 disabled={!item.enabled}
+                aria-current={item.active ? 'true' : undefined}
                 onClick={() => {
                   close(!item.danger)
                   item.run()
                 }}
               >
-                <ShellIcon name={item.icon} size={16} />
-                <span>{item.label}</span>
+                {item.icon ? <ShellIcon name={item.icon} size={16} /> : null}
+                <span className="app-titlebar__menu-item-label">{item.label}</span>
+                {item.hint ? <span className="app-titlebar__menu-item-hint">{item.hint}</span> : null}
               </button>
             ),
           )}
         </div>
       ) : null}
     </div>
+  )
+}
+
+function ChatMenu({ title, items }) {
+  return (
+    <MenuShell
+      buttonClassName="app-titlebar__title"
+      buttonLabel={title}
+      menuLabel="Chat"
+      items={items}
+      buttonExtra={
+        <>
+          <span className="app-titlebar__title-text">{title}</span>
+        </>
+      }
+    />
   )
 }
 
@@ -110,7 +150,10 @@ export function TitleBar({
   modelName,
   modelProvider,
   modelReady,
-  onOpenModel,
+  modelLoading,
+  modelOptions = [],
+  onSelectModel,
+  onOpenModelSettings,
   codingMode,
   projectLabel,
   projectPath,
@@ -119,6 +162,39 @@ export function TitleBar({
   openFolderDisabled,
 }) {
   const pageTitle = PAGE_TITLES[panel] || ''
+  const statusLabel = modelLoading ? 'Loading' : modelReady ? null : 'Not ready'
+  const displayName = modelLoading ? `${modelName}` : modelName
+  const displayProvider = modelLoading ? 'Loading…' : modelProvider
+
+  const modelItems = []
+  for (const opt of modelOptions) {
+    if (opt.separator) {
+      modelItems.push({ key: opt.key || `sep-${modelItems.length}`, separator: true })
+      continue
+    }
+    if (opt.heading) {
+      modelItems.push({ key: opt.key || `head-${opt.label}`, heading: true, label: opt.label })
+      continue
+    }
+    modelItems.push({
+      key: opt.key || opt.value,
+      label: opt.label,
+      hint: opt.hint || '',
+      enabled: opt.enabled !== false,
+      active: !!opt.active,
+      run: () => onSelectModel?.(opt.value),
+    })
+  }
+  if (typeof onOpenModelSettings === 'function') {
+    if (modelItems.length) modelItems.push({ key: 'sep-settings', separator: true })
+    modelItems.push({
+      key: 'manage',
+      icon: 'settings',
+      label: 'Manage models…',
+      enabled: true,
+      run: () => onOpenModelSettings(),
+    })
+  }
 
   return (
     <header className="app-titlebar">
@@ -158,8 +234,34 @@ export function TitleBar({
             {pageTitle ? null : <span className="app-titlebar__sep" aria-hidden="true" />}
           </>
         ) : null}
-        {pageTitle ? null : (
-          <button type="button" className="app-titlebar__model" title="Change the model in Settings" onClick={onOpenModel}>
+        {pageTitle ? null : modelItems.length ? (
+          <MenuShell
+            buttonClassName={`app-titlebar__model${modelLoading ? ' app-titlebar__model--loading' : ''}`}
+            menuLabel="Model"
+            menuAlign="end"
+            items={modelItems}
+            buttonExtra={
+              <>
+                <span
+                  className={`app-titlebar__model-dot${
+                    modelLoading ? ' app-titlebar__model-dot--loading' : modelReady ? '' : ' app-titlebar__model-dot--off'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="sr-only">Model: </span>
+                <span className="app-titlebar__model-name">{displayName}</span>
+                {displayProvider ? <span className="app-titlebar__model-provider">{displayProvider}</span> : null}
+                {statusLabel ? <span className="sr-only">, {statusLabel}</span> : null}
+              </>
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            className="app-titlebar__model"
+            title="Change the model in Settings"
+            onClick={onOpenModelSettings}
+          >
             <span className={`app-titlebar__model-dot${modelReady ? '' : ' app-titlebar__model-dot--off'}`} aria-hidden="true" />
             <span className="sr-only">Model: </span>
             <span className="app-titlebar__model-name">{modelName}</span>

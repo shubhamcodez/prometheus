@@ -37,6 +37,8 @@ Stable workflow (do not skip):
 
 When a folder is open in coding mode, every file change stays inside that folder unless the user named another location.
 
+The coding harness names the file open in the editor and any file the user mentioned. Those mentions were already located with a path match and grep. Read that file, then edit it. Use apply_patch for source and markdown. Use edit_docx, edit_pdf, edit_pptx, edit_xlsx, or edit_image for those formats. edit_image stamps png, jpeg, gif, webp, and bmp. A question does not get a patch.
+
 Output ONLY a JSON object, no markdown:
 {"tool": "<name>", "args": { ... }}
 
@@ -240,6 +242,7 @@ def run_swe_loop(
     project_context: str = "",
     max_steps: int = _MAX_STEPS,
     control_run_id: Optional[str] = None,
+    active_file: Optional[dict] = None,
 ) -> tuple[str, dict[str, Any]]:
     if api_key is None:
         from config import get_llm_api_key
@@ -265,6 +268,12 @@ def run_swe_loop(
         return "No task provided.", {}
 
     ws = OverlayWorkspace(workspace_root)
+    try:
+        from tools.coding_harness import seed_open_buffer
+
+        seed_open_buffer(ws, active_file)
+    except Exception:
+        pass
     run_id = new_run_id()
     plan: list[dict[str, Any]] = []
     loc = localize(ws, goal)

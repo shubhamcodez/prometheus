@@ -18,8 +18,18 @@ GPT-5 and o-series models use `max_completion_tokens` on Chat Completions. `o1`,
 
 `grok-4-1-fast-non-reasoning` is no longer the default.
 
+Thinking effort is a per-provider setting (`models.generation` in the config, model menu and Settings). Chat replies send it as `reasoning_effort`. Routing stays on the smaller routing model and does not use this setting.
+
+| Provider | Model | Efforts | Default | Fast |
+| --- | --- | --- | --- | --- |
+| OpenAI | `gpt-5.4` | none, low, medium, high, xhigh | none | `service_tier: fast` |
+| xAI | `grok-4.7` | low, medium, high, xhigh | high | Not on the public API |
+| Local | GGUF via llama-server | — | — | — |
+
 ## Local
 
-A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process, context 4096, no `--parallel` flag yet. See `agents/hardware.py` for the RAM and GPU probe.
+A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process, context 4096, single slot (`-np 1`). See `agents/hardware.py` for the RAM and GPU probe.
+
+Runtime pick (fastest *supported* llama.cpp build): discrete NVIDIA → CUDA; AMD → Vulkan; Snapdragon / ARM64 Windows → **CPU** (Adreno OpenCL cannot hold typical multi-GB chat GGUFs; Hexagon NPU is not exposed to stock llama.cpp). Chat waits out `/health` “Loading model” instead of returning a raw 503.
 
 Host **shell** stays off in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. **Finance** uses yfinance. The coding sandbox also allows matplotlib, numpy, pandas, and yfinance. Market data is informational, not financial advice.

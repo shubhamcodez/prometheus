@@ -23,6 +23,7 @@ class RouterState(TypedDict, total=False):
     google_session_id: Optional[str]  # prometheus_google_sid for Calendar/Gmail agent
     coding_mode: bool  # UI: force coding agent + optional project folder snapshot
     coding_project_context: str  # bounded text from tools.project_repository
+    active_file: Optional[dict]  # file open in the coding editor
     run_id: Optional[str]
     task_spec: dict
     agent_state: dict

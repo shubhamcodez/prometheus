@@ -593,7 +593,8 @@ def append_chat_log(
     content: str,
     chat_id: Optional[str] = None,
     files: Optional[list[str]] = None,
-) -> None:
+) -> str:
+    """Append one message. Returns the chat id used (creates one when chat_id is None)."""
     global _current_path
     if role not in ("user", "assistant", "tool"):
         raise ValueError("role must be 'user', 'assistant', or 'tool'")
@@ -641,6 +642,7 @@ def append_chat_log(
             _append_message_line(path, message, data)
         else:
             _save(path, data)
+        return path.stem
 
 
 def list_chats() -> list[dict]:

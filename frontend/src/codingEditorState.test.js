@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  activeFilePayload,
   closeTab,
   markSaved,
   normalizeRelPath,
@@ -8,6 +9,8 @@ import {
   tabFromPreview,
   upsertTab,
   upsertTabContent,
+  refreshTabFromWorkspaceRead,
+  tabPartialFromWorkspaceRead,
 } from './codingEditorState.js'
 
 test('normalizeRelPath unifies separators and trims prefixes', () => {
@@ -102,4 +105,47 @@ test('tabFromPreview maps preview fields', () => {
   assert.equal(p.relPath, 'x/y.py')
   assert.equal(p.kind, 'text')
   assert.equal(p.source, 'disk')
+})
+
+test('activeFilePayload is the open editor file', () => {
+  assert.equal(activeFilePayload(null), null)
+  const file = activeFilePayload({
+    relPath: 'envs\\gridworld.py',
+    kind: 'text',
+    body: 'old',
+    draft: 'step_penalty = -0.01',
+    dirty: true,
+  })
+  assert.equal(file.path, 'envs/gridworld.py')
+  assert.equal(file.dirty, true)
+  assert.equal(file.text, 'step_penalty = -0.01')
+  const image = activeFilePayload({ relPath: 'assets/mark.png', kind: 'image', body: 'PNG image 64x64' })
+  assert.equal(image.kind, 'image')
+  assert.equal(image.text, 'PNG image 64x64')
+})
+
+test('a clean pdf, office, or image tab reloads from the workspace read', () => {
+  const opened = tabPartialFromWorkspaceRead('notes/sheet.pdf', {
+    ok: true,
+    kind: 'rich',
+    content: 'Step penalty is -0.04.',
+  })
+  assert.equal(opened.kind, 'text')
+  assert.equal(opened.body, 'Step penalty is -0.04.')
+  const tabs = [{ relPath: 'notes/sheet.pdf', kind: 'text', body: 'Step penalty is -0.04.', draft: 'Step penalty is -0.04.', dirty: false, imageUrl: null }]
+  const same = refreshTabFromWorkspaceRead(tabs, 'notes/sheet.pdf', { ok: true, kind: 'rich', content: 'Step penalty is -0.04.' })
+  assert.equal(same, tabs)
+  const next = refreshTabFromWorkspaceRead(tabs, 'notes/sheet.pdf', { ok: true, kind: 'rich', content: 'Step penalty is -0.01.' })
+  assert.equal(next[0].body, 'Step penalty is -0.01.')
+  assert.equal(next[0].draft, 'Step penalty is -0.01.')
+  const dirty = [{ ...tabs[0], dirty: true, draft: 'mine' }]
+  const kept = refreshTabFromWorkspaceRead(dirty, 'notes/sheet.pdf', { ok: true, content: 'Step penalty is -0.01.' })
+  assert.equal(kept[0].draft, 'mine')
+  const image = refreshTabFromWorkspaceRead(
+    [{ relPath: 'assets/mark.png', kind: 'image', body: '', draft: '', dirty: false, imageUrl: 'data:image/png;base64,AAA' }],
+    'assets/mark.png',
+    { ok: true, kind: 'image', content: 'PNG image 64x64', image: 'data:image/png;base64,BBB' },
+  )
+  assert.equal(image[0].imageUrl, 'data:image/png;base64,BBB')
+  assert.equal(image[0].kind, 'image')
 })

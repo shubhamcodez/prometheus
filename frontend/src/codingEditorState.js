@@ -113,6 +113,84 @@ export function pendingEditsByPathFromSession(session, hiddenPathsSet) {
   return out
 }
 
+/** Payload for a coding turn: the file open in the middle window, text capped. */
+export function activeFilePayload(preview) {
+  const relPath = normalizeRelPath(preview?.relPath)
+  if (!relPath) return null
+  const kind = preview.kind === 'image' ? 'image' : 'text'
+  const text =
+    kind === 'image'
+      ? String(preview.body ?? '').slice(0, 2000)
+      : String(preview.draft ?? preview.body ?? '').slice(0, 12000)
+  return {
+    path: relPath,
+    kind,
+    dirty: !!preview.dirty,
+    text,
+  }
+}
+
+const RICH_FILE = /\.(pdf|docx|pptx|xlsx)$/i
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i
+
+/** pdf, office, and image files are opened from the workspace read, not as raw bytes. */
+export function workspaceFileKind(relPath) {
+  const base = String(relPath || '').split(/[/\\]/).pop() || ''
+  if (IMAGE_FILE.test(base)) return 'image'
+  if (RICH_FILE.test(base)) return 'rich'
+  return 'text'
+}
+
+/**
+ * Map `GET /workspace/file` onto a tab partial.
+ * Images carry a data URL. PDF and Office files carry their extracted text.
+ * Returns null when the response has nothing the editor can show.
+ */
+export function tabPartialFromWorkspaceRead(relPath, remote) {
+  const path = normalizeRelPath(relPath)
+  if (!path || !remote?.ok) return null
+  if (remote.kind === 'image' && typeof remote.image === 'string' && remote.image) {
+    return {
+      relPath: path,
+      kind: 'image',
+      body: typeof remote.content === 'string' ? remote.content : '',
+      imageUrl: remote.image,
+      source: 'workspace',
+      loading: false,
+      error: null,
+    }
+  }
+  if (typeof remote.content !== 'string') return null
+  return {
+    relPath: path,
+    kind: 'text',
+    body: remote.content,
+    imageUrl: null,
+    source: 'workspace',
+    loading: false,
+    error: null,
+  }
+}
+
+/**
+ * Reload a clean tab from a workspace read. Dirty buffers stay as the user left them.
+ * Returns the next tab list, or the same list when nothing changed.
+ */
+export function refreshTabFromWorkspaceRead(tabs, relPath, remote) {
+  const list = Array.isArray(tabs) ? tabs : []
+  const path = normalizeRelPath(relPath)
+  const current = list.find((tab) => tab.relPath === path)
+  if (!current || current.dirty || current.loading) return list
+  const partial = tabPartialFromWorkspaceRead(path, remote)
+  if (!partial) return list
+  if (partial.kind === 'image') {
+    if (current.imageUrl === partial.imageUrl && current.body === partial.body) return list
+  } else if (current.body === partial.body) {
+    return list
+  }
+  return upsertTab(list, partial)
+}
+
 /** Turn an App `ChatFilePreview`-shaped object into a tab partial for `upsertTab`. */
 export function tabFromPreview(preview) {
   if (!preview) return null

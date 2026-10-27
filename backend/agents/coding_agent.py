@@ -356,6 +356,8 @@ def run_coding_agent(
     workspace_root: Optional[str] = None,
     apply_writes: bool = False,
     run_id: Optional[str] = None,
+    coding_mode: bool = False,
+    active_file: Optional[dict] = None,
 ) -> tuple[str, dict]:
     """
     Repo tasks: localize → patch → test → critic (overlay worktree).
@@ -386,19 +388,59 @@ def run_coding_agent(
         ctx_full = ctx_full[: _MAX_PROJECT_CONTEXT_CHARS].rstrip() + "\n\n…"
 
     root = _swe_workspace_root(workspace_root)
+    user_goal = goal
+    try:
+        from tools.coding_harness import harness_context
+
+        prefix = harness_context(user_goal, active_file, root or None)
+    except Exception:
+        prefix = ""
+    if prefix:
+        goal = prefix + "\n\nUser request:\n" + goal
+    from agents.execution_policy import coding_harness_may_write, harness_write_scope
+
+    may_write = bool(coding_mode) and coding_harness_may_write() and bool(root)
+    if coding_mode and root:
+        from tools.coding_harness import direct_edit
+
+        with harness_write_scope(may_write):
+            edited = direct_edit(user_goal, root, active_file, write=may_write)
+        if edited and edited.get("ok") and edited.get("wrote"):
+            paths = edited.get("paths") or [edited.get("path") or ""]
+            listed = ", ".join(f"`{path}`" for path in paths)
+            reply = (
+                f"Edited {listed} ({edited.get('via') or 'path'}). "
+                "The change is written to the open folder.\n\n"
+                "Located the file with a path match and grep, then applied the edit."
+            )
+            missed = edited.get("errors") or []
+            if missed:
+                reply += "\n\nSkipped: " + "; ".join(str(item) for item in missed)
+            if on_step:
+                on_step(1, reply, "edit", reply, None, True, screenshot_base64=None)
+            return reply, {
+                "name": "coding_harness",
+                "input": user_goal[:500],
+                "result": ", ".join(paths),
+            }
+        if edited and not edited.get("ok"):
+            reply = str(edited.get("error") or "Could not edit that file.")
+            return reply, {"name": "coding_harness", "input": user_goal[:500], "result": reply}
     if _use_swe_loop(goal, root, ctx_full):
         from agents.swe_loop import run_swe_loop
 
-        return run_swe_loop(
-            goal,
-            root,
-            on_step=on_step,
-            api_key=api_key,
-            provider=provider,
-            apply_writes=apply_writes,
-            project_context=ctx_full,
-            control_run_id=run_id,
-        )
+        with harness_write_scope(may_write):
+            return run_swe_loop(
+                goal,
+                root,
+                on_step=on_step,
+                api_key=api_key,
+                provider=provider,
+                apply_writes=apply_writes or may_write,
+                project_context=ctx_full,
+                control_run_id=run_id,
+                active_file=active_file,
+            )
 
     if len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(goal):
         plan = (

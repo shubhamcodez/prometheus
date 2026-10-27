@@ -172,6 +172,19 @@ class WebSearchDecisionTests(unittest.TestCase):
             "override",
         )
 
+    def test_search_the_web_colon_extracts_query(self):
+        from tools.web_search import resolve_web_search_query, try_extract_web_search_query
+
+        msg = "Search the web: what is the latest stable version of Tauri?"
+        self.assertEqual(
+            try_extract_web_search_query(msg),
+            "what is the latest stable version of Tauri?",
+        )
+        self.assertEqual(
+            resolve_web_search_query(message=msg, explicit="", decision={"web_search": False}),
+            "what is the latest stable version of Tauri?",
+        )
+
     def test_decision_with_agents_keeps_web_search(self):
         from agents.router import apply_supervisor_gates
         from agents.supervisor import _decision_with_agents

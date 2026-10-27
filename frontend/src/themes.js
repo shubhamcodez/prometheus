@@ -13,6 +13,9 @@ export const THEMES = [
   { id: 'obsidian', name: 'Obsidian Flame', scheme: 'dark', tagline: 'Green-black, lit by the flame.' },
   { id: 'aurora', name: 'Aurora', scheme: 'dark', tagline: 'Frosted glass under the northern lights.' },
   { id: 'amethyst', name: 'Amethyst', scheme: 'light', tagline: 'White page, violet ink, and serif.' },
+  { id: 'parchment', name: 'Parchment', scheme: 'light', tagline: 'Warm paper, walnut ink, and copper.' },
+  { id: 'harbor', name: 'Harbor', scheme: 'dark', tagline: 'Deep water under a pale light.' },
+  { id: 'cinder', name: 'Cinder', scheme: 'dark', tagline: 'Charcoal, lit by the hearth.' },
 ]
 
 /** Old stored ids that still resolve to a live theme. */

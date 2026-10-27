@@ -224,6 +224,11 @@ _DEFAULTS: dict[str, Any] = {
         "routing_openai": "gpt-5.4-mini",
         "routing_xai": "grok-4.7",
         "local_model_id": None,
+        # Per-provider thinking effort and fast tier. See agents/models/effort.py.
+        "generation": {
+            "openai": {"effort": "none", "fast": False},
+            "xai": {"effort": "high", "fast": False},
+        },
     },
     "autonomy": "gated",
     "desktop_armed": False,
@@ -438,6 +443,50 @@ def set_local_model_id(model_id: str) -> None:
     models["local_model_id"] = (model_id or "").strip() or None
     raw["models"] = models
     _write_merged_yaml(raw)
+
+
+def get_model_generation(provider: str | None = None) -> dict[str, Any]:
+    """Saved effort and fast flag for a provider, clamped to what that API allows."""
+    from agents.models.effort import capability, normalize_effort
+
+    p = (provider or get_llm_provider() or "openai").strip().lower()
+    cap = capability(p)
+    stored = ((_merged_config().get("models") or {}).get("generation") or {}).get(p) or {}
+    if not isinstance(stored, dict):
+        stored = {}
+    effort = normalize_effort(p, str(stored.get("effort") or cap.get("default") or ""))
+    fast = bool(stored.get("fast")) and bool(cap.get("fast"))
+    return {"provider": cap["provider"], "effort": effort, "fast": fast}
+
+
+def set_model_generation(
+    provider: str | None = None,
+    *,
+    effort: str | None = None,
+    fast: bool | None = None,
+) -> dict[str, Any]:
+    """Update thinking effort and/or fast mode for one provider."""
+    from agents.models.effort import capability, normalize_effort
+
+    p = (provider or get_llm_provider() or "openai").strip().lower()
+    cap = capability(p)
+    raw = _load_settings_for_update()
+    if raw is None:
+        return get_model_generation(p)
+    models = dict(raw.get("models") or {})
+    generation = dict(models.get("generation") or {})
+    current = dict(generation.get(p) or {})
+    if effort is not None and cap.get("efforts"):
+        current["effort"] = normalize_effort(p, effort)
+    if fast is not None and cap.get("fast"):
+        current["fast"] = bool(fast)
+    elif fast is not None:
+        current["fast"] = False
+    generation[p] = current
+    models["generation"] = generation
+    raw["models"] = models
+    _write_merged_yaml(raw)
+    return get_model_generation(p)
 
 
 def _load_raw_for_write() -> dict[str, Any] | None:

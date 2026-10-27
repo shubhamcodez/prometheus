@@ -101,6 +101,36 @@ TOOL_CATALOG = [
         "args": {"title": "optional", "status": "optional"},
     },
     {
+        "name": "edit_docx",
+        "risk": "write",
+        "description": "Replace text inside a .docx in the open folder.",
+        "args": {"path": "string", "old": "string", "new": "string"},
+    },
+    {
+        "name": "edit_pdf",
+        "risk": "write",
+        "description": "Replace text inside a .pdf in the open folder.",
+        "args": {"path": "string", "old": "string", "new": "string"},
+    },
+    {
+        "name": "edit_image",
+        "risk": "write",
+        "description": "Stamp text onto a png, jpeg, gif, webp, or bmp in the open folder.",
+        "args": {"path": "string", "text": "string"},
+    },
+    {
+        "name": "edit_pptx",
+        "risk": "write",
+        "description": "Replace text inside a .pptx in the open folder.",
+        "args": {"path": "string", "old": "string", "new": "string"},
+    },
+    {
+        "name": "edit_xlsx",
+        "risk": "write",
+        "description": "Replace text inside a .xlsx in the open folder.",
+        "args": {"path": "string", "old": "string", "new": "string"},
+    },
+    {
         "name": "edit_notebook",
         "risk": "write",
         "description": "Replace one Jupyter cell's source and keep its saved output.",
@@ -256,6 +286,91 @@ def _grep_grant(raw_path: str, pattern: str, *, regex: bool, max_results: int) -
         if len(matches) >= cap:
             break
     return {"ok": bool(raw.get("ok")), "engine": raw.get("engine"), "matches": matches, "truncated": bool(raw.get("truncated"))}
+
+
+def _read_rich(workspace: OverlayWorkspace, rel: str) -> Optional[dict[str, Any]]:
+    from tools.format_edit import _IMAGE_SUFFIXES
+
+    suffix = Path(rel).suffix.lower()
+    if suffix not in {".pdf", ".docx", ".pptx", ".xlsx", *_IMAGE_SUFFIXES}:
+        return None
+    from tools.format_edit import load_bytes, read_rich_text
+    from tools.overlay_workspace import normalize_rel
+
+    try:
+        key = normalize_rel(rel)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc), "path": rel, "file": rel}
+    try:
+        data = load_bytes(workspace, key)
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": str(exc), "path": key, "file": key}
+    if data is None:
+        return {"ok": False, "error": "File not found.", "path": key, "file": key}
+    try:
+        text = read_rich_text(key, data)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "path": key, "file": key}
+    return {"ok": True, "path": key, "file": key, "content": _labeled(key, text or "(No extractable text.)")}
+
+
+def _edit_binary(workspace: OverlayWorkspace, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    from tools.format_edit import (
+        _IMAGE_SUFFIXES,
+        load_bytes,
+        replace_docx_text,
+        replace_pdf_text,
+        replace_pptx_text,
+        replace_xlsx_text,
+        stamp_image,
+    )
+    from tools.overlay_workspace import normalize_rel
+
+    raw = str(args.get("path") or "")
+    scoped = _coding_folder_block(raw)
+    if scoped:
+        return scoped
+    try:
+        rel = normalize_rel(raw)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc), "path": raw}
+    expected = {
+        "edit_docx": {".docx"},
+        "edit_pdf": {".pdf"},
+        "edit_pptx": {".pptx"},
+        "edit_xlsx": {".xlsx"},
+        "edit_image": set(_IMAGE_SUFFIXES),
+    }[name]
+    suffix = Path(rel).suffix.lower()
+    if suffix not in expected:
+        return {"ok": False, "error": f"{name} only edits {' '.join(sorted(expected))} files.", "path": rel}
+    try:
+        data = load_bytes(workspace, rel)
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "error": str(exc), "path": rel}
+    if data is None:
+        return {"ok": False, "error": "File not found.", "path": rel}
+    try:
+        old = str(args.get("old") or "")
+        new = str(args.get("new") or "")
+        if name == "edit_docx":
+            updated = replace_docx_text(data, old, new)
+        elif name == "edit_pdf":
+            updated = replace_pdf_text(data, old, new)
+        elif name == "edit_pptx":
+            updated = replace_pptx_text(data, old, new)
+        elif name == "edit_xlsx":
+            updated = replace_xlsx_text(data, old, new)
+        else:
+            updated = stamp_image(data, str(args.get("text") or ""), suffix)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc), "path": rel}
+    except Exception as exc:
+        return {"ok": False, "error": f"Could not edit {rel}: {exc}", "path": rel}
+    saved = workspace.write_bytes(rel, updated)
+    if not saved.get("ok"):
+        return saved
+    return {"ok": True, "path": rel, "bytes": saved.get("bytes"), "file": rel}
 
 
 def dispatch(
@@ -440,6 +555,9 @@ def dispatch(
                 "offset": offset,
                 "truncated": truncated,
             }
+        rich = _read_rich(workspace, rel)
+        if rich is not None:
+            return rich
         if rel.lower().endswith(".ipynb"):
             from tools.overlay_workspace import resolve_under
             from tools.product_wave2 import format_notebook, notebook_text
@@ -519,12 +637,19 @@ def dispatch(
         rewrite = decisions_rewrite_reason(path)
         if rewrite:
             return {"ok": False, "error": rewrite, "path": path}
-        gate = begin_patch_approval(path, old, new)
-        if gate.get("action") != "write":
-            return {"ok": False, "ask": True, "error": gate.get("error") or "Approve the hunks before the next write.", "hunks": gate.get("hunks") or []}
+        from agents.execution_policy import harness_writes_enabled
+
+        if not harness_writes_enabled():
+            gate = begin_patch_approval(path, old, new)
+            if gate.get("action") != "write":
+                return {"ok": False, "ask": True, "error": gate.get("error") or "Approve the hunks before the next write.", "hunks": gate.get("hunks") or []}
         from tools.office_check import attach_office_write
 
         return attach_office_write(workspace.apply_patch(path, old, new), workspace, path)
+    if n in ("edit_docx", "edit_pdf", "edit_pptx", "edit_xlsx", "edit_image"):
+        if not allow_writes:
+            return {"ok": False, "error": "read-only subagent cannot edit files"}
+        return _edit_binary(workspace, n, args)
     if n == "write_file":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot write"}

@@ -581,6 +581,14 @@ def run_python_tests(
     dest = Path(tempfile.mkdtemp(prefix="prometheus-swe-test-"))
     try:
         workspace.materialize(dest, include_all=include_all)
+        if _no_test_suite(dest, path):
+            return {
+                "ok": True,
+                "passed": True,
+                "skipped": True,
+                "command": "",
+                "summary": "No test suite in this folder.",
+            }
         cmd = discover_test_command(dest, path)
         unit = _unittest_args_from_cmd(cmd)
         limit = max(5.0, min(float(timeout_sec), 120.0))

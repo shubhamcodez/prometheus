@@ -1947,52 +1947,6 @@ function App() {
       return result.tabs
     })
   }, [activePath])
-
-  const acceptEditorHunk = useCallback((relPath, nextDraft, proposedContent) => {
-    setOpenTabs((tabs) => upsertTabContent(tabs, relPath, nextDraft))
-    if (proposedContent == null) return
-    setPendingWorkspaceEdits((session) => {
-      if (!session?.files?.length) return session
-      const files = session.files.map((file) =>
-        normalizeRelPath(file.path) === normalizeRelPath(relPath)
-          ? { ...file, content: proposedContent }
-          : file,
-      )
-      return { ...session, files }
-    })
-  }, [])
-
-  const rejectEditorHunk = useCallback((relPath, _draft, nextProposed) => {
-    if (nextProposed == null) {
-      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
-      return
-    }
-    setPendingWorkspaceEdits((session) => {
-      if (!session?.files?.length) return session
-      const files = session.files.map((file) =>
-        normalizeRelPath(file.path) === normalizeRelPath(relPath)
-          ? { ...file, content: nextProposed }
-          : file,
-      )
-      return { ...session, files }
-    })
-  }, [])
-
-  const acceptEditorFile = useCallback(
-    async (relPath, content) => {
-      const saved = await saveProjectFile(relPath, content)
-      if (!saved?.ok) {
-        setAppNotice(saved?.error || `Could not apply ${relPath}`)
-        return
-      }
-      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
-    },
-    [saveProjectFile],
-  )
-
-  const rejectEditorFile = useCallback((relPath) => {
-    setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
-  }, [])
   const [workspaceReviewFileIndex, setWorkspaceReviewFileIndex] = useState(0)
   /** Paths removed from the review queue (kept/discarded) so the right-rail cards stay in sync. */
   const [workspaceReviewHiddenPaths, setWorkspaceReviewHiddenPaths] = useState(() => new Set())
@@ -3188,6 +3142,52 @@ function App() {
     },
     [workspaceLocalLabel, workspaceDiskPath, resolveWorkspaceFileBase],
   )
+
+  const acceptEditorHunk = useCallback((relPath, nextDraft, proposedContent) => {
+    setOpenTabs((tabs) => upsertTabContent(tabs, relPath, nextDraft))
+    if (proposedContent == null) return
+    setPendingWorkspaceEdits((session) => {
+      if (!session?.files?.length) return session
+      const files = session.files.map((file) =>
+        normalizeRelPath(file.path) === normalizeRelPath(relPath)
+          ? { ...file, content: proposedContent }
+          : file,
+      )
+      return { ...session, files }
+    })
+  }, [])
+
+  const rejectEditorHunk = useCallback((relPath, _draft, nextProposed) => {
+    if (nextProposed == null) {
+      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+      return
+    }
+    setPendingWorkspaceEdits((session) => {
+      if (!session?.files?.length) return session
+      const files = session.files.map((file) =>
+        normalizeRelPath(file.path) === normalizeRelPath(relPath)
+          ? { ...file, content: nextProposed }
+          : file,
+      )
+      return { ...session, files }
+    })
+  }, [])
+
+  const acceptEditorFile = useCallback(
+    async (relPath, content) => {
+      const saved = await saveProjectFile(relPath, content)
+      if (!saved?.ok) {
+        setAppNotice(saved?.error || `Could not apply ${relPath}`)
+        return
+      }
+      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+    },
+    [saveProjectFile],
+  )
+
+  const rejectEditorFile = useCallback((relPath) => {
+    setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+  }, [])
 
   const runOpenWorkspaceFile = useCallback(async (relPath) => {
     const path = String(relPath || '').replace(/\\/g, '/')
@@ -4793,7 +4793,24 @@ function App() {
         if (viewMatchesSend()) {
           if (streamResult?.tool_used) appendToolMessage(streamResult.tool_used)
           if (streamResult?.file_edits?.length) {
-            setPendingWorkspaceEdits({ id: Date.now(), files: streamResult.file_edits })
+            const edits = streamResult.file_edits
+            setPendingWorkspaceEdits({ id: Date.now(), files: edits })
+            setOpenTabs((tabs) => {
+              let next = tabs
+              for (const file of edits) {
+                const relPath = normalizeRelPath(file?.path)
+                if (!relPath) continue
+                next = upsertTab(next, {
+                  relPath,
+                  body: typeof file.content === 'string' ? file.content : '',
+                  kind: 'text',
+                  source: 'proposal',
+                })
+              }
+              return next
+            })
+            const first = normalizeRelPath(edits[0]?.path)
+            if (first) setActivePath(first)
           }
           appendMessage(reply || '', false)
         } else if (currentChatIdRef.current === chatId) {
@@ -6620,87 +6637,89 @@ function App() {
         {codingModeEnabled && panel === 'chats' ? (
           <div className="main-column main-column--coding-ide">
             <div className="coding-workbench">
-              {visibleWorkspaceEditsSession && !hideInlineDiffs ? (
-                <WorkspaceFileReview
-                  variant="workbench"
-                  session={visibleWorkspaceEditsSession}
-                  workspaceLabel={workspaceDisplayLabel() || ''}
-                  resolveBaseContent={resolveWorkspaceFileBase}
-                  onWriteFile={saveProjectFile}
-                  onDismiss={() => {
-                    setPendingWorkspaceEdits(null)
-                    setWorkspaceReviewHiddenPaths(new Set())
-                  }}
-                  onOpenFile={openProjectFile}
-                  activeFileIndex={workspaceReviewFileIndex}
-                  onActiveFileIndexChange={setWorkspaceReviewFileIndex}
-                  onFileRemovedFromQueue={(p) =>
-                    setWorkspaceReviewHiddenPaths((s) => new Set(s).add(p))
-                  }
-                />
-              ) : filePreview ? (
-                <ChatFilePreview
-                  preview={filePreview}
-                  onClose={() => setFilePreview(null)}
-                  onSave={saveProjectFile}
-                  onRun={runOpenWorkspaceFile}
-                  onDraftChange={rememberEditorDraft}
-                  colorScheme={colorScheme}
-                />
-              ) : (
-                <div className="coding-workbench-empty">
-                  <div className="coding-workbench-empty__inner">
-                    <span className="coding-workbench-empty__icon" aria-hidden>
-                      <Icon name="code" />
-                    </span>
-                    <h2 className="coding-workbench-empty__title">Coding workspace</h2>
-                    <p className="coding-workbench-empty__text">
-                      Files you open and edits Prometheus proposes show up here.
-                    </p>
-                    <ul className="coding-workbench-empty__steps">
-                      <li className="coding-workbench-empty__step">
-                        <span className="coding-workbench-empty__step-icon" aria-hidden>
-                          <Icon name="file" />
+              <CodingIdeHost
+                tabs={openTabs}
+                activePath={activePath}
+                onSelect={(path) => setActivePath(normalizeRelPath(path))}
+                onClose={closeEditorTab}
+                onSave={saveProjectFile}
+                onRun={runOpenWorkspaceFile}
+                onDraftChange={rememberEditorDraft}
+                colorScheme={colorScheme}
+                pendingSession={visibleWorkspaceEditsSession}
+                workspaceLabel={workspaceDisplayLabel() || ''}
+                resolveBaseContent={resolveWorkspaceFileBase}
+                onWriteFile={saveProjectFile}
+                onDismissReview={() => {
+                  setPendingWorkspaceEdits(null)
+                  setWorkspaceReviewHiddenPaths(new Set())
+                }}
+                onOpenFile={openProjectFile}
+                activeFileIndex={workspaceReviewFileIndex}
+                onActiveFileIndexChange={setWorkspaceReviewFileIndex}
+                onFileRemovedFromQueue={(p) =>
+                  setWorkspaceReviewHiddenPaths((s) => new Set(s).add(p))
+                }
+                hideInlineDiffs={hideInlineDiffs}
+                onAcceptHunkApplied={acceptEditorHunk}
+                onRejectHunkApplied={rejectEditorHunk}
+                onAcceptFileApplied={acceptEditorFile}
+                onRejectFileApplied={rejectEditorFile}
+                emptyState={
+                  <div className="coding-workbench-empty">
+                    <div className="coding-workbench-empty__inner">
+                      <span className="coding-workbench-empty__icon" aria-hidden>
+                        <Icon name="code" />
+                      </span>
+                      <h2 className="coding-workbench-empty__title">Coding workspace</h2>
+                      <p className="coding-workbench-empty__text">
+                        Files you open and edits Prometheus proposes show up here.
+                      </p>
+                      <ul className="coding-workbench-empty__steps">
+                        <li className="coding-workbench-empty__step">
+                          <span className="coding-workbench-empty__step-icon" aria-hidden>
+                            <Icon name="file" />
+                          </span>
+                          <span>
+                            <span className="coding-workbench-empty__step-title">
+                              {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
+                                ? 'Open a file from the explorer'
+                                : 'Open a project folder'}
+                            </span>
+                            <span className="coding-workbench-empty__step-text">
+                              {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
+                                ? 'Preview it here and edit it in place.'
+                                : 'Use Open folder in the explorer to get started.'}
+                            </span>
+                          </span>
+                        </li>
+                        <li className="coding-workbench-empty__step">
+                          <span className="coding-workbench-empty__step-icon" aria-hidden>
+                            <Icon name="chat" />
+                          </span>
+                          <span>
+                            <span className="coding-workbench-empty__step-title">Ask Prometheus for a change</span>
+                            <span className="coding-workbench-empty__step-text">
+                              Proposed edits open here as diffs for you to review.
+                            </span>
+                          </span>
+                        </li>
+                      </ul>
+                      <p className="coding-workbench-empty__keys">
+                        <span>
+                          <kbd className="ui-kbd">Ctrl</kbd>
+                          <kbd className="ui-kbd">S</kbd>
+                          Save
                         </span>
                         <span>
-                          <span className="coding-workbench-empty__step-title">
-                            {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
-                              ? 'Open a file from the explorer'
-                              : 'Open a project folder'}
-                          </span>
-                          <span className="coding-workbench-empty__step-text">
-                            {workspaceSnapshot.trim() || workspaceLocalLabel.trim() || workspaceDiskPath || workspaceRelPaths.length
-                              ? 'Preview it here and edit it in place.'
-                              : 'Use Open folder in the explorer to get started.'}
-                          </span>
+                          <kbd className="ui-kbd">F5</kbd>
+                          Run file
                         </span>
-                      </li>
-                      <li className="coding-workbench-empty__step">
-                        <span className="coding-workbench-empty__step-icon" aria-hidden>
-                          <Icon name="chat" />
-                        </span>
-                        <span>
-                          <span className="coding-workbench-empty__step-title">Ask Prometheus for a change</span>
-                          <span className="coding-workbench-empty__step-text">
-                            Proposed edits open here as diffs for you to review.
-                          </span>
-                        </span>
-                      </li>
-                    </ul>
-                    <p className="coding-workbench-empty__keys">
-                      <span>
-                        <kbd className="ui-kbd">Ctrl</kbd>
-                        <kbd className="ui-kbd">S</kbd>
-                        Save
-                      </span>
-                      <span>
-                        <kbd className="ui-kbd">F5</kbd>
-                        Run file
-                      </span>
-                    </p>
+                      </p>
+                    </div>
                   </div>
-                </div>
-              )}
+                }
+              />
             </div>
             <div
               role="separator"

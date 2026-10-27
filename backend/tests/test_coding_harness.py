@@ -421,6 +421,19 @@ class DemoEditTests(unittest.TestCase):
                 jpeg = workspace_io.read_file("assets/mark.jpg")
                 self.assertTrue(str(jpeg.get("image") or "").startswith("data:image/jpeg;base64,"))
 
+    def test_a_repo_without_a_test_suite_is_not_a_failed_run(self) -> None:
+        from tools.diagnostics import run_python_tests
+        from tools.overlay_workspace import OverlayWorkspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "envs").mkdir()
+            (root / "envs" / "gridworld.py").write_text("step_penalty = -0.04\n", encoding="utf-8")
+            result = run_python_tests(OverlayWorkspace(str(root)))
+            self.assertTrue(result.get("passed"), result)
+            self.assertTrue(result.get("skipped"))
+            self.assertIn("No test suite", result.get("summary") or "")
+
 
 if __name__ == "__main__":
     unittest.main()

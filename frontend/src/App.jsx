@@ -1094,7 +1094,7 @@ function runnableRuntimeForPath(relPath) {
 }
 
 /** VS Code–style file tab above chat when opening from explorer (editable; Save writes disk or cache). */
-function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
+function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, colorScheme }) {
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
@@ -1125,6 +1125,8 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
     setRunning(false)
   }, [preview?.relPath, preview?.loading, preview?.error, preview?.kind])
 
+  const externalDraft = typeof preview?.draft === 'string' ? preview.draft : null
+
   useEffect(() => {
     if (!preview) {
       setDraft('')
@@ -1134,7 +1136,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
       setDraft('')
       return
     }
-    setDraft(preview.body ?? '')
+    setDraft(externalDraft ?? preview.body ?? '')
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resync when fields change, not preview reference identity
   }, [
     preview?.relPath,
@@ -1142,7 +1144,16 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
     preview?.error,
     preview?.body,
     preview?.kind,
+    externalDraft,
   ])
+
+  const handleChange = useCallback(
+    (value) => {
+      setDraft(value)
+      if (preview?.relPath) onDraftChange?.(preview.relPath, value)
+    },
+    [onDraftChange, preview?.relPath],
+  )
 
   const title = preview?.title ?? ''
   const loading = !!preview?.loading
@@ -1426,7 +1437,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, colorScheme }) {
               basicSetup={{ lineNumbers: false, foldGutter: false }}
               extensions={cmExtensions}
               onCreateEditor={onCreateEditor}
-              onChange={(v) => setDraft(v)}
+              onChange={handleChange}
               aria-label="File contents"
             />
             <div

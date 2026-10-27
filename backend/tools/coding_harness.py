@@ -295,6 +295,7 @@ def direct_edit(
             chosen.append((rel, "open editor", []))
     if not chosen:
         return {"ok": False, "error": "Name the file to edit, or open it in the editor."}
+    opened = normalize_active_file(active)
     written: list[dict[str, Any]] = []
     errors: list[str] = []
     for rel, via, snippets in chosen:
@@ -308,7 +309,7 @@ def direct_edit(
             errors.append(f"{rel}: file not found.")
             continue
         try:
-            updated = _apply_spec(target, spec)
+            updated = _apply_spec(target, spec, _open_buffer(opened, rel))
         except (ValueError, UnicodeError) as exc:
             errors.append(f"{rel}: {exc}")
             continue
@@ -334,7 +335,26 @@ def direct_edit(
     }
 
 
-def _apply_spec(target: Path, spec: dict[str, str]) -> bytes:
+def _open_buffer(opened: Optional[dict[str, Any]], rel: str) -> Optional[bytes]:
+    """Unsaved middle-window text replaces the bytes on disk for this edit."""
+    if not opened or opened.get("path") != rel or not opened.get("dirty") or opened.get("truncated"):
+        return None
+    if opened.get("kind") == "image":
+        return None
+    text = str(opened.get("text") or "")
+    if not text:
+        return None
+    suffix = Path(rel).suffix.lower()
+    if suffix in {".docx", ".pdf", ".pptx", ".xlsx"}:
+        from tools.format_edit import write_rich_bytes
+
+        return write_rich_bytes(suffix, text)
+    if suffix not in _TEXT_SUFFIXES:
+        return None
+    return text.encode("utf-8")
+
+
+def _apply_spec(target: Path, spec: dict[str, str], data: Optional[bytes] = None) -> bytes:
     from tools.format_edit import (
         _IMAGE_SUFFIXES,
         replace_docx_text,
@@ -344,7 +364,8 @@ def _apply_spec(target: Path, spec: dict[str, str]) -> bytes:
         stamp_image,
     )
 
-    data = target.read_bytes()
+    if data is None:
+        data = target.read_bytes()
     suffix = target.suffix.lower()
     if spec["kind"] == "stamp":
         if suffix not in _IMAGE_SUFFIXES:

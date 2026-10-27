@@ -158,6 +158,21 @@ def _installed_language_diagnostics(workspace: OverlayWorkspace, rel_paths: Opti
     return found
 
 
+def _no_test_suite(root: Path, path: str = "") -> bool:
+    """A folder with no tests is not a failed run. A named test path still runs."""
+    if (path or "").strip():
+        return False
+    if discover_test_target(root):
+        return False
+    if _npm_test_cmd(root):
+        return False
+    if (root / "Cargo.toml").is_file() and shutil.which("cargo"):
+        return False
+    if (root / "go.mod").is_file() and shutil.which("go"):
+        return False
+    return True
+
+
 def discover_test_target(root: Path) -> Optional[str]:
     if (root / "tests").is_dir():
         return "tests"

@@ -1936,6 +1936,63 @@ function App() {
     setOpenTabs((tabs) => upsertTab(tabs, partial))
     setActivePath(partial.relPath)
   }, [activePath])
+  const rememberEditorDraft = useCallback((relPath, draft) => {
+    setOpenTabs((tabs) => upsertTabContent(tabs, relPath, draft))
+  }, [])
+
+  const closeEditorTab = useCallback((relPath) => {
+    setOpenTabs((tabs) => {
+      const result = closeTab(tabs, activePath, relPath)
+      queueMicrotask(() => setActivePath(result.activePath))
+      return result.tabs
+    })
+  }, [activePath])
+
+  const acceptEditorHunk = useCallback((relPath, nextDraft, proposedContent) => {
+    setOpenTabs((tabs) => upsertTabContent(tabs, relPath, nextDraft))
+    if (proposedContent == null) return
+    setPendingWorkspaceEdits((session) => {
+      if (!session?.files?.length) return session
+      const files = session.files.map((file) =>
+        normalizeRelPath(file.path) === normalizeRelPath(relPath)
+          ? { ...file, content: proposedContent }
+          : file,
+      )
+      return { ...session, files }
+    })
+  }, [])
+
+  const rejectEditorHunk = useCallback((relPath, _draft, nextProposed) => {
+    if (nextProposed == null) {
+      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+      return
+    }
+    setPendingWorkspaceEdits((session) => {
+      if (!session?.files?.length) return session
+      const files = session.files.map((file) =>
+        normalizeRelPath(file.path) === normalizeRelPath(relPath)
+          ? { ...file, content: nextProposed }
+          : file,
+      )
+      return { ...session, files }
+    })
+  }, [])
+
+  const acceptEditorFile = useCallback(
+    async (relPath, content) => {
+      const saved = await saveProjectFile(relPath, content)
+      if (!saved?.ok) {
+        setAppNotice(saved?.error || `Could not apply ${relPath}`)
+        return
+      }
+      setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+    },
+    [saveProjectFile],
+  )
+
+  const rejectEditorFile = useCallback((relPath) => {
+    setWorkspaceReviewHiddenPaths((paths) => new Set(paths).add(normalizeRelPath(relPath)))
+  }, [])
   const [workspaceReviewFileIndex, setWorkspaceReviewFileIndex] = useState(0)
   /** Paths removed from the review queue (kept/discarded) so the right-rail cards stay in sync. */
   const [workspaceReviewHiddenPaths, setWorkspaceReviewHiddenPaths] = useState(() => new Set())
@@ -6587,6 +6644,7 @@ function App() {
                   onClose={() => setFilePreview(null)}
                   onSave={saveProjectFile}
                   onRun={runOpenWorkspaceFile}
+                  onDraftChange={rememberEditorDraft}
                   colorScheme={colorScheme}
                 />
               ) : (
@@ -6704,6 +6762,7 @@ function App() {
             onClose={() => setFilePreview(null)}
             onSave={codingModeEnabled ? saveProjectFile : null}
             onRun={runOpenWorkspaceFile}
+            onDraftChange={rememberEditorDraft}
             colorScheme={colorScheme}
           />
           {chatMainInner}

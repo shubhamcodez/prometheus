@@ -421,6 +421,44 @@ class DemoEditTests(unittest.TestCase):
                 jpeg = workspace_io.read_file("assets/mark.jpg")
                 self.assertTrue(str(jpeg.get("image") or "").startswith("data:image/jpeg;base64,"))
 
+    def test_unsaved_editor_text_is_the_text_that_gets_edited(self) -> None:
+        from tools.coding_harness import direct_edit
+        from tools.format_edit import editor_text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _assets(root)
+            edited = direct_edit(
+                "set step_penalty to -0.01",
+                root,
+                {
+                    "path": "envs/gridworld.py",
+                    "kind": "text",
+                    "dirty": True,
+                    "text": "# from the editor\nstep_penalty=-0.02\n",
+                },
+            )
+            self.assertTrue(edited and edited.get("ok"), edited)
+            written = (root / "envs" / "gridworld.py").read_text(encoding="utf-8")
+            self.assertIn("# from the editor", written)
+            self.assertIn("step_penalty=-0.01", written)
+            self.assertNotIn("-0.02", written)
+            doc = direct_edit(
+                "change `-0.02` to `-0.01`",
+                root,
+                {
+                    "path": "notes/brief.docx",
+                    "kind": "text",
+                    "dirty": True,
+                    "text": "Step penalty is -0.02.",
+                },
+            )
+            self.assertTrue(doc and doc.get("ok"), doc)
+            self.assertEqual(
+                editor_text("brief.docx", (root / "notes" / "brief.docx").read_bytes()),
+                "Step penalty is -0.01.",
+            )
+
     def test_a_repo_without_a_test_suite_is_not_a_failed_run(self) -> None:
         from tools.diagnostics import run_python_tests
         from tools.overlay_workspace import OverlayWorkspace

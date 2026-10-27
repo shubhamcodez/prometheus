@@ -6,8 +6,8 @@ This guide is for **version 0.1.5**. You do not need Python, Node, or Rust to us
 
 ## Run the installer
 
-1. Run the installer for this computer. Windows Intel is `Prometheus_0.1.5_x64-setup.exe`. Windows ARM is `Prometheus_0.1.5_arm64-setup.exe`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
-2. The installer is for the current Windows user. It does not need administrator rights.
+1. Run one installer for this computer. Windows Intel user installer is `Prometheus_0.1.5_x64-setup.exe`. Windows Intel admin installer is `Prometheus_0.1.5_x64-setup-admin.exe`. Windows ARM uses the same two names with `arm64` in place of `x64`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
+2. The user installer is for the current Windows account and does not need administrator rights. The admin installer asks for administrator approval and installs for every account on the PC. Use one of them. Installing both leaves two copies on the machine. In-app updates use the user installer; an admin install is updated by running the next admin installer.
 3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 4. When setup finishes, open **Prometheus** from the Start menu.
 
@@ -35,7 +35,7 @@ Without a key, chat cannot reach a cloud model. You can also download a suggeste
 | --- | --- |
 | Version | 0.1.5 |
 | Platform | Windows 64-bit |
-| Installer | `Prometheus_0.1.5_x64-setup.exe` |
+| Installer | `Prometheus_0.1.5_x64-setup.exe` (current user) or `Prometheus_0.1.5_x64-setup-admin.exe` (all users) |
 | Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
 
 ## Features

@@ -3,7 +3,6 @@
     "targets": ["nsis"],
     "licenseFile": "windows/license.txt",
     "windows": {
-      "bundleVCRuntime": true,
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       },

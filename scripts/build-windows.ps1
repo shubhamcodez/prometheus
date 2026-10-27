@@ -1,4 +1,6 @@
-# Build Prometheus_<version>_<arch>-setup.exe (NSIS).
+# Build two NSIS installers:
+#   Prometheus_<version>_<arch>-setup.exe        current user, no administrator
+#   Prometheus_<version>_<arch>-setup-admin.exe  every account, administrator
 # Requires: Node, Poetry, Rust, Python 3.11+ matching the target architecture.
 # Usage (from repo root):
 #   powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
@@ -251,15 +253,15 @@ if ((Get-Command sccache -ErrorAction SilentlyContinue) -and -not $env:RUSTC_WRA
 }
 Write-Host "==> Rust compile jobs $($env:CARGO_BUILD_JOBS)"
 
-Write-Host "==> Frontend + Tauri NSIS"
+Write-Host "==> Frontend + Tauri NSIS (current user)"
 Install-NpmLocked "" "package-lock.json"
 Install-NpmLocked "frontend" "frontend/package-lock.json"
 Import-UpdaterSigningKey
-if ($triple -eq $hostTriple) {
-  npm run tauri:build
-} else {
-  npm run tauri:build -- --target $triple
+$targetArgs = @()
+if ($triple -ne $hostTriple) {
+  $targetArgs = @("--target", $triple)
 }
+npm run tauri:build -- @targetArgs
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
 } finally {
   if ($switchedPoetry -and $previousPython) {
@@ -271,28 +273,60 @@ if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCOD
 
 $archTag = "x64"
 if ($triple -like "aarch64*") { $archTag = "arm64" }
-$search = @(
-  (Join-Path $Root "src-tauri\target\release\bundle\nsis"),
-  (Join-Path $Root "src-tauri\target\$triple\release\bundle\nsis"),
-  (Join-Path $Root "dist")
-)
-if ($env:CARGO_TARGET_DIR) {
-  $search += (Join-Path $env:CARGO_TARGET_DIR "release\bundle\nsis")
-  $search += (Join-Path $env:CARGO_TARGET_DIR "$triple\release\bundle\nsis")
-}
-$nsis = $search | ForEach-Object {
-  if (Test-Path $_) {
-    Get-ChildItem -Recurse -Path $_ -Filter "Prometheus_*${archTag}-setup.exe" -ErrorAction SilentlyContinue
-  }
-} | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $distDir = Join-Path $Root "dist"
 $releaseDir = Join-Path $Root "releases"
-if ($nsis) {
+
+function Find-NsisSetup([string]$ArchTag, [string]$Triple) {
+  $search = @(
+    (Join-Path $Root "src-tauri\target\release\bundle\nsis"),
+    (Join-Path $Root "src-tauri\target\$Triple\release\bundle\nsis")
+  )
+  if ($env:CARGO_TARGET_DIR) {
+    $search += (Join-Path $env:CARGO_TARGET_DIR "release\bundle\nsis")
+    $search += (Join-Path $env:CARGO_TARGET_DIR "$Triple\release\bundle\nsis")
+  }
+  $found = $search | ForEach-Object {
+    if (Test-Path $_) {
+      Get-ChildItem -Path $_ -Filter "Prometheus_*${ArchTag}-setup.exe" -ErrorAction SilentlyContinue
+    }
+  } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+  return $found
+}
+
+function Publish-Setup([System.IO.FileInfo]$Setup, [string]$DestName) {
   New-Item -ItemType Directory -Force -Path $distDir | Out-Null
   New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-  Copy-Item $nsis.FullName (Join-Path $distDir $nsis.Name) -Force
-  Copy-Item $nsis.FullName (Join-Path $releaseDir $nsis.Name) -Force
-  Write-Host "Installer: $(Join-Path $releaseDir $nsis.Name)"
-} else {
+  foreach ($dir in @($distDir, $releaseDir)) {
+    Copy-Item -LiteralPath $Setup.FullName -Destination (Join-Path $dir $DestName) -Force
+    $sig = "$($Setup.FullName).sig"
+    if (Test-Path -LiteralPath $sig) {
+      Copy-Item -LiteralPath $sig -Destination (Join-Path $dir "$DestName.sig") -Force
+    }
+  }
+  Write-Host "Installer: $(Join-Path $releaseDir $DestName)"
+}
+
+$userSetup = Find-NsisSetup $archTag $triple
+if (-not $userSetup) {
   throw "Tauri build finished without Prometheus_*${archTag}-setup.exe"
 }
+$userHash = (Get-FileHash -LiteralPath $userSetup.FullName -Algorithm SHA256).Hash
+Publish-Setup $userSetup $userSetup.Name
+
+$adminConfig = Join-Path $Root "src-tauri\windows\admin-bundle.json"
+Write-Host "==> NSIS (per machine, administrator)"
+npm run tauri -- bundle --bundles nsis --ci --config $adminConfig @targetArgs
+if ($LASTEXITCODE -ne 0) { throw "tauri bundle (admin) failed with exit code $LASTEXITCODE" }
+$adminSetup = Find-NsisSetup $archTag $triple
+if (-not $adminSetup) {
+  throw "Admin bundle finished without Prometheus_*${archTag}-setup.exe"
+}
+$adminHash = (Get-FileHash -LiteralPath $adminSetup.FullName -Algorithm SHA256).Hash
+if ($adminHash -eq $userHash) {
+  throw "Admin installer is identical to the user installer. The perMachine bundle did not replace the NSIS output."
+}
+if ($adminSetup.Name -notmatch '-setup\.exe$') {
+  throw "Unexpected NSIS name: $($adminSetup.Name)"
+}
+$adminName = $adminSetup.Name -replace '-setup\.exe$', '-setup-admin.exe'
+Publish-Setup $adminSetup $adminName

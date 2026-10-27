@@ -8,7 +8,9 @@
 # Coding / backend Python changes: use the default (or -Rebuild once).
 # UI-only changes after a full build: use -Fast.
 #
-# Output: releases\Prometheus_<version>_<arch>-setup.exe
+# Output:
+#   releases\Prometheus_<version>_<arch>-setup.exe
+#   releases\Prometheus_<version>_<arch>-setup-admin.exe
 param(
   [ValidateSet("native", "x64", "arm64")]
   [string]$Arch = "native",
@@ -56,9 +58,9 @@ if ($LASTEXITCODE -ne 0) {
 
 $releases = Join-Path $Root "releases"
 if (Test-Path -LiteralPath $releases) {
-  $latest = Get-ChildItem -LiteralPath $releases -Filter "Prometheus_*-setup.exe" |
+  $latest = Get-ChildItem -LiteralPath $releases -Filter "Prometheus_*-setup*.exe" |
     Sort-Object LastWriteTime -Descending |
-    Select-Object -First 3
+    Select-Object -First 6
   if ($latest) {
     Write-Host ""
     Write-Host "==> Installers in releases\"

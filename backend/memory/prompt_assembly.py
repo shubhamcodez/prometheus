@@ -333,19 +333,28 @@ def assemble_turn_context(
         if last.get("role") == "user" and (last.get("content") or "").strip() == um:
             hist_in = hist_in[:-1]
     hist_in, spilled = _spill_large_turns(hist_in)
+    compact_query = ""
+    try:
+        from config import get_context_pack_mode
+
+        if get_context_pack_mode() == "salience_compact":
+            compact_query = (user_message or "").strip()
+    except Exception:
+        compact_query = ""
     hist, hist_stats = compact_history(
         hist_in,
         token_budget=b["history_tokens"],
         checkpoint=history_checkpoint,
         prefix_offset=history_prefix_offset,
+        query=compact_query,
     )
     if spilled:
         hist_stats = dict(hist_stats)
         hist_stats["artifacts_spilled"] = spilled
         system = (
             system
-            + "\n\nSome earlier turns are stored as chunks. "
-            "The chunks that look relevant to this question are loaded with the tool results."
+            + "\n\nSome earlier turns are stored as artifact:// notes. "
+            "When the user asks about that material, load it with read_note."
         ).strip()
     stats = {
         "system_tokens": estimate_tokens(system),

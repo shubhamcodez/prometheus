@@ -384,6 +384,17 @@ async def _chat_node(state: RouterState) -> RouterState:
         history_prefix_offset=history_offset,
     )
     system_content = pack.system or None
+    chat_for_switch = str(state.get("chat_id") or "").strip()
+    if chat_for_switch:
+        from agents.model_switch import consume_switch_handoff, format_handoff_system_block
+
+        switch_block = format_handoff_system_block(consume_switch_handoff(chat_for_switch) or {})
+        if switch_block:
+            system_content = (
+                f"{switch_block}\n\n{system_content}".strip()
+                if system_content
+                else switch_block
+            )
     folder_note = ""
     try:
         from tools.workspace_read import coding_workspace_note

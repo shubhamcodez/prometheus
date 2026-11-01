@@ -1420,6 +1420,12 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             history_prefix_offset=history_offset,
         )
         sys_final = (pack.system or "").strip() or None
+        if chat_id:
+            from agents.model_switch import consume_switch_handoff, format_handoff_system_block
+
+            switch_block = format_handoff_system_block(consume_switch_handoff(chat_id) or {})
+            if switch_block:
+                sys_final = f"{switch_block}\n\n{sys_final}".strip() if sys_final else switch_block
         if (coding_ctx or "").strip():
             from tools.workspace_read import coding_workspace_note
 

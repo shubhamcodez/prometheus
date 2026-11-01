@@ -96,42 +96,33 @@ def run_tools_for_turn(
                     break
         if found:
             note_name, bucket = found
-            loaded = read_artifact(note_name, run_id=bucket)
+            loaded = read_artifact(note_name, run_id=bucket, max_chars=120_000)
             if loaded.get("ok"):
-                system_blocks.append(
-                    f"STORED CONTEXT {loaded['uri']}:\n{loaded['content']}"
-                    + ("\n…[more remains on disk]" if loaded.get("truncated") else "")
-                )
+                body = str(loaded.get("content") or "")
+                try:
+                    from config import get_context_pack_mode
+
+                    pack_mode = get_context_pack_mode()
+                except Exception:
+                    pack_mode = "off"
+                # Gated: only pack when keep-rule winner is enabled in config.
+                if pack_mode == "query_pack" and len(body) > 900:
+                    from memory.query_pack import pack_for_query
+
+                    packed = pack_for_query(body, message or "", max_chars=900)
+                    body = str(packed.get("content") or body)
+                    system_blocks.append(
+                        f"STORED CONTEXT {loaded['uri']} (query_pack):\n{body}"
+                    )
+                else:
+                    system_blocks.append(
+                        f"STORED CONTEXT {loaded['uri']}:\n{body}"
+                        + ("\n…[more remains on disk]" if loaded.get("truncated") else "")
+                    )
                 if tool_used is None:
                     tool_used = {"name": "read_note", "input": loaded["uri"], "result": "loaded"}
     except Exception:
         pass
-
-    if not _wants_stored_text(message or ""):
-        try:
-            from tools.chunk_lookup import gather_long_turns
-
-            opened = gather_long_turns(
-                message or "",
-                recent_turns,
-                provider=provider,
-                api_key=api_key,
-            )
-            if opened.get("content"):
-                system_blocks.append(
-                    "RETRIEVED CHUNKS "
-                    + ",".join(opened.get("chunks") or [])
-                    + ":\n"
-                    + opened["content"]
-                )
-                if tool_used is None:
-                    tool_used = {
-                        "name": "read_chunks",
-                        "input": ",".join(opened.get("chunks") or []),
-                        "result": opened.get("how") or "loaded",
-                    }
-        except Exception:
-            pass
 
     low = (message or "").lower()
     if _allowed("github_issue") and any(k in low for k in ("issue #", "issues/", "implement #", "fix #")):

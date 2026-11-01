@@ -220,6 +220,8 @@ _DEFAULTS: dict[str, Any] = {
         "memory_tokens": 1400,
         "facts_tokens": 500,
         "identity_tokens": 900,
+        # off | query_pack | salience_compact — adopt only after n≥100 keep rule.
+        "pack_mode": "off",
     },
     "grep": {
         "default_root": None,
@@ -661,11 +663,22 @@ def get_context_budgets() -> dict[str, int]:
     defaults = _DEFAULTS["context"]
     out: dict[str, int] = {}
     for k, fallback in defaults.items():
+        if not isinstance(fallback, int):
+            continue
         try:
             out[k] = max(64, min(32_000, int(raw.get(k, fallback))))
         except (TypeError, ValueError):
             out[k] = int(fallback)
     return out
+
+
+def get_context_pack_mode() -> str:
+    """off | query_pack | salience_compact. Default off until battery keep rule passes."""
+    raw = ((_merged_config().get("context") or {}).get("pack_mode") or "off")
+    mode = str(raw).strip().lower()
+    if mode in {"query_pack", "salience_compact", "off"}:
+        return mode
+    return "off"
 
 
 def get_memory_query_recent_turns() -> int:

@@ -800,20 +800,6 @@ def run_swe_loop(
         history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
         stored = _stored(canonical_json(result), f"step-{step}-{tool}.json")
         follow = f"Tool result for {tool}:\n" + stored
-        if "\nChunks:\n" in stored:
-            try:
-                from tools.chunk_lookup import open_relevant
-
-                opened = open_relevant(goal, stored, provider=provider, api_key=api_key)
-                if opened.get("content"):
-                    follow += (
-                        "\n\nRelevant chunks ("
-                        + ",".join(opened.get("chunks") or [])
-                        + "):\n"
-                        + opened["content"]
-                    )
-            except Exception:
-                pass
         if readonly_streak >= 3 and writes == 0:
             if architect:
                 follow += "\n\nArchitect mode: finish with the proposal. Do not edit files."

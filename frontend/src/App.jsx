@@ -33,6 +33,7 @@ import {
   setChatsStoragePath,
   getModelSetting,
   setModelSetting,
+  switchModelSetting,
   setModelGeneration,
   getGoogleAuthStatus,
   startGoogleLogin,
@@ -3858,6 +3859,19 @@ function App() {
     }
   }
 
+  const persistProviderChoice = async (provider, localModelIdArg = null) => {
+    const chatId = currentChatIdRef.current || currentChatId || null
+    if (chatId) {
+      // Mid-conversation: block in-flight tools and persist text+artifact handoff.
+      return switchModelSetting(provider, {
+        chatId,
+        localModelId: localModelIdArg,
+      })
+    }
+    await setModelSetting(provider, localModelIdArg)
+    return null
+  }
+
   const applyModelChoice = async (value) => {
     try {
       if (typeof value === 'string' && value.startsWith('effort:')) {
@@ -3869,7 +3883,7 @@ function App() {
         return
       }
       if (value === 'openai' || value === 'xai') {
-        await setModelSetting(value)
+        await persistProviderChoice(value)
         setModelProvider(value)
         return
       }
@@ -3879,7 +3893,7 @@ function App() {
         setModelProvider('local')
         setLocalModelId('external')
         localWarmKeyRef.current = ''
-        await setModelSetting('local', 'external')
+        await persistProviderChoice('local', 'external')
         refreshLocalModels()
         return
       }
@@ -3897,7 +3911,7 @@ function App() {
       setModelProvider('local')
       setLocalModelId(mid)
       localWarmKeyRef.current = ''
-      await setModelSetting('local', mid)
+      await persistProviderChoice('local', mid)
       if (entry && entry.installed && !entry.loaded) {
         localWarmKeyRef.current = `try:${mid}`
         setLocalJob({
@@ -3922,7 +3936,8 @@ function App() {
       }
       refreshLocalModels()
     } catch (err) {
-      setAppNotice(err?.message || 'Could not save model setting.')
+      const msg = err?.message || 'Could not save model setting.'
+      setAppNotice(msg)
     }
   }
 

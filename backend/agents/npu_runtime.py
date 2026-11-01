@@ -42,6 +42,28 @@ def htp_loaded() -> bool:
     return bool(ctypes.windll.kernel32.GetModuleHandleW("QnnHtp.dll"))
 
 
+def reset_sessions() -> None:
+    """Drop cached ORT/QNN sessions so the next generate() reloads a clean HTP graph.
+
+    Long batteries can slow to many minutes per trial if the iterator session
+    degrades; callers may reset between trials.
+    """
+    global _SESSIONS
+    with _LOCK:
+        sessions = _SESSIONS
+        _SESSIONS = None
+    if not sessions:
+        return
+    for key in ("step", "embed", "head"):
+        obj = sessions.get(key)
+        if obj is None:
+            continue
+        try:
+            del obj
+        except Exception:
+            pass
+
+
 def _sessions() -> dict[str, Any]:
     global _SESSIONS
     with _LOCK:
@@ -56,7 +78,12 @@ def _sessions() -> dict[str, Any]:
             raise RuntimeError(
                 "The NPU model is not downloaded. Expected context_ctx.onnx in " + str(root)
             )
-        ort.register_execution_provider_library("QNNExecutionProvider", qnn.get_library_path())
+        try:
+            ort.register_execution_provider_library("QNNExecutionProvider", qnn.get_library_path())
+        except Exception as exc:
+            # reset_sessions() reloads graphs in-process; ORT forbids a second register.
+            if "already registered" not in str(exc).lower():
+                raise
         devices = [d for d in ort.get_ep_devices() if d.ep_name == "QNNExecutionProvider"]
         if not devices:
             raise RuntimeError("The QNN execution provider has no devices.")

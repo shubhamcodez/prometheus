@@ -67,6 +67,7 @@ def compact_history(
     keep_recent: int = 12,
     checkpoint: dict | None = None,
     prefix_offset: int = 0,
+    query: str = "",
 ) -> tuple[list[dict], dict]:
     """
     Return (messages_for_model, stats).
@@ -79,6 +80,9 @@ def compact_history(
     `prefix_offset` is how many user/assistant turns were sliced off before
     `messages` (the caller passed a tail). Those turns are not in `messages`,
     so the checkpoint text is still prepended.
+
+    When ``query`` is set, older-turn summary lines are ranked by query overlap
+    and salience (codes/rates) instead of first-come truncation.
     """
     lead = None
     if isinstance(checkpoint, dict) and str(checkpoint.get("text") or "").strip():
@@ -150,21 +154,37 @@ def compact_history(
     recent_tokens = sum(clipped_costs)
     summary_budget = max(80, token_budget - recent_tokens - 40)
 
-    lines = [f"{_SUMMARY_PREFIX}{len(older)} messages, compacted):"]
-    used = estimate_tokens(lines[0])
-    omitted = 0
+    header = f"{_SUMMARY_PREFIX}{len(older)} messages, compacted):"
+    candidates: list[str] = []
     for m in older:
         role = m.get("role") or "user"
         text = (m.get("content") or "").replace("\n", " ").strip()
         if not text:
             continue
-        line = f"- {role}: {text[:180]}"
-        cost = estimate_tokens(line)
-        if used + cost > summary_budget:
-            omitted += 1
-            continue
-        lines.append(line)
-        used += cost
+        candidates.append(f"- {role}: {text[:180]}")
+    if (query or "").strip() and candidates:
+        from memory.query_pack import salience_lines
+
+        # Char budget ~ 4 chars/token heuristic for the summary body.
+        kept = salience_lines(
+            candidates,
+            query=query,
+            max_lines=min(40, len(candidates)),
+            max_chars=max(200, summary_budget * 4),
+        )
+        omitted = max(0, len(candidates) - len(kept))
+        lines = [header] + kept
+    else:
+        lines = [header]
+        used = estimate_tokens(header)
+        omitted = 0
+        for line in candidates:
+            cost = estimate_tokens(line)
+            if used + cost > summary_budget:
+                omitted += 1
+                continue
+            lines.append(line)
+            used += cost
     if omitted:
         lines.append(f"- … {omitted} older lines omitted")
     summary = "\n".join(lines)

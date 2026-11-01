@@ -1,4 +1,4 @@
-"""Large prompt chunks become an artifact id. The id still loads the full text."""
+"""Large prompt bodies become an artifact id. The id still loads the full text."""
 from __future__ import annotations
 
 import tempfile
@@ -27,10 +27,8 @@ class ArtifactContextTests(unittest.TestCase):
         self.assertEqual(loaded.get("content"), tool_result)
         self.assertFalse(loaded.get("truncated"))
         self.assertEqual(loaded_tree.get("content"), tree)
-        print(
-            f"tool {estimate_tokens(tool_result)} -> {estimate_tokens(tool_stub)} tokens; "
-            f"tree {estimate_tokens(tree)} -> {estimate_tokens(tree_stub)} tokens"
-        )
+        self.assertNotIn("c01", tool_stub)
+        self.assertNotIn("read_chunks", tool_stub)
 
     def test_coding_catalog_opens_an_artifact_uri(self):
         from agents.swe_tools import catalog_prompt, dispatch
@@ -51,8 +49,9 @@ class ArtifactContextTests(unittest.TestCase):
                     run_id="run1",
                     plan=[],
                 )
-        self.assertIn("read_note", catalog_prompt())
-        self.assertIn("read_chunks", catalog_prompt())
+        catalog = catalog_prompt()
+        self.assertIn("read_note", catalog)
+        self.assertNotIn("read_chunks", catalog)
         self.assertTrue(opened.get("ok"), opened)
         self.assertIn("FULL-BODY", opened.get("content") or "")
 
@@ -76,56 +75,14 @@ class ArtifactContextTests(unittest.TestCase):
         self.assertLess(len(shown), len(long_turn) // 4)
         self.assertIn("artifact://chat/", shown)
         self.assertEqual(pack.stats["history"].get("artifacts_spilled"), 1)
-        self.assertIn("artifact://chat/", shown)
-        self.assertIn("chunks", pack.system)
+        self.assertIn("artifact://", pack.system)
+        self.assertNotIn("stored as chunks", pack.system.lower())
         self.assertIn("Earlier report:", block)
         self.assertEqual((tool or {}).get("name"), "read_note")
         self.assertEqual(pack.user_message, "show the rest")
         before = estimate_tokens(long_turn)
         after = estimate_tokens(shown)
         self.assertLess(after, before // 4)
-        print(f"chat turn {before} -> {after} tokens")
-
-    def test_agent_opens_the_chunks_it_picks(self):
-        from tools.artifact_store import prompt_handle, read_chunks
-        from tools.chunk_lookup import gather_long_turns, open_relevant
-
-        def block(lead: str, secret: str = "") -> str:
-            core = lead.rstrip() + "\n" + ("y" * 80) + "\n" + (secret + "\n" if secret else "")
-            if len(core) > 799:
-                return core[:799] + "\n"
-            return core + ("y" * (799 - len(core))) + "\n"
-
-        pieces = [block("This chunk states the release code.", "VERDICT-82")]
-        pieces.extend(block(f"ONLY-FILLER-{i}.") for i in range(2, 15))
-        pieces.append(block("This chunk states the expected rate.", "0.0825"))
-        document = "".join(pieces)
-        with tempfile.TemporaryDirectory() as td:
-            with patch("tools.artifact_store.data_root", return_value=Path(td)):
-                catalog = prompt_handle(document, name="report.txt", run_id="run1")
-                opened = open_relevant(
-                    "What result code and expected rate does the text report?",
-                    catalog,
-                    complete=lambda _messages: '{"chunks":["c01","c15"]}',
-                )
-                loaded = read_chunks("report.txt", ["c01", "c15"], run_id="run1")
-                gathered = gather_long_turns(
-                    "What is the release code and the expected rate?",
-                    [{"role": "assistant", "content": document}],
-                    complete=lambda _messages: '{"chunks":["c01","c15"]}',
-                )
-        self.assertIn("c01", catalog)
-        self.assertIn("c15", catalog)
-        self.assertNotIn("VERDICT-82", catalog)
-        self.assertNotIn("0.0825", catalog)
-        self.assertEqual(opened.get("how"), "model")
-        self.assertEqual(opened.get("chunks"), ["c01", "c15"])
-        self.assertIn("VERDICT-82", opened.get("content") or "")
-        self.assertIn("0.0825", opened.get("content") or "")
-        self.assertNotIn("ONLY-FILLER-8", opened.get("content") or "")
-        self.assertTrue(loaded.get("ok"), loaded)
-        self.assertEqual(gathered.get("chunks"), ["c01", "c15"])
-        self.assertIn("VERDICT-82", gathered.get("content") or "")
 
 
 if __name__ == "__main__":

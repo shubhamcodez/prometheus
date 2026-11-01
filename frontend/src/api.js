@@ -406,12 +406,40 @@ export async function setModelSetting(provider, localModelId = null) {
     p = 'xai'
   } else if (provider === 'local') {
     p = 'local'
+  } else if (provider === 'npu') {
+    p = 'npu'
   }
   await request('/settings/model', {
     method: 'POST',
-    body: JSON.stringify({ provider: p, local_model_id: mid || null }),
+    body: JSON.stringify({ provider: p === 'npu' ? 'local' : p, local_model_id: mid || null }),
   });
-  return p;
+  return p === 'npu' ? 'local' : p;
+}
+
+/** Mid-conversation switch: blocks while a run/tool is live; returns text handoff (no KV). */
+export async function switchModelSetting(provider, { chatId = null, runId = null, localModelId = null, force = false } = {}) {
+  let p = 'openai'
+  let mid = localModelId
+  if (typeof provider === 'string' && provider.startsWith('local:')) {
+    p = 'local'
+    mid = provider.slice(6)
+  } else if (provider === 'xai') {
+    p = 'xai'
+  } else if (provider === 'local') {
+    p = 'local'
+  } else if (provider === 'npu') {
+    p = 'npu'
+  }
+  return request('/settings/model/switch', {
+    method: 'POST',
+    body: JSON.stringify({
+      provider: p,
+      chat_id: chatId || null,
+      run_id: runId || null,
+      local_model_id: mid || null,
+      force: !!force,
+    }),
+  })
 }
 
 /** Thinking effort and fast tier for the current provider. */

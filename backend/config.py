@@ -208,6 +208,10 @@ _DEFAULTS: dict[str, Any] = {
     "chat": {
         "history_limit": 80,
         "memory_query_recent_turns": 16,
+        # After a reply, suggest the next user line. Tab accepts as a draft.
+        "composer_predictions": True,
+        # Collapse process/tool dumps; show a calm step strip instead.
+        "quiet_progress": True,
     },
     "context": {
         "system_stable_tokens": 1800,
@@ -250,6 +254,15 @@ _DEFAULTS: dict[str, Any] = {
         "start": "23:00",
         "end": "08:00",
         "timezone": "local",
+    },
+    # Nightly rewrite of MEMORY.md + fact consolidation. Memory itself stays on
+    # when dreaming is disabled (same split as Devin's "nightly dreaming" toggle).
+    "dreaming": {
+        "enabled": True,
+        "hour_local": 3,
+        "lookback_hours": 36,
+        "max_chats": 12,
+        "max_turns_per_chat": 24,
     },
 }
 
@@ -909,6 +922,107 @@ def set_quiet_hours(
     if raw is None:
         raise ValueError("The settings file could not be read.")
     raw["quiet_hours"] = cur
+    _write_merged_yaml(raw)
+    return cur
+
+
+def get_composer_predictions() -> dict[str, Any]:
+    chat = _merged_config().get("chat") or {}
+    enabled = chat.get("composer_predictions")
+    if enabled is None:
+        enabled = True
+    return {"enabled": bool(enabled)}
+
+
+def set_composer_predictions(*, enabled: bool | None = None) -> dict[str, Any]:
+    cur = get_composer_predictions()
+    if enabled is not None:
+        cur["enabled"] = bool(enabled)
+    raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
+    chat = dict(raw.get("chat") or {})
+    chat["composer_predictions"] = cur["enabled"]
+    raw["chat"] = chat
+    _write_merged_yaml(raw)
+    return cur
+
+
+def get_quiet_progress() -> dict[str, Any]:
+    chat = _merged_config().get("chat") or {}
+    enabled = chat.get("quiet_progress")
+    if enabled is None:
+        enabled = True
+    return {"enabled": bool(enabled)}
+
+
+def set_quiet_progress(*, enabled: bool | None = None) -> dict[str, Any]:
+    cur = get_quiet_progress()
+    if enabled is not None:
+        cur["enabled"] = bool(enabled)
+    raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
+    chat = dict(raw.get("chat") or {})
+    chat["quiet_progress"] = cur["enabled"]
+    raw["chat"] = chat
+    _write_merged_yaml(raw)
+    return cur
+
+
+def get_dreaming_settings() -> dict[str, Any]:
+    raw = (_merged_config().get("dreaming") or {})
+    try:
+        hour = int(raw.get("hour_local") if raw.get("hour_local") is not None else 3)
+    except (TypeError, ValueError):
+        hour = 3
+    try:
+        lookback = int(raw.get("lookback_hours") if raw.get("lookback_hours") is not None else 36)
+    except (TypeError, ValueError):
+        lookback = 36
+    try:
+        max_chats = int(raw.get("max_chats") if raw.get("max_chats") is not None else 12)
+    except (TypeError, ValueError):
+        max_chats = 12
+    try:
+        max_turns = int(raw.get("max_turns_per_chat") if raw.get("max_turns_per_chat") is not None else 24)
+    except (TypeError, ValueError):
+        max_turns = 24
+    enabled = raw.get("enabled")
+    if enabled is None:
+        enabled = True
+    return {
+        "enabled": bool(enabled),
+        "hour_local": max(0, min(23, hour)),
+        "lookback_hours": max(6, min(168, lookback)),
+        "max_chats": max(1, min(24, max_chats)),
+        "max_turns_per_chat": max(4, min(40, max_turns)),
+    }
+
+
+def set_dreaming_settings(
+    *,
+    enabled: bool | None = None,
+    hour_local: int | None = None,
+    lookback_hours: int | None = None,
+    max_chats: int | None = None,
+    max_turns_per_chat: int | None = None,
+) -> dict[str, Any]:
+    cur = get_dreaming_settings()
+    if enabled is not None:
+        cur["enabled"] = bool(enabled)
+    if hour_local is not None:
+        cur["hour_local"] = max(0, min(23, int(hour_local)))
+    if lookback_hours is not None:
+        cur["lookback_hours"] = max(6, min(168, int(lookback_hours)))
+    if max_chats is not None:
+        cur["max_chats"] = max(1, min(24, int(max_chats)))
+    if max_turns_per_chat is not None:
+        cur["max_turns_per_chat"] = max(4, min(40, int(max_turns_per_chat)))
+    raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
+    raw["dreaming"] = cur
     _write_merged_yaml(raw)
     return cur
 

@@ -451,6 +451,10 @@ def usage_report(
             "steps": "A turn with no specialist plan counts as one step.",
             "languages": "Counted from the words, file names, and code fences in what you typed.",
             "tokens": "Estimated from the turn text when the model does not report a count.",
+            "cost": (
+                "Estimated USD uses $0.50 per million input tokens and $1.50 per million output tokens. "
+                "Cost per finished task divides that total by successful turns in the range."
+            ),
         },
     }
 
@@ -858,6 +862,7 @@ def _combine(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["success_rate"] = None if requests <= 0 else round(100.0 * out["success"] / requests, 1)
     out["steps_avg"] = _avg(out["steps_total"], out["steps_reported"], 2)
     out["duration_avg"] = _avg(out["duration_sec"], requests, 1)
+    out.update(_cost_fields(out["tokens_in"], out["tokens_out"], requests=requests, finished=out["success"]))
     return out
 
 
@@ -919,15 +924,46 @@ def _resource_view(res: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _cost_fields(
+    tokens_in: int,
+    tokens_out: int,
+    *,
+    requests: int,
+    finished: int,
+) -> dict[str, Any]:
+    """Published estimate: total USD and cost per finished successful turn."""
+    from tools.product_wave2 import task_cost
+
+    priced = task_cost(_int(tokens_in), _int(tokens_out))
+    usd = float(priced.get("usd") or 0)
+    req = max(0, _int(requests))
+    done = max(0, _int(finished))
+    return {
+        "cost_usd": round(usd, 6),
+        "cost_per_request_usd": None if req <= 0 else round(usd / req, 6),
+        "cost_per_finished_task_usd": None if done <= 0 else round(usd / done, 6),
+        "cost_rates": {
+            "usd_per_million_in": 0.5,
+            "usd_per_million_out": 1.5,
+        },
+    }
+
+
 def _series_row(row: dict[str, Any]) -> dict[str, Any]:
     requests = _int(row.get("requests"))
+    success = _int(row.get("success"))
+    tokens_in = _int(row.get("tokens_in"))
+    tokens_out = _int(row.get("tokens_out"))
     resources = _resource_view(row.get("resources") or _empty_resources())
+    cost = _cost_fields(tokens_in, tokens_out, requests=requests, finished=success)
     return {
         "date": row.get("date"),
         "requests": requests,
-        "success": _int(row.get("success")),
+        "success": success,
         "failure": _int(row.get("failure")),
-        "tokens": _int(row.get("tokens_in")) + _int(row.get("tokens_out")),
+        "tokens": tokens_in + tokens_out,
+        "cost_usd": cost["cost_usd"],
+        "cost_per_finished_task_usd": cost["cost_per_finished_task_usd"],
         "steps_avg": _avg(_int(row.get("steps_total")), _int(row.get("steps_reported")), 2),
         "cpu_percent_avg": resources["cpu_percent_avg"],
         "mem_percent_avg": resources["mem_percent_avg"],

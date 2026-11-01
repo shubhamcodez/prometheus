@@ -95,6 +95,17 @@ TOOL_CATALOG = [
         "args": {"name": "string", "content": "string"},
     },
     {
+        "name": "write_canvas",
+        "risk": "read",
+        "description": "Save an HTML/Markdown/Mermaid/SVG canvas the user can open beside chat and share locally.",
+        "args": {
+            "title": "string",
+            "body": "string",
+            "kind": "html|markdown|mermaid|svg|text",
+            "canvas_id": "optional existing id to update",
+        },
+    },
+    {
         "name": "read_note",
         "risk": "read",
         "description": "Load the full text for an artifact id or note name saved earlier in this run.",
@@ -902,6 +913,23 @@ def dispatch(
         return {"ok": True, "plan": plan}
     if n == "write_note":
         return write_artifact(str(args.get("name") or "note.md"), str(args.get("content") or ""), run_id=run_id)
+    if n == "write_canvas":
+        from tools.canvas_store import write_canvas_from_agent
+
+        chat_id = ""
+        try:
+            from agents.run_control import current_chat_id
+
+            chat_id = current_chat_id() or ""
+        except Exception:
+            chat_id = ""
+        return write_canvas_from_agent(
+            title=str(args.get("title") or "Canvas"),
+            body=str(args.get("body") or args.get("content") or ""),
+            kind=str(args.get("kind") or "html"),
+            chat_id=chat_id,
+            canvas_id=str(args.get("canvas_id") or args.get("id") or ""),
+        )
     if n == "read_note":
         from tools.artifact_store import parse_artifact_uri
 

@@ -33,9 +33,11 @@ def _usage_markdown() -> str:
     traces = list_traces(limit=80)
     tin = sum(int(t.get("token_input") or 0) for t in traces)
     tout = sum(int(t.get("token_output") or 0) for t in traces)
+    finished = sum(1 for t in traces if t.get("success") is not False)
     from tools.product_wave2 import task_cost
 
     window = task_cost(tin, tout)
+    per_finished = (window["usd"] / finished) if finished > 0 else None
     last = traces[-1] if traces else {}
     lines = [
         "# Usage",
@@ -45,6 +47,8 @@ def _usage_markdown() -> str:
         f"- Tokens out: {tout}",
         f"- Estimated cost: ${window['usd']:.4f}",
     ]
+    if per_finished is not None:
+        lines.append(f"- Cost per finished task: ${per_finished:.4f} ({finished} finished)")
     if last:
         last_cost = task_cost(int(last.get("token_input") or 0), int(last.get("token_output") or 0))
         lines.append(
@@ -264,19 +268,27 @@ def run_slash(
             skipped = ", ".join(result.get("skipped") or [])
             if not apply:
                 lines = [
-                    f"Preview: this would restore {files} and put the prompt back in the composer.",
+                    f"Preview: this would restore {files} (including reversible shell edits) and put the prompt back in the composer.",
                     "",
                     result.get("prompt") or "",
                 ]
                 if skipped:
-                    lines.extend(["", f"Left alone: {skipped}"])
+                    lines.extend(
+                        [
+                            "",
+                            f"Left alone (irreversible shell or unrelated): {skipped}",
+                        ]
+                    )
                 lines.extend(["", "Run `/undo prompt apply` to restore those files and edit the prompt."])
                 return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
             restored = ", ".join(result.get("restored") or []) or "no files"
+            skipped_note = ""
+            if result.get("skipped"):
+                skipped_note = f" Skipped irreversible shell: {', '.join(result.get('skipped') or [])}."
             return {
                 "ok": True,
                 "kind": "local",
-                "markdown": f"Restored {restored}. The prompt is back in the composer.",
+                "markdown": f"Restored {restored}.{skipped_note} The prompt is back in the composer.",
                 "restore_prompt": result.get("prompt") or "",
                 "reload": True,
             }
@@ -678,6 +690,68 @@ def run_slash(
             "interval_sec": out.get("interval_sec"),
             "loop_id": out.get("id"),
         }
+    if cmd == "dream":
+        from config import set_dreaming_settings
+        from memory.dreaming import revert_last_dream, run_dream, status as dreaming_status
+
+        arg = (extra or "").strip().lower()
+        if arg in {"", "status"}:
+            st = dreaming_status()
+            lines = [
+                "# Nightly dreaming",
+                "",
+                f"- Enabled: {'yes' if st.get('enabled') else 'no'} (memory stays on either way)",
+                f"- Local hour: {st.get('hour_local')}",
+                f"- Last run: {st.get('last_run_at') or 'never'}",
+                f"- Mode: {st.get('mode') or '—'}",
+                f"- Summary: {st.get('summary') or '—'}",
+                "",
+                "`/dream now` runs a pass. `/dream off` keeps memory without the nightly rewrite. `/dream revert` undoes the last dream.",
+            ]
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        if arg in {"on", "enable", "enabled"}:
+            set_dreaming_settings(enabled=True)
+            return {"ok": True, "kind": "local", "markdown": "Nightly dreaming is on. Memory was already on."}
+        if arg in {"off", "disable", "disabled"}:
+            set_dreaming_settings(enabled=False)
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": "Nightly dreaming is off. Facts and identity files stay active.",
+            }
+        if arg in {"now", "run"}:
+            result = run_dream(force=True)
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Dream failed."}
+            lines = [
+                f"Dream finished ({result.get('mode') or 'pass'}).",
+                "",
+                result.get("summary") or "",
+                f"- Chats scanned: {result.get('chats_scanned') or 0}",
+                f"- Facts added: {result.get('facts_added') or 0}",
+                f"- Facts removed: {result.get('facts_removed') or 0}",
+                f"- MEMORY.md rewritten: {'yes' if result.get('memory_rewritten') else 'no'}",
+                "",
+                "`/dream revert` restores the snapshot from before this pass.",
+            ]
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        if arg in {"revert", "undo"}:
+            result = revert_last_dream()
+            if not result.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": result.get("error") or "Nothing to revert."}
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": (
+                    f"Reverted the last dream ({result.get('restored_facts') or 0} facts, "
+                    "MEMORY.md restored)."
+                ),
+            }
+        return {
+            "ok": False,
+            "kind": "local",
+            "markdown": "Usage: `/dream`, `/dream on|off`, `/dream now`, or `/dream revert`.",
+        }
     if cmd == "facts":
         from memory.facts import list_facts, revert_last_facts
 
@@ -786,6 +860,69 @@ def run_slash(
             }
         state = "on" if _chats_encrypted() else "off"
         return {"ok": True, "kind": "local", "markdown": f"Chat encryption is **{state}**. `/encrypt on` or `/encrypt off`."}
+    if cmd == "ci":
+        from tools.ci_watch import add_watch, list_watches, remove_watch
+
+        parts = (extra or "").strip().split()
+        sub = (parts[0].lower() if parts else "list")
+        if sub in {"list", "ls", "status"} or not parts:
+            rows = list_watches(chat_id=chat_id or None)
+            if not rows:
+                return {
+                    "ok": True,
+                    "kind": "local",
+                    "markdown": (
+                        "No CI watches yet. `/ci watch owner/repo` wakes this chat when a run fails "
+                        "(needs `gh`). Backoff notifies on the 1st, 3rd, and 9th failure in a streak."
+                    ),
+                }
+            lines = ["# CI watches", ""]
+            for row in rows:
+                state = "on" if row.get("enabled", True) else "off"
+                branch = f" · `{row.get('branch')}`" if row.get("branch") else ""
+                wf = f" · workflow `{row.get('workflow')}`" if row.get("workflow") else ""
+                last = row.get("last_status") or "—"
+                lines.append(
+                    f"- `{row.get('id')}` **{row.get('repo')}**{branch}{wf} · {state} · last `{last}`"
+                )
+            lines.extend(["", "`/ci stop <id>` removes a watch."])
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        if sub in {"stop", "rm", "remove", "delete"}:
+            wid = parts[1] if len(parts) > 1 else ""
+            out = remove_watch(wid)
+            if not out.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": out.get("error") or "Unknown watch."}
+            return {"ok": True, "kind": "local", "markdown": f"Removed CI watch `{wid}`."}
+        if sub in {"watch", "add", "on"}:
+            repo = parts[1] if len(parts) > 1 else ""
+            branch = ""
+            workflow = ""
+            for token in parts[2:]:
+                if token.startswith("branch="):
+                    branch = token.split("=", 1)[1]
+                elif token.startswith("workflow="):
+                    workflow = token.split("=", 1)[1]
+            created = add_watch(chat_id or "", repo, branch=branch, workflow=workflow)
+            if not created.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": created.get("error") or "Could not watch."}
+            lines = [
+                f"Watching **{created.get('repo')}** for failing Actions runs.",
+                f"Id: `{created.get('id')}`",
+            ]
+            if branch:
+                lines.append(f"Branch: `{branch}`")
+            if workflow:
+                lines.append(f"Workflow: `{workflow}`")
+            lines.append(
+                "The scheduler polls with `gh`. The first seen run is a baseline (no wake); "
+                "a later failure parks a prompt in this chat."
+            )
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
+        return {
+            "ok": False,
+            "kind": "local",
+            "markdown": "Usage: `/ci watch owner/repo [branch=main] [workflow=CI]`, `/ci list`, or `/ci stop <id>`.",
+        }
     if cmd == "wake":
         from tools.product_asks import create_webhook
 
@@ -951,6 +1088,103 @@ def run_slash(
             "ok": True,
             "kind": "notify",
             "markdown": "Desktop notifications: Prometheus will alert you when a run finishes or needs approval if this tab is in the background.",
+        }
+    if cmd == "canvas":
+        from tools.canvas_store import (
+            create_canvas,
+            get_canvas,
+            list_canvases,
+            mint_share_token,
+            update_canvas,
+        )
+
+        parts = (extra or "").strip().split(maxsplit=1)
+        sub = (parts[0] if parts else "").lower()
+        rest = parts[1] if len(parts) > 1 else ""
+        if sub in {"", "list"}:
+            rows = list_canvases(chat_id=chat_id or "", limit=20).get("canvases") or []
+            if not rows:
+                return {
+                    "ok": True,
+                    "kind": "local",
+                    "markdown": (
+                        "No canvases yet. `/canvas new Title` then paste body on following lines, "
+                        "or ask the agent to `write_canvas`. Pin a chat preview with Open on canvas."
+                    ),
+                }
+            lines = ["# Canvases", ""]
+            for row in rows:
+                shared = " · shared" if row.get("shared") else ""
+                lines.append(f"- `{row.get('id')}` **{row.get('title')}** ({row.get('kind')}){shared}")
+            lines.extend(["", "`/canvas open <id>`, `/canvas share <id>`"])
+            return {"ok": True, "kind": "local", "markdown": "\n".join(lines), "canvases": rows}
+        if sub in {"new", "create"}:
+            title = rest.strip() or "Canvas"
+            created = create_canvas(title=title, kind="markdown", body="", chat_id=chat_id or "", source="slash")
+            if not created.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": created.get("error") or "Could not create canvas."}
+            cid = created["canvas"]["id"]
+            return {
+                "ok": True,
+                "kind": "canvas",
+                "markdown": f"Created canvas **{title}** (`{cid}`). Open it in the canvas panel.",
+                "canvas_id": cid,
+                "canvas": created["canvas"],
+            }
+        if sub == "open":
+            cid = rest.strip().split()[0] if rest.strip() else ""
+            got = get_canvas(cid)
+            if not got.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": got.get("error") or "Canvas not found."}
+            return {
+                "ok": True,
+                "kind": "canvas",
+                "markdown": f"Opening **{got['canvas'].get('title')}** (`{cid}`).",
+                "canvas_id": cid,
+                "canvas": got["canvas"],
+            }
+        if sub == "share":
+            cid = rest.strip().split()[0] if rest.strip() else ""
+            shared = mint_share_token(cid)
+            if not shared.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": shared.get("error") or "Share failed."}
+            path = shared.get("path") or ""
+            return {
+                "ok": True,
+                "kind": "canvas",
+                "markdown": (
+                    f"Share link for `{cid}`: `{path}`\n\n"
+                    "Anyone with that local URL can read this canvas while Prometheus is running. "
+                    "It is not a cloud publish."
+                ),
+                "canvas_id": cid,
+                "share_path": path,
+                "token": shared.get("token"),
+            }
+        if sub == "set" and rest:
+            # `/canvas set <id> kind=html` then body on same line after --
+            token, _, payload = rest.partition(" ")
+            kind = "markdown"
+            body = payload
+            if "kind=" in payload:
+                head, _, tail = payload.partition(" ")
+                if head.startswith("kind="):
+                    kind = head.split("=", 1)[1] or kind
+                    body = tail
+            updated = update_canvas(token.strip(), kind=kind, body=body)
+            if not updated.get("ok"):
+                return {"ok": False, "kind": "local", "markdown": updated.get("error") or "Update failed."}
+            return {
+                "ok": True,
+                "kind": "canvas",
+                "markdown": f"Updated canvas `{token.strip()}`.",
+                "canvas_id": token.strip(),
+                "canvas": updated["canvas"],
+            }
+        return {
+            "ok": False,
+            "kind": "local",
+            "markdown": "Usage: `/canvas list|new [title]|open <id>|share <id>|set <id> [kind=html] <body>`.",
         }
     if cmd == "skill":
         token, _, rest = extra.partition(" ")

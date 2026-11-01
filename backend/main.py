@@ -52,7 +52,10 @@ from config import (
     get_llm_api_key,
     get_llm_provider,
     get_local_model_id,
+    get_composer_predictions,
+    get_dreaming_settings,
     get_quiet_hours,
+    get_quiet_progress,
     in_quiet_hours,
     get_run_mode,
     get_spend_limits,
@@ -62,7 +65,10 @@ from config import (
     is_packaged,
     set_autonomy_level,
     set_desktop_armed,
+    set_composer_predictions,
+    set_dreaming_settings,
     set_llm_provider,
+    set_quiet_progress,
     set_quiet_hours,
     set_run_mode,
     set_spend_limits,
@@ -474,16 +480,26 @@ def _maybe_append_goal_critic(chat_id: Optional[str], message: str, reply: str, 
 
 
 def _agent_step_for_sse(payload: dict) -> dict:
-    """Omit huge base64 screenshots from SSE JSON (WebSocket still carries them)."""
-    return {
-        "type": "agent_step",
-        "step": payload.get("step"),
-        "thought": (payload.get("thought") or "")[:2000],
-        "action": payload.get("action") or "",
-        "description": (payload.get("description") or "")[:2000],
-        "result": (payload.get("result") or "")[:1500] if payload.get("result") else None,
-        "done": bool(payload.get("done")),
-    }
+    """Quiet progress event: short label + clipped dump. Screenshots stay on the WebSocket."""
+    from agents.progress_strip import progress_payload_for_sse
+
+    body = progress_payload_for_sse(
+        step=payload.get("step"),
+        thought=payload.get("thought") or "",
+        action=payload.get("action") or "",
+        description=payload.get("description") or "",
+        result=payload.get("result"),
+        done=bool(payload.get("done")),
+    )
+    try:
+        from agents.run_control import current_run_id, set_live_status
+
+        label = str(body.get("label") or "").strip()
+        if label:
+            set_live_status(current_run_id(), label)
+    except Exception:
+        pass
+    return body
 
 
 # Lazy-compiled router graph (LangGraph)
@@ -731,6 +747,16 @@ class SetModelRequest(BaseModel):
     local_model_id: Optional[str] = None
     effort: Optional[str] = None
     fast: Optional[bool] = None
+
+
+class SwitchModelRequest(BaseModel):
+    """Mid-conversation provider switch with text/artifact handoff (no KV reuse)."""
+
+    provider: str
+    chat_id: Optional[str] = None
+    run_id: Optional[str] = None
+    local_model_id: Optional[str] = None
+    force: bool = False
 
 
 class LocalModelRequest(BaseModel):
@@ -2670,13 +2696,17 @@ async def api_post_review(body: ReviewRequest):
 
 class ShellSessionRequest(BaseModel):
     command: str = ""
+    cols: int = 80
+    rows: int = 24
+    data: str = ""
+    after: int = 0
 
 
 @app.post("/shell/session")
-async def api_start_shell_session():
+async def api_start_shell_session(body: ShellSessionRequest = ShellSessionRequest()):
     from tools.shell_runner import start_shell_session
 
-    result = start_shell_session()
+    result = await asyncio.to_thread(start_shell_session, cols=int(body.cols or 80), rows=int(body.rows or 24))
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "shell session failed")
     return result
@@ -2686,9 +2716,49 @@ async def api_start_shell_session():
 async def api_write_shell_session(session_id: str, body: ShellSessionRequest):
     from tools.shell_runner import write_shell_session
 
-    result = write_shell_session(session_id, body.command)
+    result = await asyncio.to_thread(write_shell_session, session_id, body.command)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "shell write failed")
+    return result
+
+
+@app.post("/shell/session/{session_id}/raw")
+async def api_write_shell_session_raw(session_id: str, body: ShellSessionRequest):
+    from tools.shell_runner import write_shell_session_raw
+
+    result = await asyncio.to_thread(write_shell_session_raw, session_id, body.data or body.command)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "shell write failed")
+    return result
+
+
+@app.get("/shell/session/{session_id}/poll")
+async def api_poll_shell_session(session_id: str, after: int = 0):
+    from tools.shell_runner import poll_shell_session
+
+    result = await asyncio.to_thread(poll_shell_session, session_id, after)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown shell session")
+    return result
+
+
+@app.post("/shell/session/{session_id}/resize")
+async def api_resize_shell_session(session_id: str, body: ShellSessionRequest):
+    from tools.shell_runner import resize_shell_session
+
+    result = await asyncio.to_thread(resize_shell_session, session_id, body.cols, body.rows)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown shell session")
+    return result
+
+
+@app.delete("/shell/session/{session_id}")
+async def api_stop_shell_session(session_id: str):
+    from tools.shell_runner import stop_shell_session
+
+    result = await asyncio.to_thread(stop_shell_session, session_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "unknown shell session")
     return result
 
 
@@ -2741,6 +2811,119 @@ async def api_delete_bookmark(bookmark_id: str):
     if not ok:
         raise HTTPException(status_code=404, detail="unknown bookmark")
     return {"ok": True}
+
+
+class CanvasWriteRequest(BaseModel):
+    title: str = "Canvas"
+    kind: str = "html"
+    body: str = ""
+    chat_id: str = ""
+    canvas_id: str = ""
+
+
+class CanvasUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    kind: Optional[str] = None
+    body: Optional[str] = None
+
+
+@app.get("/canvases")
+async def api_list_canvases(chat_id: str = "", limit: int = 40):
+    from tools.canvas_store import list_canvases
+
+    return await asyncio.to_thread(list_canvases, chat_id=chat_id, limit=limit)
+
+
+@app.post("/canvases")
+async def api_create_canvas(body: CanvasWriteRequest):
+    from tools.canvas_store import create_canvas, write_canvas_from_agent
+
+    if body.canvas_id:
+        result = await asyncio.to_thread(
+            write_canvas_from_agent,
+            title=body.title,
+            body=body.body,
+            kind=body.kind,
+            chat_id=body.chat_id,
+            canvas_id=body.canvas_id,
+        )
+    else:
+        result = await asyncio.to_thread(
+            create_canvas,
+            title=body.title,
+            kind=body.kind,
+            body=body.body,
+            chat_id=body.chat_id,
+            source="user",
+        )
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "canvas failed")
+    return result
+
+
+@app.get("/canvases/{canvas_id}")
+async def api_get_canvas(canvas_id: str):
+    from tools.canvas_store import get_canvas
+
+    result = await asyncio.to_thread(get_canvas, canvas_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "not found")
+    return result
+
+
+@app.patch("/canvases/{canvas_id}")
+async def api_patch_canvas(canvas_id: str, body: CanvasUpdateRequest):
+    from tools.canvas_store import update_canvas
+
+    result = await asyncio.to_thread(
+        update_canvas,
+        canvas_id,
+        title=body.title,
+        kind=body.kind,
+        body=body.body,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "not found")
+    return result
+
+
+@app.delete("/canvases/{canvas_id}")
+async def api_delete_canvas(canvas_id: str):
+    from tools.canvas_store import delete_canvas
+
+    result = await asyncio.to_thread(delete_canvas, canvas_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "not found")
+    return result
+
+
+@app.post("/canvases/{canvas_id}/share")
+async def api_share_canvas(canvas_id: str):
+    from tools.canvas_store import mint_share_token
+
+    result = await asyncio.to_thread(mint_share_token, canvas_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "not found")
+    return result
+
+
+@app.delete("/canvases/{canvas_id}/share")
+async def api_revoke_canvas_share(canvas_id: str):
+    from tools.canvas_store import revoke_share_token
+
+    result = await asyncio.to_thread(revoke_share_token, canvas_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "not found")
+    return result
+
+
+@app.get("/canvas/share/{token}")
+async def api_canvas_share_page(token: str):
+    """Read-only HTML for a share token. No API bearer required (opaque token is the gate)."""
+    from tools.canvas_store import share_page_html
+
+    status, media, body = await asyncio.to_thread(share_page_html, token)
+    return HTMLResponse(content=body, status_code=status, media_type=media)
 
 
 @app.get("/observability/usage/history")
@@ -2886,6 +3069,7 @@ async def api_memory_ingest(body: IngestChatRequest):
 async def api_memory_status():
     """Episodic store size, fact count, and context token budgets."""
     from config import get_context_budgets
+    from memory.dreaming import status as dreaming_status
     from memory.facts import fact_count
 
     store = get_memory_store()
@@ -2898,7 +3082,30 @@ async def api_memory_status():
         "hybrid_search": True,
         "writeback": True,
         "projection": "pca",
+        "dreaming": dreaming_status(),
     }
+
+
+@app.get("/memory/dream")
+async def api_dream_status():
+    from memory.dreaming import status as dreaming_status
+
+    return dreaming_status()
+
+
+@app.post("/memory/dream")
+async def api_run_dream(force: bool = Query(True)):
+    """Run the nightly memory pass now. Force ignores the enabled toggle's schedule only when True."""
+    from memory.dreaming import run_dream
+
+    return await asyncio.to_thread(run_dream, force=bool(force))
+
+
+@app.post("/memory/dream/revert")
+async def api_revert_dream():
+    from memory.dreaming import revert_last_dream
+
+    return await asyncio.to_thread(revert_last_dream)
 
 
 @app.get("/memory/map")
@@ -2993,6 +3200,28 @@ async def api_set_model(body: SetModelRequest):
     if body.effort is not None or body.fast is not None:
         set_model_generation(provider, effort=body.effort, fast=body.fast)
     return _model_settings_payload()
+
+
+@app.post("/settings/model/switch")
+async def api_switch_model(body: SwitchModelRequest):
+    """Mid-conversation switch: block while a tool/edit run is live; hand off text+artifacts.
+
+    Does not transfer KV across providers. Returns a handoff pack the next turn can use.
+    """
+    from agents.model_switch import switch_provider
+
+    result = await asyncio.to_thread(
+        switch_provider,
+        body.provider,
+        chat_id=(body.chat_id or "").strip(),
+        run_id=(body.run_id or None),
+        local_model_id=body.local_model_id,
+        force=bool(body.force),
+    )
+    if not result.get("ok"):
+        status = 409 if result.get("blocked") else 400
+        raise HTTPException(status_code=status, detail=result.get("error") or "switch failed")
+    return {**result, "settings": _model_settings_payload()}
 
 
 @app.get("/settings/hardware")
@@ -3147,6 +3376,9 @@ async def api_get_runtime():
         "run_mode": get_run_mode(),
         "spend": get_spend_limits(),
         "quiet_hours": get_quiet_hours(),
+        "dreaming": get_dreaming_settings(),
+        "composer_predictions": get_composer_predictions(),
+        "quiet_progress": get_quiet_progress(),
         "chats_encrypted": _chats_encrypted_now(),
         "shell_enabled": _shell_enabled_now(),
         "debug_enabled": _debug_enabled_now(),
@@ -3167,6 +3399,27 @@ class SetQuietHoursRequest(BaseModel):
     start: Optional[str] = None
     end: Optional[str] = None
     timezone: Optional[str] = None
+
+
+class SetDreamingRequest(BaseModel):
+    enabled: Optional[bool] = None
+    hour_local: Optional[int] = None
+    lookback_hours: Optional[int] = None
+    max_chats: Optional[int] = None
+    max_turns_per_chat: Optional[int] = None
+
+
+class SetComposerPredictionsRequest(BaseModel):
+    enabled: Optional[bool] = None
+
+
+class SetQuietProgressRequest(BaseModel):
+    enabled: Optional[bool] = None
+
+
+class PredictNextRequest(BaseModel):
+    chat_id: str
+    composer_text: Optional[str] = ""
 
 
 class FactRequest(BaseModel):
@@ -3220,6 +3473,38 @@ async def api_set_quiet_hours(body: SetQuietHoursRequest):
         start=body.start,
         end=body.end,
         timezone=body.timezone,
+    )
+
+
+@app.post("/settings/dreaming")
+async def api_set_dreaming(body: SetDreamingRequest):
+    return set_dreaming_settings(
+        enabled=body.enabled,
+        hour_local=body.hour_local,
+        lookback_hours=body.lookback_hours,
+        max_chats=body.max_chats,
+        max_turns_per_chat=body.max_turns_per_chat,
+    )
+
+
+@app.post("/settings/composer-predictions")
+async def api_set_composer_predictions(body: SetComposerPredictionsRequest):
+    return set_composer_predictions(enabled=body.enabled)
+
+
+@app.post("/settings/quiet-progress")
+async def api_set_quiet_progress(body: SetQuietProgressRequest):
+    return set_quiet_progress(enabled=body.enabled)
+
+
+@app.post("/chat/predict-next")
+async def api_predict_next(body: PredictNextRequest):
+    from tools.composer_predict import predict_next_message
+
+    return await asyncio.to_thread(
+        predict_next_message,
+        body.chat_id,
+        composer_text=body.composer_text or "",
     )
 
 

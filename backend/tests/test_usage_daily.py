@@ -126,6 +126,15 @@ class UsageDailyTests(unittest.TestCase):
                 self.assertEqual(report["totals"]["success"], 1)
                 self.assertEqual(report["totals"]["failure"], 1)
                 self.assertEqual(report["totals"]["tokens"], 155)
+                from tools.product_wave2 import task_cost
+
+                priced = task_cost(110, 45)
+                self.assertEqual(report["totals"]["cost_usd"], priced["usd"])
+                self.assertEqual(report["totals"]["cost_per_finished_task_usd"], priced["usd"])
+                self.assertEqual(
+                    report["totals"]["cost_per_request_usd"],
+                    round(priced["usd"] / 2, 6),
+                )
                 self.assertEqual(report["totals"]["steps_total"], 10)
                 self.assertEqual(report["difficulty"]["easy"], 1)
                 self.assertEqual(report["difficulty"]["hard"], 1)

@@ -1,0 +1,137 @@
+{
+  "name": "prometheus-rl-envs",
+  "description": "Local RL / agent-eval environments that fit a Windows desktop assistant without vendoring OSWorld-scale stacks.",
+  "envs": [
+    {
+      "id": "computer_use_sandbox",
+      "module": "envs.computer_use_sandbox:ComputerUseSandbox",
+      "kind": "browser_sandbox",
+      "tasks": "data/computer-use-lite.jsonl",
+      "runner": "run_computer_use.py",
+      "requires": ["backend/agents/browser_use"],
+      "armed_gui": false,
+      "notes": "Wraps Prometheus sandbox://. Preferred local computer-use eval."
+    },
+    {
+      "id": "desktop_click_target",
+      "module": "envs.desktop_click_target:DesktopClickTarget",
+      "kind": "desktop_click_target",
+      "tasks": "data/computer-use-lite.jsonl",
+      "runner": "run_computer_use.py --env desktop",
+      "requires": [],
+      "armed_gui": false,
+      "notes": "Simulated panel matching computer_use action JSON. --live needs Armed GUI for real clicks."
+    },
+    {
+      "id": "browser_mini_wob",
+      "module": "envs.browser_mini_wob:BrowserMiniWob",
+      "kind": "browser_mini_wob",
+      "tasks": "data/browser-mini-wob.jsonl",
+      "runner": "run_browser_mini_wob.py",
+      "requires": ["backend/agents/browser_use"],
+      "armed_gui": false,
+      "notes": "MiniWoB-style short UI tasks + sandbox:// delegates. No BrowserGym at import time. Pay/buy/delete refused."
+    },
+    {
+      "id": "shell_terminal_bench",
+      "module": "envs.shell_terminal_bench:ShellTerminalBench",
+      "kind": "shell",
+      "tasks": "data/shell-terminal-bench.jsonl",
+      "runner": "run_shell_terminal_bench.py",
+      "requires": ["backend/tools/shell_runner.py (guards; optional run path)"],
+      "armed_gui": false,
+      "notes": "Temp-workdir shell tasks (mkdir, write, echo, fix script). Falls back to local subprocess when shell is off."
+    },
+    {
+      "id": "general_use",
+      "module": "envs.general_use:GeneralUse",
+      "kind": "general_control",
+      "tasks": "data/general-use.jsonl",
+      "runner": "run_general_use.py",
+      "requires": [
+        "backend/agents/run_control.py",
+        "backend/agents/execution_policy.py",
+        "backend/agents/hitl.py"
+      ],
+      "armed_gui": false,
+      "notes": "Daily assistant control gates: cancel/stop, finish, Ask write block, Draft HITL, pay/buy refuse, schedule/memory/finance stubs."
+    },
+    {
+      "id": "swe_gym_lite",
+      "module": null,
+      "kind": "coding",
+      "tasks": "data/swe-gym-lite.jsonl",
+      "runner": "work/run_6043.py",
+      "requires": ["rl-envs/swe-gym", "instance worktrees under work/"],
+      "armed_gui": false,
+      "notes": "Existing coding harness fixtures (SWE-Gym lite rows). Not computer-use."
+    }
+  ],
+  "external_suites": [
+    {
+      "name": "OSWorld / OSWorld-Verified",
+      "url": "https://github.com/xlang-ai/OSWorld",
+      "fit": "Full Ubuntu/Windows/macOS desktop benchmark (369 tasks). Needs VMs/Docker/cloud; too heavy to vendor here."
+    },
+    {
+      "name": "WindowsAgentArena",
+      "url": "https://github.com/microsoft/WindowsAgentArena",
+      "fit": "Windows-native OSWorld fork (150+ tasks). Azure-friendly; not a local sidecar dependency."
+    },
+    {
+      "name": "BrowserGym (+ MiniWoB++ / WebArena / VisualWebArena)",
+      "url": "https://github.com/ServiceNow/BrowserGym",
+      "fit": "Best open web-agent gym. MiniWoB++ is the light daily-use wrap; WebArena needs Docker + large disk. Install separately if you want the full MiniWoB++ suite — not required for browser_mini_wob."
+    },
+    {
+      "name": "Terminal-Bench 2 + Harbor",
+      "url": "https://github.com/laude-institute/terminal-bench",
+      "fit": "Heavy shell / terminal agent benchmark. Harbor is the runner/infra. Install externally for full evals; do not vendor Harbor images in this repo or CI."
+    },
+    {
+      "name": "AndroidWorld",
+      "url": "https://github.com/google-research/android_world",
+      "fit": "Android emulator tasks. Wrong OS surface for Prometheus desktop, useful as mobile reference."
+    },
+    {
+      "name": "OpenCUA / AgentNet",
+      "url": "https://opencua.xlang.ai/",
+      "fit": "Open CUA data + models; eval still points at OSWorld-class envs."
+    },
+    {
+      "name": "ComputerRL / OfficeWorld",
+      "url": "https://arxiv.org/abs/2508.14040",
+      "fit": "Research RL stack with many parallel VMs; cluster-scale, not in-repo."
+    },
+    {
+      "name": "CUA-Lite",
+      "url": "https://github.com/cua-lite/cua-lite",
+      "fit": "Unified desktop/browser/mobile gym + eval CLI. Optional external runner; still pulls heavy backends for full suites."
+    },
+    {
+      "name": "LongMemEval",
+      "url": "https://github.com/xiaowu0162/LongMemEval",
+      "fit": "Long-horizon memory recall / retention eval. External only — our memory-stub task is a tiny local stand-in."
+    },
+    {
+      "name": "AppWorld",
+      "url": "https://github.com/stonybrooknlp/appworld",
+      "fit": "Multi-app daily digital-assistant benchmark. Heavy; do not vendor. Use for broader general-use coverage beyond local gates."
+    },
+    {
+      "name": "BFCL (Berkeley Function-Calling Leaderboard)",
+      "url": "https://github.com/ShishirPatil/gorilla",
+      "fit": "Tool-calling accuracy / schema adherence. External; complements our cancel/finish/mode gate focus."
+    },
+    {
+      "name": "FinQA",
+      "url": "https://github.com/czyssrs/FinQA",
+      "fit": "Financial QA over reports. External — local finance-quote-stub is read-only shape only."
+    },
+    {
+      "name": "MS-Eval / EntCollabBench",
+      "url": "https://github.com/microsoft",
+      "fit": "Multi-agent collaboration / enterprise gate evals. Point-only; not installed in CI. Use when scoring peer-agent or org policy gates."
+    }
+  ]
+}

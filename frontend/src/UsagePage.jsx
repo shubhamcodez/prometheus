@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getUsageHistory } from './api'
+import { getRuntimeSettings, getUsageHistory } from './api'
 
 const FALLBACK_RANGES = [
   { id: 'day', label: 'Today' },
@@ -26,6 +26,13 @@ function formatPct(value) {
 function formatGb(value) {
   if (value == null || Number.isNaN(Number(value))) return '—'
   return `${Number(value).toFixed(1)} GB`
+}
+
+function formatUsd(value, digits = 4) {
+  if (value == null || Number.isNaN(Number(value))) return '—'
+  const n = Number(value)
+  if (n >= 1) return `$${n.toFixed(2)}`
+  return `$${n.toFixed(digits)}`
 }
 
 function dayLabel(iso) {
@@ -108,6 +115,7 @@ function LiveValue({ value, hint }) {
 export function UsagePage() {
   const [range, setRange] = useState('week')
   const [report, setReport] = useState(null)
+  const [allowance, setAllowance] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const requestId = useRef(0)
@@ -128,6 +136,18 @@ export function UsagePage() {
       })
       .finally(() => {
         if (!cancel && requestId.current === id) setLoading(false)
+      })
+    getRuntimeSettings()
+      .then((rt) => {
+        if (cancel) return
+        const spend = rt?.spend || {}
+        setAllowance({
+          max_tokens_per_run: Number(spend.max_tokens_per_run) || 80000,
+          warn_tokens: Number(spend.warn_tokens) || 40000,
+        })
+      })
+      .catch(() => {
+        if (!cancel) setAllowance(null)
       })
     return () => {
       cancel = true
@@ -237,6 +257,38 @@ export function UsagePage() {
         </div>
       </section>
 
+      {allowance ? (
+        <section className="usage-section ui-card" aria-labelledby="usage-allowance-title">
+          <div className="usage-section__head">
+            <h2 id="usage-allowance-title" className="usage-section__title">Run allowance</h2>
+            <span className="ui-chip">Per turn</span>
+          </div>
+          <div className="usage-stats">
+            <article className="usage-stat">
+              <p className="usage-stat__label">Cap</p>
+              <p className="usage-stat__value">{formatCount(allowance.max_tokens_per_run)}</p>
+              <p className="usage-stat__hint">Max tokens for one agent run (`/effort` or Settings)</p>
+            </article>
+            <article className="usage-stat">
+              <p className="usage-stat__label">Warn at</p>
+              <p className="usage-stat__value">{formatCount(allowance.warn_tokens)}</p>
+              <p className="usage-stat__hint">Live meter turns caution past this mark</p>
+            </article>
+            <article className="usage-stat">
+              <p className="usage-stat__label">Est. cost at cap</p>
+              <p className="usage-stat__value">
+                {formatUsd((allowance.max_tokens_per_run * 0.5) / 1_000_000)}
+              </p>
+              <p className="usage-stat__hint">If the whole allowance were input tokens at $0.50/M</p>
+            </article>
+          </div>
+          <p className="usage-note">
+            The run strip shows used / cap and tokens left while a turn is live. Change the cap under Settings → Spend, or
+            with `/effort low|medium|high`.
+          </p>
+        </section>
+      ) : null}
+
       <section className="usage-section ui-card" aria-labelledby="usage-tasks-title">
         <div className="usage-section__head">
           <h2 id="usage-tasks-title" className="usage-section__title">Tasks</h2>
@@ -264,6 +316,20 @@ export function UsagePage() {
             <p className="usage-stat__hint">In {formatCount(totals.tokens_in)} · out {formatCount(totals.tokens_out)}</p>
           </article>
           <article className="usage-stat">
+            <p className="usage-stat__label">Estimated cost</p>
+            <p className="usage-stat__value">{formatUsd(totals.cost_usd)}</p>
+            <p className="usage-stat__hint">
+              {totals.cost_per_request_usd == null
+                ? 'No turns yet'
+                : `${formatUsd(totals.cost_per_request_usd)} per turn`}
+            </p>
+          </article>
+          <article className="usage-stat">
+            <p className="usage-stat__label">Per finished task</p>
+            <p className="usage-stat__value">{formatUsd(totals.cost_per_finished_task_usd)}</p>
+            <p className="usage-stat__hint">Total estimate ÷ successful turns</p>
+          </article>
+          <article className="usage-stat">
             <p className="usage-stat__label">Steps</p>
             <p className="usage-stat__value">{steps.avg == null ? '—' : Number(steps.avg).toFixed(1)}</p>
             <p className="usage-stat__hint">{report?.notes?.steps || 'Average steps per task'}</p>
@@ -275,6 +341,7 @@ export function UsagePage() {
           </article>
         </div>
         {report?.notes?.tokens ? <p className="usage-note">{report.notes.tokens}</p> : null}
+        {report?.notes?.cost ? <p className="usage-note">{report.notes.cost}</p> : null}
       </section>
 
       <section className="usage-section ui-card" aria-labelledby="usage-days-title">
@@ -294,6 +361,10 @@ export function UsagePage() {
             <div>
               <p className="usage-chart__label">Tokens</p>
               <DailyPlot series={series} field="tokens" label="Tokens per day" tone="tokens" />
+            </div>
+            <div>
+              <p className="usage-chart__label">Estimated cost ($)</p>
+              <DailyPlot series={series} field="cost_usd" label="Estimated cost per day" tone="tokens" />
             </div>
           </div>
         )}

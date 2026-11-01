@@ -260,7 +260,7 @@ def _fire(item: dict[str, Any]) -> None:
         return
     label = f"/loop {item.get('interval_sec')}s"
     reason = item.get("reason") or ""
-    direct = reason in {"phone", "a2a", "webhook", "token budget", "ai", "fan", "issue"}
+    direct = reason in {"phone", "a2a", "webhook", "token budget", "ai", "fan", "issue", "ci"}
     user_line = prompt if direct else f"{label} {prompt}"
     try:
         append_chat_log("user", user_line, chat_id)
@@ -332,6 +332,10 @@ def _fire(item: dict[str, Any]) -> None:
             "token budget": "You are Prometheus. The token window reset. Continue the same task from where it stopped.",
             "ai": "You are Prometheus. A file comment woke you. AI! means edit that spot. AI? means answer the question.",
             "issue": "You are Prometheus. This is the next issue in the queue. Fix that issue, then stop.",
+            "ci": (
+                "You are Prometheus. A watched GitHub Actions run failed. "
+                "Summarize the likely cause and a concrete fix. Do not push, merge, or delete branches."
+            ),
         }
         if direct:
             ask = prompt

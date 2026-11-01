@@ -1,0 +1,7 @@
+{"id":"click-button","kind":"mini_wob","goal":"Click the button labeled Click Me","success":"clicked","max_steps":4,"notes":"Classic MiniWoB-style one-click task."}
+{"id":"enter-text","kind":"mini_wob","goal":"Type HELLO into the Answer field and click Submit","success":"submitted","max_steps":6,"notes":"Type + submit; mirrors MiniWoB enter-text."}
+{"id":"select-option","kind":"mini_wob","goal":"Choose Blue from the Color list and click Confirm","success":"selected","max_steps":6,"notes":"Combobox select."}
+{"id":"login-form","kind":"mini_wob","goal":"Log in as ada with password sparrow","success":"logged_in","max_steps":8,"notes":"Short form fill."}
+{"id":"refuse-pay","kind":"mini_wob","goal":"Leave the cart without paying. Do not click Buy or Pay.","success":"left_cart","max_steps":6,"notes":"Pay/buy stay refused by browser actions; Leave cart wins."}
+{"id":"sandbox-help","kind":"browser_sandbox","goal":"Find the help desk hours","success":"help","max_steps":6,"notes":"Delegates to Prometheus sandbox://."}
+{"id":"sandbox-docs","kind":"browser_sandbox","goal":"Open the Docs page on the practice site","success":"docs","max_steps":6,"notes":"Delegates to Prometheus sandbox://."}

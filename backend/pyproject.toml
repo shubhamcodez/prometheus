@@ -44,6 +44,8 @@ openpyxl = ">=3.1.5"
 defusedxml = ">=0.7.1"
 # 2.x has no Windows ARM64 wheel and builds MuPDF from source.
 PyMuPDF = ">=1.24.0,<2"
+# ConPTY for the interactive terminal (Windows only). Unix uses stdlib pty.
+pywinpty = { version = ">=3.0.0", markers = "sys_platform == 'win32'" }
 
 [tool.poetry.group.dev.dependencies]
 pyinstaller = ">=6.21.0"

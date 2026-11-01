@@ -39,6 +39,8 @@ Turn on coding mode in Settings, then open a folder. Prometheus can propose edit
 | Command | What it does |
 | --- | --- |
 | \`/compact\` | Shorten the visible earlier part of this chat. |
+| \`/dream\` | Nightly memory pass — \`/dream now\`, \`on\`, \`off\`, or \`revert\`. |
+| \`/ci watch owner/repo\` | Wake this chat when GitHub Actions fails (\`/ci list\`, \`/ci stop\`). |
 | \`/search-memory …\` | Look through older chats. |
 | \`/undo\` | Put files back from the latest saved checkpoint. |
 | \`/rewind\` | Drop the last reply, or keep the first few messages. |

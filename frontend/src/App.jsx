@@ -7,10 +7,15 @@ import { ChatGlyph, Icon } from './icons'
 import {
   appendTimeline,
   attachTimelineShot,
-  latestTimelineMessage,
   rememberPendingShot,
-  timelineIsRich,
 } from './timelineMemory'
+import {
+  clipProgressDetail,
+  groupStandaloneToolIndexes,
+  preferCollapsedProcess,
+  quietProgressLine,
+  stepStatusLabel,
+} from './progressStrip'
 import { resumeChatId, shouldAbortComposer } from './runTarget'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
@@ -39,6 +44,9 @@ import {
   authHeaders,
   startShellSession,
   writeShellSession,
+  pollShellSession,
+  resizeShellSession,
+  stopShellSession,
   runWorkspaceFile,
   getUserProfile,
   saveUserProfile,
@@ -80,10 +88,18 @@ import {
   addBookmark,
   deleteBookmark,
   getUsageStats,
+  createCanvas,
   getSlashCatalog,
   setRunMode,
   setSpendLimits,
   setQuietHours,
+  setDreamingSettings,
+  getDreamStatus,
+  runDreamNow,
+  revertDream,
+  setComposerPredictions,
+  setQuietProgress,
+  predictNextMessage,
   listTasks,
   cancelTask,
   listActiveRuns,
@@ -192,6 +208,7 @@ import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import DebugTerminal from './DebugTerminal'
 import { readDeviceCoordinates } from './deviceLocation'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
+import ShareableCanvas from './ShareableCanvas'
 import { ensureNotifyPermission, notifyPrometheus, playFinishSound, shouldPlayFinishSound } from './notify'
 import {
   EMPTY_USER_PROFILE,
@@ -402,6 +419,62 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
         </button>
       </div>
       {expanded ? <ToolDetail info={info} /> : null}
+    </div>
+  )
+})
+
+/** Several standalone tool dumps collapse into one quiet row until expanded. */
+const ToolGroupCard = memo(function ToolGroupCard({ contents }) {
+  const [expanded, setExpanded] = useState(false)
+  const infos = useMemo(
+    () => (contents || []).map((c) => parseToolMessage(c)).filter(Boolean),
+    [contents],
+  )
+  if (!infos.length) return null
+  if (infos.length === 1) return <ToolMessageCard content={contents[0]} />
+  const failed = infos.some((info) => info.failed)
+  const summary = infos
+    .map((info) => info.chip?.label || info.title)
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(' · ')
+  return (
+    <div
+      className={`msg-tool-card msg-tool-card--group${expanded ? ' msg-tool-card--expanded' : ' msg-tool-card--collapsed'}${failed ? ' msg-tool-card--failed' : ''}`}
+    >
+      <div className="msg-tool-title-row">
+        <span className="msg-tool-icon" aria-hidden="true">
+          <ChatGlyph name="tool" />
+        </span>
+        <span className="msg-tool-label msg-tool-label--grow" title={summary}>
+          <span className="msg-tool-name">
+            {infos.length} tools
+          </span>
+          <span className="msg-tool-target">{summary}</span>
+        </span>
+        {failed ? <span className="msg-tool-status">Failed</span> : null}
+        <button
+          type="button"
+          className="msg-tool-toggle"
+          onClick={() => setExpanded((e) => !e)}
+          aria-expanded={expanded}
+        >
+          <span>{expanded ? 'Hide details' : 'Details'}</span>
+          <ChatGlyph name="chevronDown" className="msg-tool-toggle__chevron" />
+        </button>
+      </div>
+      {expanded
+        ? infos.map((info, i) => (
+            <div key={`${info.name}-${i}`} className="msg-tool-group-item">
+              <div className="msg-tool-group-item__head">
+                <ChatGlyph name={info.chip.icon} className="msg-tool-group-item__icon" />
+                <span>{info.chip.label || info.title}</span>
+                {info.target ? <span className="msg-tool-target">{info.target}</span> : null}
+              </div>
+              <ToolDetail info={info} />
+            </div>
+          ))
+        : null}
     </div>
   )
 })
@@ -1495,7 +1568,28 @@ function readInitialPanel() {
 
 const TERMINAL_EXPANDED_KEY = 'prometheus-terminal-expanded'
 
-/** Host shell strip. Lines go to one open process, not a new process per command. */
+function terminalBackendLabel(backend, shell) {
+  if (backend === 'conpty') return 'ConPTY'
+  if (backend === 'unix_pty') return 'PTY'
+  if (backend === 'pipe') return 'pipe'
+  if (shell === 'powershell' || shell === 'pwsh') return 'PowerShell'
+  if (shell === 'bash') return 'Bash'
+  return shell || 'Server shell'
+}
+
+function measureTerminalSize(el) {
+  if (!el) return { cols: 80, rows: 24 }
+  const style = window.getComputedStyle(el)
+  const fontSize = Number.parseFloat(style.fontSize) || 13
+  const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.35
+  const width = el.clientWidth || 640
+  const height = el.clientHeight || 200
+  const cols = Math.max(40, Math.min(200, Math.floor(width / (fontSize * 0.62))))
+  const rows = Math.max(8, Math.min(80, Math.floor(height / lineHeight)))
+  return { cols, rows }
+}
+
+/** Host shell strip. Prefers ConPTY/Unix PTY; falls back to a pipe session. */
 const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   const [expanded, setExpanded] = useState(() => {
     try {
@@ -1515,17 +1609,94 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   }, [])
 
   const [lines, setLines] = useState([])
+  const [stream, setStream] = useState('')
   const [cmd, setCmd] = useState('')
   const [busy, setBusy] = useState(false)
   const [shellLabel, setShellLabel] = useState(null)
+  const [backendLabel, setBackendLabel] = useState(null)
   const outRef = useRef(null)
   const sessionRef = useRef('')
+  const afterRef = useRef(0)
+  const ptyRef = useRef(false)
+  const ensureRef = useRef(null)
 
   useEffect(() => {
     if (!expanded) return
     const el = outRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [lines, expanded])
+  }, [lines, stream, expanded])
+
+  const ensureSession = useCallback(async () => {
+    if (sessionRef.current) return sessionRef.current
+    if (ensureRef.current) return ensureRef.current
+    ensureRef.current = (async () => {
+      const size = measureTerminalSize(outRef.current)
+      const started = await startShellSession(size)
+      sessionRef.current = started.id
+      afterRef.current = 0
+      ptyRef.current = !!started.pty
+      if (started.shell) setShellLabel(started.shell)
+      setBackendLabel(terminalBackendLabel(started.backend, started.shell))
+      if (started.fallback) {
+        setLines((L) => [...L, { kind: 'err', text: started.fallback }].slice(-400))
+      }
+      return started.id
+    })()
+    try {
+      return await ensureRef.current
+    } finally {
+      ensureRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!expanded) return undefined
+    let cancelled = false
+    const tick = async () => {
+      if (!sessionRef.current) return
+      try {
+        const data = await pollShellSession(sessionRef.current, afterRef.current)
+        if (cancelled || !data?.ok) return
+        afterRef.current = data.after || afterRef.current
+        if (data.backend) setBackendLabel(terminalBackendLabel(data.backend, data.shell))
+        if (data.shell) setShellLabel(data.shell)
+        ptyRef.current = !!data.pty
+        const text = data.text || ''
+        if (text) {
+          if (data.pty) setStream((prev) => (prev + text).slice(-120000))
+          else setLines((L) => [...L, { kind: 'out', text }].slice(-400))
+        }
+        if (data.alive === false) {
+          sessionRef.current = ''
+          setLines((L) => [...L, { kind: 'err', text: 'Shell session ended.' }].slice(-400))
+        }
+      } catch {
+        /* API may still be starting */
+      }
+    }
+    tick()
+    const timer = window.setInterval(tick, 200)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [expanded])
+
+  useEffect(() => {
+    if (!expanded) return undefined
+    const el = outRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    let last = { cols: 0, rows: 0 }
+    const ro = new ResizeObserver(() => {
+      if (!sessionRef.current || !ptyRef.current) return
+      const next = measureTerminalSize(el)
+      if (next.cols === last.cols && next.rows === last.rows) return
+      last = next
+      resizeShellSession(sessionRef.current, next.cols, next.rows).catch(() => {})
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [expanded])
 
   const appendResult = useCallback((result) => {
     if (result?.runtime) setShellLabel(result.runtime)
@@ -1578,34 +1749,29 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
     setLines((L) => [...L, { kind: 'in', text: c }].slice(-400))
     setBusy(true)
     try {
-      if (!sessionRef.current) {
-        const started = await startShellSession()
-        sessionRef.current = started.id
-        if (started.shell) setShellLabel(started.shell)
-      }
+      await ensureSession()
       const r = await writeShellSession(sessionRef.current, c)
       if (r.shell) setShellLabel(r.shell)
+      if (r.backend) setBackendLabel(terminalBackendLabel(r.backend, r.shell))
+      ptyRef.current = !!r.pty
       if (!r.ok) {
         if ((r.error || '').toLowerCase().includes('unknown shell session')) sessionRef.current = ''
         setLines((L) => [...L, { kind: 'err', text: r.error || 'The shell rejected that line.' }].slice(-400))
-      } else {
+      } else if (!r.pty) {
         setLines((L) => [...L, { kind: 'out', text: r.output || '(no output)' }].slice(-400))
       }
+      // PTY output arrives via poll into `stream`.
     } catch (e) {
       sessionRef.current = ''
       setLines((L) => [...L, { kind: 'err', text: e?.message || String(e) }].slice(-400))
     } finally {
       setBusy(false)
     }
-  }, [cmd, busy])
+  }, [cmd, busy, ensureSession])
 
-  const shellSummary = shellLabel
-    ? shellLabel === 'powershell'
-      ? 'PowerShell'
-      : shellLabel === 'bash'
-        ? 'Bash'
-        : shellLabel
-    : 'Server shell'
+  const shellSummary = [shellLabel === 'powershell' || shellLabel === 'pwsh' ? 'PowerShell' : shellLabel === 'bash' ? 'Bash' : shellLabel, backendLabel]
+    .filter(Boolean)
+    .join(' · ') || 'Server shell'
 
   if (!expanded) {
     return (
@@ -1645,23 +1811,51 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
         <span className="chat-terminal__title">Terminal</span>
         <span className="chat-terminal__meta">{shellSummary}</span>
         {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
-        <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm chat-terminal__clear" onClick={() => setLines([])}>
+        <button
+          type="button"
+          className="ui-btn ui-btn--ghost ui-btn--sm chat-terminal__clear"
+          onClick={() => {
+            setLines([])
+            setStream('')
+          }}
+        >
           Clear
+        </button>
+        <button
+          type="button"
+          className="ui-btn ui-btn--ghost ui-btn--sm"
+          onClick={() => {
+            const id = sessionRef.current
+            sessionRef.current = ''
+            afterRef.current = 0
+            if (id) stopShellSession(id).catch(() => {})
+          }}
+          title="Stop shell session"
+        >
+          Stop
         </button>
       </div>
       <div className="chat-terminal__out-wrap" ref={outRef}>
-        {lines.length === 0 ? (
+        {lines.length === 0 && !stream ? (
           <div className="chat-terminal__placeholder">
-            Run the open file with Run or <kbd className="ui-kbd">F5</kbd>, or type one host command per line. Running a
-            file uses the linked project folder, so it doesn’t need the host shell.
+            Interactive host shell (ConPTY on Windows when available). Run the open file with{' '}
+            <kbd className="ui-kbd">F5</kbd>, or type a command. File Run uses the linked project and does not need the
+            host shell.
           </div>
         ) : (
-          lines.map((row, i) => (
-            <div key={i} className={`chat-terminal__line chat-terminal__line--${row.kind}`}>
-              {row.kind === 'in' ? <span className="chat-terminal__tag">$</span> : null}
-              <pre className="chat-terminal__pre">{row.text}</pre>
-            </div>
-          ))
+          <>
+            {lines.map((row, i) => (
+              <div key={i} className={`chat-terminal__line chat-terminal__line--${row.kind}`}>
+                {row.kind === 'in' ? <span className="chat-terminal__tag">$</span> : null}
+                <pre className="chat-terminal__pre">{row.text}</pre>
+              </div>
+            ))}
+            {stream ? (
+              <div className="chat-terminal__line chat-terminal__line--out">
+                <pre className="chat-terminal__pre chat-terminal__pre--stream">{stream}</pre>
+              </div>
+            ) : null}
+          </>
         )}
       </div>
       <div className="chat-terminal__input-row">
@@ -1976,6 +2170,21 @@ function App() {
     end: '08:00',
     timezone: 'local',
   })
+  const [dreaming, setDreamingState] = useState({
+    enabled: true,
+    hour_local: 3,
+    lookback_hours: 36,
+    max_chats: 12,
+    last_run_at: null,
+    summary: '',
+    mode: '',
+    running: false,
+  })
+  const [dreamBusy, setDreamBusy] = useState(false)
+  const [composerPredictionsOn, setComposerPredictionsOn] = useState(true)
+  const [quietProgressOn, setQuietProgressOn] = useState(true)
+  const [composerSuggestion, setComposerSuggestion] = useState('')
+  const composerSuggestGenRef = useRef(0)
   const [controlTasks, setControlTasks] = useState([])
   const [activeRuns, setActiveRuns] = useState([])
   const [finishedCosts, setFinishedCosts] = useState([])
@@ -2009,6 +2218,29 @@ function App() {
   const [settingsNote, setSettingsNote] = useState('')
   const [composerNotice, setComposerNotice] = useState('')
   const [appNotice, setAppNotice] = useState('')
+  const [canvasOpen, setCanvasOpen] = useState(false)
+  const [activeCanvasId, setActiveCanvasId] = useState('')
+  const pinPreviewToCanvas = useCallback(
+    async ({ kind, body, title }) => {
+      try {
+        const data = await createCanvas({
+          title: title || 'Canvas',
+          kind: kind || 'html',
+          body: body || '',
+          chatId: currentChatIdRef.current || '',
+        })
+        const id = data?.canvas?.id || data?.id
+        if (id) {
+          setActiveCanvasId(id)
+          setCanvasOpen(true)
+          setAppNotice(`Opened on canvas (${id}).`)
+        }
+      } catch (err) {
+        setAppNotice(err?.message || 'Could not open canvas.')
+      }
+    },
+    [],
+  )
   const [chatPendingDelete, setChatPendingDelete] = useState(null)
   const [chatDeleteBusy, setChatDeleteBusy] = useState(false)
   const [chatDeleteError, setChatDeleteError] = useState('')
@@ -2239,7 +2471,7 @@ function App() {
       if (lang === 'choices') return null
       if (isPreviewLanguage(lang)) {
         return (
-          <LivePreview language={lang} className={className}>
+          <LivePreview language={lang} className={className} onOpenCanvas={pinPreviewToCanvas}>
             {markdownNodeToPlainText(child?.props?.children)}
           </LivePreview>
         )
@@ -2280,7 +2512,7 @@ function App() {
       h3: mk('h3'),
       h4: mk('h4'),
     }
-  }, [visibleWorkspaceEditsSession, selectWorkspaceEditFile, hideInlineDiffs])
+  }, [visibleWorkspaceEditsSession, selectWorkspaceEditFile, hideInlineDiffs, pinPreviewToCanvas])
 
   const syncSlashMentionFromCaret = useCallback(
     (value, cursorPos) => {
@@ -2526,6 +2758,13 @@ function App() {
       if (rt?.run_mode) setRunModeState(rt.run_mode)
       if (rt?.spend) setSpendLimitsState(rt.spend)
       if (rt?.quiet_hours) setQuietHoursState(rt.quiet_hours)
+      if (rt?.dreaming) setDreamingState((prev) => ({ ...prev, ...rt.dreaming }))
+      if (rt?.composer_predictions && Object.prototype.hasOwnProperty.call(rt.composer_predictions, 'enabled')) {
+        setComposerPredictionsOn(!!rt.composer_predictions.enabled)
+      }
+      if (rt?.quiet_progress && Object.prototype.hasOwnProperty.call(rt.quiet_progress, 'enabled')) {
+        setQuietProgressOn(!!rt.quiet_progress.enabled)
+      }
       setDesktopArmedState(!!rt?.desktop_armed)
       if (rt?.keys) setKeysStatus(rt.keys)
       setChatsEncrypted(!!rt?.chats_encrypted)
@@ -2673,11 +2912,53 @@ function App() {
     if (live.chatId !== currentChatId) live.stop('chat-change')
   }, [currentChatId])
 
+  const requestComposerSuggestion = useCallback(async (chatId) => {
+    if (!composerPredictionsOn || !chatId) {
+      setComposerSuggestion('')
+      return
+    }
+    const typed = String(chatInputRef.current?.value || '').trim()
+    if (typed) {
+      setComposerSuggestion('')
+      return
+    }
+    const gen = ++composerSuggestGenRef.current
+    try {
+      const data = await predictNextMessage(chatId, '')
+      if (gen !== composerSuggestGenRef.current) return
+      if (String(chatInputRef.current?.value || '').trim()) {
+        setComposerSuggestion('')
+        return
+      }
+      const text = String(data?.suggestion || '').trim()
+      setComposerSuggestion(text)
+    } catch {
+      if (gen === composerSuggestGenRef.current) setComposerSuggestion('')
+    }
+  }, [composerPredictionsOn])
+
+  const acceptComposerSuggestion = useCallback(() => {
+    const text = String(composerSuggestion || '').trim()
+    if (!text) return
+    setInput(text)
+    setComposerSuggestion('')
+    requestAnimationFrame(() => {
+      const node = chatInputRef.current
+      if (!node) return
+      node.focus()
+      const caret = text.length
+      node.selectionStart = caret
+      node.selectionEnd = caret
+    })
+  }, [composerSuggestion])
+
   const selectChat = useCallback(async (chatId) => {
     try {
       // Hang up voice on switch. Do not abort a text turn — stream UI is scoped
       // to sendingChatId so another chat never shows that in-progress reply.
       voiceRef.current?.stop('chat-change')
+      composerSuggestGenRef.current += 1
+      setComposerSuggestion('')
       await setCurrentChat(chatId)
       setCurrentChatIdState(chatId)
       setTranscriptFrom(null)
@@ -4583,6 +4864,12 @@ function App() {
             }
           }, 20000)
         }
+        if (data?.kind === 'canvas') {
+          if (data.canvas_id) {
+            setActiveCanvasId(data.canvas_id)
+            setCanvasOpen(true)
+          }
+        }
         if ((data?.kind === 'export' || data?.kind === 'copy') && data.text) {
           try {
             await navigator.clipboard.writeText(data.text)
@@ -4719,6 +5006,8 @@ function App() {
     setInput('')
     setFileMention(null)
     setAttachments([])
+    composerSuggestGenRef.current += 1
+    setComposerSuggestion('')
 
     const fileNames = filesToSend.map((f) => f.name).filter(Boolean)
     let displayText = raw
@@ -4801,28 +5090,33 @@ function App() {
           const n = d.step
           const thought = (d.thought || '').trim()
           const desc = (d.description || '').trim()
-          const res = d.result != null ? String(d.result).trim() : ''
-          const lower = `${desc} ${thought}`.toLowerCase()
+          const label = String(d.label || '').trim()
+          const file = String(d.file || '').trim()
+          const lower = `${desc} ${thought} ${label}`.toLowerCase()
           const retry = lower.includes('retry') || lower.includes('trying again')
           if (n === 0) {
             return {
               kind: 'step',
               phase: 'plan',
-              message: 'Forming a plan',
-              detail: desc || thought,
+              message: label || 'Forming a plan',
+              label: label || 'Forming a plan',
+              detail: clipProgressDetail(d.detail || desc || thought),
               step: 0,
+              file,
               screenshot: d.screenshot || null,
             }
           }
-          let message = `Implementing step ${n}: ${d.action || 'action'}`
-          if (retry) message = `Step ${n} failed — trying again`
-          const detail = [desc || thought, res ? `→ ${res}` : ''].filter(Boolean).join(' ').slice(0, 600)
+          let message = label || `Step ${n}: ${(d.action || 'action').replace(/_/g, ' ')}`
+          if (retry) message = label || `Step ${n} failed — trying again`
+          const detail = clipProgressDetail(d.detail || desc || thought)
           return {
             kind: 'step',
             phase: 'run',
             message,
+            label: message,
             detail,
             step: n,
+            file,
             screenshot: d.screenshot || null,
           }
         }
@@ -4959,6 +5253,9 @@ function App() {
         setLiveReply(null)
         setStreamTimeline([])
       }
+      if (viewMatchesSend() && reply) {
+        requestComposerSuggestion(chatId)
+      }
     } catch (err) {
       const superseded = myGen !== sendGenRef.current
       if (!superseded && viewMatchesSend()) {
@@ -5002,6 +5299,7 @@ function App() {
           const rest = queued.filter((_, i) => i !== idx)
           messageQueueRef.current = rest
           setMessageQueue(rest)
+          setComposerSuggestion('')
           setTimeout(
             () =>
               handleSend({
@@ -5204,6 +5502,22 @@ function App() {
       handleSend({})
       return
     }
+    if (
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      !sendingRef.current &&
+      !input.trim() &&
+      composerSuggestion.trim()
+    ) {
+      e.preventDefault()
+      acceptComposerSuggestion()
+      return
+    }
+    if (e.key === 'Escape' && composerSuggestion) {
+      e.preventDefault()
+      setComposerSuggestion('')
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       if (voiceRef.current && input.trim()) {
@@ -5263,7 +5577,14 @@ function App() {
       }
       if (infos.length) forReply.set(i, infos)
     })
-    return { forReply, folded }
+    const groups = groupStandaloneToolIndexes(displayMessages, folded)
+    const groupAt = new Map()
+    const hiddenInGroup = new Set()
+    for (const group of groups) {
+      groupAt.set(group.start, group)
+      for (const idx of group.indexes.slice(1)) hiddenInGroup.add(idx)
+    }
+    return { forReply, folded, groupAt, hiddenInGroup }
   }, [displayMessages])
 
   const toggleQueueHold = () => {
@@ -5567,6 +5888,7 @@ function App() {
         ) : null}
         {displayMessages.map((msg, i) => {
           if (msg.role === 'tool' && transcriptTools.folded.has(i)) return null
+          if (msg.role === 'tool' && transcriptTools.hiddenInGroup.has(i)) return null
           const isLatest = displayOffset + i === messages.length - 1
           const msgTime = msg.ts ? (
             <time
@@ -5654,7 +5976,13 @@ function App() {
                 </div>
               ) : msg.role === 'tool' ? (
                 <>
-                  <ToolMessageCard content={msg.content} />
+                  {transcriptTools.groupAt.has(i) && transcriptTools.groupAt.get(i).indexes.length > 1 ? (
+                    <ToolGroupCard
+                      contents={transcriptTools.groupAt.get(i).indexes.map((idx) => displayMessages[idx].content)}
+                    />
+                  ) : (
+                    <ToolMessageCard content={msg.content} />
+                  )}
                   {msgTime}
                 </>
               ) : (
@@ -5814,12 +6142,21 @@ function App() {
           )
         })}
         {streamActiveHere && (sending || liveReply || streamTimeline.length > 0) && (() => {
-          const streamRich =
-            timelineIsRich(streamTimeline) || (Array.isArray(livePlan) && livePlan.length > 0)
-          const streamStatusLabel = latestTimelineMessage(streamTimeline) || 'Thinking…'
-          const showFullTimeline = streamTimeline.length > 0 && streamRich
+          const liveStatus =
+            (activeRuns || []).find((r) => r?.run_id === lastRunIdRef.current)?.live_status ||
+            (activeRuns || [])[0]?.live_status ||
+            ''
+          const streamStatusLabel = quietProgressLine({
+            timeline: streamTimeline,
+            plan: livePlan,
+            liveStatus,
+          })
+          const richProcess = preferCollapsedProcess(true, streamTimeline, livePlan)
+          const hasSteps = streamTimeline.length > 0
           const showCompactStatus =
-            streamActiveHere && !liveReply && streamTimeline.length > 0 && !streamRich
+            streamActiveHere && !liveReply && hasSteps && (quietProgressOn || !richProcess)
+          const showFullTimeline =
+            streamActiveHere && !liveReply && hasSteps && !quietProgressOn && richProcess
           const renderTimelineRows = () =>
             streamTimeline.map((item, i) => (
               <div
@@ -5828,7 +6165,8 @@ function App() {
               >
                 <span className="stream-timeline-dot" aria-hidden="true" />
                 <div className="stream-timeline-body">
-                  <div className="stream-timeline-title">{item.message}</div>
+                  <div className="stream-timeline-title">{stepStatusLabel(item) || item.message}</div>
+                  {item.file ? <div className="stream-timeline-file">{item.file}</div> : null}
                   {item.detail ? (
                     <details className="stream-timeline-detail">
                       <summary>
@@ -5856,7 +6194,7 @@ function App() {
           <div className="msg msg-bot msg-streaming">
             <div className="msg-reply-head">
               <span className="msg-reply-name">Prometheus</span>
-              {streamActiveHere && !liveReply && (streamRich || streamTimeline.length > 0) ? (
+              {streamActiveHere && !liveReply && hasSteps ? (
                 <span className="msg-live-chip">
                   <span className="msg-live-chip__dot" aria-hidden="true" />
                   Working
@@ -5869,7 +6207,7 @@ function App() {
               </div>
             ) : null}
             {showCompactStatus ? (
-              <div className="stream-status-compact" aria-live="polite">
+              <div className="stream-status-compact stream-status-compact--quiet" aria-live="polite">
                 <div className="msg-typing" role="status">
                   <span className="msg-typing__dots" aria-hidden="true">
                     <span />
@@ -5878,7 +6216,7 @@ function App() {
                   </span>
                   <span className="msg-typing__label">{streamStatusLabel}</span>
                 </div>
-                {streamTimeline.length > 1 ? (
+                {streamTimeline.length > 0 ? (
                   <details
                     className="stream-trace-disclosure"
                     open={streamTraceOpen}
@@ -5886,7 +6224,7 @@ function App() {
                   >
                     <summary>
                       <ChatGlyph name="chevronRight" className="stream-trace-disclosure__chevron" />
-                      Process · {streamTimeline.length} steps
+                      Process · {streamTimeline.length} step{streamTimeline.length === 1 ? '' : 's'}
                     </summary>
                     <div className="stream-timeline stream-timeline--nested" aria-label="Process steps">
                       {renderTimelineRows()}
@@ -6109,6 +6447,28 @@ function App() {
                 )}
               </div>
             ) : null}
+            {composerSuggestion && !input.trim() && !sending ? (
+              <div className="chat-composer-suggest" role="status">
+                <button
+                  type="button"
+                  className="chat-composer-suggest__chip"
+                  onClick={acceptComposerSuggestion}
+                  title="Tab accepts this as a draft without sending"
+                >
+                  <span className="chat-composer-suggest__label">Suggested</span>
+                  <span className="chat-composer-suggest__text">{composerSuggestion}</span>
+                  <kbd className="ui-kbd">Tab</kbd>
+                </button>
+                <button
+                  type="button"
+                  className="chat-composer-suggest__dismiss"
+                  aria-label="Dismiss suggestion"
+                  onClick={() => setComposerSuggestion('')}
+                >
+                  Esc
+                </button>
+              </div>
+            ) : null}
             <div className="chat-input-field">
             <textarea
               ref={chatInputRef}
@@ -6120,6 +6480,8 @@ function App() {
                     ? codingModeEnabled
                       ? 'Enter queues a follow-up'
                       : 'Prometheus is working. Enter or Tab queues a follow-up'
+                    : composerSuggestion && !input.trim()
+                      ? 'Tab accepts the suggestion as a draft'
                     : codingModeEnabled && workspaceSnapshot.trim()
                       ? 'Ask, or @ to mention a file'
                       : webSearchMode
@@ -6136,6 +6498,7 @@ function App() {
               value={input}
               onChange={(e) => {
                 setInput(e.target.value)
+                if (composerSuggestion) setComposerSuggestion('')
                 syncFileMentionFromCaret(e.target.value, e.target.selectionStart, 'input')
               }}
               onSelect={(e) => {
@@ -6336,6 +6699,11 @@ function App() {
             {sending ? (
               <>
                 <kbd className="ui-kbd">Enter</kbd> or <kbd className="ui-kbd">Tab</kbd> queues a follow-up
+              </>
+            ) : composerSuggestion && !input.trim() ? (
+              <>
+                <kbd className="ui-kbd">Tab</kbd> accepts draft
+                <kbd className="ui-kbd chat-composer-hint__gap">Esc</kbd> dismiss
               </>
             ) : (
               <>
@@ -6890,6 +7258,14 @@ function App() {
               ) : null}
               <div className="chat-container chat-container--rail">{chatMainInner}</div>
               <ChatTerminalPanel ref={terminalRef} />
+              {canvasOpen ? (
+                <ShareableCanvas
+                  canvasId={activeCanvasId}
+                  chatId={currentChatId}
+                  onClose={() => setCanvasOpen(false)}
+                  onCanvasId={setActiveCanvasId}
+                />
+              ) : null}
             </div>
           </div>
         ) : (
@@ -6906,6 +7282,14 @@ function App() {
           />
           {chatMainInner}
           {codingModeEnabled ? <ChatTerminalPanel ref={terminalRef} /> : null}
+          {canvasOpen ? (
+            <ShareableCanvas
+              canvasId={activeCanvasId}
+              chatId={currentChatId}
+              onClose={() => setCanvasOpen(false)}
+              onCanvasId={setActiveCanvasId}
+            />
+          ) : null}
         </div>
         ) : null}
         {panel === 'activity' ? (
@@ -6915,7 +7299,8 @@ function App() {
                 <header className="activity-header">
                   <h1 className="activity-title sr-only">Activity</h1>
                   <p className="activity-subtitle">
-                    Follow what Prometheus is working on, answer its approvals, and find replies you pinned.
+                    Follow the calm status of each run, answer approvals, and find replies you pinned. Expand a chat’s
+                    Process trail when you need the tool dumps.
                   </p>
                 </header>
                 <section className="activity-section ui-card" aria-labelledby="activity-runs-title">
@@ -8008,6 +8393,121 @@ function App() {
                           aria-label="Things to remember"
                         />
                       </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-dream-label">
+                            Nightly dreaming
+                          </span>
+                          <p className="settings-row__desc" id="settings-dream-desc">
+                            After the chosen local hour, consolidate recent chats into these notes and saved facts.
+                            Turn this off and memory still stays on. Last pass:{' '}
+                            {dreaming.summary
+                              ? dreaming.summary
+                              : dreaming.last_run_at
+                                ? 'finished'
+                                : 'not yet'}
+                            {dreaming.mode ? ` (${dreaming.mode})` : ''}.
+                          </p>
+                        </div>
+                        <div className="settings-row__control settings-quiet">
+                          <input
+                            type="number"
+                            min={0}
+                            max={23}
+                            className="ui-input settings-number"
+                            aria-label="Dreaming hour local"
+                            value={dreaming.hour_local}
+                            onChange={(e) =>
+                              setDreamingState({
+                                ...dreaming,
+                                hour_local: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
+                              })
+                            }
+                            onBlur={async () => {
+                              try {
+                                const next = await setDreamingSettings({ hour_local: dreaming.hour_local })
+                                setDreamingState((prev) => ({ ...prev, ...next }))
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save dreaming hour.')
+                              }
+                            }}
+                          />
+                          <span className="settings-unit">o&apos;clock</span>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="settings-switch"
+                            aria-labelledby="settings-dream-label"
+                            aria-describedby="settings-dream-desc"
+                            checked={!!dreaming.enabled}
+                            onChange={async (e) => {
+                              const enabled = e.target.checked
+                              setDreamingState({ ...dreaming, enabled })
+                              try {
+                                const next = await setDreamingSettings({ enabled })
+                                setDreamingState((prev) => ({ ...prev, ...next }))
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save dreaming setting.')
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="settings-subsection__actions" style={{ marginTop: '0.5rem' }}>
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn--ghost ui-btn--sm"
+                          disabled={dreamBusy}
+                          onClick={async () => {
+                            setDreamBusy(true)
+                            try {
+                              const result = await runDreamNow()
+                              const st = await getDreamStatus()
+                              setDreamingState((prev) => ({ ...prev, ...st }))
+                              if (result?.ok === false) {
+                                setAppNotice(result.error || 'Dream failed.')
+                              } else {
+                                setAppNotice(result?.summary || 'Dream finished.')
+                                setIdentity(await getIdentity())
+                                refreshMemoryExtras()
+                              }
+                            } catch (err) {
+                              setAppNotice(err?.message || 'Dream failed.')
+                            } finally {
+                              setDreamBusy(false)
+                            }
+                          }}
+                        >
+                          {dreamBusy ? 'Dreaming…' : 'Dream now'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn--ghost ui-btn--sm"
+                          disabled={dreamBusy}
+                          title="Restore MEMORY.md and facts from before the last dream"
+                          onClick={async () => {
+                            setDreamBusy(true)
+                            try {
+                              const result = await revertDream()
+                              if (result?.ok === false) {
+                                setAppNotice(result.error || 'Nothing to revert.')
+                              } else {
+                                setAppNotice('Reverted the last dream.')
+                                setIdentity(await getIdentity())
+                                refreshMemoryExtras()
+                                const st = await getDreamStatus()
+                                setDreamingState((prev) => ({ ...prev, ...st }))
+                              }
+                            } catch (err) {
+                              setAppNotice(err?.message || 'Could not revert dream.')
+                            } finally {
+                              setDreamBusy(false)
+                            }
+                          }}
+                        >
+                          Undo last dream
+                        </button>
+                      </div>
                     </div>
                     <div className="settings-subsection">
                       <div className="settings-subsection__head">
@@ -8281,6 +8781,69 @@ function App() {
                           <span className="settings-unit" id="settings-spend-unit">
                             tokens per run
                           </span>
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-quiet-progress-label">
+                            Quiet progress
+                          </span>
+                          <p className="settings-row__desc" id="settings-quiet-progress-desc">
+                            During a run, show one calm status line and keep tool dumps collapsed. Expand Process for
+                            the full trail.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="settings-switch"
+                            aria-labelledby="settings-quiet-progress-label"
+                            aria-describedby="settings-quiet-progress-desc"
+                            checked={!!quietProgressOn}
+                            onChange={async (e) => {
+                              const enabled = e.target.checked
+                              setQuietProgressOn(enabled)
+                              try {
+                                const next = await setQuietProgress({ enabled })
+                                setQuietProgressOn(!!next?.enabled)
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save quiet progress.')
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-predict-label">
+                            Composer suggestions
+                          </span>
+                          <p className="settings-row__desc" id="settings-predict-desc">
+                            After a reply, suggest the next message. Tab puts it in the box as a draft and does not
+                            send it.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="settings-switch"
+                            aria-labelledby="settings-predict-label"
+                            aria-describedby="settings-predict-desc"
+                            checked={!!composerPredictionsOn}
+                            onChange={async (e) => {
+                              const enabled = e.target.checked
+                              setComposerPredictionsOn(enabled)
+                              if (!enabled) setComposerSuggestion('')
+                              try {
+                                const next = await setComposerPredictions({ enabled })
+                                setComposerPredictionsOn(!!next?.enabled)
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save composer suggestions.')
+                              }
+                            }}
+                          />
                         </div>
                       </div>
                       <div className="settings-row">

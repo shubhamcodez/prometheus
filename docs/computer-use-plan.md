@@ -113,6 +113,7 @@ A standing crawl of the public web is out of scope for this app. Freshness is "f
 ## Still open
 
 - WebArena or BrowserGym on a machine with Docker. The MiniLM reranker is the second stage on this machine.
+- Local computer-use RL / eval without those stacks: `rl-envs/` wraps `sandbox://` (`envs/computer_use_sandbox.py`) and a thin desktop click-target. Run `python rl-envs/run_computer_use.py --list`. OSWorld / WindowsAgentArena stay external (see `rl-envs/catalog.json`).
 
 ## How to check the first slice
 

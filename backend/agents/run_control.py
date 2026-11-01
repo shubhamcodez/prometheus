@@ -599,6 +599,31 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
             except Exception as e:
                 return {"ok": False, "error": str(e), "restored": restored, "kind": kind, "id": cid}
         return {"ok": True, "restored": restored, "kind": kind, "id": cid}
+    if kind == "shell_files":
+        from agents.execution_policy import deny_if_blocked
+        from tools.shell_side_effects import restore_shell_files_payload
+
+        blocked = deny_if_blocked("workspace_write")
+        if blocked:
+            return {**blocked, "id": cid, "kind": kind}
+        out = restore_shell_files_payload(payload if isinstance(payload, dict) else {})
+        return {
+            "ok": bool(out.get("ok")),
+            "restored": out.get("restored") or [],
+            "error": out.get("error"),
+            "kind": kind,
+            "id": cid,
+            "summary": data.get("summary"),
+        }
+    if kind == "shell_irreversible":
+        return {
+            "ok": False,
+            "error": "That shell command was recorded but is not reversible.",
+            "kind": kind,
+            "summary": data.get("summary"),
+            "skipped": list((payload or {}).get("skipped") or [])[:12],
+            "id": cid,
+        }
     return {
         "ok": False,
         "error": f"Cannot automatically undo {kind}. The command was recorded only.",
@@ -638,9 +663,11 @@ def _checkpoint_records_since(since_ts: float) -> list[dict[str, Any]]:
 def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
     """Earliest before-image of each file touched at or after since_ts.
 
-    Files that are not in those checkpoints are left alone. Shell checkpoints
-    are reported and not reverted.
+    Files that are not in those checkpoints are left alone. Reversible shell
+    file snapshots (`shell_files`) are restored with the same path rules.
+    Irreversible shell commands are listed under skipped and not reverted.
     """
+    # rel -> (created_at, before, delete_created_file)
     earliest: dict[str, tuple[float, Any, bool]] = {}
     skipped: list[str] = []
     for rec in _checkpoint_records_since(since_ts):
@@ -660,6 +687,25 @@ def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
                 if not isinstance(item, dict) or str(rel) in earliest:
                     continue
                 earliest[str(rel)] = (created, item.get("before"), bool(item.get("deleted")))
+        elif kind == "shell_files" and isinstance(payload, dict):
+            files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
+            for note in payload.get("skipped") or []:
+                text = str(note or "").strip()
+                if text:
+                    skipped.append(text[:160])
+            for rel, item in files.items():
+                if not isinstance(item, dict) or str(rel) in earliest:
+                    continue
+                existed = bool(item.get("existed", True))
+                # existed False means the shell created the file — undo deletes it.
+                earliest[str(rel)] = (created, item.get("before"), not existed)
+        elif kind == "shell_irreversible":
+            summary = str(rec.get("summary") or "shell (not undoable)")
+            skipped.append(summary[:160])
+            for note in (payload.get("skipped") or []) if isinstance(payload, dict) else []:
+                text = str(note or "").strip()
+                if text:
+                    skipped.append(text[:160])
         else:
             summary = str(rec.get("summary") or kind or "checkpoint")
             skipped.append(summary[:160])
@@ -670,17 +716,22 @@ def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
 
     restored: list[str] = []
     for rel in files:
-        _created, before, deleted = earliest[rel]
+        _created, before, delete_created = earliest[rel]
         try:
             target = resolve_under_root(rel)
-            if before is None and not deleted:
+            if delete_created:
+                if target.is_file():
+                    target.unlink()
+                restored.append(rel)
                 continue
-            if before in (None, "") and not deleted:
+            if before is None:
+                continue
+            if before == "":
                 if target.is_file():
                     target.unlink()
                 restored.append(rel)
             else:
-                write_file_raw(rel, "" if before is None else str(before))
+                write_file_raw(rel, str(before))
                 restored.append(rel)
         except Exception as e:
             return {"ok": False, "error": str(e), "files": files, "restored": restored, "skipped": skipped}

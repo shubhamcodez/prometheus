@@ -155,6 +155,8 @@ export const ControlPlane = memo(function ControlPlane({
 }) {
   const used = liveUsage?.tokens_used || 0
   const cap = liveUsage?.max_tokens ?? 80000
+  const warn = liveUsage?.warn_tokens ?? Math.floor(cap / 2)
+  const remaining = Math.max(0, cap - used)
   const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0
   const openTasks = useMemo(
     () => (tasks || []).filter((t) => OPEN_TASK_STATUSES.includes(t.status)),
@@ -165,21 +167,29 @@ export const ControlPlane = memo(function ControlPlane({
   const [steerFor, setSteerFor] = useState('')
   const [steerText, setSteerText] = useState('')
   const showMeter = liveRuns.length > 0 || used > 0
-  const meterTone = pct >= 90 ? ' control-plane__meter--danger' : pct >= 75 ? ' control-plane__meter--warning' : ''
+  const meterTone =
+    pct >= 90 || used >= cap
+      ? ' control-plane__meter--danger'
+      : used >= warn || pct >= 75
+        ? ' control-plane__meter--warning'
+        : ''
 
   return (
     <div className="control-plane" role="region" aria-label="Run control">
       {showMeter || costRows.length > 0 ? (
         <div className="control-plane__row">
           {showMeter ? (
-            <div className={`control-plane__meter${meterTone}`} title={`${used} / ${cap} tokens this run`}>
-              <span className="control-plane__meter-name">This run</span>
+            <div
+              className={`control-plane__meter${meterTone}`}
+              title={`Run allowance: ${used} used of ${cap} (warn at ${warn}). ${remaining} left.`}
+            >
+              <span className="control-plane__meter-name">Allowance</span>
               <span className="control-plane__meter-bar" aria-hidden="true">
                 <span style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
               </span>
               <span className="control-plane__meter-label">
-                {formatCount(used)} / {formatCount(cap)} tokens
-                {liveUsage?.usd ? ` · $${Number(liveUsage.usd).toFixed(4)}` : ''}
+                {formatCount(used)} / {formatCount(cap)} · {formatCount(remaining)} left
+                {liveUsage?.usd != null ? ` · $${Number(liveUsage.usd).toFixed(4)}` : ''}
               </span>
             </div>
           ) : null}
@@ -200,7 +210,9 @@ export const ControlPlane = memo(function ControlPlane({
               <li key={r.run_id} className="control-plane__run">
                 <div className="control-plane__run-head">
                   <span className="control-plane__dot" aria-hidden="true" />
-                  <span className="control-plane__run-title">{r.live_status || r.status}</span>
+                  <span className="control-plane__run-title" title={r.live_status || r.status}>
+                    {r.live_status || r.status}
+                  </span>
                   <span className="control-plane__task-btns">
                     <button
                       type="button"

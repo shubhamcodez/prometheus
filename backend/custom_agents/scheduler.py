@@ -204,6 +204,18 @@ async def tick() -> None:
         await run_due()
     except Exception:
         pass
+    try:
+        from memory.dreaming import maybe_run_dreaming
+
+        await asyncio.to_thread(maybe_run_dreaming)
+    except Exception:
+        pass
+    try:
+        from tools.ci_watch import poll_watches
+
+        await asyncio.to_thread(poll_watches)
+    except Exception:
+        pass
 
 
 async def scheduler_loop() -> None:

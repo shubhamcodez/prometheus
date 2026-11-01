@@ -346,9 +346,12 @@ def remote_transcript(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
 
 
 def route_skips_api_token(path: str, method: str = "GET") -> bool:
-    """Health, the Google callback, and webhook wake URLs. The phone page still needs the app token."""
+    """Health, the Google callback, canvas share pages, and webhook wake URLs."""
     text = (path or "").split("?", 1)[0].rstrip("/") or "/"
     if text in {"/health", "/auth/google/callback"}:
+        return True
+    # Read-only local canvas share links use their own opaque token.
+    if method.upper() == "GET" and text.startswith("/canvas/share/"):
         return True
     return is_webhook_wake_path(text, method)
 

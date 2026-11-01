@@ -1201,6 +1201,10 @@
   box-shadow: var(--focus-ring);
 }
 
+.live-preview-tabs button.live-preview-canvas {
+  margin-left: auto;
+}
+
 .live-preview-viewport {
   height: 240px;
   min-height: 140px;
@@ -1599,6 +1603,42 @@
   50% {
     box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
   }
+}
+
+.stream-timeline-file {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stream-status-compact--quiet {
+  gap: var(--space-1-5);
+}
+
+.msg-tool-card--group .msg-tool-group-item {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.msg-tool-group-item__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.msg-tool-group-item__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .stream-timeline-body {
@@ -2444,4 +2484,146 @@
     background: none;
     color: var(--text-muted);
   }
+}
+
+/* ── Shareable canvas (beside chat) ── */
+
+.chat-container {
+  position: relative;
+}
+
+.shareable-canvas {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 46vw);
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated, var(--bg-surface));
+  box-shadow: var(--shadow-md);
+}
+
+.shareable-canvas__head,
+.shareable-canvas__toolbar,
+.shareable-canvas__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shareable-canvas__actions {
+  border-bottom: 0;
+  border-top: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.shareable-canvas__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+  font-weight: var(--weight-medium);
+}
+
+.shareable-canvas__list {
+  max-height: 120px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shareable-canvas__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shareable-canvas__item:hover,
+.shareable-canvas__item.is-active {
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+}
+
+.shareable-canvas__item-title {
+  font-size: var(--text-sm);
+}
+
+.shareable-canvas__item-meta,
+.shareable-canvas__empty,
+.shareable-canvas__hint,
+.shareable-canvas__notice {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.shareable-canvas__error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--danger-text);
+  font-size: var(--text-sm);
+}
+
+.shareable-canvas__name {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: inherit;
+}
+
+.shareable-canvas__tabs {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.shareable-canvas__tabs button {
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.shareable-canvas__tabs button.is-active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.shareable-canvas__editor,
+.shareable-canvas__frame {
+  flex: 1;
+  min-height: 180px;
+  width: 100%;
+  border: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+
+.shareable-canvas__editor {
+  padding: var(--space-3);
+  resize: none;
+  font: 13px/1.45 var(--font-mono);
+}
+
+.shareable-canvas__hint {
+  margin: var(--space-4);
 }

@@ -36,12 +36,13 @@ export function isPreviewLanguage(lang) {
   )
 }
 
-function LivePreview({ language, children, className }) {
+function LivePreview({ language, children, className, onOpenCanvas }) {
   const [tab, setTab] = useState('preview')
   const source = unwrapFence(children)
   const doc = useMemo(() => srcDocFor(language, source), [language, source])
   const kind = (language || 'html').toLowerCase()
   const label = kind === 'svg' ? 'SVG' : kind === 'mermaid' ? 'Mermaid' : 'HTML'
+  const canvasKind = kind === 'prometheus-preview' || kind === 'preview' ? 'html' : kind
 
   return (
     <div className={`live-preview ${className || ''}`}>
@@ -67,6 +68,15 @@ function LivePreview({ language, children, className }) {
           >
             Source
           </button>
+          {typeof onOpenCanvas === 'function' ? (
+            <button
+              type="button"
+              className="live-preview-canvas"
+              onClick={() => onOpenCanvas({ kind: canvasKind, body: source, title: `${label} canvas` })}
+            >
+              Open on canvas
+            </button>
+          ) : null}
         </div>
       </div>
       {tab === 'source' ? (

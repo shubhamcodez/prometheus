@@ -587,9 +587,12 @@ export async function runHostShellCommand(command, timeoutSec = 120) {
   })
 }
 
-/** Open one host shell and keep it for later lines. */
-export async function startShellSession() {
-  return request('/shell/session', { method: 'POST', body: '{}' })
+/** Open one host shell (ConPTY/Unix PTY when available) and keep it for later lines. */
+export async function startShellSession({ cols = 80, rows = 24 } = {}) {
+  return request('/shell/session', {
+    method: 'POST',
+    body: JSON.stringify({ cols, rows }),
+  })
 }
 
 /** Write the next line to an open shell session. */
@@ -597,6 +600,35 @@ export async function writeShellSession(sessionId, command) {
   return request(`/shell/session/${encodeURIComponent(sessionId)}`, {
     method: 'POST',
     body: JSON.stringify({ command: command || '' }),
+  })
+}
+
+/** Raw keystrokes into a live PTY session. */
+export async function writeShellSessionRaw(sessionId, data) {
+  return request(`/shell/session/${encodeURIComponent(sessionId)}/raw`, {
+    method: 'POST',
+    body: JSON.stringify({ data: data || '' }),
+  })
+}
+
+/** Stream new PTY/pipe output since `after`. */
+export async function pollShellSession(sessionId, after = 0) {
+  const q = new URLSearchParams({ after: String(after || 0) })
+  return request(`/shell/session/${encodeURIComponent(sessionId)}/poll?${q}`)
+}
+
+/** Resize a ConPTY/Unix PTY session. */
+export async function resizeShellSession(sessionId, cols, rows) {
+  return request(`/shell/session/${encodeURIComponent(sessionId)}/resize`, {
+    method: 'POST',
+    body: JSON.stringify({ cols, rows }),
+  })
+}
+
+/** Stop an open shell session. */
+export async function stopShellSession(sessionId) {
+  return request(`/shell/session/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
   })
 }
 
@@ -899,6 +931,78 @@ export async function getMemoryMap() {
   return request('/memory/map')
 }
 
+export async function listCanvases(chatId = '', limit = 40) {
+  const q = new URLSearchParams()
+  if (chatId) q.set('chat_id', chatId)
+  q.set('limit', String(limit))
+  return request(`/canvases?${q}`)
+}
+
+export async function getCanvas(canvasId) {
+  return request(`/canvases/${encodeURIComponent(canvasId)}`)
+}
+
+export async function createCanvas({ title = 'Canvas', kind = 'html', body = '', chatId = '', canvasId = '' } = {}) {
+  return request('/canvases', {
+    method: 'POST',
+    body: JSON.stringify({
+      title,
+      kind,
+      body,
+      chat_id: chatId || '',
+      canvas_id: canvasId || '',
+    }),
+  })
+}
+
+export async function updateCanvas(canvasId, { title, kind, body } = {}) {
+  const payload = {}
+  if (title !== undefined) payload.title = title
+  if (kind !== undefined) payload.kind = kind
+  if (body !== undefined) payload.body = body
+  return request(`/canvases/${encodeURIComponent(canvasId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteCanvas(canvasId) {
+  return request(`/canvases/${encodeURIComponent(canvasId)}`, { method: 'DELETE' })
+}
+
+export async function shareCanvas(canvasId) {
+  return request(`/canvases/${encodeURIComponent(canvasId)}/share`, { method: 'POST', body: '{}' })
+}
+
+export async function revokeCanvasShare(canvasId) {
+  return request(`/canvases/${encodeURIComponent(canvasId)}/share`, { method: 'DELETE' })
+}
+
+/** Build a downloadable HTML blob for a canvas (client-side export). */
+export function exportCanvasBlob(kind, body, title = 'Canvas') {
+  const text = String(body ?? '')
+  const k = (kind || 'html').toLowerCase()
+  let html = text
+  if (k === 'html' && !/<html[\s>]/i.test(text) && !/<!doctype/i.test(text)) {
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body>${text}</body></html>`
+  } else if (k === 'svg' || text.trim().startsWith('<svg')) {
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body>${text}</body></html>`
+  } else if (k !== 'html') {
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:14px/1.45 system-ui;margin:24px;white-space:pre-wrap}</style></head>
+<body><h1>${escapeHtml(title)}</h1><pre>${escapeHtml(text)}</pre></body></html>`
+  }
+  return new Blob([html], { type: 'text/html;charset=utf-8' })
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
 export async function pickWorkspaceFolderNative() {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
@@ -1046,6 +1150,46 @@ export async function setQuietHours(payload) {
   return request('/settings/quiet-hours', {
     method: 'POST',
     body: JSON.stringify(payload || {}),
+  })
+}
+
+export async function setDreamingSettings(payload) {
+  return request('/settings/dreaming', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  })
+}
+
+export async function getDreamStatus() {
+  return request('/memory/dream')
+}
+
+export async function runDreamNow() {
+  return request('/memory/dream', { method: 'POST' })
+}
+
+export async function revertDream() {
+  return request('/memory/dream/revert', { method: 'POST', body: '{}' })
+}
+
+export async function setComposerPredictions(payload) {
+  return request('/settings/composer-predictions', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  })
+}
+
+export async function setQuietProgress(payload) {
+  return request('/settings/quiet-progress', {
+    method: 'POST',
+    body: JSON.stringify(payload || {}),
+  })
+}
+
+export async function predictNextMessage(chatId, composerText = '') {
+  return request('/chat/predict-next', {
+    method: 'POST',
+    body: JSON.stringify({ chat_id: chatId, composer_text: composerText || '' }),
   })
 }
 

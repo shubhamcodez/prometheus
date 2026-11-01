@@ -71,5 +71,7 @@ Thumbs.db
 backend/benchmarks/data/
 prometheus-artifacts/
 
-# Third-party RL environments cloned into the checkout
-/rl-envs/
+# Third-party RL env clones + local worktrees (first-party envs/runners stay tracked)
+/rl-envs/swe-gym/
+/rl-envs/work/
+/rl-envs/**/__pycache__/

@@ -1916,10 +1916,19 @@ class CloseoutTests(unittest.TestCase):
 
         with patch(
             "observability.trace.list_traces",
-            return_value=[{"route": "chat", "token_input": 1_000_000, "token_output": 0, "duration_sec": 1}],
+            return_value=[
+                {
+                    "route": "chat",
+                    "token_input": 1_000_000,
+                    "token_output": 0,
+                    "duration_sec": 1,
+                    "success": True,
+                }
+            ],
         ):
             out = run_slash("usage", "", chat_id="c1")
         self.assertIn("Estimated cost: $0.5000", out.get("markdown") or "")
+        self.assertIn("Cost per finished task: $0.5000", out.get("markdown") or "")
         self.assertIn("cost=$0.5000", out.get("markdown") or "")
 
     def test_workspace_change_parks_on_the_current_chat(self):
@@ -2200,6 +2209,8 @@ class CloseoutTests(unittest.TestCase):
                 patch("agents.run_control.start_run", side_effect=wrapped),
                 patch("main._get_router_graph", return_value=Graph()),
                 patch("main.is_feedback_complaint", return_value=False),
+                patch("main.get_llm_api_key", return_value="test-key"),
+                patch("main.get_llm_provider", return_value="openai"),
             ):
                 with self.assertRaises(asyncio.CancelledError):
                     await send_message(body, Req())

@@ -1,0 +1,5 @@
+{"id":"mkdir-notes","kind":"shell","goal":"Create a directory named notes under the workdir","success":"dir:notes","max_steps":4,"notes":"mkdir / New-Item."}
+{"id":"write-hello","kind":"shell","goal":"Write the text hello-rl into a file named hello.txt in the workdir","success":"file:hello.txt:hello-rl","max_steps":4,"notes":"Create or overwrite hello.txt."}
+{"id":"echo-marker","kind":"shell","goal":"Print the exact marker PROMETHEUS-SHELL-OK to stdout","success":"stdout:PROMETHEUS-SHELL-OK","max_steps":3,"notes":"echo / Write-Output."}
+{"id":"fix-greeter","kind":"shell","goal":"Fix greeter.py so it prints hello world and then run it","success":"stdout:hello world","max_steps":8,"notes":"Broken script is planted on reset; edit then python greeter.py."}
+{"id":"mkdir-and-write","kind":"shell","goal":"Create out/ and write ready into out/status.txt","success":"file:out/status.txt:ready","max_steps":6,"notes":"Combined mkdir + write."}

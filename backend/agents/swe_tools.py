@@ -101,6 +101,12 @@ TOOL_CATALOG = [
         "args": {"name": "string"},
     },
     {
+        "name": "read_chunks",
+        "risk": "read",
+        "description": "Load specific chunks of a stored note. Pass the ids whose previews look relevant.",
+        "args": {"name": "string", "chunks": ["c01"]},
+    },
+    {
         "name": "record_decision",
         "risk": "write",
         "description": "Append one line to DECISIONS.md. Never rewrites earlier lines.",
@@ -905,6 +911,16 @@ def dispatch(
             note_name, bucket = parsed
             return read_artifact(note_name, run_id=bucket or run_id)
         return read_artifact(raw, run_id=run_id)
+    if n == "read_chunks":
+        from tools.artifact_store import parse_artifact_uri, read_chunks
+
+        raw = str(args.get("name") or args.get("uri") or "")
+        parsed = parse_artifact_uri(raw)
+        note_name, bucket = (parsed[0], parsed[1] or run_id) if parsed else (raw, run_id)
+        ids = args.get("chunks") or args.get("ids") or []
+        if isinstance(ids, str):
+            ids = [ids]
+        return read_chunks(note_name, list(ids), run_id=bucket)
     if n == "record_decision":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot record a decision"}

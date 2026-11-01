@@ -26,6 +26,8 @@ def run_tools_for_turn(
     recent_turns: Optional[list[dict]] = None,
     web_search_query: Optional[str] = None,
     allowed_tools: Optional[set[str]] = None,
+    provider: str = "",
+    api_key: str = "",
 ) -> tuple[str, Optional[dict]]:
     """
     Run all applicable tools for this turn (e.g. weather when the user asks about weather/temperature).
@@ -104,6 +106,32 @@ def run_tools_for_turn(
                     tool_used = {"name": "read_note", "input": loaded["uri"], "result": "loaded"}
     except Exception:
         pass
+
+    if not _wants_stored_text(message or ""):
+        try:
+            from tools.chunk_lookup import gather_long_turns
+
+            opened = gather_long_turns(
+                message or "",
+                recent_turns,
+                provider=provider,
+                api_key=api_key,
+            )
+            if opened.get("content"):
+                system_blocks.append(
+                    "RETRIEVED CHUNKS "
+                    + ",".join(opened.get("chunks") or [])
+                    + ":\n"
+                    + opened["content"]
+                )
+                if tool_used is None:
+                    tool_used = {
+                        "name": "read_chunks",
+                        "input": ",".join(opened.get("chunks") or []),
+                        "result": opened.get("how") or "loaded",
+                    }
+        except Exception:
+            pass
 
     low = (message or "").lower()
     if _allowed("github_issue") and any(k in low for k in ("issue #", "issues/", "implement #", "fix #")):

@@ -344,8 +344,8 @@ def assemble_turn_context(
         hist_stats["artifacts_spilled"] = spilled
         system = (
             system
-            + "\n\nSome earlier turns are stored as artifact:// handles. "
-            "Mention that id to load the full text."
+            + "\n\nSome earlier turns are stored as chunks. "
+            "The chunks that look relevant to this question are loaded with the tool results."
         ).strip()
     stats = {
         "system_tokens": estimate_tokens(system),

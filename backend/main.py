@@ -858,7 +858,7 @@ async def chatbot_response(body: ChatbotResponseRequest):
 
         with span("turn", route="chat", provider=provider):
             tool_sys, tool_used = await asyncio.to_thread(
-                run_tools_for_turn, msg, None, ws_q
+                run_tools_for_turn, msg, None, ws_q, None, provider, api_key
             )
             pack = assemble_turn_context(
                 user_message=msg,
@@ -1361,6 +1361,8 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                     recent_turns=recent_for_tools,
                     web_search_query=ws_q or None,
                     allowed_tools=allowed,
+                    provider=provider,
+                    api_key=api_key,
                 )
 
         from parallel_work import call_concurrent

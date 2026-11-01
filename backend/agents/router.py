@@ -354,6 +354,8 @@ async def _chat_node(state: RouterState) -> RouterState:
                 recent_turns=recent_turns or [],
                 web_search_query=wq,
                 allowed_tools=set(allowed) if allowed is not None else None,
+                provider=provider,
+                api_key=api_key,
             )
 
     # Retrieval embeds over the network; tools may hit weather or web search.

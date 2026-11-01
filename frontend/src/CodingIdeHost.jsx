@@ -31,6 +31,7 @@ export function CodingIdeHost({
   onSave,
   onRun,
   onDraftChange,
+  onSelectionChange,
   colorScheme,
   pendingSession,
   workspaceLabel,
@@ -158,6 +159,7 @@ export function CodingIdeHost({
       onSave={onSave}
       onRun={onRun}
       onDraftChange={onDraftChange}
+      onSelectionChange={onSelectionChange}
       colorScheme={colorScheme}
       extensionsExtra={extensionsExtra}
       reviewStrip={reviewStrip}

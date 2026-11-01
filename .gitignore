@@ -70,3 +70,6 @@ Thumbs.db
 # Downloaded benchmark corpora + SWE run artifacts
 backend/benchmarks/data/
 prometheus-artifacts/
+
+# Third-party RL environments cloned into the checkout
+/rl-envs/

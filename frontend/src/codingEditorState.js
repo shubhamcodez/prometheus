@@ -113,21 +113,62 @@ export function pendingEditsByPathFromSession(session, hiddenPathsSet) {
   return out
 }
 
+function safeRel(p) {
+  const rel = normalizeRelPath(p)
+  if (!rel || rel.split('/').includes('..')) return ''
+  return rel
+}
+
+/** Caret or highlighted span from the editor. A caret has empty text and a line. */
+export function normalizeSelection(selection) {
+  if (!selection) return null
+  const start = Number(selection.startLine ?? selection.start_line)
+  const end = Number(selection.endLine ?? selection.end_line)
+  if (!Number.isInteger(start) || start < 1) return null
+  const endLine = Number.isInteger(end) && end >= start ? end : start
+  const text = String(selection.text || '').slice(0, 4000)
+  return { start_line: start, end_line: endLine, text, empty: !text }
+}
+
+/** Other tabs in the workbench. Dirty text is included so the agent edits the buffer. */
+export function openTabsPayload(tabs, activePath) {
+  const active = safeRel(activePath)
+  const list = Array.isArray(tabs) ? tabs : []
+  const out = []
+  for (const tab of list) {
+    if (out.length >= 12) break
+    const path = safeRel(tab?.relPath || tab?.path)
+    if (!path || path === active) continue
+    const kind = tab?.kind === 'image' ? 'image' : 'text'
+    const item = { path, kind, dirty: !!tab?.dirty }
+    if (item.dirty && kind === 'text') {
+      item.text = String(tab.draft ?? tab.body ?? tab.text ?? '').slice(0, 4000)
+    }
+    out.push(item)
+  }
+  return out
+}
+
 /** Payload for a coding turn: the file open in the middle window, text capped. */
-export function activeFilePayload(preview) {
-  const relPath = normalizeRelPath(preview?.relPath)
+export function activeFilePayload(preview, extra) {
+  const relPath = safeRel(preview?.relPath)
   if (!relPath) return null
   const kind = preview.kind === 'image' ? 'image' : 'text'
   const text =
     kind === 'image'
       ? String(preview.body ?? '').slice(0, 2000)
       : String(preview.draft ?? preview.body ?? '').slice(0, 12000)
-  return {
+  const payload = {
     path: relPath,
     kind,
     dirty: !!preview.dirty,
     text,
   }
+  const selection = normalizeSelection(extra?.selection)
+  if (selection) payload.selection = selection
+  const tabs = openTabsPayload(extra?.openTabs, relPath)
+  if (tabs.length) payload.open_tabs = tabs
+  return payload
 }
 
 const RICH_FILE = /\.(pdf|docx|pptx|xlsx)$/i

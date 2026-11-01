@@ -124,6 +124,36 @@ test('activeFilePayload is the open editor file', () => {
   assert.equal(image.text, 'PNG image 64x64')
 })
 
+test('activeFilePayload carries the selection and the other open tabs', () => {
+  const file = activeFilePayload(
+    { relPath: 'envs/gridworld.py', kind: 'text', body: 'x', draft: 'x', dirty: false },
+    {
+      selection: { startLine: 8, endLine: 9, text: 'step_penalty=-0.04' },
+      openTabs: [
+        { relPath: 'envs/gridworld.py', kind: 'text', dirty: false },
+        { relPath: 'train_grid.py', kind: 'text', dirty: true, draft: 'print(1)\n' },
+        { relPath: 'notes/lab.md', kind: 'text', dirty: false },
+        { relPath: '../secret.py', kind: 'text', dirty: true, draft: 'nope' },
+      ],
+    },
+  )
+  assert.equal(file.selection.start_line, 8)
+  assert.equal(file.selection.end_line, 9)
+  assert.equal(file.selection.text, 'step_penalty=-0.04')
+  assert.equal(file.selection.empty, false)
+  assert.equal(file.open_tabs.length, 2)
+  assert.equal(file.open_tabs[0].path, 'train_grid.py')
+  assert.equal(file.open_tabs[0].text, 'print(1)\n')
+  assert.equal(file.open_tabs[1].path, 'notes/lab.md')
+  assert.equal(file.open_tabs[1].text, undefined)
+  const caret = activeFilePayload(
+    { relPath: 'envs/gridworld.py', kind: 'text', body: 'x' },
+    { selection: { startLine: 3, endLine: 3, text: '', empty: true } },
+  )
+  assert.equal(caret.selection.empty, true)
+  assert.equal(caret.selection.start_line, 3)
+})
+
 test('a clean pdf, office, or image tab reloads from the workspace read', () => {
   const opened = tabPartialFromWorkspaceRead('notes/sheet.pdf', {
     ok: true,

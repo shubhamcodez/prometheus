@@ -1,7 +1,8 @@
 """Coding-mode harness context.
 
 The file open in the editor is part of the turn. A named file is located
-with a path match and a grep before the agent edits it.
+with a path match and a grep before the agent edits it. Naming a script
+with run or train executes that file and returns its output.
 """
 from __future__ import annotations
 
@@ -34,17 +35,70 @@ _SKIP_DIRS = {
 }
 
 
+def _safe_rel(raw: Any) -> str:
+    path = str(raw or "").replace("\\", "/").strip().lstrip("/")
+    if not path or path.startswith("..") or "/../" in f"/{path}/":
+        return ""
+    parts = [part for part in path.split("/") if part and part != "."]
+    if any(part == ".." for part in parts):
+        return ""
+    return "/".join(parts)
+
+
+def _normalize_selection(raw: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        start = int(raw.get("start_line") if raw.get("start_line") is not None else raw.get("startLine"))
+        end_raw = raw.get("end_line") if raw.get("end_line") is not None else raw.get("endLine")
+        end = int(end_raw) if end_raw is not None else start
+    except (TypeError, ValueError):
+        return None
+    if start < 1:
+        return None
+    if end < start:
+        end = start
+    text = raw.get("text")
+    if not isinstance(text, str):
+        text = ""
+    if len(text) > 4_000:
+        text = text[:4_000]
+    return {"start_line": start, "end_line": end, "text": text, "empty": not text.strip()}
+
+
+def _normalize_open_tabs(raw: Any, active_path: str) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict) or len(out) >= 12:
+            continue
+        path = _safe_rel(item.get("path"))
+        if not path or path == active_path or path in seen:
+            continue
+        seen.add(path)
+        kind = str(item.get("kind") or "text").strip().lower()
+        if kind not in ("text", "image"):
+            kind = "text"
+        tab: dict[str, Any] = {"path": path, "kind": kind, "dirty": bool(item.get("dirty"))}
+        if tab["dirty"] and kind != "image":
+            text = item.get("text")
+            if not isinstance(text, str):
+                text = ""
+            if len(text) > 4_000:
+                text = text[:4_000]
+                tab["truncated"] = True
+            tab["text"] = text
+        out.append(tab)
+    return out
+
+
 def normalize_active_file(raw: Any) -> Optional[dict[str, Any]]:
     """The open editor tab, capped, or None."""
     if not isinstance(raw, dict):
         return None
-    path = str(raw.get("path") or "").replace("\\", "/").strip().lstrip("/")
-    if not path or path.startswith("..") or "/../" in f"/{path}/":
-        return None
-    parts = [part for part in path.split("/") if part and part != "."]
-    if any(part == ".." for part in parts):
-        return None
-    path = "/".join(parts)
+    path = _safe_rel(raw.get("path"))
     if not path:
         return None
     kind = str(raw.get("kind") or "text").strip().lower()
@@ -56,13 +110,20 @@ def normalize_active_file(raw: Any) -> Optional[dict[str, Any]]:
     truncated = len(text) > _TEXT_CAP
     if truncated:
         text = text[:_TEXT_CAP]
-    return {
+    file: dict[str, Any] = {
         "path": path,
         "kind": kind,
         "dirty": bool(raw.get("dirty")),
         "text": text,
         "truncated": truncated,
     }
+    selection = _normalize_selection(raw.get("selection"))
+    if selection:
+        file["selection"] = selection
+    tabs = _normalize_open_tabs(raw.get("open_tabs"), path)
+    if tabs:
+        file["open_tabs"] = tabs
+    return file
 
 
 def coding_mode_routes_to_agent(message: str) -> bool:
@@ -75,6 +136,253 @@ def coding_mode_routes_to_agent(message: str) -> bool:
     if _EDIT.search(text) or _WORK.search(text) or _THIS_FILE.search(text):
         return True
     return bool(mention_tokens(text))
+
+
+_RUN_WORD = re.compile(r"\b(?:run|train|execute)\b", re.IGNORECASE)
+_FIX_WORD = re.compile(r"\b(?:fix|debug|repair)\b", re.IGNORECASE)
+_SCRIPT_NAME = r"([\w./\\-]+\.(?:py|pyw|js|mjs|cjs|ts|mts|cts))\b"
+_RUN_TARGET = re.compile(
+    r"\b(?:run|train|execute)\b\s+(?:[\w./\\-]+\s+){0,4}" + _SCRIPT_NAME,
+    re.IGNORECASE,
+)
+_FIX_TARGET = re.compile(
+    r"\b(?:fix|debug|repair)\b\s+(?:[\w./\\-]+\s+){0,6}" + _SCRIPT_NAME,
+    re.IGNORECASE,
+)
+_RUN_OPEN = re.compile(r"\b(?:run|execute)\s+it\b", re.IGNORECASE)
+_ENTRY_SCRIPT = re.compile(r"(?:^|/)(?:train_|test_|run_|main\.)", re.IGNORECASE)
+_NAME_ERR = re.compile(r"NameError: name '([A-Za-z_][A-Za-z0-9_]*)' is not defined")
+
+
+def wants_fix(message: str) -> bool:
+    return bool(_FIX_WORD.search(message or ""))
+
+
+def _script_matches(pattern: re.Pattern[str], text: str) -> list[str]:
+    named: list[str] = []
+    seen: set[str] = set()
+    for match in pattern.finditer(text or ""):
+        token = match.group(1).replace("\\", "/").lstrip("./")
+        key = token.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        named.append(token)
+    return named
+
+
+def _entry_script(token: str) -> bool:
+    return bool(_ENTRY_SCRIPT.search(token.replace("\\", "/")))
+
+
+def scripts_to_run(message: str, active: Any = None) -> list[str]:
+    """Script paths named after run, train, or fix. A bare train request stays with the agent."""
+    text = message or ""
+    named = _script_matches(_RUN_TARGET, text) if _RUN_WORD.search(text) else []
+    if not named and wants_fix(text):
+        named = [token for token in _script_matches(_FIX_TARGET, text) if _entry_script(token)]
+    if named:
+        return named
+    if not _RUN_WORD.search(text):
+        return []
+    opened = normalize_active_file(active)
+    if not opened or Path(opened["path"]).suffix.lower() not in {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}:
+        return []
+    if _THIS_FILE.search(text) or _RUN_OPEN.search(text):
+        return [opened["path"]]
+    return []
+
+
+def diagnostics_block_finish(syntax: Any, lsp: Any) -> str:
+    """Refuse finish while a syntax or LSP error is still on the edited files."""
+    parts: list[str] = []
+    if isinstance(syntax, dict) and syntax.get("ok") is False:
+        from canonical_json import canonical_json
+
+        parts.append("Syntax check failed:\n" + canonical_json(syntax.get("errors") or [])[:800])
+    if isinstance(lsp, dict) and lsp.get("ok") is False:
+        from canonical_json import canonical_json
+
+        rows = [row for row in (lsp.get("diagnostics") or []) if isinstance(row, dict)]
+        errors = [row for row in rows if row.get("severity") == "error"] or rows
+        if errors:
+            parts.append("LSP check failed:\n" + canonical_json(errors)[:800])
+    if not parts:
+        return ""
+    return (
+        "finish refused: diagnostics are still failing. Patch the file and check again.\n"
+        + "\n".join(parts)
+    )
+
+
+def failed_run_blocks_finish(goal: str, last_run: Any) -> str:
+    """Refuse finish while a fix request's last script run is still failing."""
+    if not isinstance(last_run, dict) or last_run.get("ok") or not wants_fix(goal):
+        return ""
+    detail = str(last_run.get("stderr") or last_run.get("error") or "").strip()
+    line = "finish refused: the script failed. Patch the file and run_file again until it exits 0."
+    if detail:
+        line += "\n" + detail[:500]
+    return line
+
+
+def _one_edit_away(left: str, right: str) -> bool:
+    if left == right or abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) > len(right):
+        left, right = right, left
+    i = j = diffs = 0
+    while i < len(left) and j < len(right):
+        if left[i] == right[j]:
+            i += 1
+            j += 1
+            continue
+        diffs += 1
+        if diffs > 1:
+            return False
+        if len(left) == len(right):
+            i += 1
+        j += 1
+    if j < len(right) or i < len(left):
+        diffs += 1
+    return diffs == 1
+
+
+def _adjacent_swap(left: str, right: str) -> bool:
+    if len(left) != len(right) or len(left) < 4:
+        return False
+    diffs = [i for i, (a, b) in enumerate(zip(left, right)) if a != b]
+    if len(diffs) != 2:
+        return False
+    i, j = diffs
+    return j == i + 1 and left[i] == right[j] and left[j] == right[i]
+
+
+def _repair_name_error(root: Path, stderr: str) -> str:
+    """Replace one misspelled name when the file contains exactly one close identifier."""
+    found = _NAME_ERR.search(stderr or "")
+    if not found:
+        return ""
+    bad = found.group(1)
+    base = root.resolve()
+    files: list[Path] = []
+    for match in re.finditer(r'File "([^"]+)"', stderr or ""):
+        try:
+            path = Path(match.group(1)).resolve()
+            path.relative_to(base)
+        except (OSError, ValueError):
+            continue
+        if path.suffix.lower() == ".py" and path.is_file() and path not in files:
+            files.append(path)
+    if not files:
+        return ""
+    names: set[str] = set()
+    for path in files:
+        try:
+            names.update(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{3,}\b", path.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    names.discard(bad)
+    close = [
+        name
+        for name in names
+        if len(name) >= 4 and (_adjacent_swap(bad, name) or _one_edit_away(bad, name))
+    ]
+    if len(close) != 1:
+        return ""
+    good = close[0]
+    target = files[-1]
+    text = target.read_text(encoding="utf-8")
+    replaced, count = re.subn(rf"\b{re.escape(bad)}\b", good, text, count=1)
+    if count != 1:
+        return ""
+    target.write_text(replaced, encoding="utf-8")
+    rel = str(target.relative_to(base)).replace("\\", "/")
+    return f"Replaced `{bad}` with `{good}` in `{rel}`."
+
+
+def iterate_script(root: Path, rel: str, *, max_tries: int = 3) -> dict[str, Any]:
+    """Run a project script. On a single close NameError, patch that name and run again."""
+    from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
+
+    base = Path(root)
+    runs: list[dict[str, Any]] = []
+    repairs: list[str] = []
+    for _ in range(max(1, max_tries)):
+        result = run_tree_file(base, rel, timeout_sec=45, suffixes=AGENT_SCRIPT_SUFFIXES)
+        runs.append(result)
+        if result.get("ok"):
+            break
+        note = _repair_name_error(base, f"{result.get('stderr') or ''}\n{result.get('error') or ''}")
+        if not note:
+            break
+        repairs.append(note)
+    return {"runs": runs, "repairs": repairs}
+
+
+_TERM_STDOUT = 700
+_TERM_STDERR = 180
+
+
+def terminal_record(result: dict[str, Any]) -> dict[str, Any]:
+    """Compact run result for the coding terminal. Stays under the step-event size cap."""
+    error = result.get("error")
+    return {
+        "terminal": True,
+        "ok": bool(result.get("ok")),
+        "display": str(result.get("display") or result.get("path") or "run")[:240],
+        "stdout": str(result.get("stdout") or "")[:_TERM_STDOUT],
+        "stderr": str(result.get("stderr") or "")[:_TERM_STDERR],
+        "error": (str(error)[:240] if error else None),
+        "returncode": result.get("returncode"),
+        "runtime": result.get("runtime"),
+    }
+
+
+def terminal_from_tool(tool: str, result: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """A terminal line for run_file or a real test run. A folder with no suite stays quiet."""
+    if tool == "run_file":
+        return terminal_record(result)
+    if tool != "run_tests":
+        return None
+    tests = result.get("tests") if isinstance(result.get("tests"), dict) else {}
+    if tests.get("skipped"):
+        return None
+    passed = tests.get("passed")
+    ok = bool(passed) if passed is not None else bool(result.get("ok"))
+    return terminal_record(
+        {
+            "ok": ok,
+            "display": "tests",
+            "stdout": str(tests.get("stdout") or tests.get("summary") or ""),
+            "stderr": str(tests.get("stderr") or ""),
+            "error": tests.get("error"),
+            "returncode": tests.get("returncode"),
+            "runtime": "tests",
+        }
+    )
+
+
+def terminal_runs_json(runs: list[dict[str, Any]]) -> str:
+    from canonical_json import canonical_json
+
+    return canonical_json({"terminal": True, "runs": [terminal_record(item) for item in runs[:6]]})
+
+
+def format_script_run(result: dict[str, Any]) -> str:
+    """Stdout of a project script, for the chat reply."""
+    label = str(result.get("display") or result.get("path") or "script")
+    stdout = str(result.get("stdout") or "").strip()
+    stderr = str(result.get("stderr") or "").strip()
+    if result.get("ok"):
+        body = stdout or "(no output)"
+        return f"Ran `{label}`.\n\n```\n{body[:4000]}\n```"
+    detail = str(result.get("error") or stderr or "The script failed.")
+    extra = ""
+    blob = "\n".join(part for part in (stdout, stderr) if part)
+    if blob:
+        extra = f"\n\n```\n{blob[:4000]}\n```"
+    return f"`{label}` failed: {detail}{extra}"
 
 
 def mention_tokens(message: str) -> list[str]:
@@ -109,6 +417,24 @@ def active_file_block(active: Optional[dict[str, Any]]) -> str:
     elif file.get("text"):
         lines.append("Buffer:")
         lines.append(str(file["text"]))
+    selection = file.get("selection") if isinstance(file.get("selection"), dict) else None
+    if selection and not selection.get("empty"):
+        lines.append(
+            f"Selection: lines {selection['start_line']}-{selection['end_line']}. "
+            "Edit this span when the user says this, the selection, or does not name another place."
+        )
+        if selection.get("text"):
+            lines.append(str(selection["text"]))
+    elif selection:
+        lines.append(f"Cursor: line {selection['start_line']}.")
+    tabs = file.get("open_tabs") if isinstance(file.get("open_tabs"), list) else []
+    if tabs:
+        lines.append("Other open tabs. An unsaved tab is the text to edit, not the copy on disk.")
+        for tab in tabs:
+            state = "unsaved" if tab.get("dirty") else "saved"
+            lines.append(f"- {tab['path']} ({tab.get('kind') or 'text'}, {state})")
+            if tab.get("text"):
+                lines.append(str(tab["text"])[:1500])
     return "\n".join(lines)
 
 
@@ -191,15 +517,25 @@ def harness_context(message: str, active: Any = None, root: str | Path | None = 
     )
 
 
-def seed_open_buffer(workspace, active: Any) -> None:
-    """A dirty editor buffer is the text the patch must see."""
-    file = normalize_active_file(active)
-    if not file or not file.get("dirty") or file.get("kind") == "image" or not file.get("text"):
+def _seed_text(workspace, path: str, text: str) -> None:
+    if not path or not text:
         return
     try:
-        workspace.write(file["path"], file["text"])
+        workspace.write(path, text)
     except Exception:
         return
+
+
+def seed_open_buffer(workspace, active: Any) -> None:
+    """Dirty editor buffers are the text the patch must see, including other open tabs."""
+    file = normalize_active_file(active)
+    if not file:
+        return
+    if file.get("dirty") and file.get("kind") != "image" and file.get("text"):
+        _seed_text(workspace, file["path"], file["text"])
+    for tab in file.get("open_tabs") or []:
+        if tab.get("dirty") and tab.get("kind") != "image" and tab.get("text"):
+            _seed_text(workspace, tab["path"], tab["text"])
 
 
 _QUOTED = re.compile(
@@ -263,6 +599,41 @@ def parse_direct_edit(message: str) -> Optional[dict[str, str]]:
     return None
 
 
+def locate_assignment(root: Path, name: str) -> list[str]:
+    """Files where `name` is assigned. A prose mention of the word does not count."""
+    ident = (name or "").strip()
+    if not re.fullmatch(r"[A-Za-z_][\w]*", ident):
+        return []
+    from tools.file_grep import grep_files
+
+    try:
+        found = grep_files(root, ident, max_results=40)
+    except Exception:
+        return []
+    pattern = re.compile(rf"\b{re.escape(ident)}\s*=")
+    hits: list[str] = []
+    seen: set[str] = set()
+    for match in found.get("matches") or []:
+        abs_path = str(match.get("path") or "")
+        try:
+            rel = str(Path(abs_path).resolve().relative_to(root.resolve())).replace("\\", "/")
+        except (OSError, ValueError):
+            continue
+        if not rel or rel in seen or Path(rel).suffix.lower() not in _TEXT_SUFFIXES:
+            continue
+        seen.add(rel)
+        target = root / rel
+        try:
+            if target.stat().st_size > 200_000:
+                continue
+            text = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        if pattern.search(text):
+            hits.append(rel)
+    return hits
+
+
 def direct_edit(
     message: str,
     root: str | Path | None,
@@ -288,6 +659,21 @@ def direct_edit(
             continue
         seen.add(rel)
         chosen.append((rel, str(item.get("via") or "path"), list(item.get("snippets") or [])))
+    if not chosen and spec.get("kind") == "assign":
+        hits = locate_assignment(base, spec.get("name") or "")
+        opened = normalize_active_file(active)
+        open_path = str(opened.get("path") or "") if opened else ""
+        if len(hits) > 1 and open_path in hits:
+            hits = [open_path]
+        if len(hits) == 1:
+            chosen.append((hits[0], "grep", []))
+        elif len(hits) > 1:
+            listed = ", ".join(hits[:6])
+            return {
+                "ok": False,
+                "error": f"{spec.get('name')} is assigned in several files: {listed}. Name the file to edit.",
+                "paths": hits[:6],
+            }
     if not chosen:
         opened = normalize_active_file(active)
         rel = str(opened.get("path") or "") if opened else ""

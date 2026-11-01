@@ -11,6 +11,9 @@ _MAX_OUTPUT = 32_000
 _DEFAULT_TIMEOUT = 120.0
 _MAX_TIMEOUT = 300.0
 
+# The coding agent may run these. PowerShell, Batch, and Bash stay on the shell runtime.
+AGENT_SCRIPT_SUFFIXES = frozenset({".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"})
+
 _BLOCKED_EXTS = frozenset(
     {
         ".exe",
@@ -175,52 +178,46 @@ def _display_command(argv: list[str], rel_path: str) -> str:
     return " ".join(pretty)
 
 
-def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[str, Any]:
-    """Execute one workspace file under the linked root. Does not require host shell."""
-    from tools.workspace_io import get_workspace_root, resolve_under_root
+def _fail(error: str, *, display: str = "", runtime: str | None = None) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "returncode": -1,
+        "stdout": "",
+        "stderr": "",
+        "error": error,
+        "runtime": runtime,
+        "display": display,
+    }
 
+
+def run_tree_file(
+    root: Path,
+    rel_path: str,
+    timeout_sec: float | None = None,
+    *,
+    suffixes: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Run one script with cwd at root. suffixes limits the coding agent to Python and JavaScript."""
+    from tools.workspace_io import resolve_under_root
+
+    base = Path(root).expanduser().resolve()
+    if not base.is_dir():
+        return _fail(f"Workspace path is not a directory: {base}")
     try:
-        raw = get_workspace_root()
-        if not raw:
-            raise ValueError("No workspace folder is linked.")
-        root = Path(raw).expanduser().resolve()
-        if not root.is_dir():
-            raise ValueError(f"Workspace path is not a directory: {root}")
-        target = resolve_under_root(rel_path, root)
+        target = resolve_under_root(rel_path, base)
     except ValueError as e:
-        return {
-            "ok": False,
-            "returncode": -1,
-            "stdout": "",
-            "stderr": "",
-            "error": str(e),
-            "runtime": None,
-            "display": "",
-        }
-
+        return _fail(str(e))
+    if suffixes is not None and target.suffix.lower() not in suffixes:
+        return _fail(
+            f"run_file only runs Python or JavaScript ({target.name}). "
+            "Shell scripts stay on the shell step."
+        )
     if not target.is_file():
-        return {
-            "ok": False,
-            "returncode": -1,
-            "stdout": "",
-            "stderr": "",
-            "error": f"File not found: {rel_path}",
-            "runtime": None,
-            "display": "",
-        }
-
+        return _fail(f"File not found: {rel_path}")
     try:
-        spec = command_for_path(target, jail=root)
+        spec = command_for_path(target, jail=base)
     except (ValueError, FileNotFoundError) as e:
-        return {
-            "ok": False,
-            "returncode": -1,
-            "stdout": "",
-            "stderr": "",
-            "error": str(e),
-            "runtime": None,
-            "display": "",
-        }
+        return _fail(str(e))
 
     argv = spec["argv"]
     runtime = spec["runtime"]
@@ -232,7 +229,7 @@ def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[
 
     spawned = spawn_limited(
         argv,
-        cwd=root,
+        cwd=base,
         env=_child_env(),
         timeout_sec=t,
     )
@@ -270,5 +267,22 @@ def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[
         "error": None if code == 0 else (stderr.strip() or f"Exited with code {code}."),
         "runtime": runtime,
         "display": display,
+        "path": rel_path.replace("\\", "/").lstrip("/"),
         "elapsed_ms": None,
     }
+
+
+def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[str, Any]:
+    """Execute one workspace file under the linked root. Does not require host shell."""
+    from tools.workspace_io import get_workspace_root
+
+    try:
+        raw = get_workspace_root()
+        if not raw:
+            raise ValueError("No workspace folder is linked.")
+        root = Path(raw).expanduser().resolve()
+    except ValueError as e:
+        return _fail(str(e))
+    if not root.is_dir():
+        return _fail(f"Workspace path is not a directory: {root}")
+    return run_tree_file(root, rel_path, timeout_sec)

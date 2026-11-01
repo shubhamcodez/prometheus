@@ -71,6 +71,12 @@ TOOL_CATALOG = [
         "args": {"name": "filename.py"},
     },
     {
+        "name": "run_file",
+        "risk": "read",
+        "description": "Run a Python or JavaScript file in this project, including edits that are not on disk yet. Working directory is the project root. This is not a shell.",
+        "args": {"path": "string", "timeout_sec": "int optional"},
+    },
+    {
         "name": "git_history",
         "risk": "read",
         "description": "Read-only git log, blame, diff, or status. Never commits or pushes.",
@@ -371,6 +377,51 @@ def _edit_binary(workspace: OverlayWorkspace, name: str, args: dict[str, Any]) -
     if not saved.get("ok"):
         return saved
     return {"ok": True, "path": rel, "bytes": saved.get("bytes"), "file": rel}
+
+
+def _run_project_file(workspace: OverlayWorkspace, args: dict[str, Any]) -> dict[str, Any]:
+    """Run a project script against the overlay so an edit can be trained before it is applied."""
+    import shutil
+    import tempfile
+
+    from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
+
+    rel = str(args.get("path") or "").replace("\\", "/").strip()
+    if not rel:
+        return {"ok": False, "error": "path is required"}
+    suffix = Path(rel).suffix.lower()
+    if suffix not in AGENT_SCRIPT_SUFFIXES:
+        return {
+            "ok": False,
+            "error": (
+                f"run_file only runs Python or JavaScript ({Path(rel).name or rel}). "
+                "Shell scripts stay on the shell step."
+            ),
+            "path": rel,
+        }
+    raw_timeout = args.get("timeout_sec")
+    try:
+        timeout = 45.0 if raw_timeout in (None, "") else float(raw_timeout)
+    except (TypeError, ValueError):
+        timeout = 45.0
+    timeout = max(1.0, min(90.0, timeout))
+    tree = Path(workspace.root)
+    dest: Path | None = None
+    if workspace.changed_paths():
+        dest = Path(tempfile.mkdtemp(prefix="prometheus-run-"))
+        try:
+            tree = workspace.materialize(dest)
+        except OSError as exc:
+            shutil.rmtree(dest, ignore_errors=True)
+            return {"ok": False, "error": str(exc), "path": rel}
+    try:
+        result = run_tree_file(tree, rel, timeout_sec=timeout, suffixes=AGENT_SCRIPT_SUFFIXES)
+    finally:
+        if dest is not None:
+            shutil.rmtree(dest, ignore_errors=True)
+    if isinstance(result, dict):
+        result["path"] = rel
+    return result
 
 
 def dispatch(
@@ -692,6 +743,12 @@ def dispatch(
                 "error": "file exists; use apply_patch, or pass reason= to replace the whole file",
                 "path": rel,
             }
+        if not str(args.get("content") or "").strip():
+            return {
+                "ok": False,
+                "error": "write_file content is empty. apply_patch the existing code instead of creating a blank file.",
+                "path": rel,
+            }
         from tools.office_check import attach_office_write
 
         return attach_office_write(workspace.write(rel, str(args.get("content") or "")), workspace, rel)
@@ -745,6 +802,8 @@ def dispatch(
             result["office_checks"] = checks
             result["office_files"] = saved
         return result
+    if n == "run_file":
+        return _run_project_file(workspace, args)
     if n == "run_script":
         from harness.store import active_root, safe_join
 

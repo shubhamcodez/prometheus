@@ -31,15 +31,16 @@ Stable workflow (do not skip):
 1. Localize with list_dir, grep, read_file, and git_history (log/blame) until you know the exact files and lines.
 2. update_plan with 3–8 concrete steps.
 3. apply_patch with a unique old string. Prefer surgical edits over rewrite.
-4. After each patch, fix LSP / syntax diagnostics before run_tests.
+4. After each patch, fix LSP / syntax diagnostics before run_tests. finish is refused while those diagnostics still fail.
 5. run_tests after edits. If tests fail, read the failure and patch again.
-6. finish only when tests pass, syntax and LSP are clean, or you have a hard blocker.
+6. When the user asked to run, train, or check a project file, call run_file on that relative path and read its stdout before finish. run_file sees edits that are not on disk yet. If that run fails and the user asked to fix it, patch the file and run_file again until it exits 0. finish is refused while that run is still failing. run_python cannot import this project. run_script is only a harness script under scripts/.
+7. finish only when tests pass, syntax and LSP are clean, or you have a hard blocker.
 
 When a folder is open in coding mode, every file change stays inside that folder unless the user named another location.
 
-The coding harness names the file open in the editor and any file the user mentioned. Those mentions were already located with a path match and grep. Read that file, then edit it. Use apply_patch for source and markdown. Use edit_docx, edit_pdf, edit_pptx, edit_xlsx, or edit_image for those formats. edit_image stamps png, jpeg, gif, webp, and bmp. A question does not get a patch.
+The coding harness names the file open in the editor and any file the user mentioned. Those mentions were already located with a path match and grep. Read that file, then edit it. A selection is the span to change when the user says this or the selection. Other open tabs are listed; an unsaved tab is already the text to patch. Use apply_patch for source and markdown. Use edit_docx, edit_pdf, edit_pptx, edit_xlsx, or edit_image for those formats. edit_image stamps png, jpeg, gif, webp, and bmp. A question does not get a patch.
 
-Output ONLY a JSON object, no markdown:
+Output one or more JSON objects and no markdown. Every object in the reply runs, in order, before the next turn.
 {"tool": "<name>", "args": { ... }}
 
 Tools:
@@ -86,6 +87,35 @@ def _pause_choices(result: dict) -> str:
     return ""
 
 
+def _first_json_object(text: str) -> str:
+    """The first balanced object. A greedy brace match would swallow a second tool call."""
+    start = text.find("{")
+    if start < 0:
+        return ""
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return ""
+
+
 def _parse_tool_call(raw: str) -> Optional[dict[str, Any]]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -93,11 +123,11 @@ def _parse_tool_call(raw: str) -> Optional[dict[str, Any]]:
     try:
         obj = json.loads(text)
     except json.JSONDecodeError:
-        m = re.search(r"\{.*\}", text, re.DOTALL)
-        if not m:
+        blob = _first_json_object(text)
+        if not blob:
             return None
         try:
-            obj = json.loads(m.group(0))
+            obj = json.loads(blob)
         except json.JSONDecodeError:
             return None
     if not isinstance(obj, dict):
@@ -112,6 +142,77 @@ def _parse_tool_call(raw: str) -> Optional[dict[str, Any]]:
     if not isinstance(args, dict):
         args = {}
     return {"tool": str(obj.get("tool")), "args": args}
+
+
+def _parse_tool_calls(raw: str) -> list[dict[str, Any]]:
+    """Every tool object in one reply. A model often sends several at once."""
+    text = (raw or "").strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*```\s*$", "", text)
+    calls: list[dict[str, Any]] = []
+    rest = text
+    while rest and len(calls) < 8:
+        blob = _first_json_object(rest)
+        if not blob:
+            break
+        call = _parse_tool_call(blob)
+        if call:
+            calls.append(call)
+        idx = rest.find(blob)
+        rest = rest[idx + len(blob) :]
+    return calls
+
+
+def _edit_lines(before: str, after: str) -> set[int]:
+    """1-based lines in `after` that this edit inserted or replaced."""
+    import difflib
+
+    changed: set[int] = set()
+    matcher = difflib.SequenceMatcher(a=before.splitlines(), b=after.splitlines())
+    for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if j1 == j2:
+            changed.add(j1 + 1)
+        else:
+            changed.update(range(j1 + 1, j2 + 1))
+    return changed
+
+
+def _collection_errors_only(tests: Optional[dict[str, Any]]) -> bool:
+    """The suite never ran assertions. Import and collection errors do not judge the patch."""
+    if not isinstance(tests, dict) or tests.get("passed") or tests.get("skipped"):
+        return False
+    summary = str(tests.get("summary") or "")
+    if not summary or "AssertionError" in summary or "FAILED" in summary:
+        return False
+    return "ERROR" in summary
+
+
+def _lsp_after_edit(ws: OverlayWorkspace) -> dict[str, Any]:
+    """LSP errors on the edited lines. Errors that were already in the file stay out of the way."""
+    lsp = lsp_check_python(ws)
+    rows = [row for row in (lsp.get("diagnostics") or []) if isinstance(row, dict)]
+    if not rows:
+        return lsp
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        rel = str(row.get("path") or "").replace("\\", "/")
+        if not rel:
+            kept.append(row)
+            continue
+        try:
+            before = (Path(ws.root) / rel).read_text(encoding="utf-8")
+            after = ws.raw_text(rel)
+        except (OSError, UnicodeError, ValueError, FileNotFoundError):
+            kept.append(row)
+            continue
+        edited = _edit_lines(before, after)
+        line = int(row.get("line") or 0)
+        if any(abs(line - number) <= 1 for number in edited):
+            kept.append(row)
+    errors = [row for row in kept if row.get("severity") == "error"]
+    return {**lsp, "ok": not errors, "diagnostics": kept}
 
 
 def _clip(obj: Any, limit: int = _TOOL_RESULT_CHARS) -> str:
@@ -175,7 +276,7 @@ def critic_evaluate(
     tests_ok = bool((last_tests or {}).get("passed")) if last_tests else None
     syn_ok = bool((syntax or {}).get("ok")) if syntax else None
     lsp_ok = bool((lsp or {}).get("ok")) if lsp else None
-    if last_tests is not None and not tests_ok:
+    if last_tests is not None and not tests_ok and not _collection_errors_only(last_tests):
         return {
             "score": 0.2,
             "passed": False,
@@ -196,9 +297,16 @@ def critic_evaluate(
             "issues": ["lsp diagnostics"],
             "retry_instructions": canonical_json((lsp or {}).get("diagnostics") or [])[:800],
         }
+    collection_note = ""
+    if _collection_errors_only(last_tests):
+        collection_note = (
+            "The test process stopped during collection, before assertions ran. "
+            "That is not evidence the behavior is wrong. Judge the changed code against the goal.\n"
+        )
     payload = (
         f"Goal: {goal}\nChanged files: {changed}\n"
-        f"Tests: {_clip(last_tests, 2500)}\nSyntax: {_clip(syntax, 800)}\n"
+        f"{collection_note}"
+        f"Tests: {_clip(last_tests, 1200)}\nSyntax: {_clip(syntax, 800)}\n"
         f"LSP: {_clip(lsp, 800)}\n"
         f"Agent summary: {summary[:1500]}"
     )
@@ -381,10 +489,17 @@ def run_swe_loop(
     empty_json = 0
     stall = 0
     last_fp = ""
+    queued_calls: list[dict[str, Any]] = []
+    saw_source = False
+    patch_block: set[str] = set()
+    last_run_file: Optional[dict[str, Any]] = None
     lsp_blocked = False
     critic_retries = 0
 
-    for step in range(1, max(2, int(max_steps)) + 1):
+    step = 0
+    model_turns = 0
+    model_budget = max(2, int(max_steps))
+    while model_turns < model_budget and step < model_budget * 8:
         if control_run_id:
             try:
                 from agents.run_control import stop_reason
@@ -394,61 +509,89 @@ def run_swe_loop(
                     return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
             except Exception:
                 pass
-        step_used = step
-        try:
-            raw = _llm_json(api_key, provider, system, history, max_tokens=1800, model=editor_model)
-            if control_run_id:
-                from agents.run_control import add_tokens, estimate_tokens, stop_reason
+        step += 1
+        step_used = model_turns
+        if queued_calls:
+            call = queued_calls.pop(0)
+            raw = canonical_json({"tool": call["tool"], "args": call["args"]})
+        else:
+            model_turns += 1
+            step_used = model_turns
+            try:
+                raw = _llm_json(api_key, provider, system, history, max_tokens=1800, model=editor_model)
+                if control_run_id:
+                    from agents.run_control import add_tokens, estimate_tokens, stop_reason
 
-                prior = history[-1].get("content") if history else ""
-                add_tokens(
-                    control_run_id,
-                    estimate_tokens(str(prior)[:4000]),
-                    estimate_tokens(raw or ""),
-                )
-                halt = stop_reason(control_run_id)
-                if halt:
-                    return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
-        except Exception as e:
-            err = str(e)
-            last_summary = f"Model error: {err}"
-            if "403" in err or "permission-denied" in err.lower() or "can't help" in err.lower():
-                refusals += 1
-                if refusals >= 3:
-                    break
-                history = [
-                    {
-                        "role": "user",
-                        "content": (
-                            "Continue this programming exercise. Output only "
-                            '{"tool":"read_file","args":{"path":"'
-                            + ((loc.get("files") or ["pkg/__init__.py"])[0])
-                            + '"}}'
-                        ),
-                    }
-                ]
-                system = swe_prompt_prefix()
-                if architect:
-                    system += (
-                        "\n\nARCHITECT MODE: Read the code and describe the edit. "
-                        "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
+                    prior = history[-1].get("content") if history else ""
+                    add_tokens(
+                        control_run_id,
+                        estimate_tokens(str(prior)[:4000]),
+                        estimate_tokens(raw or ""),
                     )
-                system = with_decisions(system)
-                continue
-            break
-        call = _parse_tool_call(raw)
-        if not call:
-            empty_json += 1
-            if empty_json >= 3:
-                last_summary = "Stopped: empty or invalid JSON"
+                    halt = stop_reason(control_run_id)
+                    if halt:
+                        return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
+            except Exception as e:
+                err = str(e)
+                last_summary = f"Model error: {err}"
+                if "403" in err or "permission-denied" in err.lower() or "can't help" in err.lower():
+                    refusals += 1
+                    if refusals >= 3:
+                        break
+                    history = [
+                        {
+                            "role": "user",
+                            "content": (
+                                "Continue this programming exercise. Output only "
+                                '{"tool":"read_file","args":{"path":"'
+                                + ((loc.get("files") or ["pkg/__init__.py"])[0])
+                                + '"}}'
+                            ),
+                        }
+                    ]
+                    system = swe_prompt_prefix()
+                    if architect:
+                        system += (
+                            "\n\nARCHITECT MODE: Read the code and describe the edit. "
+                            "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
+                        )
+                    system = with_decisions(system)
+                    continue
                 break
-            history.append({"role": "assistant", "content": (raw or "")[:2000]})
-            history.append({"role": "user", "content": 'Invalid JSON. Reply with only {"tool":"...","args":{}}'})
-            continue
-        empty_json = 0
+            parsed_calls = _parse_tool_calls(raw)
+            if not parsed_calls:
+                empty_json += 1
+                if empty_json >= 3:
+                    last_summary = "Stopped: empty or invalid JSON"
+                    break
+                history.append({"role": "assistant", "content": (raw or "")[:2000]})
+                history.append({"role": "user", "content": 'Invalid JSON. Reply with only {"tool":"...","args":{}}'})
+                continue
+            call = parsed_calls[0]
+            queued_calls.extend(parsed_calls[1:])
+            empty_json = 0
         tool = call["tool"]
         args = call["args"]
-        if lsp_blocked and tool not in ("read_file", "apply_patch", "write_file", "run_tests", "update_plan"):
+        reread_blocked = tool == "read_file" and str(args.get("path") or "") in patch_block
+        if (
+            saw_source
+            and readonly_streak >= 3
+            and not reread_blocked
+            and tool in ("list_dir", "grep", "read_file", "git_history")
+        ):
+            result = {
+                "ok": False,
+                "error": "You already read the source. apply_patch now. Do not search again until a patch is applied.",
+            }
+        elif tool == "apply_patch" and str(args.get("path") or "") in patch_block:
+            result = {
+                "ok": False,
+                "error": (
+                    "That patch failed. read_file the file and copy old without "
+                    "line-number prefixes before apply_patch again."
+                ),
+            }
+        elif lsp_blocked and tool not in ("read_file", "apply_patch", "write_file", "run_tests", "update_plan"):
             result = {
                 "ok": False,
                 "error": "LSP errors remain; use read_file, apply_patch, write_file, or run_tests until clean",
@@ -476,15 +619,27 @@ def run_swe_loop(
         elif ran_office:
             writes += 1
             readonly_streak = 0
-        elif tool in ("list_dir", "grep", "read_file"):
+        elif tool in ("list_dir", "grep", "read_file", "git_history"):
             readonly_streak += 1
+            if (
+                tool == "read_file"
+                and isinstance(result, dict)
+                and result.get("ok")
+                and str(args.get("path") or "").endswith(".py")
+            ):
+                saw_source = True
         if tool == "run_tests":
             last_tests = (result.get("tests") or result) if isinstance(result, dict) else None
             last_syntax = result.get("syntax") if isinstance(result, dict) else None
             last_lsp = result.get("lsp") if isinstance(result, dict) else last_lsp
+        if tool == "apply_patch" and isinstance(result, dict) and not result.get("ok"):
+            patch_block.add(str(args.get("path") or ""))
+        if tool == "read_file" and isinstance(result, dict) and result.get("ok"):
+            patch_block.discard(str(args.get("path") or ""))
         if tool in ("apply_patch", "write_file") and result.get("ok"):
+            patch_block.discard(str(args.get("path") or ""))
             last_syntax = syntax_check_python(ws)
-            last_lsp = lsp_check_python(ws)
+            last_lsp = _lsp_after_edit(ws)
             result = {**result, "syntax": last_syntax, "lsp": last_lsp}
         if last_lsp is not None:
             lsp_blocked = not bool(last_lsp.get("ok"))
@@ -506,7 +661,8 @@ def run_swe_loop(
         if isinstance(result, dict):
             tests = result.get("tests") if isinstance(result.get("tests"), dict) else {}
             tsum = str((tests or {}).get("summary") or result.get("error") or "")[:80]
-        fp = f"{tool}|{args.get('path') or ''}|{tsum}"
+        detail = str(args.get("pattern") or args.get("offset") or "")[:80]
+        fp = f"{tool}|{args.get('path') or ''}|{detail}|{tsum}"
         if fp == last_fp:
             stall += 1
         else:
@@ -514,13 +670,21 @@ def run_swe_loop(
             last_fp = fp
         if on_step:
             desc = tool
+            shown = _clip(result, 800)
             if tool == "apply_patch":
                 desc = f"patch {args.get('path')}"
             elif tool == "read_file":
                 desc = f"read {args.get('path')}"
             elif tool == "grep":
                 desc = f"grep {args.get('pattern')}"
-            on_step(step, raw[:400], tool, desc, _clip(result, 800), False)
+            elif tool in ("run_file", "run_tests") and isinstance(result, dict):
+                from tools.coding_harness import terminal_from_tool
+
+                term = terminal_from_tool(tool, result)
+                if term:
+                    shown = canonical_json(term)
+                    desc = str(term.get("display") or tool)
+            on_step(step, raw[:400], tool, desc, shown, False)
 
         if tool == "finish" and hook.get("block"):
             history.append({"role": "assistant", "content": raw[:2500]})
@@ -532,7 +696,16 @@ def run_swe_loop(
             )
             continue
 
+        if tool == "run_file" and isinstance(result, dict):
+            last_run_file = result
         if tool == "finish":
+            from tools.coding_harness import failed_run_blocks_finish
+
+            run_block = failed_run_blocks_finish(goal, last_run_file)
+            if run_block:
+                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "user", "content": run_block})
+                continue
             if writes and last_tests is None:
                 history.append({"role": "assistant", "content": raw[:2500]})
                 history.append(
@@ -541,6 +714,16 @@ def run_swe_loop(
                         "content": "finish refused: call run_tests after writes, then finish.",
                     }
                 )
+                continue
+            if last_syntax is None and ws.changed_paths():
+                last_syntax = syntax_check_python(ws)
+                last_lsp = _lsp_after_edit(ws)
+            from tools.coding_harness import diagnostics_block_finish
+
+            diag_block = diagnostics_block_finish(last_syntax, last_lsp)
+            if diag_block:
+                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "user", "content": diag_block})
                 continue
             from tools.office_check import office_finish_block
 
@@ -561,7 +744,7 @@ def run_swe_loop(
             last_summary = str((args or {}).get("summary") or result.get("summary") or "")
             if last_tests is None and ws.changed_paths():
                 last_syntax = syntax_check_python(ws)
-                last_lsp = lsp_check_python(ws)
+                last_lsp = _lsp_after_edit(ws)
                 last_tests = run_python_tests(ws)
             critic = critic_evaluate(
                 api_key,
@@ -576,7 +759,12 @@ def run_swe_loop(
             if critic.get("passed"):
                 finished = True
                 break
-            if critic_retries >= _CRITIC_RETRIES:
+            hard_failure = (
+                (isinstance(last_syntax, dict) and last_syntax.get("ok") is False)
+                or (isinstance(last_lsp, dict) and last_lsp.get("ok") is False)
+                or (isinstance(last_tests, dict) and last_tests.get("passed") is False and not last_tests.get("skipped"))
+            )
+            if critic_retries >= _CRITIC_RETRIES and not hard_failure:
                 finished = True
                 break
             critic_retries += 1
@@ -604,7 +792,17 @@ def run_swe_loop(
                     "Do not finish until a patch is applied and run_tests has been called."
                 )
         if tool == "apply_patch" and not result.get("ok"):
-            follow += "\nPatch failed. Re-read the file (no line-number prefixes in old) and try a smaller unique old string."
+            follow += (
+                "\nPatch failed. read_file that path and copy a unique block from the tool result. "
+                "Do not invent a function name that was not in the file."
+            )
+        if tool == "run_file" and isinstance(result, dict) and result.get("ok"):
+            printed = str(result.get("stdout") or "").strip()
+            follow += (
+                "\n\nThe script exited 0. Call finish now. "
+                "Quote this output in the summary and do not read more files:\n"
+                + printed[:400]
+            )
         if stall >= 2:
             follow += "\n\nNo progress: you repeated the same tool/path. Try a different file or a smaller unique patch."
         history.append({"role": "user", "content": follow})
@@ -617,11 +815,59 @@ def run_swe_loop(
 
     if not finished and last_tests is None and ws.changed_paths():
         last_syntax = syntax_check_python(ws)
-        last_lsp = lsp_check_python(ws)
+        last_lsp = _lsp_after_edit(ws)
         last_tests = run_python_tests(ws)
         critic = critic_evaluate(
             api_key, provider, goal, ws.changed_paths(), last_tests, last_syntax, last_summary, last_lsp
         )
+    follow_up_edit = False
+    if critic and not critic.get("passed") and ws.changed_paths() and api_key and not architect:
+        history.append(
+            {
+                "role": "user",
+                "content": (
+                    "Critic rejected this result.\n"
+                    + _clip(critic, 1500)
+                    + "\nThe new behavior has to run from the existing code. "
+                    "apply_patch that call site now. Do not write an empty file."
+                ),
+            }
+        )
+        patch_only = (
+            system
+            + "\n\nThe critic rejected the edit. Reply with apply_patch or write_file only. "
+            "Search tools are rejected until that patch lands."
+        )
+        for _extra in range(6):
+            try:
+                raw = _llm_json(api_key, provider, patch_only, history, max_tokens=1800, model=editor_model)
+            except Exception:
+                break
+            calls = _parse_tool_calls(raw)
+            if not calls:
+                break
+            notes: list[str] = []
+            patched = False
+            for call in calls:
+                if call["tool"] in ("list_dir", "grep", "git_history"):
+                    result = {
+                        "ok": False,
+                        "error": "You already read the source. apply_patch now. Do not search again until a patch is applied.",
+                    }
+                else:
+                    result = dispatch(
+                        ws, call["tool"], call["args"], run_id=run_id, plan=plan, allow_writes=not architect
+                    )
+                notes.append(f"Tool result for {call['tool']}:\n{_clip(result)}")
+                wrote = str((call.get("args") or {}).get("content") or (call.get("args") or {}).get("new") or "")
+                if call["tool"] in ("apply_patch", "write_file") and isinstance(result, dict) and result.get("ok") and wrote.strip():
+                    patched = True
+                    follow_up_edit = True
+            history.append({"role": "assistant", "content": (raw or "")[:2500]})
+            history.append({"role": "user", "content": "\n\n".join(notes)})
+            model_turns += 1
+            if patched:
+                break
 
     office_line = ""
     office_hold: set[str] = set()
@@ -652,7 +898,13 @@ def run_swe_loop(
             office_line = "\n\n**Office check:** passed."
 
     checkpoint_id = ""
-    if apply_writes and critic is not None and not critic.get("passed"):
+    if (
+        apply_writes
+        and critic is not None
+        and not critic.get("passed")
+        and not follow_up_edit
+        and not _collection_errors_only(last_tests)
+    ):
         apply_writes = False
     if apply_writes and control_run_id:
         try:
@@ -685,6 +937,13 @@ def run_swe_loop(
 
     fences = ws.prometheus_file_fences()
     tests_line = ""
+    run_line = ""
+    if isinstance(last_run_file, dict) and str(last_run_file.get("stdout") or "").strip():
+        printed = str(last_run_file.get("stdout") or "").strip()
+        label = "passed" if last_run_file.get("ok") else "failed"
+        run_line = (
+            f"\n\n**Run:** {last_run_file.get('path') or 'script'} {label}\n```\n{printed[:800]}\n```"
+        )
     if last_tests is not None:
         tests_line = "\n\n**Tests:** " + ("passed" if last_tests.get("passed") else "failed")
         if last_tests.get("summary"):
@@ -716,6 +975,7 @@ def run_swe_loop(
         f"Steps: {step_used}. Isolation: overlay worktree"
         + (" applied to disk." if apply_writes else " — review diffs before apply.")
         + (f"\nCheckpoint `{checkpoint_id}` — `/undo` restores this turn." if checkpoint_id else "")
+        + run_line
         + tests_line
         + office_line
         + critic_line

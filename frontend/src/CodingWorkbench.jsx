@@ -40,6 +40,7 @@ export function CodingWorkbench({
   onRun,
   colorScheme,
   onDraftChange,
+  onSelectionChange,
   extensionsExtra,
   reviewStrip,
   children,
@@ -67,6 +68,7 @@ export function CodingWorkbench({
           onRun={onRun}
           colorScheme={colorScheme}
           onDraftChange={onDraftChange}
+          onSelectionChange={onSelectionChange}
           extensionsExtra={extensionsExtra}
         />
       ) : (

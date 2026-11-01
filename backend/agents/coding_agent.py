@@ -401,10 +401,36 @@ def run_coding_agent(
 
     may_write = bool(coding_mode) and coding_harness_may_write() and bool(root)
     if coding_mode and root:
-        from tools.coding_harness import direct_edit
+        from pathlib import Path
 
+        from tools.coding_harness import (
+            direct_edit,
+            format_script_run,
+            iterate_script,
+            scripts_to_run,
+            terminal_record,
+            terminal_runs_json,
+            wants_fix,
+        )
+        from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
+
+        targets = scripts_to_run(user_goal, active_file)
+        fixing = wants_fix(user_goal)
         with harness_write_scope(may_write):
             edited = direct_edit(user_goal, root, active_file, write=may_write)
+        runs: list[dict] = []
+        repairs: list[str] = []
+        if targets and not (edited and not edited.get("ok")):
+            for rel in targets:
+                if fixing:
+                    outcome = iterate_script(Path(root), rel)
+                    runs.extend(outcome.get("runs") or [])
+                    repairs.extend(outcome.get("repairs") or [])
+                else:
+                    runs.append(
+                        run_tree_file(Path(root), rel, timeout_sec=45, suffixes=AGENT_SCRIPT_SUFFIXES)
+                    )
+        run_names = {Path(rel).name.casefold() for rel in targets}
         if edited and edited.get("ok") and edited.get("wrote"):
             paths = edited.get("paths") or [edited.get("path") or ""]
             listed = ", ".join(f"`{path}`" for path in paths)
@@ -413,19 +439,67 @@ def run_coding_agent(
                 "The change is written to the open folder.\n\n"
                 "Located the file with a path match and grep, then applied the edit."
             )
-            missed = edited.get("errors") or []
+            missed = [
+                str(item)
+                for item in (edited.get("errors") or [])
+                if not any(name in str(item).casefold() for name in run_names)
+            ]
             if missed:
-                reply += "\n\nSkipped: " + "; ".join(str(item) for item in missed)
-            if on_step:
-                on_step(1, reply, "edit", reply, None, True, screenshot_base64=None)
-            return reply, {
-                "name": "coding_harness",
-                "input": user_goal[:500],
-                "result": ", ".join(paths),
-            }
+                reply += "\n\nSkipped: " + "; ".join(missed)
+            if repairs:
+                reply += "\n\n" + "\n".join(repairs)
+            if runs:
+                reply += "\n\n" + "\n\n".join(format_script_run(item) for item in runs)
+            still_failing = bool(runs) and any(not item.get("ok") for item in runs)
+            if still_failing and fixing and api_key:
+                goal = (
+                    goal
+                    + "\n\nThe script failed. Patch it and call run_file until it exits 0.\n"
+                    + reply
+                )
+            else:
+                if on_step:
+                    on_step(
+                        1,
+                        reply[:500],
+                        "edit",
+                        "run" if runs else "edit",
+                        terminal_runs_json(runs) if runs else None,
+                        True,
+                        screenshot_base64=None,
+                    )
+                payload = {
+                    "name": "coding_harness",
+                    "input": user_goal[:500],
+                    "result": ", ".join(paths),
+                }
+                if runs:
+                    payload["runs"] = [terminal_record(item) for item in runs]
+                return reply, payload
         if edited and not edited.get("ok"):
             reply = str(edited.get("error") or "Could not edit that file.")
             return reply, {"name": "coding_harness", "input": user_goal[:500], "result": reply}
+        if runs:
+            reply = "\n\n".join(format_script_run(item) for item in runs)
+            if repairs:
+                reply = "\n".join(repairs) + "\n\n" + reply
+            still_failing = any(not item.get("ok") for item in runs)
+            if still_failing and fixing and api_key:
+                goal = (
+                    goal
+                    + "\n\nThe script failed. Patch it and call run_file until it exits 0.\n"
+                    + reply
+                )
+            else:
+                if on_step:
+                    on_step(1, reply[:500], "run", "run", terminal_runs_json(runs), True, screenshot_base64=None)
+                ran = ", ".join(str(item.get("path") or "") for item in runs)
+                return reply, {
+                    "name": "coding_harness",
+                    "input": user_goal[:500],
+                    "result": ran,
+                    "runs": [terminal_record(item) for item in runs],
+                }
     if _use_swe_loop(goal, root, ctx_full):
         from agents.swe_loop import run_swe_loop
 

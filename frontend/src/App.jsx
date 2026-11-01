@@ -159,6 +159,7 @@ import { getActiveFileMention, rankProjectPathMatches } from './projectPathSugge
 import { ProjectFileTree } from './ProjectFileTree'
 import { CodingEditSummaryCards } from './CodingEditSummaryCards'
 import { CodingIdeHost } from './CodingIdeHost'
+import { recordsFromTerminalPayload } from './terminalRun'
 import { WorkspaceFileReview } from './WorkspaceFileReview'
 import GhostCompleteToggle from './GhostCompleteToggle'
 import {
@@ -1894,6 +1895,10 @@ function App() {
   const [openTabs, setOpenTabs] = useState([])
   const openTabsRef = useRef([])
   openTabsRef.current = openTabs
+  const editorSelectionRef = useRef(null)
+  const rememberEditorSelection = useCallback((selection) => {
+    editorSelectionRef.current = selection
+  }, [])
   const [activePath, setActivePath] = useState(null)
   /** Pending ```prometheus-file``` edits from last assistant turn (review before apply). */
   const [pendingWorkspaceEdits, setPendingWorkspaceEdits] = useState(null)
@@ -4269,6 +4274,22 @@ function App() {
     const filesToSend = [...attachments]
     const cSnap = workspaceSnapshot.trim()
     const projectContextActive = codingModeEnabled && cSnap.length > 0
+    const paintTerminalRuns = (raw) => {
+      for (const rec of recordsFromTerminalPayload(raw)) {
+        terminalRef.current?.prepareRun?.(rec.display || 'Run')
+        terminalRef.current?.finishRun?.(rec)
+      }
+    }
+    let terminalSteps = 0
+    const codingTurnFile = () => {
+      if (!filePreview) return null
+      const sel = editorSelectionRef.current
+      const same = sel && normalizeRelPath(sel.path) === normalizeRelPath(filePreview.relPath)
+      return activeFilePayload(filePreview, {
+        selection: same ? sel : null,
+        openTabs: openTabsRef.current,
+      })
+    }
     if (setupBlocked && raw && !opts.fromQueue) {
       setInput('')
       appendMessage(setupMessage, false)
@@ -4676,7 +4697,7 @@ function App() {
           null,
           ac.signal,
           opts.resumeTaskId || null,
-          projectContextActive ? activeFilePayload(filePreview) : null,
+          projectContextActive ? codingTurnFile() : null,
         )
         if (fileResult?.run_id) lastRunIdRef.current = fileResult.run_id
         reply = typeof fileResult === 'string' ? fileResult : fileResult?.reply
@@ -4738,7 +4759,7 @@ function App() {
             webSearchQuery: extraWs.trim() || null,
             codingMode: projectContextActive,
             codingProjectSnapshot: projectContextActive ? cSnap || null : null,
-            activeFile: projectContextActive ? activeFilePayload(filePreview) : null,
+            activeFile: projectContextActive ? codingTurnFile() : null,
             customAgentId: null,
             resumeTaskId: opts.resumeTaskId || null,
             onUsage: (u) => setLiveUsage(u),
@@ -4764,6 +4785,11 @@ function App() {
               )
             },
             onAgentStep: (d) => {
+              const termRows = recordsFromTerminalPayload(d.result)
+              if (termRows.length) {
+                terminalSteps += termRows.length
+                paintTerminalRuns(d.result)
+              }
               if (d.action === 'update_plan') {
                 let parsed = d.result
                 if (typeof parsed === 'string') {
@@ -4789,6 +4815,9 @@ function App() {
         }
         reply = streamResult?.reply ?? streamResult ?? ''
         if (streamResult?.run_id) lastRunIdRef.current = streamResult.run_id
+        if (terminalSteps === 0 && Array.isArray(streamResult?.tool_used?.runs)) {
+          paintTerminalRuns({ terminal: true, runs: streamResult.tool_used.runs })
+        }
         await appendChatLog('assistant', reply || '', chatId)
         if (viewMatchesSend()) {
           if (streamResult?.tool_used) appendToolMessage(streamResult.tool_used)
@@ -6645,6 +6674,7 @@ function App() {
                 onSave={saveProjectFile}
                 onRun={runOpenWorkspaceFile}
                 onDraftChange={rememberEditorDraft}
+                onSelectionChange={rememberEditorSelection}
                 colorScheme={colorScheme}
                 pendingSession={visibleWorkspaceEditsSession}
                 workspaceLabel={workspaceDisplayLabel() || ''}

@@ -297,6 +297,15 @@ def unittest_discover_args(root: Path, path: str = "") -> Optional[tuple[str, st
     return label, "test*.py"
 
 
+def project_python(root: Path) -> str:
+    """Interpreter that already has this checkout installed, when one exists."""
+    for rel in (Path(".venv") / "Scripts" / "python.exe", Path(".venv") / "bin" / "python"):
+        candidate = root / rel
+        if candidate.is_file():
+            return str(candidate)
+    return sys.executable
+
+
 def _unittest_command(start: str, pattern: str) -> list[str]:
     return [
         sys.executable,
@@ -520,7 +529,12 @@ def _read_tail(stream, limit: int, sink: list[str]) -> None:
         sink.append("")
 
 
-def _run_command(dest: Path, cmd: list[str], timeout_sec: float) -> dict[str, Any]:
+def _run_command(
+    dest: Path,
+    cmd: list[str],
+    timeout_sec: float,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
     from tools.win_subprocess import popen_hidden
 
     try:
@@ -533,6 +547,7 @@ def _run_command(dest: Path, cmd: list[str], timeout_sec: float) -> dict[str, An
             encoding="utf-8",
             errors="replace",
             shell=False,
+            env=env,
         )
     except OSError as exc:
         return {
@@ -605,6 +620,15 @@ def run_python_tests(
                 "summary": "No test suite in this folder.",
             }
         cmd = discover_test_command(dest, path)
+        py = project_python(Path(workspace.root))
+        if cmd and cmd[0] == sys.executable and py != sys.executable:
+            cmd = [py, *cmd[1:]]
+        run_env = os.environ.copy()
+        prefix = str(dest)
+        if (dest / "src").is_dir():
+            prefix = str(dest / "src") + os.pathsep + prefix
+        prior = run_env.get("PYTHONPATH")
+        run_env["PYTHONPATH"] = prefix if not prior else prefix + os.pathsep + prior
         unit = _unittest_args_from_cmd(cmd)
         limit = max(5.0, min(float(timeout_sec), 120.0))
         if unit is not None:
@@ -618,7 +642,7 @@ def run_python_tests(
                 data = None
             if data is not None:
                 return _format_worker_result(cmd, data)
-        return _run_command(dest, cmd, limit)
+        return _run_command(dest, cmd, limit, env=run_env)
     except subprocess.TimeoutExpired:
         return {"ok": False, "passed": False, "error": "tests timed out"}
     except Exception as e:

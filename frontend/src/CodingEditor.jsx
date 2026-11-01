@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
-import { keymap } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
 import { Icon } from './icons'
 import { ProjectFileTree } from './ProjectFileTree'
@@ -51,6 +51,7 @@ export function CodingEditor({
   onRun,
   colorScheme,
   onDraftChange,
+  onSelectionChange,
   extensionsExtra,
   showTab = true,
 }) {
@@ -61,6 +62,7 @@ export function CodingEditor({
   const [saveError, setSaveError] = useState(null)
   const [saveFlash, setSaveFlash] = useState(null)
   const editorViewRef = useRef(null)
+  const reportSelectionRef = useRef(() => {})
   const scrollCleanupRef = useRef(null)
   const saveHotkeyRef = useRef(() => {})
   const runHotkeyRef = useRef(() => {})
@@ -256,8 +258,33 @@ export function CodingEditor({
     [scheme, preview?.relPath, extensionsExtra],
   )
 
+  reportSelectionRef.current = (view) => {
+    if (!onSelectionChange || !preview?.relPath || !view) return
+    const sel = view.state.selection.main
+    const start = view.state.doc.lineAt(sel.from)
+    const end = view.state.doc.lineAt(sel.to)
+    const raw = sel.empty ? '' : view.state.sliceDoc(sel.from, sel.to)
+    onSelectionChange({
+      path: preview.relPath,
+      startLine: start.number,
+      endLine: end.number,
+      text: raw.length > 4000 ? raw.slice(0, 4000) : raw,
+      empty: sel.empty,
+    })
+  }
+
+  const selectionExt = useMemo(
+    () =>
+      EditorView.updateListener.of((update) => {
+        if (!update.selectionSet && !update.docChanged) return
+        reportSelectionRef.current(update.view)
+      }),
+    [],
+  )
+
   const onCreateEditor = useCallback((view) => {
     editorViewRef.current = view
+    reportSelectionRef.current(view)
     scrollCleanupRef.current?.()
     const el = view.scrollDOM
     const sync = () => {
@@ -408,7 +435,7 @@ export function CodingEditor({
               theme="none"
               indentWithTab
               basicSetup={{ lineNumbers: false, foldGutter: false }}
-              extensions={cmExtensions}
+              extensions={[...cmExtensions, selectionExt]}
               onCreateEditor={onCreateEditor}
               onChange={handleChange}
               aria-label="File contents"

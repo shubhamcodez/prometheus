@@ -14,7 +14,7 @@ test('logo svg bakes the theme palette and drops unsafe colors', () => {
   assert.match(svg, /fill="#6FA486"/)
   assert.match(svg, /fill="#abcdef"/)
   assert.match(svg, /fill="#445566"/)
-  assert.match(svg, /M29\.53/)
+  assert.match(svg, /M29\.16/)
   assert.doesNotMatch(svg, /red/)
 })
 

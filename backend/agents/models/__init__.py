@@ -1,14 +1,17 @@
 """Models / API clients (OpenAI, xAI Grok, local Hugging Face)."""
 from . import local_client
+from . import npu_client
 from . import openai_client
 from . import xai_client
 
 
 def get_llm_client(provider: str):
-    """Return the client module for the given provider: 'openai', 'xai', or 'local'."""
+    """Return the client module for the given provider: 'openai', 'xai', 'local', or 'npu'."""
     p = (provider or "").strip().lower()
     if p == "xai":
         return xai_client
+    if p == "npu":
+        return npu_client
     if p == "local":
         return local_client
     return openai_client
@@ -35,4 +38,5 @@ __all__ = [
     "openai_client",
     "xai_client",
     "local_client",
+    "npu_client",
 ]

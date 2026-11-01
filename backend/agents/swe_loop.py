@@ -356,6 +356,8 @@ def run_swe_loop(
         from config import get_llm_api_key
 
         api_key = get_llm_api_key()
+    if (provider or "").strip().lower() == "npu" and not api_key:
+        api_key = "npu"
 
     editor_model = ""
     architect = False

@@ -385,6 +385,13 @@ def run_swe_loop(
     except Exception:
         pass
     run_id = new_run_id()
+
+    def _stored(text: str, name: str) -> str:
+        """Put a long chunk in the artifact store and leave a short id in the prompt."""
+        from observability.redact import redact_for_model
+        from tools.artifact_store import prompt_handle
+
+        return prompt_handle(redact_for_model(str(text or ""), limit=200_000), name=name, run_id=run_id)
     plan: list[dict[str, Any]] = []
     loc = localize(ws, goal)
     thin = len(loc.get("files") or []) <= 1
@@ -422,10 +429,13 @@ def run_swe_loop(
     system = (
         swe_prompt_prefix()
         + "\n\nWorkspace files (bounded):\n"
-        + ws.tree_summary(160)
+        + _stored(ws.tree_summary(160), "workspace-tree.txt")
         + "\n\nCheap localization (ranked):\n"
-        + canonical_json(
-            {"files": loc.get("files"), "needles": loc.get("needles"), "explore": loc.get("explore")}
+        + _stored(
+            canonical_json(
+                {"files": loc.get("files"), "needles": loc.get("needles"), "explore": loc.get("explore")}
+            ),
+            "localize-prompt.json",
         )
     )
     if architect:
@@ -434,7 +444,7 @@ def run_swe_loop(
             "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
         )
     if rules:
-        system += "\n\n" + rules[:4000]
+        system += "\n\n" + _stored(rules[:8000], "project-rules.md")
     try:
         from tools.coding_scope import scope_prompt_line
 
@@ -448,7 +458,7 @@ def run_swe_loop(
 
         skill_block = skills_for_prompt(goal, str(ws.root))
         if skill_block:
-            system += "\n\n" + skill_block[:3500]
+            system += "\n\n" + _stored(skill_block[:8000], "skill-block.md")
     except Exception:
         pass
     try:
@@ -456,13 +466,15 @@ def run_swe_loop(
 
         issue = fetch_issue(goal)
         if issue.get("ok"):
-            system += "\n\n" + format_issue_for_prompt(issue)[:4000]
+            system += "\n\n" + _stored(format_issue_for_prompt(issue), "github-issue.md")
             if on_step:
                 on_step(0, f"Loaded GitHub issue: {issue.get('title')}", "github_issue", issue.get("url") or "", None, False)
     except Exception:
         pass
     if (project_context or "").strip():
-        system += "\n\nSnapshot excerpt (may be stale; prefer tools):\n" + project_context[:4000]
+        system += "\n\nSnapshot excerpt (may be stale; prefer tools):\n" + _stored(
+            project_context, "project-snapshot.md"
+        )
     system = with_decisions(system)
 
     likely = ", ".join((loc.get("files") or [])[:6]) or "unknown"
@@ -470,7 +482,9 @@ def run_swe_loop(
         {
             "role": "user",
             "content": (
-                f"Coding-benchmark task (not a real production system):\n{goal}\n\n"
+                "Coding-benchmark task (not a real production system):\n"
+                + _stored(goal, "task.txt")
+                + "\n\n"
                 f"Start at these files: {likely}\n"
                 "Read the failing tests, apply_patch the implementation, then run_tests. "
                 "First tool call now."
@@ -689,7 +703,7 @@ def run_swe_loop(
             on_step(step, raw[:400], tool, desc, shown, False)
 
         if tool == "finish" and hook.get("block"):
-            history.append({"role": "assistant", "content": raw[:2500]})
+            history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
             history.append(
                 {
                     "role": "user",
@@ -705,11 +719,11 @@ def run_swe_loop(
 
             run_block = failed_run_blocks_finish(goal, last_run_file)
             if run_block:
-                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
                 history.append({"role": "user", "content": run_block})
                 continue
             if writes and last_tests is None:
-                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
                 history.append(
                     {
                         "role": "user",
@@ -724,14 +738,14 @@ def run_swe_loop(
 
             diag_block = diagnostics_block_finish(last_syntax, last_lsp)
             if diag_block:
-                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
                 history.append({"role": "user", "content": diag_block})
                 continue
             from tools.office_check import office_finish_block
 
             office_block = office_finish_block(ws)
             if office_block:
-                history.append({"role": "assistant", "content": raw[:2500]})
+                history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
                 history.append(
                     {
                         "role": "user",
@@ -770,7 +784,7 @@ def run_swe_loop(
                 finished = True
                 break
             critic_retries += 1
-            history.append({"role": "assistant", "content": raw[:2500]})
+            history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
             history.append(
                 {
                     "role": "user",
@@ -783,8 +797,8 @@ def run_swe_loop(
             )
             continue
 
-        history.append({"role": "assistant", "content": raw[:2500]})
-        follow = f"Tool result for {tool}:\n{_clip(result)}"
+        history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
+        follow = f"Tool result for {tool}:\n" + _stored(canonical_json(result), f"step-{step}-{tool}.json")
         if readonly_streak >= 3 and writes == 0:
             if architect:
                 follow += "\n\nArchitect mode: finish with the proposal. Do not edit files."
@@ -860,12 +874,15 @@ def run_swe_loop(
                     result = dispatch(
                         ws, call["tool"], call["args"], run_id=run_id, plan=plan, allow_writes=not architect
                     )
-                notes.append(f"Tool result for {call['tool']}:\n{_clip(result)}")
+                notes.append(
+                    f"Tool result for {call['tool']}:\n"
+                    + _stored(canonical_json(result), f"fix-{_extra}-{call['tool']}.json")
+                )
                 wrote = str((call.get("args") or {}).get("content") or (call.get("args") or {}).get("new") or "")
                 if call["tool"] in ("apply_patch", "write_file") and isinstance(result, dict) and result.get("ok") and wrote.strip():
                     patched = True
                     follow_up_edit = True
-            history.append({"role": "assistant", "content": (raw or "")[:2500]})
+            history.append({"role": "assistant", "content": _stored(raw or "", f"fix-{_extra}-reply.txt")})
             history.append({"role": "user", "content": "\n\n".join(notes)})
             model_turns += 1
             if patched:

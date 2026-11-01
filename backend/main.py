@@ -164,6 +164,14 @@ def _boot_hardware_and_runtime() -> None:
         ensure_binary()
     except Exception:
         pass
+    try:
+        from agents.geniex_bin import ensure_binary as ensure_geniex
+        from agents.geniex_bin import wants_geniex
+
+        if wants_geniex():
+            ensure_geniex()
+    except Exception:
+        pass
 
 
 @asynccontextmanager
@@ -384,7 +392,7 @@ def _model_key() -> str:
     except ValueError as exc:
         raise HTTPException(
             status_code=503,
-            detail="Add an API key in Settings, or download a local model, before chatting.",
+            detail="Add an API key in Settings, download a local model, or connect a localhost server, before chatting.",
         ) from exc
 
 
@@ -727,6 +735,11 @@ class SetModelRequest(BaseModel):
 
 class LocalModelRequest(BaseModel):
     model_id: str
+
+
+class LocalEndpointRequest(BaseModel):
+    endpoint: str = ""
+    model: Optional[str] = None
 
 
 class SetAutonomyRequest(BaseModel):
@@ -2958,9 +2971,22 @@ async def api_set_model(body: SetModelRequest):
     if p == "local" and (body.local_model_id or "").strip():
         mid = body.local_model_id.strip()
         set_local_model_id(mid)
-        from agents.local_models import is_installed, load_model
+        from agents.local_endpoint import EXTERNAL_MODEL_ID
+        from agents.local_models import connect_endpoint, is_installed, load_model
+        from config import get_local_endpoint, get_local_endpoint_model
 
-        if is_installed(mid):
+        if mid == EXTERNAL_MODEL_ID:
+            ep = get_local_endpoint()
+            if ep:
+                try:
+                    await asyncio.to_thread(
+                        connect_endpoint,
+                        ep,
+                        model=get_local_endpoint_model() or None,
+                    )
+                except (ValueError, RuntimeError) as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif is_installed(mid):
             await asyncio.to_thread(load_model, mid)
     if body.effort is not None or body.fast is not None:
         set_model_generation(provider, effort=body.effort, fast=body.fast)
@@ -3017,6 +3043,47 @@ async def api_local_models_delete(body: LocalModelRequest):
         except Exception:
             pass
     return result
+
+
+@app.post("/settings/local-models/endpoint/probe")
+async def api_local_endpoint_probe(body: LocalEndpointRequest):
+    from agents.local_endpoint import probe_endpoint
+
+    try:
+        return await asyncio.to_thread(
+            probe_endpoint,
+            body.endpoint,
+            model=(body.model or None),
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/settings/local-models/endpoint")
+async def api_local_endpoint_connect(body: LocalEndpointRequest):
+    from agents.local_models import connect_endpoint
+    from agents.models.local_client import refresh_chat_model_label
+
+    try:
+        result = await asyncio.to_thread(
+            connect_endpoint,
+            body.endpoint,
+            model=(body.model or None),
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        refresh_chat_model_label()
+    except Exception:
+        pass
+    return result
+
+
+@app.post("/settings/local-models/endpoint/clear")
+async def api_local_endpoint_clear():
+    from agents.local_models import clear_endpoint
+
+    return await asyncio.to_thread(clear_endpoint)
 
 
 @app.post("/settings/local-models/load")

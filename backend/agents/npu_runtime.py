@@ -20,6 +20,8 @@ _SESSIONS: dict[str, Any] | None = None
 MODEL_DIR_NAME = "phi-3.5-mini-instruct-onnx-qnn"
 _CHUNK = 64
 _EOS = {32007, 32001, 32000}
+# The QNN cosine cache is 4096 positions. total_seq_len past that aborts attention.
+CONTEXT_LIMIT = 4096
 
 
 def model_dir() -> Path:
@@ -63,7 +65,6 @@ def _sessions() -> dict[str, Any]:
         loaded = {
             "embed": ort.InferenceSession(str(root / "embeddings.onnx"), providers=["CPUExecutionProvider"]),
             "head": ort.InferenceSession(str(root / "lm_head.onnx"), providers=["CPUExecutionProvider"]),
-            "ctx": ort.InferenceSession(str(root / "context_ctx.onnx"), sess_options=htp),
             "step": ort.InferenceSession(str(root / "iterator_ctx.onnx"), sess_options=htp),
             "tok": Tokenizer.from_file(str(root / "tokenizer.json")),
         }
@@ -132,44 +133,113 @@ def _logits(head: Any, hidden: np.ndarray) -> np.ndarray:
     return head.run(None, {head.get_inputs()[0].name: hidden})[0]
 
 
+def _closed_json(text: str) -> bool:
+    """True once the reply holds one finished JSON object and only whitespace after it."""
+    start = text.find("{")
+    if start < 0:
+        return False
+    depth = 0
+    in_str = False
+    esc = False
+    for index, ch in enumerate(text[start:], start):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[index + 1 :].strip() == ""
+    return False
+
+
+def fit_token_ids(ids: list[int], budget: int) -> list[int]:
+    """Keep the head and the tail when a prompt is longer than the cache."""
+    budget = max(1, int(budget))
+    if len(ids) <= budget:
+        return list(ids)
+    head = budget // 2
+    tail = budget - head
+    return list(ids[:head]) + list(ids[-tail:])
+
+
+def generation_budget(prompt_len: int, requested: int, *, limit: int = CONTEXT_LIMIT) -> tuple[int, int]:
+    """Prompt length to keep, and how many new tokens still fit in the cache.
+
+    The last prompt position is already a sequence slot, and each new token
+    after the first adds one. Shrink the reply before cutting the prompt.
+    """
+    requested = max(1, min(int(requested), 1024))
+    prompt_len = max(0, int(prompt_len))
+    limit = max(2, int(limit))
+    if prompt_len + requested - 1 <= limit:
+        return prompt_len, requested
+    fitted = limit - prompt_len + 1
+    if fitted >= 1:
+        return prompt_len, min(requested, fitted)
+    new_tokens = min(requested, 128)
+    return limit - new_tokens + 1, new_tokens
+
+
 def generate(messages: list[dict[str, str]], *, max_new_tokens: int = 256) -> str:
     """Return the assistant text. Raises if the NPU model cannot run."""
     sessions = _sessions()
     embed = sessions["embed"]
     head = sessions["head"]
-    ctx = sessions["ctx"]
     step = sessions["step"]
     tok = sessions["tok"]
     ids = list(tok.encode(_prompt(messages)).ids)
     if not ids:
         raise RuntimeError("The NPU prompt encoded to no tokens.")
-    new_tokens = max(1, min(int(max_new_tokens), 1024))
-    first = ids[:_CHUNK]
-    padded = first + [0] * (_CHUNK - len(first))
-    outs = ctx.run(None, _feeds(ctx, _embed(embed, padded), None, 1, _CHUNK))
-    keep = len(first)
-    cache = _cache_from(ctx, outs, keep)
-    past_len = keep
-    hidden = outs[-1]
-    logit_pos = keep - 1
-    for token_id in ids[_CHUNK:]:
-        outs = step.run(None, _feeds(step, _embed(embed, [token_id]), cache, past_len, past_len + 1))
-        past_len += 1
+    keep, new_tokens = generation_budget(len(ids), max_new_tokens)
+    ids = fit_token_ids(ids, keep)
+    # The 64-wide context graph only runs with a dummy past token, and that
+    # token is what the model answers. The iterator accepts an empty past.
+    cache = None
+    past_len = 0
+    hidden = None
+
+    def _step(token_id: int):
+        nonlocal cache, past_len, hidden
+        if past_len + 1 > CONTEXT_LIMIT:
+            return False
+        try:
+            outs = step.run(None, _feeds(step, _embed(embed, [token_id]), cache, past_len, past_len + 1))
+        except Exception as exc:
+            if "cos_cache" in str(exc) or "total_sequence" in str(exc):
+                return False
+            raise
+        past_len = int(outs[0].shape[2])
         cache = _cache_from(step, outs, past_len)
         hidden = outs[-1]
-        logit_pos = -1
+        return True
+
+    for token_id in ids:
+        if not _step(token_id):
+            break
+    if hidden is None:
+        raise RuntimeError("The NPU prompt did not fit in the compiled context.")
     logits = _logits(head, hidden)
-    next_id = int(np.argmax(logits[0, logit_pos]))
+    next_id = int(np.argmax(logits[0, -1]))
     generated = [next_id]
     for _ in range(new_tokens - 1):
         if next_id in _EOS:
             break
-        outs = step.run(None, _feeds(step, _embed(embed, [next_id]), cache, past_len, past_len + 1))
-        past_len += 1
-        cache = _cache_from(step, outs, past_len)
-        logits = _logits(head, outs[-1])
+        if not _step(next_id):
+            break
+        logits = _logits(head, hidden)
         next_id = int(np.argmax(logits[0, -1]))
         generated.append(next_id)
+        if _closed_json(tok.decode(generated)):
+            break
     if generated and generated[-1] in _EOS:
         generated = generated[:-1]
     return tok.decode(generated).strip()

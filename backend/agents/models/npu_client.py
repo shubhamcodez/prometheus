@@ -34,15 +34,20 @@ def _flatten_user_content(content: Any) -> str:
 
 class _Completions:
     def create(self, model: str = CHAT_MODEL, messages: Optional[list] = None, stream: bool = False, **kwargs: Any):
-        from agents.npu_runtime import generate
-
-        max_tokens = int(kwargs.get("max_tokens") or kwargs.get("max_completion_tokens") or 256)
+        requested = int(kwargs.get("max_tokens") or kwargs.get("max_completion_tokens") or 256)
+        requested = max(1, min(requested, 4096))
         norm: list[dict[str, str]] = []
         for message in messages or []:
             role = (message.get("role") or "user") if isinstance(message, dict) else "user"
             content = message.get("content") if isinstance(message, dict) else str(message)
             norm.append({"role": role, "content": _flatten_user_content(content)})
-        text = generate(norm, max_new_tokens=max_tokens)
+        from agents.geniex_bin import completion_or_none
+
+        text = completion_or_none(norm, max_tokens=requested)
+        if text is None:
+            from agents.npu_runtime import generate
+
+            text = generate(norm, max_new_tokens=min(requested, 512))
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=text), delta=SimpleNamespace(content=text))]
         )

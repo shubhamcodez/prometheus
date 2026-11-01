@@ -30,6 +30,10 @@ Thinking effort is a per-provider setting (`models.generation` in the config, mo
 
 A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process, context 4096, single slot (`-np 1`). See `agents/hardware.py` for the RAM and GPU probe.
 
-Runtime pick (fastest *supported* llama.cpp build): discrete NVIDIA → CUDA; AMD → Vulkan; Snapdragon / ARM64 Windows → **CPU** (Adreno OpenCL cannot hold typical multi-GB chat GGUFs; Hexagon NPU is not exposed to stock llama.cpp). Chat waits out `/health` “Loading model” instead of returning a raw 503.
+Alternatively, Settings → Local can point at a system OpenAI-compatible server on loopback (Ollama, LM Studio, a hand-started llama.cpp server, …). Enter a port (`11434`), `localhost:1234`, or a full URL (`http://127.0.0.1:11434/v1`). Only localhost / 127.0.0.1 / ::1 are accepted (`agents/local_endpoint.py`). The synthetic model id is `external`.
+
+Runtime pick (fastest *supported* llama.cpp build): discrete NVIDIA → CUDA; AMD → Vulkan; Snapdragon / ARM64 Windows → **CPU** when GenieX is not serving (Adreno OpenCL cannot hold typical multi-GB chat GGUFs; stock llama.cpp does not expose Hexagon). Chat waits out `/health` “Loading model” instead of returning a raw 503.
+
+On a Qualcomm Hexagon NPU, Prometheus downloads GenieX (`agents/geniex_bin.py`) and serves chat from `http://127.0.0.1:8101/v1`. A normal GGUF is pulled as `Q4_0` and run with GenieX's llama.cpp backend (`--compute hybrid`). The catalog row `qwen3-4b-qairt` is a Qualcomm AI Hub bundle and uses the `qairt` backend, which stays on the NPU. NVIDIA, AMD, Intel, and machines without Hexagon never download GenieX. Until that server answers `GET /v1/models`, the NPU client still uses the in-process Phi-3.5 ONNX loop.
 
 Host **shell** stays off in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. **Finance** uses yfinance. The coding sandbox also allows matplotlib, numpy, pandas, and yfinance. Market data is informational, not financial advice.

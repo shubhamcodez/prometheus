@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Optional
 
 from config import data_root
+
+# A turn longer than this is replaced in the prompt by a summary and an artifact id.
+INLINE_CHARS = 900
+_URI_RE = re.compile(r"artifact://([^/\s]+)/([A-Za-z0-9._-]{1,80})")
 
 
 def artifacts_root(run_id: Optional[str] = None) -> Path:
@@ -38,6 +43,7 @@ def write_artifact(
         summary = summary[:237] + "…"
     return {
         "ok": True,
+        "name": safe,
         "uri": f"artifact://{run_id or '_'}/{safe}",
         "path": str(path),
         "kind": kind,
@@ -45,6 +51,43 @@ def write_artifact(
         "summary": summary,
         "created_at": time.time(),
     }
+
+
+def parse_artifact_uri(text: str) -> tuple[str, Optional[str]] | None:
+    """Return ``(name, run_id)`` for the first ``artifact://`` id in ``text``."""
+    match = _URI_RE.search(text or "")
+    if not match:
+        return None
+    bucket, name = match.group(1), match.group(2)
+    run_id = None if bucket in ("", "_") else bucket
+    return name, run_id
+
+
+def prompt_handle(
+    text: str,
+    *,
+    name: str,
+    run_id: Optional[str] = None,
+    inline_chars: int = INLINE_CHARS,
+) -> str:
+    """Keep a short copy in the prompt. The full text stays addressable by id.
+
+    Text within ``inline_chars`` is returned unchanged. A longer body is stored
+    and replaced with its summary plus an ``artifact://`` id. ``read_note`` and
+    a chat message that names that id load the body again.
+    """
+    body = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
+    limit = max(80, int(inline_chars))
+    if len(body) <= limit:
+        return body
+    saved = write_artifact(name, body, run_id=run_id, kind="context")
+    if not saved.get("ok"):
+        return body[: limit - 20] + "…[truncated]"
+    return (
+        f"{saved['summary']}\n"
+        f"Stored {saved['bytes']} bytes as {saved['uri']}. "
+        f"read_note name=\"{saved['name']}\" loads the full text."
+    )
 
 
 def read_artifact(name: str, *, run_id: Optional[str] = None, max_chars: int = 8000) -> dict[str, Any]:

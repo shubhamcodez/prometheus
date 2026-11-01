@@ -101,6 +101,29 @@ def inject_memory_into_user_message(
     return (user_message or "").strip()
 
 
+def _spill_large_turns(messages: list[dict]) -> tuple[list[dict], int]:
+    """Replace an oversized chat turn with an artifact handle. The id still loads the body."""
+    import hashlib
+
+    from observability.redact import redact_for_model
+    from tools.artifact_store import INLINE_CHARS, prompt_handle
+
+    out: list[dict] = []
+    spilled = 0
+    for message in messages or []:
+        content = str(message.get("content") or "")
+        if len(content) <= INLINE_CHARS:
+            out.append(message)
+            continue
+        stored = redact_for_model(content, limit=200_000)
+        digest = hashlib.sha256(stored.encode("utf-8", errors="replace")).hexdigest()[:12]
+        stub = prompt_handle(stored, name=f"msg-{digest}.txt", run_id="chat")
+        if stub != content:
+            spilled += 1
+        out.append({**message, "content": stub})
+    return out, spilled
+
+
 def assemble_turn_context(
     *,
     user_message: str,
@@ -122,7 +145,7 @@ def assemble_turn_context(
 
     1. Stable prefix (cache-friendly, fixed order)
     2. Dynamic working / episodic / tools
-    3. History compacted to a token budget
+    3. Oversized history turns replaced by an artifact id, then compacted to a token budget
     4. Current user message unchanged
     """
     b = _budgets()
@@ -309,12 +332,21 @@ def assemble_turn_context(
         last = hist_in[-1]
         if last.get("role") == "user" and (last.get("content") or "").strip() == um:
             hist_in = hist_in[:-1]
+    hist_in, spilled = _spill_large_turns(hist_in)
     hist, hist_stats = compact_history(
         hist_in,
         token_budget=b["history_tokens"],
         checkpoint=history_checkpoint,
         prefix_offset=history_prefix_offset,
     )
+    if spilled:
+        hist_stats = dict(hist_stats)
+        hist_stats["artifacts_spilled"] = spilled
+        system = (
+            system
+            + "\n\nSome earlier turns are stored as artifact:// handles. "
+            "Mention that id to load the full text."
+        ).strip()
     stats = {
         "system_tokens": estimate_tokens(system),
         "stable_tokens": estimate_tokens(stable_text),

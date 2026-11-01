@@ -106,6 +106,8 @@ import {
   cancelLocalModelDownload,
   deleteLocalModel,
   loadLocalModel,
+  connectLocalEndpoint,
+  clearLocalEndpoint,
   listCustomAgents,
   createCustomAgent,
 } from './api'
@@ -1814,6 +1816,10 @@ function App() {
   const [localModelId, setLocalModelId] = useState('')
   const [localModelsInfo, setLocalModelsInfo] = useState(null)
   const [localJob, setLocalJob] = useState(null)
+  const [localEndpointDraft, setLocalEndpointDraft] = useState('')
+  const [localEndpointModelDraft, setLocalEndpointModelDraft] = useState('')
+  const [localEndpointBusy, setLocalEndpointBusy] = useState(false)
+  const [localEndpointError, setLocalEndpointError] = useState('')
   const localWarmKeyRef = useRef('')
   const [googleAuth, setGoogleAuth] = useState({
     configured: false,
@@ -2464,6 +2470,13 @@ function App() {
       const data = await getLocalModels()
       setLocalModelsInfo(data)
       if (data?.job) setLocalJob(data.job)
+      const ep = data?.endpoint
+      if (ep && typeof ep.raw === 'string') {
+        setLocalEndpointDraft((prev) => (prev === '' || prev === (ep.raw || '') ? ep.raw || '' : prev))
+      }
+      if (ep && typeof ep.model === 'string' && ep.model) {
+        setLocalEndpointModelDraft((prev) => (prev === '' || prev === ep.model ? ep.model : prev))
+      }
     } catch {
       setLocalModelsInfo(null)
     }
@@ -3581,6 +3594,14 @@ function App() {
       }
       const mid = value.startsWith('local:') ? value.slice(6) : localModelId
       if (!mid) return
+      if (mid === 'external') {
+        setModelProvider('local')
+        setLocalModelId('external')
+        localWarmKeyRef.current = ''
+        await setModelSetting('local', 'external')
+        refreshLocalModels()
+        return
+      }
       const entry = (localModelsInfo?.catalog || []).find((m) => m.id === mid)
       if (entry && !entry.installed) {
         await downloadLocalModel(mid)
@@ -3626,6 +3647,49 @@ function App() {
 
   const handleModelChange = async (e) => {
     await applyModelChoice(e.target.value)
+  }
+
+  const connectLocalServer = async () => {
+    const endpoint = (localEndpointDraft || '').trim()
+    if (!endpoint) {
+      setLocalEndpointError('Enter a localhost URL or port (for example 11434).')
+      return
+    }
+    setLocalEndpointBusy(true)
+    setLocalEndpointError('')
+    try {
+      const data = await connectLocalEndpoint(endpoint, localEndpointModelDraft.trim() || null)
+      setModelProvider('local')
+      setLocalModelId('external')
+      if (data?.endpoint?.raw != null) setLocalEndpointDraft(data.endpoint.raw)
+      if (data?.endpoint?.model) setLocalEndpointModelDraft(data.endpoint.model)
+      setLocalJob({ status: 'ready', model_id: 'external', message: 'Local server ready' })
+      await refreshLocalModels()
+      setAppNotice('Connected to local inference server.')
+    } catch (err) {
+      setLocalEndpointError(err?.message || 'Could not connect to that server.')
+    } finally {
+      setLocalEndpointBusy(false)
+    }
+  }
+
+  const disconnectLocalServer = async () => {
+    setLocalEndpointBusy(true)
+    setLocalEndpointError('')
+    try {
+      await clearLocalEndpoint()
+      setLocalEndpointDraft('')
+      setLocalEndpointModelDraft('')
+      if (modelProvider === 'local' && localModelId === 'external') {
+        setModelProvider('openai')
+        setLocalModelId('')
+      }
+      await refreshLocalModels()
+    } catch (err) {
+      setLocalEndpointError(err?.message || 'Could not clear the local server.')
+    } finally {
+      setLocalEndpointBusy(false)
+    }
   }
 
   const dismissSetupPrompt = () => {
@@ -4166,13 +4230,19 @@ function App() {
 
   const cloudReady = !!(keysStatus.openai_set || keysStatus.xai_set)
   const localSelected = modelProvider === 'local' && !!localModelId
+  const localEndpointActive =
+    localSelected &&
+    localModelId === 'external' &&
+    !!(localModelsInfo?.endpoint?.ready || localModelsInfo?.endpoint?.base_url || localModelsInfo?.endpoint?.raw)
   const localInstalled = localSelected && !!(
+    localEndpointActive ||
     localModelsInfo?.loaded_model_id === localModelId ||
     (localModelsInfo?.catalog || []).some((m) => m.id === localModelId && (m.installed || m.loaded))
   )
   const localRuntimeReady = !!(
     localSelected &&
     (
+      localEndpointActive ||
       localModelsInfo?.loaded_model_id === localModelId ||
       (localModelsInfo?.runtime?.ready && localModelsInfo?.loaded_model_id === localModelId) ||
       (localJob?.status === 'ready' && localJob?.model_id === localModelId)
@@ -4188,8 +4258,8 @@ function App() {
   const modelReady = cloudReady || localInstalled || (localSelected && !localModelsInfo)
   const headerModelReady = modelProvider === 'local' ? localRuntimeReady : modelReady
   const setupMessage = localSelected && localModelsInfo && !localInstalled
-    ? 'That model is not on this computer yet. Open Settings and download it.'
-    : 'Add an API key in Settings, or download a local model, before chatting.'
+    ? 'That model is not on this computer yet. Open Settings and download it, or connect a localhost server.'
+    : 'Add an API key in Settings, download a local model, or connect a localhost server.'
 
   const titlebarModelOptions = (() => {
     const opts = [
@@ -4208,6 +4278,22 @@ function App() {
         active: modelProvider === 'xai',
       },
     ]
+    const endpointConfigured = !!(localModelsInfo?.endpoint?.raw || localModelsInfo?.endpoint?.base_url)
+    if (endpointConfigured || localModelId === 'external') {
+      opts.push({ key: 'local-server-head', heading: true, label: 'Local server' })
+      const epLabel =
+        localModelsInfo?.endpoint?.model ||
+        localModelsInfo?.endpoint?.base_url ||
+        localModelsInfo?.endpoint?.raw ||
+        'Localhost'
+      opts.push({
+        value: 'local:external',
+        label: epLabel,
+        hint: localEndpointActive ? 'Ready' : 'Saved',
+        enabled: true,
+        active: modelProvider === 'local' && localModelId === 'external',
+      })
+    }
     const installed = (localModelsInfo?.catalog || []).filter((m) => m.installed)
     if (installed.length) {
       opts.push({ key: 'local-head', heading: true, label: 'On this PC' })
@@ -6425,7 +6511,11 @@ function App() {
           onDeleteChat={() => requestDeleteChat(currentChatId)}
           modelName={
             modelProvider === 'local'
-              ? (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)?.name || 'Local model'
+              ? localModelId === 'external'
+                ? localModelsInfo?.endpoint?.model ||
+                  localModelsInfo?.endpoint?.base_url ||
+                  'Local server'
+                : (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)?.name || 'Local model'
               : modelProvider === 'xai'
                 ? 'Grok'
                 : 'GPT'
@@ -7078,8 +7168,8 @@ function App() {
                           Provider
                         </label>
                         <p className="settings-row__desc">
-                          Cloud models need an API key. Local choices are models already downloaded on this PC —
-                          download more under Available models below.
+                          Cloud models need an API key. Local choices are a localhost server (Ollama, LM Studio, …)
+                          or models already downloaded on this PC.
                         </p>
                       </div>
                       <div className="settings-row__control settings-row__control--wide">
@@ -7098,6 +7188,20 @@ function App() {
                         >
                           <option value="openai">OpenAI (GPT)</option>
                           <option value="xai">xAI (Grok)</option>
+                          {(localModelsInfo?.endpoint?.raw ||
+                            localModelsInfo?.endpoint?.base_url ||
+                            localModelId === 'external') && (
+                            <optgroup label="Local server">
+                              <option value="local:external">
+                                {localModelsInfo?.endpoint?.model
+                                  ? `Server · ${localModelsInfo.endpoint.model}`
+                                  : localModelsInfo?.endpoint?.base_url ||
+                                    localModelsInfo?.endpoint?.raw ||
+                                    'Localhost server'}
+                                {localModelsInfo?.endpoint?.ready ? ' · ready' : ''}
+                              </option>
+                            </optgroup>
+                          )}
                           <optgroup label="Downloaded on this PC">
                             {(localModelsInfo?.catalog || [])
                               .filter((m) => m.installed)
@@ -7210,7 +7314,85 @@ function App() {
                             ) : null}
                           </div>
                         </div>
-                                                <div className="settings-row">
+                        <div className="settings-row settings-row--stack">
+                          <div className="settings-row__text">
+                            <label className="settings-row__label" htmlFor="settings-local-endpoint">
+                              Local inference server
+                            </label>
+                            <p className="settings-row__desc">
+                              Point at Ollama, LM Studio, or any OpenAI-compatible server on this PC. Enter a port
+                              (11434), localhost:1234, or a full URL ending in /v1.
+                            </p>
+                          </div>
+                          <div className="settings-row__control settings-row__control--wide settings-local-endpoint">
+                            <input
+                              id="settings-local-endpoint"
+                              className="ui-input"
+                              type="text"
+                              value={localEndpointDraft}
+                              onChange={(e) => {
+                                setLocalEndpointDraft(e.target.value)
+                                setLocalEndpointError('')
+                              }}
+                              placeholder="11434 or http://127.0.0.1:1234/v1"
+                              autoComplete="off"
+                              spellCheck={false}
+                              disabled={localEndpointBusy}
+                              aria-invalid={localEndpointError ? 'true' : undefined}
+                            />
+                            <input
+                              id="settings-local-endpoint-model"
+                              className="ui-input"
+                              type="text"
+                              value={localEndpointModelDraft}
+                              onChange={(e) => setLocalEndpointModelDraft(e.target.value)}
+                              placeholder="Model name (optional)"
+                              autoComplete="off"
+                              spellCheck={false}
+                              disabled={localEndpointBusy}
+                              aria-label="Local server model name"
+                            />
+                            <div className="settings-local-endpoint__actions">
+                              <button
+                                type="button"
+                                className="ui-btn"
+                                disabled={localEndpointBusy || !(localEndpointDraft || '').trim()}
+                                onClick={connectLocalServer}
+                              >
+                                {localModelsInfo.endpoint?.ready ? 'Reconnect' : 'Use server'}
+                              </button>
+                              {(localModelsInfo.endpoint?.raw || localModelsInfo.endpoint?.base_url) && (
+                                <button
+                                  type="button"
+                                  className="ui-btn ui-btn--ghost"
+                                  disabled={localEndpointBusy}
+                                  onClick={disconnectLocalServer}
+                                >
+                                  Clear
+                                </button>
+                              )}
+                              {localModelsInfo.endpoint?.ready ? (
+                                <span className="ui-chip ui-chip--success">
+                                  <Icon name="check" className="settings-chip-icon" />
+                                  Connected
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          {localEndpointError ? (
+                            <p className="settings-inline-error" role="alert">
+                              {localEndpointError}
+                            </p>
+                          ) : localModelsInfo.endpoint?.base_url ? (
+                            <p className="settings-row__desc" role="status">
+                              Using {localModelsInfo.endpoint.base_url}
+                              {localModelsInfo.endpoint.model
+                                ? ` · model ${localModelsInfo.endpoint.model}`
+                                : ''}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="settings-row">
                           <div className="settings-row__text">
                             <span className="settings-row__label">Suggested model</span>
                             <p className="settings-row__desc">

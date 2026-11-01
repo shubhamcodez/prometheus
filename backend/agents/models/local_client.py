@@ -163,6 +163,14 @@ def vision_desktop_action(
 
 def refresh_chat_model_label() -> None:
     global CHAT_MODEL
-    CHAT_MODEL = loaded_model_id() or "local"
+    mid = loaded_model_id() or "local"
+    if mid == "external":
+        try:
+            from agents.local_models import loaded_remote_model
+
+            mid = loaded_remote_model() or "local-server"
+        except Exception:
+            mid = "local-server"
+    CHAT_MODEL = mid
     global VISION_MODEL
     VISION_MODEL = CHAT_MODEL

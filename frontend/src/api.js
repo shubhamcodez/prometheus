@@ -65,7 +65,7 @@ export function messageFromHttpBody(text, status) {
     /* plain text */
   }
   if (/OPENAI_API_KEY|XAI_API_KEY|\.env file|poetry run uvicorn/i.test(raw)) {
-    return 'Add an API key in Settings, or download a local model, before chatting.'
+    return 'Add an API key in Settings, download a local model, or connect a localhost server, before chatting.'
   }
   if (raw.length > 320) return 'Something went wrong. Try again.'
   return raw
@@ -456,6 +456,26 @@ export async function loadLocalModel(modelId) {
     method: 'POST',
     body: JSON.stringify({ model_id: modelId }),
   })
+}
+
+/** Probe an OpenAI-compatible localhost server (Ollama, LM Studio, …) without saving. */
+export async function probeLocalEndpoint(endpoint, model = null) {
+  return request('/settings/local-models/endpoint/probe', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint, model: model || null }),
+  })
+}
+
+/** Connect chat to a localhost OpenAI-compatible inference server. */
+export async function connectLocalEndpoint(endpoint, model = null) {
+  return request('/settings/local-models/endpoint', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint, model: model || null }),
+  })
+}
+
+export async function clearLocalEndpoint() {
+  return request('/settings/local-models/endpoint/clear', { method: 'POST' })
 }
 
 /** WebSocket URL for agent steps (use wsOrigin for WS) */

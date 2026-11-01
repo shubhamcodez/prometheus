@@ -49,18 +49,24 @@ def run_doctor() -> dict[str, Any]:
     local_ready = False
     if get_llm_provider() == "local":
         try:
+            from agents.local_endpoint import EXTERNAL_MODEL_ID
             from agents.local_models import is_installed
-            from config import get_local_model_id
+            from config import get_local_endpoint, get_local_model_id
 
             mid = get_local_model_id()
-            local_ready = bool(mid) and is_installed(mid)
+            if mid == EXTERNAL_MODEL_ID and get_local_endpoint():
+                local_ready = True
+            else:
+                local_ready = bool(mid) and is_installed(mid)
         except Exception:
             local_ready = False
     ready = has_key or local_ready
     add(
         "llm_ready",
         ready,
-        "You can chat." if ready else "Add a key in Settings, or download a local model.",
+        "You can chat."
+        if ready
+        else "Add a key in Settings, download a local model, or connect a localhost server.",
     )
     return {"ok": ok and ready, "checks": checks}
 

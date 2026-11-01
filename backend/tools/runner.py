@@ -4,11 +4,21 @@ Tool-call layer: every turn gets full conversation history; then we run applicab
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from .python_sandbox import try_python_sandbox_tool
 from .weather import try_weather_tool
 from .web_search import try_extract_web_search_query, web_search_tool_block
+
+_STORED_ASK = re.compile(
+    r"\b(full text|entire (message|note|text)|read that|open that|stored note|load that|show the rest)\b",
+    re.IGNORECASE,
+)
+
+
+def _wants_stored_text(message: str) -> bool:
+    return bool(_STORED_ASK.search(message or ""))
 
 
 def run_tools_for_turn(
@@ -72,6 +82,28 @@ def run_tools_for_turn(
             system_blocks.append(block)
             if tool_used is None:
                 tool_used = read_tool
+
+    try:
+        from tools.artifact_store import parse_artifact_uri, read_artifact
+
+        found = parse_artifact_uri(message or "")
+        if found is None and _wants_stored_text(message or ""):
+            for turn in reversed(recent_turns):
+                found = parse_artifact_uri(str((turn or {}).get("content") or ""))
+                if found:
+                    break
+        if found:
+            note_name, bucket = found
+            loaded = read_artifact(note_name, run_id=bucket)
+            if loaded.get("ok"):
+                system_blocks.append(
+                    f"STORED CONTEXT {loaded['uri']}:\n{loaded['content']}"
+                    + ("\n…[more remains on disk]" if loaded.get("truncated") else "")
+                )
+                if tool_used is None:
+                    tool_used = {"name": "read_note", "input": loaded["uri"], "result": "loaded"}
+    except Exception:
+        pass
 
     low = (message or "").lower()
     if _allowed("github_issue") and any(k in low for k in ("issue #", "issues/", "implement #", "fix #")):

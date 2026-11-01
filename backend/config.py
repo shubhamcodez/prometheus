@@ -224,6 +224,10 @@ _DEFAULTS: dict[str, Any] = {
         "routing_openai": "gpt-5.4-mini",
         "routing_xai": "grok-4.7",
         "local_model_id": None,
+        # OpenAI-compatible loopback server (Ollama, LM Studio, llama.cpp, …).
+        # User may enter a port, host:port, or full URL; normalize on use.
+        "local_endpoint": None,
+        "local_endpoint_model": None,
         # Per-provider thinking effort and fast tier. See agents/models/effort.py.
         "generation": {
             "openai": {"effort": "none", "fast": False},
@@ -407,7 +411,9 @@ def get_openai_api_key() -> str:
     if key:
         os.environ["OPENAI_API_KEY"] = key
         return key
-    raise ValueError("Add an API key in Settings, or download a local model, before chatting.")
+    raise ValueError(
+        "Add an API key in Settings, download a local model, or connect a localhost server, before chatting."
+    )
 
 
 def get_xai_api_key() -> str:
@@ -417,7 +423,9 @@ def get_xai_api_key() -> str:
     if key:
         os.environ["XAI_API_KEY"] = key
         return key
-    raise ValueError("Add an API key in Settings, or download a local model, before chatting.")
+    raise ValueError(
+        "Add an API key in Settings, download a local model, or connect a localhost server, before chatting."
+    )
 
 
 def get_llm_api_key() -> str:
@@ -441,6 +449,33 @@ def set_local_model_id(model_id: str) -> None:
         return
     models = dict(raw.get("models") or {})
     models["local_model_id"] = (model_id or "").strip() or None
+    raw["models"] = models
+    _write_merged_yaml(raw)
+
+
+def get_local_endpoint() -> str:
+    """Raw localhost URL / port saved for a system inference server."""
+    mid = (_merged_config().get("models") or {}).get("local_endpoint")
+    return str(mid or "").strip()
+
+
+def get_local_endpoint_model() -> str:
+    mid = (_merged_config().get("models") or {}).get("local_endpoint_model")
+    return str(mid or "").strip()
+
+
+def set_local_endpoint(endpoint: str | None, model: str | None = None) -> None:
+    """Save or clear the OpenAI-compatible local inference endpoint."""
+    raw = _load_settings_for_update()
+    if raw is None:
+        return
+    models = dict(raw.get("models") or {})
+    text = (endpoint or "").strip()
+    models["local_endpoint"] = text or None
+    if model is not None:
+        models["local_endpoint_model"] = (model or "").strip() or None
+    elif not text:
+        models["local_endpoint_model"] = None
     raw["models"] = models
     _write_merged_yaml(raw)
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents.hardware import hardware_snapshot
+from agents.local_endpoint import EXTERNAL_MODEL_ID, normalize_endpoint, probe_endpoint
 from config import data_root
 
 # Single-file GGUF where possible (bartowski / HuggingFaceTB). min_vram includes KV + runtime slop.
@@ -160,6 +161,20 @@ CATALOG: list[dict[str, Any]] = [
         "filename_hints": ["Q3_K_M", "Q3_K_S"],
         "transformers_id": None,
     },
+    {
+        "id": "qwen3-4b-qairt",
+        "name": "Qwen3 4B Instruct (NPU)",
+        "license": "Apache-2.0",
+        "params": "4B",
+        "quant": "qairt",
+        "min_vram_gb": 4.0,
+        "size_gb": 2.5,
+        "repo_id": "ai-hub-models/Qwen3-4B-Instruct-2507",
+        "filename_hints": [],
+        "transformers_id": None,
+        "engine": "geniex",
+        "runtime": "qairt",
+    },
 ]
 
 
@@ -173,6 +188,7 @@ _RUNTIME: dict[str, Any] = {
     "backend": None,
     "model_id": None,
     "chat_model": "local",
+    "remote_model": "",
 }
 _JOB: dict[str, Any] = {
     "status": "idle",
@@ -283,10 +299,47 @@ def loaded_model_id() -> Optional[str]:
     return _RUNTIME.get("model_id")
 
 
+def loaded_remote_model() -> str:
+    """Model name on an external OpenAI-compatible server, if any."""
+    return str(_RUNTIME.get("remote_model") or "").strip()
+
+
 def runtime_status() -> dict[str, Any]:
     """Whether weights are in memory / llama-server is ready for chat."""
     backend = _RUNTIME.get("backend")
     mid = loaded_model_id() or ""
+    if backend == "openai_compat":
+        llm = _RUNTIME.get("llm") or {}
+        base = ""
+        if isinstance(llm, dict):
+            base = str(llm.get("base_url") or "")
+        return {
+            "status": "ready" if base else "idle",
+            "ready": bool(base),
+            "detail": base or "idle",
+            "process_alive": bool(base),
+            "runtime": "openai_compat",
+            "model_id": mid,
+            "backend": backend,
+            "remote_model": _RUNTIME.get("remote_model") or "",
+        }
+    if backend == "geniex":
+        try:
+            from agents.geniex_bin import probe_health
+
+            probe = probe_health()
+        except Exception as e:
+            probe = {
+                "status": "idle",
+                "ready": False,
+                "detail": str(e),
+                "process_alive": False,
+                "runtime": "geniex",
+            }
+        probe = dict(probe)
+        probe["model_id"] = mid
+        probe["backend"] = "geniex"
+        return probe
     if backend == "llama_server" or (backend is None and llama_server_available()):
         try:
             from agents.llama_cpp_bin import probe_health
@@ -322,6 +375,37 @@ def runtime_status() -> dict[str, Any]:
         "runtime": backend or "none",
         "model_id": mid,
         "backend": backend,
+    }
+
+
+def endpoint_status() -> dict[str, Any]:
+    """Saved system inference server (Ollama / LM Studio / …), for Settings."""
+    try:
+        from config import get_local_endpoint, get_local_endpoint_model
+
+        raw = get_local_endpoint()
+        model = get_local_endpoint_model()
+    except Exception:
+        raw, model = "", ""
+    base = ""
+    if raw:
+        try:
+            base = normalize_endpoint(raw)
+        except ValueError:
+            base = ""
+    active = (
+        _RUNTIME.get("backend") == "openai_compat"
+        and loaded_model_id() == EXTERNAL_MODEL_ID
+        and bool((_RUNTIME.get("llm") or {}).get("base_url") if isinstance(_RUNTIME.get("llm"), dict) else False)
+    )
+    return {
+        "raw": raw,
+        "base_url": base,
+        "model": model or (_RUNTIME.get("remote_model") if active else "") or "",
+        # Saved+valid is enough to chat; first turn reconnects the OpenAI client.
+        "ready": bool(base),
+        "models": [],
+        "active": active,
     }
 
 
@@ -374,7 +458,11 @@ def _usable_for_device(device: dict[str, Any], hw: dict[str, Any]) -> float:
 
 
 def _best_for_gb(usable_gb: float) -> dict[str, Any]:
-    fits = [e for e in CATALOG if float(e["min_vram_gb"]) <= usable_gb + 0.05]
+    fits = [
+        e
+        for e in CATALOG
+        if e.get("engine") != "geniex" and float(e["min_vram_gb"]) <= usable_gb + 0.05
+    ]
     if not fits:
         return CATALOG[0]
     return max(fits, key=lambda e: float(e["min_vram_gb"]))
@@ -419,11 +507,13 @@ def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
             "llama_cpp": llama_cpp_available(),
             "llama_server": llama_server_available(),
             "transformers": transformers_available(),
+            "geniex": _geniex_available(hw),
         },
-        "catalog": [_public_entry(e, usable) for e in CATALOG],
+        "catalog": [_public_entry(e, usable) for e in _visible_catalog(hw)],
         "loaded_model_id": loaded_model_id(),
         "runtime": runtime_status(),
         "job": job_status(),
+        "endpoint": endpoint_status(),
     }
 
 
@@ -614,7 +704,62 @@ def _download_transformers(entry: dict[str, Any]) -> str:
     return str(dest)
 
 
+def _visible_catalog(hw: dict[str, Any]) -> list[dict[str, Any]]:
+    from agents.geniex_bin import hexagon_present
+
+    show_npu = hexagon_present(list(hw.get("devices") or []))
+    return [e for e in CATALOG if e.get("engine") != "geniex" or show_npu]
+
+
+def _geniex_available(hw: dict[str, Any]) -> bool:
+    from agents.geniex_bin import available, wants_geniex
+
+    return wants_geniex(list(hw.get("devices") or [])) and available()
+
+
+def _download_geniex(entry: dict[str, Any]) -> str:
+    from agents.geniex_bin import model_request, pull, wants_geniex
+
+    if not wants_geniex():
+        raise RuntimeError("This NPU model runs only on a Snapdragon Hexagon NPU.")
+    spec = model_request(entry, None)
+    _set_job(message=f"Downloading {spec['name']} for the NPU", progress=2)
+    name = pull(spec)
+    stamp = models_dir() / "geniex" / "pulled" / f"{entry['id']}.json"
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(
+        json.dumps({"api_model": name, "runtime": spec.get("runtime") or "qairt"}),
+        encoding="utf-8",
+    )
+    return str(stamp)
+
+
+def _finish_download_job(entry: dict[str, Any]) -> None:
+    if _cancel_requested():
+        _set_job(
+            status="cancelled",
+            progress=100,
+            message=f"Downloaded {entry['name']} (load skipped)",
+            model_id=entry["id"],
+            error="",
+            cancel_requested=False,
+        )
+        return
+    load_model(entry["id"])
+    logging.getLogger("prometheus.models").info("download ready %s", entry["name"])
+    _set_job(
+        status="ready",
+        progress=100,
+        message=f"Ready: {entry['name']}",
+        model_id=entry["id"],
+        error="",
+        cancel_requested=False,
+    )
+
+
 def _choose_download_kind(entry: dict[str, Any]) -> str:
+    if entry.get("engine") == "geniex":
+        return "geniex"
     if llama_cpp_available():
         return "gguf"
     if entry.get("transformers_id") and float(entry["min_vram_gb"]) <= 6.5:
@@ -730,6 +875,13 @@ def delete_model(model_id: str) -> dict[str, Any]:
         # Give Windows a moment to release the GGUF mmap before unlink.
         time.sleep(0.2)
     removed = False
+    if kind == "geniex":
+        try:
+            from agents.geniex_bin import remove_model
+
+            remove_model(str(rec.get("repo_id") or ""))
+        except Exception:
+            pass
     if path:
         removed = _unlink_with_retries(Path(path), kind=kind)
         if not removed:
@@ -755,7 +907,9 @@ def _download_worker(entry: dict[str, Any]) -> None:
         if _cancel_requested():
             raise DownloadCancelled("Download canceled.")
         kind = _choose_download_kind(entry)
-        if kind == "transformers":
+        if kind == "geniex":
+            path = _download_geniex(entry)
+        elif kind == "transformers":
             path = _download_transformers(entry)
         else:
             path = _download_gguf(entry)
@@ -766,13 +920,16 @@ def _download_worker(entry: dict[str, Any]) -> None:
             "id": entry["id"],
             "path": path,
             "kind": kind,
-            "repo_id": entry["repo_id"] if kind == "gguf" else entry.get("transformers_id"),
+            "repo_id": entry["repo_id"] if kind in ("gguf", "geniex") else entry.get("transformers_id"),
             "downloaded_at": time.time(),
         }
         _write_index(idx)
         _set_job(status="loading", progress=100, message="Download finished — preparing the model")
         if _cancel_requested():
             raise DownloadCancelled("Download canceled.")
+        if kind == "geniex":
+            _finish_download_job(entry)
+            return
         try:
             from agents.llama_cpp_bin import ensure_binary
 
@@ -839,6 +996,55 @@ def shutil_which_nvidia() -> bool:
     return bool(shutil.which("nvidia-smi"))
 
 
+def _geniex_api_model(entry: dict[str, Any], path: str) -> str:
+    stamp = Path(path) if path else None
+    if stamp is not None and stamp.is_file() and stamp.suffix == ".json":
+        try:
+            data = json.loads(stamp.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            name = str(data.get("api_model") or "").strip()
+            if name:
+                return name
+    from agents.geniex_bin import model_request, pull
+
+    installed = path if path and not str(path).endswith(".json") else None
+    return pull(model_request(entry, installed))
+
+
+def _load_geniex(entry: dict[str, Any], path: str, *, required: bool) -> bool:
+    """Start GenieX for this model. A GGUF falls back to llama-server when this returns False."""
+    from agents.geniex_bin import set_active_model, start_server, wants_geniex
+
+    if not required and not wants_geniex():
+        return False
+    try:
+        name = _geniex_api_model(entry, path)
+        base = start_server()
+        set_active_model(name)
+    except Exception:
+        if required:
+            raise
+        logging.getLogger("prometheus.models").exception("geniex load failed; using llama-server")
+        return False
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        same_server = isinstance(old, dict) and old.get("engine") == "geniex"
+        _RUNTIME.update(
+            {
+                "llm": {"base_url": base, "engine": "geniex"},
+                "backend": "geniex",
+                "model_id": entry["id"],
+                "chat_model": entry["name"],
+                "remote_model": name,
+            }
+        )
+    if not same_server:
+        _close_old(old)
+    return True
+
+
 def load_model(model_id: str) -> dict[str, Any]:
     entry = catalog_entry(model_id)
     if not entry:
@@ -859,7 +1065,11 @@ def load_model(model_id: str) -> dict[str, Any]:
         cancel_requested=False,
     )
     try:
-        if kind == "gguf":
+        if kind == "geniex" or entry.get("engine") == "geniex":
+            _load_geniex(entry, path, required=True)
+        elif kind == "gguf" and _load_geniex(entry, path, required=False):
+            pass
+        elif kind == "gguf":
             # Prefer the sidecar server: health probes + UI loading state work there.
             # In-process llama_cpp is a fallback when the binary is unavailable.
             if llama_server_available():
@@ -970,13 +1180,97 @@ def _close_old(old: Any, *, force: bool = False) -> None:
         if hasattr(old, "close"):
             old.close()
         elif isinstance(old, dict) and old.get("base_url"):
-            from agents.llama_cpp_bin import stop_server
+            if old.get("external"):
+                return
+            if old.get("engine") == "geniex":
+                from agents.geniex_bin import stop_server
+            else:
+                from agents.llama_cpp_bin import stop_server
 
             stop_server(force=force)
         elif isinstance(old, dict) and old.get("model") is not None:
             del old["model"]
     except Exception:
         pass
+
+
+def connect_endpoint(raw: str, *, model: str | None = None) -> dict[str, Any]:
+    """Point local chat at an OpenAI-compatible loopback server and persist the setting."""
+    from config import set_llm_provider, set_local_endpoint, set_local_model_id
+
+    probed = probe_endpoint(raw, model=model)
+    base = probed["base_url"]
+    remote = str(probed.get("model") or "").strip()
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        _RUNTIME.update(
+            {
+                "llm": {"base_url": base, "external": True},
+                "backend": "openai_compat",
+                "model_id": EXTERNAL_MODEL_ID,
+                "chat_model": remote or "local-server",
+                "remote_model": remote,
+            }
+        )
+    _close_old(old)
+    set_local_endpoint(probed.get("raw") or raw, remote or None)
+    set_local_model_id(EXTERNAL_MODEL_ID)
+    set_llm_provider("local")
+    try:
+        from agents.models.local_client import refresh_chat_model_label
+
+        refresh_chat_model_label()
+    except Exception:
+        pass
+    _set_job(
+        status="ready",
+        progress=100,
+        message=f"Ready: local server ({base})",
+        model_id=EXTERNAL_MODEL_ID,
+        error="",
+        cancel_requested=False,
+    )
+    return {
+        "ok": True,
+        "model_id": EXTERNAL_MODEL_ID,
+        "backend": "openai_compat",
+        "name": remote or "local-server",
+        "endpoint": {**probed, "active": True, "ready": True},
+        "runtime": runtime_status(),
+    }
+
+
+def clear_endpoint(*, switch_provider: bool = True) -> dict[str, Any]:
+    """Forget the saved system inference server and drop its runtime handle."""
+    from config import get_local_model_id, set_llm_provider, set_local_endpoint, set_local_model_id
+
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        was_external = _RUNTIME.get("backend") == "openai_compat"
+        if was_external:
+            _RUNTIME.update(
+                {
+                    "llm": None,
+                    "backend": None,
+                    "model_id": None,
+                    "chat_model": "local",
+                    "remote_model": "",
+                }
+            )
+    if was_external:
+        _close_old(old)
+    set_local_endpoint(None, None)
+    if get_local_model_id() == EXTERNAL_MODEL_ID:
+        set_local_model_id("")
+        if switch_provider:
+            set_llm_provider("openai")
+    try:
+        from agents.models.local_client import refresh_chat_model_label
+
+        refresh_chat_model_label()
+    except Exception:
+        pass
+    return {"ok": True, "endpoint": endpoint_status()}
 
 
 def ensure_ready(model_id: Optional[str] = None) -> None:
@@ -988,13 +1282,24 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
             mid = (get_local_model_id() or "").strip()
         except Exception:
             mid = ""
+    if mid == EXTERNAL_MODEL_ID or (not mid and _endpoint_configured()):
+        _ensure_endpoint_ready()
+        return
     if mid and loaded_model_id() == mid and _RUNTIME.get("llm") is not None:
-        if _RUNTIME.get("backend") == "llama_server":
+        if _RUNTIME.get("backend") == "geniex":
+            from agents.geniex_bin import server_process_alive, wait_until_ready
+
+            if server_process_alive() and wait_until_ready(timeout_sec=2.0):
+                return
+        elif _RUNTIME.get("backend") == "llama_server":
             from agents.llama_cpp_bin import server_process_alive, wait_until_ready
 
             if server_process_alive() and wait_until_ready(timeout_sec=2.0):
                 return
             # Stale handle (process died or still loading) — reload.
+        elif _RUNTIME.get("backend") == "openai_compat":
+            _ensure_endpoint_ready()
+            return
         else:
             return
     if not mid:
@@ -1002,6 +1307,39 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
     if not is_installed(mid):
         raise RuntimeError(f"Local model {mid} is not downloaded. Use Settings → Download.")
     load_model(mid)
+
+
+def _endpoint_configured() -> bool:
+    try:
+        from config import get_local_endpoint
+
+        return bool(get_local_endpoint())
+    except Exception:
+        return False
+
+
+def _ensure_endpoint_ready() -> None:
+    from config import get_local_endpoint, get_local_endpoint_model
+
+    raw = get_local_endpoint()
+    if not raw:
+        raise RuntimeError(
+            "No local inference server is configured. "
+            "Enter a localhost URL or port in Settings (Ollama, LM Studio, …)."
+        )
+    base = normalize_endpoint(raw)
+    remote = get_local_endpoint_model()
+    llm = _RUNTIME.get("llm")
+    if (
+        _RUNTIME.get("backend") == "openai_compat"
+        and isinstance(llm, dict)
+        and llm.get("base_url") == base
+        and loaded_model_id() == EXTERNAL_MODEL_ID
+    ):
+        if remote and not _RUNTIME.get("remote_model"):
+            _RUNTIME["remote_model"] = remote
+        return
+    connect_endpoint(raw, model=remote or None)
 
 
 def _generation_cancelled() -> bool:
@@ -1045,50 +1383,75 @@ def generate_chat(
             )
         clean.append({"role": role, "content": str(content or "").strip() or " "})
 
-    if backend == "llama_server":
+    if backend in ("llama_server", "openai_compat", "geniex"):
         from openai import OpenAI
 
-        from agents.llama_cpp_bin import (
-            active_runtime_label,
-            server_process_alive,
-            wait_until_ready,
-        )
-
-        # First token can race the load; wait rather than surfacing a raw 503.
-        mid = loaded_model_id() or ""
-        _set_job(
-            status="loading",
-            message="Loading model weights into memory…",
-            model_id=mid,
-            error="",
-        )
-        if not server_process_alive() or not wait_until_ready(timeout_sec=240.0):
+        if not isinstance(llm, dict) or not llm.get("base_url"):
             ensure_ready()
             llm = _RUNTIME.get("llm")
-            if not llm or not wait_until_ready(timeout_sec=120.0):
-                from agents.llama_cpp_bin import last_server_error_tail
+        if not isinstance(llm, dict) or not llm.get("base_url"):
+            raise RuntimeError("No local model is loaded.")
 
-                tail = (last_server_error_tail(400) or "").strip()
-                hint = f" Detail: {tail}" if tail else ""
-                _set_job(
-                    status="error",
-                    message="Local model failed to become ready",
-                    error="load timeout",
-                    model_id=mid,
-                )
-                raise RuntimeError(
-                    "Local model is still loading or failed to start "
-                    f"(runtime={active_runtime_label()}). First load on CPU can take "
-                    "one to a few minutes; try again, or pick a smaller model in Settings."
-                    f"{hint}"
-                )
-        _set_job(
-            status="ready",
-            progress=100,
-            message="Model ready",
-            model_id=loaded_model_id() or mid,
-            error="",
-        )
+        chat_model = "local"
+        request_extra: dict[str, Any] = {}
+        if backend in ("openai_compat", "geniex"):
+            chat_model = (
+                (_RUNTIME.get("remote_model") or "").strip()
+                or "local"
+            )
+        if backend == "geniex":
+            request_extra = {"extra_body": {"enable_think": False}}
+            from agents.geniex_bin import server_process_alive, wait_until_ready
+
+            if not server_process_alive() or not wait_until_ready(timeout_sec=60.0):
+                ensure_ready()
+                llm = _RUNTIME.get("llm")
+                if not llm or not wait_until_ready(timeout_sec=30.0):
+                    raise RuntimeError(
+                        "GenieX is still starting. Wait until Settings shows the NPU model ready, then retry."
+                    )
+        elif backend == "llama_server":
+            from agents.llama_cpp_bin import (
+                active_runtime_label,
+                server_process_alive,
+                wait_until_ready,
+            )
+
+            # First token can race the load; wait rather than surfacing a raw 503.
+            mid = loaded_model_id() or ""
+            _set_job(
+                status="loading",
+                message="Loading model weights into memory…",
+                model_id=mid,
+                error="",
+            )
+            if not server_process_alive() or not wait_until_ready(timeout_sec=240.0):
+                ensure_ready()
+                llm = _RUNTIME.get("llm")
+                if not llm or not wait_until_ready(timeout_sec=120.0):
+                    from agents.llama_cpp_bin import last_server_error_tail
+
+                    tail = (last_server_error_tail(400) or "").strip()
+                    hint = f" Detail: {tail}" if tail else ""
+                    _set_job(
+                        status="error",
+                        message="Local model failed to become ready",
+                        error="load timeout",
+                        model_id=mid,
+                    )
+                    raise RuntimeError(
+                        "Local model is still loading or failed to start "
+                        f"(runtime={active_runtime_label()}). First load on CPU can take "
+                        "one to a few minutes; try again, or pick a smaller model in Settings."
+                        f"{hint}"
+                    )
+            _set_job(
+                status="ready",
+                progress=100,
+                message="Model ready",
+                model_id=loaded_model_id() or mid,
+                error="",
+            )
 
         client = OpenAI(api_key="local", base_url=llm["base_url"])
         last_exc: BaseException | None = None
@@ -1098,10 +1461,11 @@ def generate_chat(
             try:
                 if stream:
                     stream_obj = client.chat.completions.create(
-                        model="local",
+                        model=chat_model,
                         messages=clean,
                         max_tokens=max_tokens,
                         stream=True,
+                        **request_extra,
                     )
                     for chunk in stream_obj:
                         if _generation_cancelled():
@@ -1111,9 +1475,10 @@ def generate_chat(
                             yield delta
                     return
                 resp = client.chat.completions.create(
-                    model="local",
+                    model=chat_model,
                     messages=clean,
                     max_tokens=max_tokens,
+                    **request_extra,
                 )
                 yield (resp.choices[0].message.content or "").strip()
                 return
@@ -1124,9 +1489,16 @@ def generate_chat(
                     continue
                 break
         if last_exc is not None and _is_model_loading_error(last_exc):
+            label = "local server"
+            if backend == "geniex":
+                label = "geniex"
+            elif backend == "llama_server":
+                from agents.llama_cpp_bin import active_runtime_label
+
+                label = active_runtime_label()
             raise RuntimeError(
                 "Local model was still loading when the reply started "
-                f"(runtime={active_runtime_label()}). Wait until Settings shows it ready, then retry."
+                f"(runtime={label}). Wait until Settings shows it ready, then retry."
             ) from last_exc
         if last_exc is not None:
             raise last_exc

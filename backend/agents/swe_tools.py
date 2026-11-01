@@ -95,6 +95,12 @@ TOOL_CATALOG = [
         "args": {"name": "string", "content": "string"},
     },
     {
+        "name": "read_note",
+        "risk": "read",
+        "description": "Load the full text for an artifact id or note name saved earlier in this run.",
+        "args": {"name": "string"},
+    },
+    {
         "name": "record_decision",
         "risk": "write",
         "description": "Append one line to DECISIONS.md. Never rewrites earlier lines.",
@@ -891,7 +897,14 @@ def dispatch(
     if n == "write_note":
         return write_artifact(str(args.get("name") or "note.md"), str(args.get("content") or ""), run_id=run_id)
     if n == "read_note":
-        return read_artifact(str(args.get("name") or ""), run_id=run_id)
+        from tools.artifact_store import parse_artifact_uri
+
+        raw = str(args.get("name") or args.get("uri") or "")
+        parsed = parse_artifact_uri(raw)
+        if parsed:
+            note_name, bucket = parsed
+            return read_artifact(note_name, run_id=bucket or run_id)
+        return read_artifact(raw, run_id=run_id)
     if n == "record_decision":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot record a decision"}

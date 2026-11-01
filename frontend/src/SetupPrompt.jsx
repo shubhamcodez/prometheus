@@ -149,7 +149,7 @@ function SetupPromptDialog({ suggestedName, suggestedDetail, busy, error, onSave
                 <p className="setup-prompt__hint">Voice uses the xAI key.</p>
               </div>
             </div>
-            <p className="setup-prompt__or">or download a model</p>
+            <p className="setup-prompt__or">or download a model — or connect Ollama / LM Studio in Settings</p>
             <div className="setup-prompt__local">
               <div className="setup-prompt__local-copy">
                 <p className="setup-prompt__local-name">{suggestedName || 'Local model'}</p>

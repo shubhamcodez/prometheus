@@ -368,6 +368,19 @@ function parseToolMessage(content) {
     if (name === 'web_search') {
       sources = Array.isArray(parsed?.results) ? parsed.results.length : (String(result).match(/^\s*URL:\s*\S/gm) || []).length
     }
+    let runs = []
+    if (name === 'shell' && Array.isArray(t.runs)) {
+      runs = t.runs.filter((row) => row && typeof row === 'object' && (row.display || row.stdout || row.stderr))
+    }
+    if (!runs.length && name === 'shell' && parsed && typeof parsed === 'object' && (parsed.command || parsed.stdout || parsed.stderr)) {
+      runs = [{
+        display: parsed.command || inputText || 'shell',
+        stdout: parsed.stdout || '',
+        stderr: parsed.stderr || '',
+        error: parsed.error || null,
+        ok: parsed.ok !== false && !parsed.error,
+      }]
+    }
     return {
       name,
       input,
@@ -375,6 +388,7 @@ function parseToolMessage(content) {
       result,
       title,
       sources,
+      runs,
       chip: TOOL_CHIPS[name] || { icon: 'tool', label: `Used ${title}` },
       label: `${file ? `${name} · ${file}` : name}${inputText ? ` (${inputText})` : ''}`,
       target: file || inputText,
@@ -399,6 +413,29 @@ function ToolDetail({ info, id }) {
       ) : null}
       <span className="msg-tool-detail__label">Result</span>
       <pre className="msg-tool-result msg-tool-result--body">{formatToolCardResult(info.result)}</pre>
+    </div>
+  )
+}
+
+/** The command and its output, visible in the transcript the way a shell block is. */
+function ShellRunList({ runs }) {
+  if (!runs?.length) return null
+  return (
+    <div className="msg-shell-runs">
+      {runs.map((run, i) => {
+        const output = [run.stdout, run.stderr, run.error].filter(Boolean).join('\n')
+          || (run.ok === false ? 'Command failed.' : '(no output)')
+        const failed = run.ok === false || !!run.error
+        return (
+          <div key={`${run.display || 'shell'}-${i}`} className={`msg-shell-run${failed ? ' msg-shell-run--failed' : ''}`}>
+            <div className="msg-shell-run__cmd">
+              <span className="msg-shell-run__prompt" aria-hidden="true">$</span>
+              <span>{run.display || 'shell'}</span>
+            </div>
+            <pre className="msg-shell-run__out">{output}</pre>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -432,6 +469,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
           <ChatGlyph name="chevronDown" className="msg-tool-toggle__chevron" />
         </button>
       </div>
+      <ShellRunList runs={info.runs} />
       {expanded ? <ToolDetail info={info} /> : null}
     </div>
   )
@@ -526,6 +564,7 @@ const ReplyToolChips = memo(function ReplyToolChips({ tools, idBase }) {
         ))}
       </span>
       {shown ? <ToolDetail info={shown} id={`${idBase}-${open}`} /> : null}
+      <ShellRunList runs={tools.flatMap((info) => info.runs || [])} />
     </>
   )
 })

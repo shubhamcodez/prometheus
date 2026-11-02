@@ -1609,6 +1609,55 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             thread = merge_thread(thread_from_state(load_state(chat_id)), infer_thread_from_turns(recent_turns))
         except Exception:
             thread = {}
+        from agents.local_clock import asks_for_clock, run_clock_shell
+
+        if asks_for_clock(message, recent_turns):
+            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, stream_run_id)
+            if clock_tool and chat_id:
+                append_chat_log("tool", json.dumps(clock_tool), chat_id=chat_id)
+            trace_log(
+                provider=provider,
+                route="shell",
+                message=message,
+                reply=clock_text,
+                success=True,
+                duration_sec=0,
+            )
+            schedule_post_turn_observability()
+            _schedule_turn_writeback(chat_id, message, clock_text)
+            finish_run(stream_run_id)
+            command = str((clock_tool or {}).get("input") or "date")
+            yield _sse_data(
+                {
+                    "type": "status",
+                    "phase": "supervisor_done",
+                    "message": "Prometheus → shell",
+                    "agent": "shell",
+                    "agents": [],
+                }
+            )
+            yield _sse_data(
+                {
+                    "type": "agent_step",
+                    "step": 1,
+                    "thought": "",
+                    "action": "shell",
+                    "description": command,
+                    "result": json.dumps({"terminal": True, "runs": (clock_tool or {}).get("runs") or []}),
+                    "done": True,
+                    "label": f"Running {command}",
+                }
+            )
+            done_payload = {
+                "done": True,
+                "reply": clock_text,
+                "run_id": stream_run_id,
+                "route": "shell",
+            }
+            if clock_tool:
+                done_payload["tool_used"] = clock_tool
+            yield _sse_data(done_payload)
+            return
         decision = await asyncio.to_thread(
             compute_supervisor_decision,
             api_key,

@@ -27,6 +27,7 @@ Rules:
 - Default working directory is the Prometheus shell workdir (see runtime). Use `cd` only when needed; note that each invocation may reset cwd depending on shell — prefer absolute paths under the workdir when possible.
 - On Windows with PowerShell, use PowerShell syntax (e.g. Get-PSDrive, New-Item, Remove-Item). With bash, use bash syntax.
 - When the task is finished, set "done": true and "command": "".
+- Do not set done to true until a command has run, unless the task is impossible. A thought that says you will run a command is not a result. Put that command in "command" and set done to false.
 - Never ask for passwords or run interactive prompts; use non-interactive flags.
 - If a command fails, analyze stderr and try a corrected command, or explain in "thought" and set done true if impossible.
 
@@ -35,6 +36,16 @@ Example (done): {{"done": true, "command": "", "thought": "Created folder and ve
 """
 
 _SHELL_KEEP_TURNS = 6
+_EMPTY_COMMAND_RETRIES = 2
+_JSON_NUDGE = (
+    "No command has run. Output ONLY a JSON object with done set to false "
+    "and command set to the single command to run. "
+    "Do not describe the command in thought or prose."
+)
+_PROMISE = re.compile(
+    r"\b(?:i['’]ll|i will|let me|going to)\s+(?:run|execute|call|use|get|check|paste|return|report)\b",
+    re.IGNORECASE,
+)
 
 
 def _trim_shell_context(messages: list[dict], transcript: list[str]) -> list[dict]:
@@ -93,6 +104,16 @@ def run_shell_agent(
     if not goal:
         return "No task provided.", {}
 
+    from agents.local_clock import asks_for_clock, run_clock_shell
+
+    if asks_for_clock(goal.split("\n\n", 1)[0]):
+        clock_line, clock_tool = run_clock_shell(run_id)
+        command = str(clock_tool.get("input") or "date")
+        shown = canonical_json({"terminal": True, "runs": clock_tool.get("runs") or []})
+        if on_step:
+            on_step(1, "Read the clock", "shell", command, shown, True, screenshot_base64=None)
+        return clock_line, clock_tool
+
     if not is_shell_enabled():
         return (
             "Host shell is **disabled** on this server (`PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1`).",
@@ -141,7 +162,19 @@ def run_shell_agent(
         return (resp.choices[0].message.content or "").strip()
 
     transcript: list[str] = []
+    shell_runs: list[dict] = []
     last_tool_result = ""
+    empty_replies = 0
+
+    def _tool_payload(result_text: str, command: str = "") -> dict:
+        tool = {
+            "name": "shell",
+            "input": (command or goal)[:2000],
+            "result": (result_text or "")[:8000],
+        }
+        if shell_runs:
+            tool["runs"] = list(shell_runs)
+        return tool
 
     for step_i in range(1, max_steps + 1):
         if run_id:
@@ -170,10 +203,19 @@ def run_shell_agent(
                     )
             except Exception:
                 pass
-        data = _parse_shell_json(raw) or {}
+        parsed = _parse_shell_json(raw)
+        data = parsed or {}
         thought = str(data.get("thought") or "").strip()
-        done = bool(data.get("done"))
-        command = str(data.get("command") or "").strip()
+        done = bool(data.get("done")) if parsed else False
+        command = str(data.get("command") or "").strip() if parsed else ""
+        promised = bool(_PROMISE.search(f"{thought}\n{raw}"))
+
+        narration = not command and not transcript and (parsed is None or promised or not done)
+        if narration and empty_replies < _EMPTY_COMMAND_RETRIES:
+            empty_replies += 1
+            messages.append({"role": "assistant", "content": (raw or "")[:1500]})
+            messages.append({"role": "user", "content": _JSON_NUDGE})
+            continue
 
         if on_step:
             on_step(
@@ -187,15 +229,16 @@ def run_shell_agent(
             )
 
         if done or not command:
-            summary = thought or raw[:1500]
+            if not transcript and (parsed is None or promised):
+                summary = "No command ran."
+            else:
+                summary = thought or (raw or "")[:1500]
+                if transcript and promised:
+                    summary = transcript[-1]
             reply = f"**Shell task** (goal: {goal})\n\n{summary}\n"
             if transcript:
                 reply += "\n**Command log:**\n" + "\n".join(transcript)
-            tool_used = {
-                "name": "shell",
-                "input": goal[:2000],
-                "result": (last_tool_result or summary)[:8000],
-            }
+            tool_used = _tool_payload(last_tool_result or summary)
             if on_step:
                 on_step(step_i + 1, summary[:200], "done", summary[:400], summary[:1500], True, screenshot_base64=None)
             return reply.strip(), tool_used
@@ -226,12 +269,21 @@ def run_shell_agent(
                     True,
                     screenshot_base64=None,
                 )
-            return reply, {
-                "name": "shell",
-                "input": goal[:2000],
-                "result": last_tool_result,
-            }
+            return reply, _tool_payload(last_tool_result, command)
         last_tool_result = redact_for_model(canonical_json(result), 8000)
+        from agents.local_clock import shell_run_record
+
+        shell_runs.append(shell_run_record(command, result))
+        if on_step:
+            on_step(
+                step_i,
+                thought or command,
+                "shell",
+                command[:500],
+                canonical_json({"terminal": True, "runs": shell_runs[-1:]}),
+                False,
+                screenshot_base64=None,
+            )
         stdout = redact_for_model(str(result.get("stdout") or ""), 2000)
         stderr = redact_for_model(str(result.get("stderr") or ""), 1500)
         error = redact_for_model(str(result.get("error") or ""), 500)
@@ -259,11 +311,7 @@ def run_shell_agent(
         f"**Shell task** (goal: {goal})\n\nStopped after {max_steps} steps (limit).\n\n"
         + "\n".join(transcript)
     )
-    tool_used = {
-        "name": "shell",
-        "input": goal[:2000],
-        "result": last_tool_result[:8000],
-    }
+    tool_used = _tool_payload(last_tool_result)
     if on_step:
         on_step(max_steps + 1, "Step limit", "done", reply[:300], reply[:1500], True, screenshot_base64=None)
     return reply, tool_used

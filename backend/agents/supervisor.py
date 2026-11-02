@@ -91,6 +91,7 @@ Rules:
 - Do not invent agent types. Do not output desktop, coding, shell, finance, google, or browser as the step. Those words are tools a skill may declare, not agents you assign.
 - Use several subagents when the user asks for parallel work or the task splits into independent parts. Ten is allowed.
 - A website, form, or booking goal uses the browser-task skill. A screen, click, or chess goal uses desktop-control. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix. An enabled personal plugin uses the plugin-task skill, and the goal names that plugin and the tool.
+- Today's date and the current time are already known from this machine's clock. A question that only asks for the date or the time stays in chat. Do not use shell-task or desktop-control to read the clock.
 - `web_search` is a boolean. Set it true only when answering correctly requires live open-web evidence you do not already have (epistemic necessity / fast-changing facts). Do not set it for stable knowledge, pure coding, desktop clicks, or when a catalog skill already covers the data (e.g. market-data for tickers). Prefer web_search over browser-task for news and lookup questions.
 - Be decisive. Output only valid JSON.
 
@@ -779,6 +780,14 @@ def _parse_agents_array(out: dict[str, Any], user_message: str) -> list[dict[str
     return seen
 
 
+def _clock_chat_decision(message: str, recent_turns: Optional[list] = None) -> Optional[dict]:
+    from agents.local_clock import asks_for_clock
+
+    if not asks_for_clock(message, recent_turns):
+        return None
+    return _decision_with_agents([], "The date and time come from this machine's clock.", "")
+
+
 def supervisor_decision(
     api_key: str,
     provider: str,
@@ -800,6 +809,10 @@ def supervisor_decision(
     user_message = (user_message or "").strip()
     if not user_message:
         return _decision_with_agents([], "", "")
+
+    clock = _clock_chat_decision(user_message, recent_turns)
+    if clock:
+        return clock
 
     if thread is None:
         from memory.thread_context import infer_thread_from_turns
@@ -930,6 +943,9 @@ def compute_supervisor_decision(
     """
     um = (user_message or "").strip()
     ctx = (coding_project_context or "").strip()
+    clock = _clock_chat_decision(um, recent_turns)
+    if clock:
+        return clock
     if thread is None:
         from memory.thread_context import infer_thread_from_turns
 

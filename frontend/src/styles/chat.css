@@ -496,10 +496,62 @@
   transform: rotate(180deg);
 }
 
-.msg-reply-head > .msg-tool-detail {
+.msg-reply-head > .msg-tool-detail,
+.msg-reply-head > .msg-shell-runs {
   flex-basis: 100%;
+}
+
+.msg-reply-head > .msg-tool-detail {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
+}
+
+.msg-shell-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 10px 10px;
+}
+
+.msg-reply-head > .msg-shell-runs {
+  margin: 4px 0 0;
+}
+
+.msg-shell-run {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-sunken, var(--bg-surface));
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.msg-shell-run__cmd {
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.msg-shell-run__prompt {
+  color: var(--text-muted);
+}
+
+.msg-shell-run__out {
+  margin: 0;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary, var(--text-primary));
+  max-height: 240px;
+  overflow: auto;
+}
+
+.msg-shell-run--failed .msg-shell-run__out {
+  color: var(--danger-text);
 }
 
 .msg-live-chip {

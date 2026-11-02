@@ -241,6 +241,13 @@ def assemble_turn_context(
         pass
 
     try:
+        from agents.local_clock import clock_prompt_block
+
+        dynamic.append(clock_prompt_block())
+    except Exception:
+        pass
+
+    try:
         from memory.reactions import format_recent_for_prompt
 
         rated = format_recent_for_prompt()

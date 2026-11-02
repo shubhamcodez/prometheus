@@ -280,9 +280,6 @@ async def _chat_node(state: RouterState) -> RouterState:
     from memory import get_memory_store, run_retrieval_pipeline
     from memory.chat_log import prompt_history
 
-    api_key = state["api_key"]
-    provider = state.get("provider") or "openai"
-    client = get_llm_client(provider)
     message = (state.get("message") or "").strip()
     paths = state.get("attachment_paths") or []
     if not message and paths:
@@ -291,6 +288,19 @@ async def _chat_node(state: RouterState) -> RouterState:
     chat_id = state.get("chat_id") or ""
     # The model history is prompt_history. Retrieval and tools only need the tail.
     recent_turns = recent_turns_for_chat(chat_id)
+    if message and not paths:
+        from agents.local_clock import asks_for_clock, run_clock_shell
+
+        if asks_for_clock(message, recent_turns):
+            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, state.get("run_id"))
+            out: RouterState = {"reply": clock_text, "route": "shell"}
+            if clock_tool:
+                out["tool_used"] = clock_tool
+            return out
+
+    api_key = state["api_key"]
+    provider = state.get("provider") or "openai"
+    client = get_llm_client(provider)
     max_history = get_chat_history_limit()
     if chat_id:
         history, history_checkpoint, history_offset = prompt_history(chat_id, max_history)

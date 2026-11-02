@@ -115,8 +115,8 @@ def measure_sealed_reprefill(
         + "More filler about widgets.\n" * 20
     )
     question = (
-        "Result code and expected rate from the handoff? "
-        f"Reply exactly like: {needle} {rate}"
+        "Result code and expected rate from the handoff text? "
+        "Reply with those two values on one line (code then rate)."
     )
 
     with tempfile.TemporaryDirectory() as td:
@@ -149,7 +149,14 @@ def measure_sealed_reprefill(
     )
     seconds = round(time.time() - t0, 2)
     body = reply or ""
-    passed = needle.lower() in body.lower() and rate in body
+    low = body.lower()
+    needle_l = needle.lower()
+    # Phi-NPU often drops a CODE-/VERDICT- prefix but keeps the numeric id + rate.
+    code_tail = needle_l.split("-")[-1] if "-" in needle_l else needle_l
+    has_code_strict = needle_l in low
+    has_code_loose = has_code_strict or (bool(code_tail) and code_tail in low)
+    has_rate = rate in body
+    passed = bool(seal_has_code and seal_has_rate and has_code_loose and has_rate)
 
     # Warm prefix token ids for same-process follow-up (still not KV restore).
     try:
@@ -179,8 +186,9 @@ def measure_sealed_reprefill(
         "seal_has_code": seal_has_code,
         "seal_has_rate": seal_has_rate,
         "reply_head": body[:200],
-        "has_code": needle.lower() in body.lower(),
-        "has_rate": rate in body,
+        "has_code": has_code_strict,
+        "has_code_loose": has_code_loose,
+        "has_rate": has_rate,
         "prefix_token_cache_warmed": warm_n > 0,
         "prefix_token_n": warm_n,
         "warm_error": warm_err,

@@ -15,6 +15,24 @@ from tools.python_sandbox import run_sandboxed_python
 
 _CATALOG_TEXT: str | None = None
 
+
+def _int_arg(value: Any, default: int) -> int:
+    """Parse tool int args; Phi-NPU often emits the string ``\"None\"`` for omitted fields."""
+    if value is None:
+        return int(default)
+    if isinstance(value, bool):
+        return int(default)
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "null", "nil"}:
+        return int(default)
+    try:
+        return int(float(text)) if "." in text else int(text)
+    except (TypeError, ValueError):
+        return int(default)
+
+
 TOOL_CATALOG = [
     {
         "name": "list_dir",
@@ -550,7 +568,7 @@ def dispatch(
                 return {"ok": False, "error": got.get("error") or "Could not read that file.", "path": rel}
             shown = str(got.get("path") or rel)
             offset = max(1, int(args.get("offset") or 1))
-            limit = max(1, min(int(args.get("limit") or 120), 2000))
+            limit = max(1, min(_int_arg(args.get("limit"), 120), 2000))
             body, truncated = _line_window(str(got.get("content") or ""), offset, limit)
             return {
                 "ok": True,
@@ -580,12 +598,12 @@ def dispatch(
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
             offset = max(1, int(args.get("offset") or 1))
-            limit = max(1, min(int(args.get("limit") or 120), 2000))
+            limit = max(1, min(_int_arg(args.get("limit"), 120), 2000))
             try:
                 size = target.stat().st_size
             except OSError as e:
                 return {"ok": False, "error": str(e), "path": rel, "file": rel}
-            if size > 100_000 and int(args.get("limit") or 0) <= 0:
+            if size > 100_000 and _int_arg(args.get("limit"), 0) <= 0:
                 return {
                     "ok": False,
                     "error": (
@@ -647,8 +665,8 @@ def dispatch(
             }
         result = workspace.read(
             rel,
-            offset=int(args.get("offset") or 1),
-            limit=int(args.get("limit") or 120),
+            offset=max(1, _int_arg(args.get("offset"), 1)),
+            limit=max(1, _int_arg(args.get("limit"), 120)),
         )
         if result.get("ok"):
             result["file"] = result.get("path") or rel
@@ -854,7 +872,7 @@ def dispatch(
             workspace.root,
             str(args.get("action") or "log"),
             path=str(args.get("path") or ""),
-            limit=int(args.get("limit") or 8),
+            limit=_int_arg(args.get("limit"), 8),
         )
     if n == "update_plan":
         items = args.get("items") if isinstance(args.get("items"), list) else []

@@ -142,7 +142,20 @@ import {
 } from './themes'
 import { CreateAgentModal } from './CreateAgentModal'
 import { SetupPrompt } from './SetupPrompt'
-import { needsModelSetup } from './modelSetup'
+import {
+  apiKeyFields,
+  cloudMenuLabel,
+  cloudProviders,
+  contextHint,
+  contextWindowSummary,
+  contextWindowTitle,
+  formatContextTokens,
+  labelWithContext,
+  modelShortName,
+  needsModelSetup,
+  providerFallbackName,
+  providerVendor,
+} from './modelSetup'
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
@@ -2200,7 +2213,14 @@ function App() {
   const [factDraft, setFactDraft] = useState('')
   const [identity, setIdentity] = useState({ soul: '', user: '', memory: '' })
   const [desktopArmed, setDesktopArmedState] = useState(false)
-  const [keysStatus, setKeysStatus] = useState({ openai_set: false, xai_set: false })
+  const [keysStatus, setKeysStatus] = useState({
+    openai_set: false,
+    xai_set: false,
+    anthropic_set: false,
+    deepseek_set: false,
+    glm_set: false,
+    kimi_set: false,
+  })
   const [setupKnown, setSetupKnown] = useState(false)
   const [setupPromptDismissed, setSetupPromptDismissed] = useState(false)
   const [setupPromptBusy, setSetupPromptBusy] = useState(false)
@@ -2245,10 +2265,8 @@ function App() {
   const [chatPendingDelete, setChatPendingDelete] = useState(null)
   const [chatDeleteBusy, setChatDeleteBusy] = useState(false)
   const [chatDeleteError, setChatDeleteError] = useState('')
-  const [openaiKeyDraft, setOpenaiKeyDraft] = useState('')
-  const [xaiKeyDraft, setXaiKeyDraft] = useState('')
-  const [editingOpenaiKey, setEditingOpenaiKey] = useState(false)
-  const [editingXaiKey, setEditingXaiKey] = useState(false)
+  const [keyDrafts, setKeyDrafts] = useState({})
+  const [editingKeyId, setEditingKeyId] = useState('')
   const [workspaceDiskPath, setWorkspaceDiskPath] = useState('')
   const [messageQueue, setMessageQueue] = useState([])
   const [queueHeld, setQueueHeld] = useState(false)
@@ -3882,7 +3900,7 @@ function App() {
         await applyGeneration({ fast: !modelFast })
         return
       }
-      if (value === 'openai' || value === 'xai') {
+      if (cloudProviders.some((row) => row.id === value)) {
         // Await handoff/block check before painting — in-flight tools return 409.
         await persistProviderChoice(value)
         setModelProvider(value)
@@ -3994,23 +4012,25 @@ function App() {
     setSetupPromptDismissed(true)
   }
 
-  const saveSetupKey = async ({ openaiApiKey, xaiApiKey }) => {
-    const openai = (openaiApiKey || '').trim()
-    const xai = (xaiApiKey || '').trim()
-    if (!openai && !xai) return
+  const saveSetupKey = async (drafts) => {
+    const filled = Object.fromEntries(
+      Object.entries(drafts || {}).map(([key, value]) => [key, String(value || '').trim()]),
+    )
+    if (!Object.values(filled).some(Boolean)) return
     setSetupPromptBusy(true)
     setSetupPromptError('')
     try {
-      const st = await saveApiKeys({
-        openaiApiKey: openai || undefined,
-        xaiApiKey: xai || undefined,
-      })
+      const st = await saveApiKeys(filled)
       setKeysStatus(st)
-      setOpenaiKeyDraft('')
-      setXaiKeyDraft('')
-      setEditingOpenaiKey(false)
-      setEditingXaiKey(false)
-      const provider = openai ? 'openai' : 'xai'
+      setKeyDrafts({})
+      setEditingKeyId('')
+      const provider =
+        (filled.openaiApiKey && 'openai') ||
+        (filled.anthropicApiKey && 'anthropic') ||
+        (filled.deepseekApiKey && 'deepseek') ||
+        (filled.glmApiKey && 'glm') ||
+        (filled.kimiApiKey && 'kimi') ||
+        'xai'
       await setModelSetting(provider)
       setModelProvider(provider)
       setSettingsNote('Keys saved on this computer.')
@@ -4524,7 +4544,7 @@ function App() {
     refreshChatList()
   }
 
-  const cloudReady = !!(keysStatus.openai_set || keysStatus.xai_set)
+  const cloudReady = cloudProviders.some((row) => keysStatus[row.keyField])
   const localSelected = modelProvider === 'local' && !!localModelId
   const localEndpointActive =
     localSelected &&
@@ -4558,22 +4578,14 @@ function App() {
     : 'Add an API key in Settings, download a local model, or connect a localhost server.'
 
   const titlebarModelOptions = (() => {
-    const opts = [
-      {
-        value: 'openai',
-        label: 'OpenAI (GPT)',
-        hint: keysStatus.openai_set ? '' : 'Needs key',
-        enabled: true,
-        active: modelProvider === 'openai',
-      },
-      {
-        value: 'xai',
-        label: 'xAI (Grok)',
-        hint: keysStatus.xai_set ? '' : 'Needs key',
-        enabled: true,
-        active: modelProvider === 'xai',
-      },
-    ]
+    const opts = cloudProviders.map((row) => ({
+      value: row.id,
+      label: cloudMenuLabel(row, modelCapabilities?.[row.id]?.model),
+      hint: contextHint(modelCapabilities?.[row.id]?.context_tokens, keysStatus[row.keyField] ? '' : 'Needs key'),
+      title: contextWindowTitle(modelCapabilities?.[row.id]?.context_tokens),
+      enabled: true,
+      active: modelProvider === row.id,
+    }))
     const endpointConfigured = !!(localModelsInfo?.endpoint?.raw || localModelsInfo?.endpoint?.base_url)
     if (endpointConfigured || localModelId === 'external') {
       opts.push({ key: 'local-server-head', heading: true, label: 'Local server' })
@@ -4600,7 +4612,11 @@ function App() {
         opts.push({
           value: `local:${m.id}`,
           label: m.name,
-          hint: loading ? 'Loading…' : ready || m.loaded ? 'Ready' : m.recommended ? 'Suggested' : '',
+          hint: contextHint(
+            modelCapabilities?.local?.context_tokens,
+            loading ? 'Loading…' : ready || m.loaded ? 'Ready' : m.recommended ? 'Suggested' : '',
+          ),
+          title: contextWindowTitle(modelCapabilities?.local?.context_tokens),
           enabled: true,
           active,
         })
@@ -6899,15 +6915,16 @@ function App() {
                   localModelsInfo?.endpoint?.base_url ||
                   'Local server'
                 : (localModelsInfo?.catalog || []).find((m) => m.id === localModelId)?.name || 'Local model'
-              : modelProvider === 'xai'
-                ? 'Grok'
-                : 'GPT'
+              : modelShortName(modelCapabilities?.[modelProvider]?.model) || providerFallbackName(modelProvider)
           }
           modelProvider={
             localModelLoading
               ? 'Loading…'
               : [
-                  modelProvider === 'local' ? 'Local' : modelProvider === 'xai' ? 'xAI' : 'OpenAI',
+                  modelProvider === 'local' ? 'Local' : providerVendor(modelProvider),
+                  modelProvider === 'local' && localModelId === 'external'
+                    ? ''
+                    : formatContextTokens(modelCapabilities?.[modelProvider]?.context_tokens),
                   (() => {
                     const cap = modelCapabilities?.[modelProvider]
                     const effort = (cap?.efforts || []).find((e) => e.id === modelEffort)
@@ -7570,6 +7587,9 @@ function App() {
                         <p className="settings-row__desc">
                           Cloud models need an API key. Local choices are a localhost server (Ollama, LM Studio, …)
                           or models already downloaded on this PC.
+                          {contextWindowSummary(modelCapabilities)
+                            ? ` ${contextWindowSummary(modelCapabilities)}`
+                            : ''}
                         </p>
                       </div>
                       <div className="settings-row__control settings-row__control--wide">
@@ -7586,8 +7606,14 @@ function App() {
                           onChange={handleModelChange}
                           aria-label="Model provider"
                         >
-                          <option value="openai">OpenAI (GPT)</option>
-                          <option value="xai">xAI (Grok)</option>
+                          {cloudProviders.map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {labelWithContext(
+                                cloudMenuLabel(row, modelCapabilities?.[row.id]?.model),
+                                modelCapabilities?.[row.id]?.context_tokens,
+                              )}
+                            </option>
+                          ))}
                           {(localModelsInfo?.endpoint?.raw ||
                             localModelsInfo?.endpoint?.base_url ||
                             localModelId === 'external') && (
@@ -7607,7 +7633,7 @@ function App() {
                               .filter((m) => m.installed)
                               .map((m) => (
                                 <option key={m.id} value={`local:${m.id}`}>
-                                  {m.name}
+                                  {labelWithContext(m.name, modelCapabilities?.local?.context_tokens)}
                                   {m.loaded ? ' · loaded' : ''}
                                   {m.recommended ? ' · suggested' : ''}
                                   {!m.fits ? ' · large for this PC' : ''}
@@ -7955,158 +7981,90 @@ function App() {
                       <h2 id="settings-keys-title" className="settings-label">API keys</h2>
                       <p className="settings-description">Saved on this computer. They are not inside the installer.</p>
                     </div>
-                    <div className="settings-row">
-                      <div className="settings-row__text">
-                        <span className="settings-row__title">
-                          <label
-                            className="settings-row__label"
-                            htmlFor={
-                              keysStatus.openai_set && !editingOpenaiKey
-                                ? undefined
-                                : 'settings-key-openai'
-                            }
-                          >
-                            OpenAI
-                          </label>
-                          <span className={`ui-chip${keysStatus.openai_set ? ' ui-chip--success' : ''}`}>
-                            {keysStatus.openai_set ? (
-                              <Icon name="check" className="settings-chip-icon" />
-                            ) : null}
-                            {keysStatus.openai_set ? 'Saved' : 'Not set'}
-                          </span>
-                        </span>
-                        <p className="settings-row__desc">For GPT models.</p>
-                      </div>
-                      <div className="settings-row__control settings-row__control--wide">
-                        {keysStatus.openai_set && !editingOpenaiKey ? (
-                          <button
-                            type="button"
-                            className="ui-btn ui-btn--ghost ui-btn--sm"
-                            onClick={() => {
-                              setOpenaiKeyDraft('')
-                              setEditingOpenaiKey(true)
-                            }}
-                          >
-                            Edit
-                          </button>
-                        ) : (
-                          <>
-                            <input
-                              id="settings-key-openai"
-                              type="password"
-                              className="ui-input"
-                              placeholder={
-                                keysStatus.openai_set
-                                  ? 'Paste a new key to replace it'
-                                  : 'Paste your OpenAI API key'
-                              }
-                              value={openaiKeyDraft}
-                              onChange={(e) => setOpenaiKeyDraft(e.target.value)}
-                              autoComplete="off"
-                              aria-label="OpenAI API key"
-                            />
-                            {keysStatus.openai_set ? (
+                    {apiKeyFields.map((field) => {
+                      const saved = !!keysStatus[`${field.id}_set`]
+                      const editing = editingKeyId === field.id
+                      const inputId = `settings-key-${field.id}`
+                      return (
+                        <div className="settings-row" key={field.id}>
+                          <div className="settings-row__text">
+                            <span className="settings-row__title">
+                              <label
+                                className="settings-row__label"
+                                htmlFor={saved && !editing ? undefined : inputId}
+                              >
+                                {field.label}
+                              </label>
+                              <span className={`ui-chip${saved ? ' ui-chip--success' : ''}`}>
+                                {saved ? <Icon name="check" className="settings-chip-icon" /> : null}
+                                {saved ? 'Saved' : 'Not set'}
+                              </span>
+                            </span>
+                            <p className="settings-row__desc">{field.description}</p>
+                          </div>
+                          <div className="settings-row__control settings-row__control--wide">
+                            {saved && !editing ? (
                               <button
                                 type="button"
                                 className="ui-btn ui-btn--ghost ui-btn--sm"
                                 onClick={() => {
-                                  setOpenaiKeyDraft('')
-                                  setEditingOpenaiKey(false)
+                                  setKeyDrafts((prev) => ({ ...prev, [field.id]: '' }))
+                                  setEditingKeyId(field.id)
                                 }}
                               >
-                                Cancel
+                                Edit
                               </button>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <div className="settings-row">
-                      <div className="settings-row__text">
-                        <span className="settings-row__title">
-                          <label
-                            className="settings-row__label"
-                            htmlFor={
-                              keysStatus.xai_set && !editingXaiKey ? undefined : 'settings-key-xai'
-                            }
-                          >
-                            xAI
-                          </label>
-                          <span className={`ui-chip${keysStatus.xai_set ? ' ui-chip--success' : ''}`}>
-                            {keysStatus.xai_set ? (
-                              <Icon name="check" className="settings-chip-icon" />
-                            ) : null}
-                            {keysStatus.xai_set ? 'Saved' : 'Not set'}
-                          </span>
-                        </span>
-                        <p className="settings-row__desc">For Grok models. Voice needs an xAI key.</p>
-                      </div>
-                      <div className="settings-row__control settings-row__control--wide">
-                        {keysStatus.xai_set && !editingXaiKey ? (
-                          <button
-                            type="button"
-                            className="ui-btn ui-btn--ghost ui-btn--sm"
-                            onClick={() => {
-                              setXaiKeyDraft('')
-                              setEditingXaiKey(true)
-                            }}
-                          >
-                            Edit
-                          </button>
-                        ) : (
-                          <>
-                            <input
-                              id="settings-key-xai"
-                              type="password"
-                              className="ui-input"
-                              placeholder={
-                                keysStatus.xai_set
-                                  ? 'Paste a new key to replace it'
-                                  : 'Paste your xAI API key'
-                              }
-                              value={xaiKeyDraft}
-                              onChange={(e) => setXaiKeyDraft(e.target.value)}
-                              autoComplete="off"
-                              aria-label="xAI API key"
-                            />
-                            {keysStatus.xai_set ? (
-                              <button
-                                type="button"
-                                className="ui-btn ui-btn--ghost ui-btn--sm"
-                                onClick={() => {
-                                  setXaiKeyDraft('')
-                                  setEditingXaiKey(false)
-                                }}
-                              >
-                                Cancel
-                              </button>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    </div>
+                            ) : (
+                              <>
+                                <input
+                                  id={inputId}
+                                  type="password"
+                                  className="ui-input"
+                                  placeholder={saved ? 'Paste a new key to replace it' : field.placeholder}
+                                  value={keyDrafts[field.id] || ''}
+                                  onChange={(e) =>
+                                    setKeyDrafts((prev) => ({ ...prev, [field.id]: e.target.value }))
+                                  }
+                                  autoComplete="off"
+                                  aria-label={`${field.label} API key`}
+                                />
+                                {saved ? (
+                                  <button
+                                    type="button"
+                                    className="ui-btn ui-btn--ghost ui-btn--sm"
+                                    onClick={() => {
+                                      setKeyDrafts((prev) => ({ ...prev, [field.id]: '' }))
+                                      setEditingKeyId('')
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
                     <div className="settings-card__foot">
                       <p className="settings-note" role="status">
                         {settingsNote}
                       </p>
-                      {!keysStatus.openai_set ||
-                      editingOpenaiKey ||
-                      !keysStatus.xai_set ||
-                      editingXaiKey ? (
+                      {apiKeyFields.some((field) => !keysStatus[`${field.id}_set`]) || editingKeyId ? (
                         <button
                           type="button"
                           className="ui-btn ui-btn--primary"
                           onClick={async () => {
                             try {
-                              const st = await saveApiKeys({
-                                openaiApiKey: openaiKeyDraft || undefined,
-                                xaiApiKey: xaiKeyDraft || undefined,
-                              })
+                              const drafts = {}
+                              for (const field of apiKeyFields) {
+                                const value = (keyDrafts[field.id] || '').trim()
+                                if (value) drafts[field.apiName] = value
+                              }
+                              const st = await saveApiKeys(drafts)
                               setKeysStatus(st)
-                              setOpenaiKeyDraft('')
-                              setXaiKeyDraft('')
-                              setEditingOpenaiKey(false)
-                              setEditingXaiKey(false)
+                              setKeyDrafts({})
+                              setEditingKeyId('')
                               setSettingsNote('Keys saved on this computer.')
                             } catch (e) {
                               setSettingsNote(e?.message || 'Could not save keys.')

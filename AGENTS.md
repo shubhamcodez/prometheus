@@ -6,8 +6,8 @@ Prometheus is a local desktop assistant (FastAPI + LangGraph + Tauri/Vite).
 
 - Backend: `cd backend` then Poetry/uvicorn on port 8000 (`main:app`). The packaged process is `prometheus_sidecar.py` (localhost only).
 - Frontend: Vite on 5173. `npm run dev:all` runs API + web. `npm run tauri:dev` opens the desktop window (`src-tauri` spawns the backend and reads the local API token).
-- A checkout `.env` at the repo root (`OPENAI_API_KEY` / `XAI_API_KEY`) is for local development only — never commit it. Installed apps have no `.env`. Keys saved in Settings live in `<data>/secrets/llm-keys.json` (`auth/key_store.py`, DPAPI on Windows via `auth/secret_box.py`).
-- Providers: OpenAI, xAI, or a downloaded local GGUF (`openai` / `xai` / `local`). Clients: `agents/models/`. Download/load: `agents/local_models.py`, `agents/llama_cpp_bin.py`. Hardware hint: `agents/hardware.py`. See `backend/MODELS.md`.
+- A checkout `.env` at the repo root (`OPENAI_API_KEY` / `XAI_API_KEY` / `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `ZAI_API_KEY` / `MOONSHOT_API_KEY`) is for local development only — never commit it. Installed apps have no `.env`. Keys saved in Settings live in `<data>/secrets/llm-keys.json` (`auth/key_store.py`, DPAPI on Windows via `auth/secret_box.py`).
+- Providers: OpenAI, xAI, Anthropic Claude, DeepSeek, GLM, Kimi, or a downloaded local GGUF (`openai` / `xai` / `anthropic` / `deepseek` / `glm` / `kimi` / `local`). Clients: `agents/models/`. Download/load: `agents/local_models.py`, `agents/llama_cpp_bin.py`. Hardware hint: `agents/hardware.py`. See `backend/MODELS.md`.
 - Writable data: `user_data/` in a checkout (`user_data/memory`, `user_data/identity`, `user_data/secrets`, chats, harness, and the other runtime files), `%APPDATA%\Prometheus` when packaged (`config.data_root()`). Override with `PROMETHEUS_DATA_DIR`. Settings file: `<data>/prometheus-config.yaml`. Python packages stay in `backend/`.
 
 ## Routing

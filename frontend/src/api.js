@@ -64,7 +64,7 @@ export function messageFromHttpBody(text, status) {
   } catch {
     /* plain text */
   }
-  if (/OPENAI_API_KEY|XAI_API_KEY|\.env file|poetry run uvicorn/i.test(raw)) {
+  if (/OPENAI_API_KEY|XAI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|ZAI_API_KEY|GLM_API_KEY|MOONSHOT_API_KEY|KIMI_API_KEY|\.env file|poetry run uvicorn/i.test(raw)) {
     return 'Add an API key in Settings, download a local model, or connect a localhost server, before chatting.'
   }
   if (raw.length > 320) return 'Something went wrong. Try again.'
@@ -384,7 +384,7 @@ export async function setChatsStoragePath(path) {
   });
 }
 
-/** Current LLM provider: "openai" (GPT), "xai" (Grok), or "local". */
+/** Current LLM provider: openai, xai, anthropic, deepseek, glm, kimi, or local. */
 export async function getModelSetting() {
   const data = await request('/settings/model');
   return {
@@ -396,19 +396,30 @@ export async function getModelSetting() {
   };
 }
 
-export async function setModelSetting(provider, localModelId = null) {
-  let p = 'openai'
-  let mid = localModelId
+const PROVIDER_IDS = {
+  openai: 'openai',
+  xai: 'xai',
+  anthropic: 'anthropic',
+  claude: 'anthropic',
+  deepseek: 'deepseek',
+  glm: 'glm',
+  zai: 'glm',
+  kimi: 'kimi',
+  moonshot: 'kimi',
+  local: 'local',
+  npu: 'npu',
+}
+
+function resolveProvider(provider, localModelId) {
   if (typeof provider === 'string' && provider.startsWith('local:')) {
-    p = 'local'
-    mid = provider.slice(6)
-  } else if (provider === 'xai') {
-    p = 'xai'
-  } else if (provider === 'local') {
-    p = 'local'
-  } else if (provider === 'npu') {
-    p = 'npu'
+    return { p: 'local', mid: provider.slice(6) }
   }
+  const p = PROVIDER_IDS[provider] || 'openai'
+  return { p, mid: localModelId }
+}
+
+export async function setModelSetting(provider, localModelId = null) {
+  const { p, mid } = resolveProvider(provider, localModelId)
   await request('/settings/model', {
     method: 'POST',
     body: JSON.stringify({ provider: p === 'npu' ? 'local' : p, local_model_id: mid || null }),
@@ -418,18 +429,7 @@ export async function setModelSetting(provider, localModelId = null) {
 
 /** Mid-conversation switch: blocks while a run/tool is live; returns text handoff (no KV). */
 export async function switchModelSetting(provider, { chatId = null, runId = null, localModelId = null, force = false } = {}) {
-  let p = 'openai'
-  let mid = localModelId
-  if (typeof provider === 'string' && provider.startsWith('local:')) {
-    p = 'local'
-    mid = provider.slice(6)
-  } else if (provider === 'xai') {
-    p = 'xai'
-  } else if (provider === 'local') {
-    p = 'local'
-  } else if (provider === 'npu') {
-    p = 'npu'
-  }
+  const { p, mid } = resolveProvider(provider, localModelId)
   return request('/settings/model/switch', {
     method: 'POST',
     body: JSON.stringify({
@@ -707,10 +707,21 @@ export async function getApiKeysStatus() {
   return request('/settings/keys-status')
 }
 
-export async function saveApiKeys({ openaiApiKey, xaiApiKey }) {
+const API_KEY_BODY = {
+  openaiApiKey: 'openai_api_key',
+  xaiApiKey: 'xai_api_key',
+  anthropicApiKey: 'anthropic_api_key',
+  deepseekApiKey: 'deepseek_api_key',
+  glmApiKey: 'glm_api_key',
+  kimiApiKey: 'kimi_api_key',
+}
+
+export async function saveApiKeys(drafts) {
   const body = {}
-  if (openaiApiKey != null && openaiApiKey !== '') body.openai_api_key = openaiApiKey
-  if (xaiApiKey != null && xaiApiKey !== '') body.xai_api_key = xaiApiKey
+  for (const [camel, snake] of Object.entries(API_KEY_BODY)) {
+    const value = drafts?.[camel]
+    if (value != null && value !== '') body[snake] = value
+  }
   return request('/settings/keys', { method: 'POST', body: JSON.stringify(body) })
 }
 

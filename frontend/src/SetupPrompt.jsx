@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { apiKeyFields } from './modelSetup'
 import { Icon } from './icons'
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href]'
@@ -28,14 +29,13 @@ export function SetupPrompt({
 }
 
 function SetupPromptDialog({ suggestedName, suggestedDetail, busy, error, onSaveKey, onDownload, onDismiss }) {
-  const [openaiKey, setOpenaiKey] = useState('')
-  const [xaiKey, setXaiKey] = useState('')
+  const [drafts, setDrafts] = useState({})
   const dialogRef = useRef(null)
   const firstFieldRef = useRef(null)
   const titleId = useId()
   const leadId = useId()
   const errorId = useId()
-  const canSave = Boolean(openaiKey.trim() || xaiKey.trim())
+  const canSave = apiKeyFields.some((field) => (drafts[field.id] || '').trim())
 
   useEffect(() => {
     const opener = document.activeElement
@@ -74,10 +74,9 @@ function SetupPromptDialog({ suggestedName, suggestedDetail, busy, error, onSave
   const save = (e) => {
     e?.preventDefault?.()
     if (!canSave || busy) return
-    onSaveKey({
-      openaiApiKey: openaiKey.trim(),
-      xaiApiKey: xaiKey.trim(),
-    })
+    onSaveKey(
+      Object.fromEntries(apiKeyFields.map((field) => [field.apiName, (drafts[field.id] || '').trim()])),
+    )
   }
 
   return (
@@ -106,48 +105,34 @@ function SetupPromptDialog({ suggestedName, suggestedDetail, busy, error, onSave
               Add a model to start
             </h2>
             <p className="agent-modal__lead" id={leadId}>
-              Prometheus needs an OpenAI key, an xAI key, or one model downloaded on this computer. One of those is enough.
+              Prometheus needs a cloud API key or a model downloaded on this computer. One of those is enough.
             </p>
           </div>
         </div>
         <form className="agent-modal__form" onSubmit={save}>
           <div className="agent-modal__body setup-prompt__body">
             <div className="setup-prompt__fields">
-              <div className="setup-prompt__field">
-                <label className="setup-prompt__label" htmlFor={`${titleId}-openai`}>
-                  OpenAI
-                </label>
-                <input
-                  ref={firstFieldRef}
-                  id={`${titleId}-openai`}
-                  type="password"
-                  className="ui-input"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Paste an OpenAI API key"
-                  value={openaiKey}
-                  disabled={busy}
-                  aria-invalid={error ? true : undefined}
-                  onChange={(e) => setOpenaiKey(e.target.value)}
-                />
-              </div>
-              <div className="setup-prompt__field">
-                <label className="setup-prompt__label" htmlFor={`${titleId}-xai`}>
-                  xAI
-                </label>
-                <input
-                  id={`${titleId}-xai`}
-                  type="password"
-                  className="ui-input"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Paste an xAI API key"
-                  value={xaiKey}
-                  disabled={busy}
-                  onChange={(e) => setXaiKey(e.target.value)}
-                />
-                <p className="setup-prompt__hint">Voice uses the xAI key.</p>
-              </div>
+              {apiKeyFields.map((field, index) => (
+                <div className="setup-prompt__field" key={field.id}>
+                  <label className="setup-prompt__label" htmlFor={`${titleId}-${field.id}`}>
+                    {field.label}
+                  </label>
+                  <input
+                    ref={index === 0 ? firstFieldRef : undefined}
+                    id={`${titleId}-${field.id}`}
+                    type="password"
+                    className="ui-input"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={field.placeholder}
+                    value={drafts[field.id] || ''}
+                    disabled={busy}
+                    aria-invalid={index === 0 && error ? true : undefined}
+                    onChange={(e) => setDrafts((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                  />
+                  {field.hint ? <p className="setup-prompt__hint">{field.hint}</p> : null}
+                </div>
+              ))}
             </div>
             <p className="setup-prompt__or">or download a model — or connect Ollama / LM Studio in Settings</p>
             <div className="setup-prompt__local">

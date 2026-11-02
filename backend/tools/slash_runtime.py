@@ -1051,7 +1051,7 @@ def run_slash(
         from config import get_llm_provider, set_llm_provider
 
         if not extra:
-            return {"ok": True, "kind": "local", "markdown": f"Current model provider: **{get_llm_provider()}** (`openai` / `xai` / `local`)."}
+            return {"ok": True, "kind": "local", "markdown": f"Current model provider: **{get_llm_provider()}** (`openai` / `xai` / `anthropic` / `deepseek` / `glm` / `kimi` / `local`)."}
         try:
             set_llm_provider(extra)
         except ValueError as e:

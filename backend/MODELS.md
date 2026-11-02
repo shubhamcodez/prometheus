@@ -18,13 +18,54 @@ GPT-5 and o-series models use `max_completion_tokens` on Chat Completions. `o1`,
 
 `grok-4-1-fast-non-reasoning` is no longer the default.
 
-Thinking effort is a per-provider setting (`models.generation` in the config, model menu and Settings). Chat replies send it as `reasoning_effort`. Routing stays on the smaller routing model and does not use this setting.
+## Anthropic
 
-| Provider | Model | Efforts | Default | Fast |
-| --- | --- | --- | --- | --- |
-| OpenAI | `gpt-5.4` | none, low, medium, high, xhigh | none | `service_tier: fast` |
-| xAI | `grok-4.7` | low, medium, high, xhigh | high | Not on the public API |
-| Local | GGUF via llama-server | — | — | — |
+Checked against the Claude docs on 2 Nov 2026.
+
+- **Chat, stream, vision, and agent calls:** `claude-opus-5-5` (`agents/models/anthropic_client.py`). Messages API at `https://api.anthropic.com/v1/messages`. 1M context. The app translates Chat Completions calls, including screenshots, into that API.
+- **Supervisor routing:** `claude-haiku-5-5` (`models.routing_anthropic`, else `ANTHROPIC_ROUTING_MODEL`).
+- **Override:** `ANTHROPIC_CHAT_MODEL` and `ANTHROPIC_VISION_MODEL`.
+- **Key:** `ANTHROPIC_API_KEY` in Settings. Opus 5.5 keeps adaptive thinking on and takes `output_config.effort` (`low`, `medium`, `high`, `xhigh`, `max`; default `medium`). It rejects `temperature` and an assistant prefill.
+
+## DeepSeek
+
+Checked against the DeepSeek docs on 2 Nov 2026.
+
+- **Chat, stream, and vision:** `deepseek-flash` (`agents/models/openai_compat.py`). OpenAI-compatible API at `https://api.deepseek.com`. 1,048,576-token context.
+- **Supervisor routing:** `deepseek-flash` (`models.routing_deepseek`, else `DEEPSEEK_ROUTING_MODEL`).
+- **Override:** `DEEPSEEK_CHAT_MODEL` and `DEEPSEEK_VISION_MODEL`.
+- **Key:** `DEEPSEEK_API_KEY`. `reasoning_effort` is `none`, `low`, `high`, or `max` (default `high`). `none` turns thinking off.
+
+## GLM
+
+Checked against the Z.AI docs on 2 Nov 2026.
+
+- **Chat:** `glm-5.3`. Text only. 1M context. OpenAI-compatible API at `https://api.z.ai/api/paas/v4/`.
+- **Vision:** `glm-5.3-flash`. Screenshots use this model.
+- **Supervisor routing:** `glm-5.3-flash` (`models.routing_glm`, else `GLM_ROUTING_MODEL`).
+- **Override:** `GLM_CHAT_MODEL` and `GLM_VISION_MODEL`.
+- **Key:** `ZAI_API_KEY` (`GLM_API_KEY` is accepted too). `reasoning_effort` is `low`, `high`, or `max` (default `max`). Requests send thinking enabled; turning it off is rejected.
+
+## Kimi
+
+Checked against the Moonshot docs on 2 Nov 2026.
+
+- **Chat, stream, and vision:** `kimi-k3.1-pro` (`agents/models/openai_compat.py`). OpenAI-compatible API at `https://api.moonshot.ai/v1`. 1,048,576-token context.
+- **Supervisor routing:** `kimi-k3.1-pro-highspeed` (`models.routing_kimi`, else `KIMI_ROUTING_MODEL`).
+- **Override:** `KIMI_CHAT_MODEL` and `KIMI_VISION_MODEL`.
+- **Key:** `MOONSHOT_API_KEY` (`KIMI_API_KEY` is accepted too). `reasoning_effort` is `low`, `high`, or `max` (default `max`). Temperature and the other sampling fields are fixed by the API, so the client omits them.
+
+Thinking effort is a per-provider setting (`models.generation` in the config, model menu and Settings). OpenAI, xAI, DeepSeek, GLM, and Kimi chat replies send it as `reasoning_effort`. Claude sends `output_config.effort`. Routing stays on the smaller routing model and does not use this setting.
+
+| Provider | Model | Context | Efforts | Default | Fast |
+| --- | --- | --- | --- | --- | --- |
+| OpenAI | `gpt-5.4` | 1.05M | none, low, medium, high, xhigh | none | `service_tier: fast` |
+| xAI | `grok-4.7` | 500k | low, medium, high, xhigh | high | Not on the public API |
+| Anthropic | `claude-opus-5-5` | 1M | low, medium, high, xhigh, max | medium | — |
+| DeepSeek | `deepseek-flash` | 1.05M | none, low, high, max | high | — |
+| GLM | `glm-5.3` | 1M | low, high, max | max | — |
+| Kimi | `kimi-k3.1-pro` | 1.05M | low, high, max | max | — |
+| Local | GGUF via llama-server | 4k | — | — | — |
 
 ## Local
 

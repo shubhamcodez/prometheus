@@ -22,6 +22,14 @@ def run_doctor() -> dict[str, Any]:
     keys = api_keys_status()
     add("openai_key", bool(keys.get("openai_set")), "saved" if keys.get("openai_set") else "add one in Settings")
     add("xai_key", bool(keys.get("xai_set")), "saved" if keys.get("xai_set") else "add one in Settings")
+    add(
+        "anthropic_key",
+        bool(keys.get("anthropic_set")),
+        "saved" if keys.get("anthropic_set") else "add one in Settings",
+    )
+    add("deepseek_key", bool(keys.get("deepseek_set")), "saved" if keys.get("deepseek_set") else "add one in Settings")
+    add("glm_key", bool(keys.get("glm_set")), "saved" if keys.get("glm_set") else "add one in Settings")
+    add("kimi_key", bool(keys.get("kimi_set")), "saved" if keys.get("kimi_set") else "add one in Settings")
     add("llm_provider", True, get_llm_provider() or "openai")
 
     root = (get_workspace_root() or "").strip()
@@ -45,7 +53,7 @@ def run_doctor() -> dict[str, Any]:
 
     add("poetry", bool(shutil.which("poetry")), "on PATH" if shutil.which("poetry") else "optional")
     ok = all(c["ok"] for c in checks if c["name"] in {"python", "workspace", "chats_dir"})
-    has_key = bool(keys.get("openai_set") or keys.get("xai_set"))
+    has_key = any(keys.get(name) for name in ("openai_set", "xai_set", "anthropic_set", "deepseek_set", "glm_set", "kimi_set"))
     local_ready = False
     if get_llm_provider() == "local":
         try:
@@ -74,6 +82,10 @@ def run_doctor() -> dict[str, Any]:
 _DOCTOR_LABELS = {
     "openai_key": "OpenAI key",
     "xai_key": "xAI key",
+    "anthropic_key": "Claude key",
+    "deepseek_key": "DeepSeek key",
+    "glm_key": "GLM key",
+    "kimi_key": "Kimi key",
     "llm_provider": "Model",
     "llm_ready": "Ready to chat",
     "workspace": "Project folder",

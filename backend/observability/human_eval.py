@@ -17,7 +17,7 @@ def run_human_eval_benchmark(
     Collect model completions for HumanEval prompts. Scoring is not done via exec().
     """
     try:
-        from config import get_openai_api_key, get_xai_api_key
+        from config import get_provider_api_key
         from agents.models import get_llm_client
     except Exception:
         return {"error": "config or models not available", "pass_at_1": {}}
@@ -35,7 +35,7 @@ def run_human_eval_benchmark(
     results: dict[str, Any] = {}
     for provider in providers:
         try:
-            api_key = get_openai_api_key() if provider == "openai" else get_xai_api_key()
+            api_key = get_provider_api_key(provider)
         except ValueError:
             results[provider] = None
             continue

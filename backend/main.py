@@ -743,7 +743,7 @@ class SetStoragePathRequest(BaseModel):
 
 
 class SetModelRequest(BaseModel):
-    provider: Optional[str] = None  # "openai", "xai", or "local"
+    provider: Optional[str] = None  # openai, xai, anthropic, deepseek, glm, kimi, or local
     local_model_id: Optional[str] = None
     effort: Optional[str] = None
     fast: Optional[bool] = None
@@ -779,6 +779,10 @@ class SetDesktopArmedRequest(BaseModel):
 class SetApiKeysRequest(BaseModel):
     openai_api_key: Optional[str] = None
     xai_api_key: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+    deepseek_api_key: Optional[str] = None
+    glm_api_key: Optional[str] = None
+    kimi_api_key: Optional[str] = None
 
 
 class WorkspaceLinkRequest(BaseModel):
@@ -3578,7 +3582,14 @@ async def api_keys_status_ep():
 
 @app.post("/settings/keys")
 async def api_set_keys(body: SetApiKeysRequest):
-    write_api_keys(openai_key=body.openai_api_key, xai_key=body.xai_api_key)
+    write_api_keys(
+        openai_key=body.openai_api_key,
+        xai_key=body.xai_api_key,
+        anthropic_key=body.anthropic_api_key,
+        deepseek_key=body.deepseek_api_key,
+        glm_key=body.glm_api_key,
+        kimi_key=body.kimi_api_key,
+    )
     return api_keys_status()
 
 

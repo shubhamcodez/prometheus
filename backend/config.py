@@ -230,6 +230,10 @@ _DEFAULTS: dict[str, Any] = {
     "models": {
         "routing_openai": "gpt-5.4-mini",
         "routing_xai": "grok-4.7",
+        "routing_anthropic": "claude-haiku-5-5",
+        "routing_deepseek": "deepseek-flash",
+        "routing_glm": "glm-5.3-flash",
+        "routing_kimi": "kimi-k3.1-pro-highspeed",
         "local_model_id": None,
         # OpenAI-compatible loopback server (Ollama, LM Studio, llama.cpp, …).
         # User may enter a port, host:port, or full URL; normalize on use.
@@ -239,6 +243,10 @@ _DEFAULTS: dict[str, Any] = {
         "generation": {
             "openai": {"effort": "none", "fast": False},
             "xai": {"effort": "high", "fast": False},
+            "anthropic": {"effort": "medium", "fast": False},
+            "deepseek": {"effort": "high", "fast": False},
+            "glm": {"effort": "max", "fast": False},
+            "kimi": {"effort": "max", "fast": False},
         },
     },
     "autonomy": "gated",
@@ -346,7 +354,7 @@ def _load_raw_user_config() -> dict[str, Any]:
     llm_txt = next((path for path in _LLM_PROVIDER_FILES if path.exists()), None)
     if llm_txt is not None:
         p = _read_pointer(llm_txt).lower()
-        if p in ("openai", "xai"):
+        if p in ("openai", "xai", "anthropic", "claude", "deepseek", "glm", "zai", "kimi", "moonshot"):
             legacy["llm_provider"] = p
     grep_txt = next((path for path in _GREP_ROOT_FILES if path.exists()), None)
     if grep_txt is not None:
@@ -388,12 +396,23 @@ def _merged_config() -> dict[str, Any]:
     return merged
 
 
-_PROVIDERS = ("openai", "xai", "local")
+_PROVIDERS = ("openai", "xai", "anthropic", "deepseek", "glm", "kimi", "local")
+_PROVIDER_ALIASES = {
+    "claude": "anthropic",
+    "zai": "glm",
+    "z.ai": "glm",
+    "moonshot": "kimi",
+}
+
+
+def _canonical_provider(provider: str) -> str:
+    p = (provider or "").strip().lower()
+    return _PROVIDER_ALIASES.get(p, p)
 
 
 def get_llm_provider() -> str:
-    """Current LLM provider: 'openai', 'xai', or 'local'."""
-    prov = str(_merged_config().get("llm_provider") or "openai").strip().lower()
+    """Current LLM provider: openai, xai, anthropic, deepseek, glm, kimi, or local."""
+    prov = _canonical_provider(str(_merged_config().get("llm_provider") or "openai"))
     if prov not in _PROVIDERS:
         _LOG.warning("Invalid llm_provider %r; falling back to openai", prov)
         return "openai"
@@ -402,9 +421,9 @@ def get_llm_provider() -> str:
 
 def set_llm_provider(provider: str) -> None:
     """Set LLM provider; writes prometheus-config.yaml."""
-    p = (provider or "").strip().lower()
+    p = _canonical_provider(provider)
     if p not in _PROVIDERS:
-        raise ValueError("provider must be 'openai', 'xai', or 'local'")
+        raise ValueError("provider must be 'openai', 'xai', 'anthropic', 'deepseek', 'glm', 'kimi', or 'local'")
     CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
     raw = _load_settings_for_update()
     if raw is None:
@@ -422,36 +441,71 @@ def _key_from_store(name: str) -> str:
         return ""
 
 
-def get_openai_api_key() -> str:
-    key = os.environ.get("OPENAI_API_KEY", "").strip().strip('"') or _key_from_store("OPENAI_API_KEY")
+# provider, status field, canonical env name, env aliases (first hit wins), set_keys argument
+_CLOUD_KEYS = (
+    ("openai", "openai_set", "OPENAI_API_KEY", ("OPENAI_API_KEY",), "openai"),
+    ("xai", "xai_set", "XAI_API_KEY", ("xAI_API_KEY", "XAI_API_KEY"), "xai"),
+    ("anthropic", "anthropic_set", "ANTHROPIC_API_KEY", ("ANTHROPIC_API_KEY",), "anthropic"),
+    ("deepseek", "deepseek_set", "DEEPSEEK_API_KEY", ("DEEPSEEK_API_KEY",), "deepseek"),
+    ("glm", "glm_set", "ZAI_API_KEY", ("ZAI_API_KEY", "GLM_API_KEY"), "glm"),
+    ("kimi", "kimi_set", "MOONSHOT_API_KEY", ("MOONSHOT_API_KEY", "KIMI_API_KEY"), "kimi"),
+)
+_MISSING_KEY = (
+    "Add an API key in Settings, download a local model, or connect a localhost server, before chatting."
+)
+
+
+def _cloud_key_row(provider: str) -> tuple | None:
+    p = _canonical_provider(provider)
+    for row in _CLOUD_KEYS:
+        if row[0] == p:
+            return row
+    return None
+
+
+def _read_cloud_key(canonical: str, aliases: tuple[str, ...]) -> str:
+    found = ""
+    for name in aliases:
+        val = (os.environ.get(name) or "").strip().strip('"')
+        if val:
+            found = val
+            break
+    if not found:
+        found = _key_from_store(canonical)
+    if found:
+        os.environ[canonical] = found
+    return found
+
+
+def get_provider_api_key(provider: str) -> str:
+    """API key for one provider. Local models do not need a key."""
+    p = _canonical_provider(provider)
+    if p == "local":
+        return "local"
+    row = _cloud_key_row(p)
+    if row is None:
+        raise ValueError(_MISSING_KEY)
+    key = _read_cloud_key(row[2], row[3])
     if key:
-        os.environ["OPENAI_API_KEY"] = key
         return key
-    raise ValueError(
-        "Add an API key in Settings, download a local model, or connect a localhost server, before chatting."
-    )
+    raise ValueError(_MISSING_KEY)
+
+
+def get_openai_api_key() -> str:
+    return get_provider_api_key("openai")
 
 
 def get_xai_api_key() -> str:
-    key = (
-        os.environ.get("xAI_API_KEY") or os.environ.get("XAI_API_KEY") or ""
-    ).strip().strip('"') or _key_from_store("XAI_API_KEY")
-    if key:
-        os.environ["XAI_API_KEY"] = key
-        return key
-    raise ValueError(
-        "Add an API key in Settings, download a local model, or connect a localhost server, before chatting."
-    )
+    return get_provider_api_key("xai")
+
+
+def get_anthropic_api_key() -> str:
+    return get_provider_api_key("anthropic")
 
 
 def get_llm_api_key() -> str:
     """API key for the current LLM provider. Local models do not need a key."""
-    p = get_llm_provider()
-    if p == "local":
-        return "local"
-    if p == "xai":
-        return get_xai_api_key()
-    return get_openai_api_key()
+    return get_provider_api_key(get_llm_provider())
 
 
 def get_local_model_id() -> str:
@@ -500,7 +554,7 @@ def get_model_generation(provider: str | None = None) -> dict[str, Any]:
     """Saved effort and fast flag for a provider, clamped to what that API allows."""
     from agents.models.effort import capability, normalize_effort
 
-    p = (provider or get_llm_provider() or "openai").strip().lower()
+    p = _canonical_provider(provider or get_llm_provider() or "openai")
     cap = capability(p)
     stored = ((_merged_config().get("models") or {}).get("generation") or {}).get(p) or {}
     if not isinstance(stored, dict):
@@ -519,7 +573,7 @@ def set_model_generation(
     """Update thinking effort and/or fast mode for one provider."""
     from agents.models.effort import capability, normalize_effort
 
-    p = (provider or get_llm_provider() or "openai").strip().lower()
+    p = _canonical_provider(provider or get_llm_provider() or "openai")
     cap = capability(p)
     raw = _load_settings_for_update()
     if raw is None:
@@ -699,6 +753,18 @@ def get_routing_model(provider: str) -> str:
     if p == "xai":
         env = (os.environ.get("XAI_ROUTING_MODEL") or "").strip()
         return env or str(models.get("routing_xai") or "grok-4.7")
+    if p in ("anthropic", "claude"):
+        env = (os.environ.get("ANTHROPIC_ROUTING_MODEL") or "").strip()
+        return env or str(models.get("routing_anthropic") or "claude-haiku-5-5")
+    if p == "deepseek":
+        env = (os.environ.get("DEEPSEEK_ROUTING_MODEL") or "").strip()
+        return env or str(models.get("routing_deepseek") or "deepseek-flash")
+    if p in ("glm", "zai", "z.ai"):
+        env = (os.environ.get("GLM_ROUTING_MODEL") or "").strip()
+        return env or str(models.get("routing_glm") or "glm-5.3-flash")
+    if p in ("kimi", "moonshot"):
+        env = (os.environ.get("KIMI_ROUTING_MODEL") or "").strip()
+        return env or str(models.get("routing_kimi") or "kimi-k3.1-pro-highspeed")
     if p == "local":
         return str(models.get("local_model_id") or "local")
     env = (os.environ.get("OPENAI_ROUTING_MODEL") or "").strip()
@@ -814,15 +880,11 @@ def set_workspace_root(path: str) -> None:
 
 
 def api_keys_status() -> dict[str, bool]:
-    openai_set = bool((os.environ.get("OPENAI_API_KEY") or "").strip() or _key_from_store("OPENAI_API_KEY"))
-    xai_set = bool(
-        (os.environ.get("xAI_API_KEY") or os.environ.get("XAI_API_KEY") or "").strip()
-        or _key_from_store("XAI_API_KEY")
-    )
-    return {
-        "openai_set": openai_set,
-        "xai_set": xai_set,
-    }
+    status: dict[str, bool] = {}
+    for _provider, field, canonical, aliases, _arg in _CLOUD_KEYS:
+        present = any((os.environ.get(name) or "").strip() for name in aliases) or bool(_key_from_store(canonical))
+        status[field] = present
+    return status
 
 
 _RUN_MODES = ("ask", "plan", "draft", "agent", "architect")
@@ -1092,8 +1154,24 @@ def _read_dotenv(path: Path) -> tuple[dict[str, str], list[str]] | None:
     return existing, comments
 
 
-def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None) -> None:
+def write_api_keys(
+    *,
+    openai_key: str | None = None,
+    xai_key: str | None = None,
+    anthropic_key: str | None = None,
+    deepseek_key: str | None = None,
+    glm_key: str | None = None,
+    kimi_key: str | None = None,
+) -> None:
     """Persist keys in the encrypted store. A checkout `.env` is dev-only and is not user data."""
+    supplied = {
+        "openai": openai_key,
+        "xai": xai_key,
+        "anthropic": anthropic_key,
+        "deepseek": deepseek_key,
+        "glm": glm_key,
+        "kimi": kimi_key,
+    }
     env_path = None if is_packaged() else _REPO_ROOT / ".env"
     existing: dict[str, str] = {}
     comments: list[str] = []
@@ -1104,53 +1182,50 @@ def write_api_keys(*, openai_key: str | None = None, xai_key: str | None = None)
             skip_env = True
         else:
             existing, comments = parsed
-    sealed_openai = openai_key
-    sealed_xai = xai_key
-    if openai_key is not None:
-        val = openai_key.strip()
-        if "\n" in val or "\r" in val:
-            raise ValueError("API key must not contain newlines")
-        existing.pop("OPENAI_API_KEY", None)
-        if val:
-            os.environ["OPENAI_API_KEY"] = val
-        else:
-            os.environ.pop("OPENAI_API_KEY", None)
-    if xai_key is not None:
-        val = xai_key.strip()
-        if "\n" in val or "\r" in val:
-            raise ValueError("API key must not contain newlines")
-        existing.pop("xAI_API_KEY", None)
-        existing.pop("XAI_API_KEY", None)
-        if val:
-            os.environ["XAI_API_KEY"] = val
-            os.environ.pop("xAI_API_KEY", None)
-        else:
-            os.environ.pop("XAI_API_KEY", None)
-            os.environ.pop("xAI_API_KEY", None)
-    if sealed_openai is None and existing.get("OPENAI_API_KEY"):
-        sealed_openai = existing.get("OPENAI_API_KEY")
-    if sealed_xai is None and (existing.get("XAI_API_KEY") or existing.get("xAI_API_KEY")):
-        sealed_xai = existing.get("XAI_API_KEY") or existing.get("xAI_API_KEY")
+    sealed: dict[str, str | None] = {}
+    for provider, _field, canonical, aliases, arg in _CLOUD_KEYS:
+        value = supplied.get(provider)
+        sealed[arg] = value
+        if value is not None:
+            val = value.strip()
+            if "\n" in val or "\r" in val:
+                raise ValueError("API key must not contain newlines")
+            for name in aliases:
+                existing.pop(name, None)
+            if val:
+                os.environ[canonical] = val
+                for name in aliases:
+                    if name != canonical:
+                        os.environ.pop(name, None)
+            else:
+                for name in aliases:
+                    os.environ.pop(name, None)
+        if sealed[arg] is None:
+            for name in aliases:
+                if existing.get(name):
+                    sealed[arg] = existing.get(name)
+                    break
     sealed_ok = False
     try:
         from auth.key_store import set_keys
 
-        sealed_ok = set_keys(openai=sealed_openai, xai=sealed_xai) is not False
+        sealed_ok = set_keys(**sealed) is not False
     except Exception as exc:
         _LOG.warning("encrypted key store write failed: %s", exc)
-        if sealed_openai:
-            existing["OPENAI_API_KEY"] = sealed_openai.strip()
-        if sealed_xai:
-            existing["XAI_API_KEY"] = sealed_xai.strip()
+        for _provider, _field, canonical, _aliases, arg in _CLOUD_KEYS:
+            val = sealed.get(arg)
+            if val:
+                existing[canonical] = val.strip()
     if env_path is None or skip_env:
         if env_path is None and not sealed_ok:
             raise RuntimeError("Could not store API keys")
         return
+    secret_names = {name for _p, _f, _c, aliases, _a in _CLOUD_KEYS for name in aliases}
     lines = list(comments)
     for k, v in existing.items():
         if not v:
             continue
-        if sealed_ok and k in ("OPENAI_API_KEY", "XAI_API_KEY", "xAI_API_KEY"):
+        if sealed_ok and k in secret_names:
             continue
         safe = v.replace("\\", "\\\\").replace('"', '\\"')
         lines.append(f'{k}="{safe}"')

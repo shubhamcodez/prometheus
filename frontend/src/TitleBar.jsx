@@ -103,6 +103,7 @@ function MenuShell({
                   item.active ? ' app-titlebar__menu-item--active' : ''
                 }`}
                 disabled={!item.enabled}
+                title={item.title || undefined}
                 aria-current={item.active ? 'true' : undefined}
                 onClick={() => {
                   close(!item.danger)
@@ -180,6 +181,7 @@ export function TitleBar({
       key: opt.key || opt.value,
       label: opt.label,
       hint: opt.hint || '',
+      title: opt.title || '',
       enabled: opt.enabled !== false,
       active: !!opt.active,
       run: () => onSelectModel?.(opt.value),

@@ -10,6 +10,19 @@ cannot be turned off. Grok 4.7 Fast is not on the public API.
 https://docs.x.ai/developers/model-capabilities/text/reasoning
 https://docs.x.ai/developers/grok-4-7
 
+Anthropic Claude Opus 5.5: output_config.effort is low, medium (default), high,
+xhigh, or max. Adaptive thinking stays on. There is no fast tier.
+https://platform.claude.com/docs/en/build-with-claude/effort
+
+DeepSeek Flash: reasoning_effort is none (thinking off), low, high (default), or max.
+https://api-docs.deepseek.com/api/create-chat-completion
+
+GLM-5.3: reasoning_effort is low, high, or max (default). Thinking stays on.
+https://docs.z.ai/guides/llm/glm-5.3
+
+Kimi K3.1 Pro: reasoning_effort is low, high, or max (default). Temperature is fixed.
+https://platform.kimi.ai/docs/api/models-overview
+
 Local GGUF via llama-server has no reasoning-effort or fast tier.
 """
 from __future__ import annotations
@@ -17,9 +30,18 @@ from __future__ import annotations
 from typing import Any
 
 # Order is the picker order. `default` is the provider's documented default.
+# context_tokens is the window this app can actually send.
+# gpt-5.4: 1,050,000 (https://developers.openai.com/api/docs/models/gpt-5.4).
+# grok-4.7: 500,000 (https://docs.x.ai/developers/grok-4-7).
+# claude-opus-5-5: 1,000,000 (https://platform.claude.com/docs/en/models/opus-5-5/overview).
+# deepseek-flash: 1,048,576 (https://api-docs.deepseek.com/api/list-models/).
+# glm-5.3: 1,000,000 (https://docs.z.ai/guides/llm/glm-5.3).
+# kimi-k3.1-pro: 1,048,576 (https://platform.kimi.ai/docs/pricing/chat).
+# Local GGUF and GenieX are started at 4,096 (`llama_cpp_bin.start_server`, `geniex_bin`).
 _PROVIDERS: dict[str, dict[str, Any]] = {
     "openai": {
         "model": "gpt-5.4",
+        "context_tokens": 1_050_000,
         "efforts": ("none", "low", "medium", "high", "xhigh"),
         "default": "none",
         "fast": True,
@@ -28,14 +50,52 @@ _PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "xai": {
         "model": "grok-4.7",
+        "context_tokens": 500_000,
         "efforts": ("low", "medium", "high", "xhigh"),
         "default": "high",
         "fast": False,
         "fast_note": "Grok 4.7 Fast is not on the public xAI API.",
         "note": "Reasoning cannot be turned off.",
     },
+    "anthropic": {
+        "model": "claude-opus-5-5",
+        "context_tokens": 1_000_000,
+        "efforts": ("low", "medium", "high", "xhigh", "max"),
+        "default": "medium",
+        "fast": False,
+        "fast_note": "Claude has no fast service tier. Effort is the speed and cost control.",
+        "note": "Thinking stays on. Effort is the only control.",
+    },
+    "deepseek": {
+        "model": "deepseek-flash",
+        "context_tokens": 1_048_576,
+        "efforts": ("none", "low", "high", "max"),
+        "default": "high",
+        "fast": False,
+        "fast_note": "",
+        "note": "None turns thinking off.",
+    },
+    "glm": {
+        "model": "glm-5.3",
+        "context_tokens": 1_000_000,
+        "efforts": ("low", "high", "max"),
+        "default": "max",
+        "fast": False,
+        "fast_note": "",
+        "note": "Thinking stays on.",
+    },
+    "kimi": {
+        "model": "kimi-k3.1-pro",
+        "context_tokens": 1_048_576,
+        "efforts": ("low", "high", "max"),
+        "default": "max",
+        "fast": False,
+        "fast_note": "",
+        "note": "Thinking stays on. Temperature is fixed by the API.",
+    },
     "local": {
         "model": "local",
+        "context_tokens": 4096,
         "efforts": (),
         "default": "",
         "fast": False,
@@ -50,11 +110,25 @@ EFFORT_LABELS = {
     "medium": "Medium",
     "high": "High",
     "xhigh": "Extra high",
+    "max": "Max",
 }
 
 
-def capability(provider: str) -> dict[str, Any]:
+_ALIASES = {
+    "claude": "anthropic",
+    "zai": "glm",
+    "z.ai": "glm",
+    "moonshot": "kimi",
+}
+
+
+def _provider_key(provider: str) -> str:
     key = (provider or "").strip().lower()
+    return _ALIASES.get(key, key)
+
+
+def capability(provider: str) -> dict[str, Any]:
+    key = _provider_key(provider)
     spec = _PROVIDERS.get(key) or _PROVIDERS["local"]
     return {
         "provider": key if key in _PROVIDERS else "local",
@@ -67,6 +141,7 @@ def capability(provider: str) -> dict[str, Any]:
         "fast": bool(spec["fast"]),
         "fast_note": spec["fast_note"],
         "note": spec["note"],
+        "context_tokens": int(spec.get("context_tokens") or 0),
     }
 
 
@@ -76,7 +151,7 @@ def capabilities() -> dict[str, Any]:
 
 def normalize_effort(provider: str, effort: str | None) -> str:
     """Return a supported effort, or the provider default when the value is unknown."""
-    spec = _PROVIDERS.get((provider or "").strip().lower()) or _PROVIDERS["local"]
+    spec = _PROVIDERS.get(_provider_key(provider)) or _PROVIDERS["local"]
     allowed = spec["efforts"]
     if not allowed:
         return ""
@@ -87,12 +162,22 @@ def normalize_effort(provider: str, effort: str | None) -> str:
 
 
 def generation_kwargs(provider: str, *, effort: str | None, fast: bool) -> dict[str, Any]:
-    """Chat Completions fields for this provider. Empty for local models."""
-    spec = _PROVIDERS.get((provider or "").strip().lower())
+    """Provider request fields for thinking effort. Empty for local models."""
+    key = _provider_key(provider)
+    spec = _PROVIDERS.get(key)
     if not spec or not spec["efforts"]:
         return {}
-    chosen = normalize_effort(provider, effort)
+    chosen = normalize_effort(key, effort)
     out: dict[str, Any] = {}
+    if key == "anthropic":
+        if chosen:
+            out["output_config"] = {"effort": chosen}
+        return out
+    if key == "glm":
+        if chosen:
+            out["reasoning_effort"] = chosen
+        out["extra_body"] = {"thinking": {"type": "enabled"}}
+        return out
     if chosen:
         out["reasoning_effort"] = chosen
     if spec["fast"] and fast:

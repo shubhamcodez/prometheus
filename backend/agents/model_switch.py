@@ -14,7 +14,7 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-_ALLOWED = ("openai", "xai", "local", "npu")
+_ALLOWED = ("openai", "xai", "anthropic", "deepseek", "glm", "kimi", "local", "npu")
 _HANDOFF_KEY = "model_switch_handoff"
 _LIVE_TOOLISH = frozenset(
     {
@@ -40,6 +40,12 @@ def normalize_provider(provider: str) -> str:
         return "local"
     if raw == "npu":
         return "local"
+    if raw == "claude":
+        return "anthropic"
+    if raw in ("zai", "z.ai"):
+        return "glm"
+    if raw == "moonshot":
+        return "kimi"
     return raw
 
 
@@ -64,7 +70,7 @@ def same_family_kv_reuse(
             "KV is not portable across providers; sealed handoff is force-re-prefaced "
             "on the destination model."
         )
-    if prev in {"openai", "xai"}:
+    if prev in {"openai", "xai", "anthropic", "deepseek", "glm", "kimi"}:
         return False, "Cloud providers do not expose a transferable KV cache to Prometheus."
     if prev == "local":
         a = (previous_local_model_id or "").strip()
@@ -376,7 +382,7 @@ def switch_provider(
 
     previous = get_llm_provider()
     previous_mid = get_local_model_id() if previous == "local" else ""
-    # Persist openai/xai/local in config. npu is a runtime routing alias.
+    # Persist the chosen provider. npu is a runtime routing alias for local.
     persist = "local" if target == "npu" else target
     try:
         set_llm_provider(persist)

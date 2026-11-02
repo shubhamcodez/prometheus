@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from config import get_llm_api_key, get_openai_api_key, get_xai_api_key
+from config import get_openai_api_key, get_provider_api_key, get_xai_api_key
 from agents.models import get_llm_client
 
 from .evals import EvalCase, EvalRun, load_eval_cases, append_eval_run
@@ -18,12 +18,7 @@ Score for coherence and task completion. If no rubric, use coherence and relevan
 
 def _run_case_with_provider(case: EvalCase, provider: str) -> EvalRun:
     """Run one eval case with the given provider; return EvalRun."""
-    if provider == "openai":
-        api_key = get_openai_api_key()
-    elif provider == "local":
-        api_key = "local"
-    else:
-        api_key = get_xai_api_key()
+    api_key = get_provider_api_key(provider)
     client = get_llm_client(provider)
     messages = list(case.messages)
     if not messages:

@@ -129,23 +129,37 @@ def get_key(name: str) -> str:
     return str((data or {}).get(name) or "").strip()
 
 
-def set_keys(*, openai: str | None = None, xai: str | None = None) -> bool:
+def set_keys(
+    *,
+    openai: str | None = None,
+    xai: str | None = None,
+    anthropic: str | None = None,
+    deepseek: str | None = None,
+    glm: str | None = None,
+    kimi: str | None = None,
+) -> bool:
     """Store keys. False leaves the file untouched when it cannot be read."""
+    updates = {
+        "OPENAI_API_KEY": openai,
+        "XAI_API_KEY": xai,
+        "ANTHROPIC_API_KEY": anthropic,
+        "DEEPSEEK_API_KEY": deepseek,
+        "ZAI_API_KEY": glm,
+        "MOONSHOT_API_KEY": kimi,
+    }
     with _LOCK:
         data = _load()
         path = _path()
         writable = (bool(data) and _cache_matches(path)) or _replace_allowed(path)
         if not writable:
             return False
-        if openai is not None:
-            if openai.strip():
-                data["OPENAI_API_KEY"] = openai.strip()
+        for name, value in updates.items():
+            if value is None:
+                continue
+            if value.strip():
+                data[name] = value.strip()
             else:
-                data.pop("OPENAI_API_KEY", None)
+                data.pop(name, None)
         if xai is not None:
-            if xai.strip():
-                data["XAI_API_KEY"] = xai.strip()
-            else:
-                data.pop("XAI_API_KEY", None)
-                data.pop("xAI_API_KEY", None)
+            data.pop("xAI_API_KEY", None)
         return _save(data, checked=True)

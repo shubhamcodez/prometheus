@@ -55,7 +55,7 @@ Without a key, chat cannot reach a cloud model. You can also download a suggeste
 - **Extra folders.** Settings can grant a folder besides the linked project, as read-only or read-write.
 - **Plugins.** Enable a connector in Settings. A request that names it calls one tool you have already approved.
 - **Web lookup.** A search reads a few of the result pages and cites the URL. If a page cannot be read, the short snippet is used instead.
-- **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud. Cloud defaults are OpenAI `gpt-5.4` and xAI `grok-4.7` (`backend/MODELS.md`).
+- **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud. Cloud defaults are OpenAI `gpt-5.4`, xAI `grok-4.7`, Anthropic `claude-opus-5-5`, DeepSeek `deepseek-flash`, GLM `glm-5.3`, and Kimi `kimi-k3.1-pro` (`backend/MODELS.md`).
 
 Useful chat commands:
 
@@ -104,7 +104,7 @@ New capabilities since the first installer. The surface is still changing, so th
 - Settings includes a memory map of stored embeddings.
 - Stop, Steer, and Resume stay on the run strip in chat, Activity, and Settings.
 - A custom agent asks until its scope is clear, keeps a standing to-do memory, and can ask another custom agent to do a task and report back.
-- The orchestrator launches temporary subagents that read `SKILL.md`. Chat defaults are OpenAI `gpt-5.4` and xAI `grok-4.7`.
+- The orchestrator launches temporary subagents that read `SKILL.md`. Chat defaults are OpenAI `gpt-5.4`, xAI `grok-4.7`, Anthropic `claude-opus-5-5`, DeepSeek `deepseek-flash`, GLM `glm-5.3`, and Kimi `kimi-k3.1-pro`.
 
 ### 0.0.2
 

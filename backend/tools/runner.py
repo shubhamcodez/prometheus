@@ -99,18 +99,11 @@ def run_tools_for_turn(
             loaded = read_artifact(note_name, run_id=bucket, max_chars=120_000)
             if loaded.get("ok"):
                 body = str(loaded.get("content") or "")
-                try:
-                    from config import get_context_pack_mode
+                from memory.query_pack import maybe_pack_loaded_context
 
-                    pack_mode = get_context_pack_mode()
-                except Exception:
-                    pack_mode = "off"
-                # Gated: only pack when keep-rule winner is enabled in config.
-                if pack_mode == "query_pack" and len(body) > 900:
-                    from memory.query_pack import pack_for_query
-
-                    packed = pack_for_query(body, message or "", max_chars=900)
-                    body = str(packed.get("content") or body)
+                packed = maybe_pack_loaded_context(body, message or "", max_chars=900)
+                body = str(packed.get("content") or body)
+                if packed.get("packed"):
                     system_blocks.append(
                         f"STORED CONTEXT {loaded['uri']} (query_pack):\n{body}"
                     )

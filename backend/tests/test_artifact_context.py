@@ -40,20 +40,58 @@ class ArtifactContextTests(unittest.TestCase):
             root = Path(td)
             (root / "proj").mkdir()
             with patch("tools.artifact_store.data_root", return_value=root):
-                saved = write_artifact("notes.md", body, run_id="run1")
-                ws = OverlayWorkspace(root / "proj")
-                opened = dispatch(
-                    ws,
-                    "read_note",
-                    {"name": saved["uri"]},
-                    run_id="run1",
-                    plan=[],
-                )
+                with patch("config.get_context_pack_mode", return_value="off"):
+                    saved = write_artifact("notes.md", body, run_id="run1")
+                    ws = OverlayWorkspace(root / "proj")
+                    opened = dispatch(
+                        ws,
+                        "read_note",
+                        {"name": saved["uri"]},
+                        run_id="run1",
+                        plan=[],
+                    )
         catalog = catalog_prompt()
         self.assertIn("read_note", catalog)
         self.assertNotIn("read_chunks", catalog)
         self.assertTrue(opened.get("ok"), opened)
         self.assertIn("FULL-BODY", opened.get("content") or "")
+
+    def test_coding_read_note_query_packs_long_body(self):
+        from agents.swe_tools import dispatch
+        from tools.artifact_store import write_artifact
+        from tools.overlay_workspace import OverlayWorkspace
+
+        filler = "\n\n".join(
+            f"Filler notes for module {i:02d} with no result and extra padding text."
+            for i in range(30)
+        )
+        body = (
+            "Build report section naming the result code.\nVERDICT-82\n\n"
+            f"{filler}\n\n"
+            "Validation notes include the expected rate.\n0.0825\n"
+        )
+        self.assertGreater(len(body), 900)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "proj").mkdir()
+            with patch("tools.artifact_store.data_root", return_value=root):
+                with patch("config.get_context_pack_mode", return_value="query_pack"):
+                    saved = write_artifact("notes.md", body, run_id="run1")
+                    ws = OverlayWorkspace(root / "proj")
+                    opened = dispatch(
+                        ws,
+                        "read_note",
+                        {"name": saved["uri"]},
+                        run_id="run1",
+                        plan=[],
+                        context_query="What release code and expected rate?",
+                    )
+        self.assertTrue(opened.get("ok"), opened)
+        self.assertTrue(opened.get("packed"), opened)
+        content = opened.get("content") or ""
+        self.assertIn("VERDICT-82", content)
+        self.assertIn("0.0825", content)
+        self.assertLess(len(content), len(body))
 
     def test_chat_history_spills_and_a_later_turn_loads_it(self):
         from memory.prompt_assembly import assemble_turn_context
@@ -83,6 +121,34 @@ class ArtifactContextTests(unittest.TestCase):
         before = estimate_tokens(long_turn)
         after = estimate_tokens(shown)
         self.assertLess(after, before // 4)
+
+    def test_chat_runner_query_packs_long_stored_note(self):
+        from tools.artifact_store import write_artifact
+        from tools.runner import run_tools_for_turn
+
+        filler = "\n\n".join(
+            f"Filler notes for module {i:02d} with no result and extra padding text."
+            for i in range(30)
+        )
+        body = (
+            "Build report section naming the result code.\nVERDICT-82\n\n"
+            f"{filler}\n\n"
+            "Validation notes include the expected rate.\n0.0825\n"
+        )
+        self.assertGreater(len(body), 900)
+        with tempfile.TemporaryDirectory() as td:
+            with patch("tools.artifact_store.data_root", return_value=Path(td)):
+                with patch("config.get_context_pack_mode", return_value="query_pack"):
+                    saved = write_artifact("long.txt", body, run_id="chat")
+                    block, tool = run_tools_for_turn(
+                        f"What code and rate? {saved['uri']}",
+                        recent_turns=[],
+                    )
+        self.assertEqual((tool or {}).get("name"), "read_note")
+        self.assertIn("query_pack", block)
+        self.assertIn("VERDICT-82", block)
+        self.assertIn("0.0825", block)
+        self.assertLess(len(block), len(body) + 80)
 
 
 if __name__ == "__main__":

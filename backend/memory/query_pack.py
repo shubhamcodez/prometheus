@@ -227,3 +227,42 @@ def salience_lines(
         out.append(text)
         used += cost
     return out
+
+
+def maybe_pack_loaded_context(
+    body: str,
+    query: str,
+    *,
+    max_chars: int = 900,
+    threshold_chars: int = 900,
+) -> dict[str, Any]:
+    """Apply production pack_mode to a loaded artifact body.
+
+    Used by chat (`tools/runner`) and coding (`swe_tools.read_note`) so long
+    notes enter the prompt via the phase-3 keep winner (`query_pack`).
+    """
+    text = body if isinstance(body, str) else str(body or "")
+    try:
+        from config import get_context_pack_mode
+
+        mode = get_context_pack_mode()
+    except Exception:
+        mode = "off"
+    if mode != "query_pack" or len(text) <= max(80, int(threshold_chars)):
+        return {
+            "ok": True,
+            "method": "raw",
+            "content": text,
+            "packed": False,
+            "chars": len(text),
+        }
+    packed = pack_for_query(text, query or "", max_chars=max_chars)
+    return {
+        "ok": bool(packed.get("ok")),
+        "method": str(packed.get("method") or "query_pack"),
+        "content": str(packed.get("content") or text),
+        "packed": True,
+        "chars": int(packed.get("chars") or len(str(packed.get("content") or ""))),
+        "selected": packed.get("selected"),
+        "total_spans": packed.get("total_spans"),
+    }

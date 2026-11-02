@@ -1,12 +1,13 @@
-"""Mid-conversation model / provider switch with text+artifact handoff.
+"""Mid-conversation model / provider switch with sealed text+artifact handoff.
 
 KV caches are model-specific. Cross-provider switches cannot reuse QNN / OpenAI /
-xAI KV. Continuity is the durable chat transcript, spilled artifacts, and an
-extractive handoff pack. A switch is refused while a run or child tool/edit is
-in flight for that chat.
+xAI KV. GenieX and llama-server chat APIs do not export KV blobs; in-process
+QNN ``past_key_values`` are session-local and cos_cache position-coupled.
+Continuity is a *sealed* extractive handoff pack (stable sha256) forced through
+re-prefill on the destination model, plus spilled artifacts. See
+``agents/kv_continuity.py``.
 
-The handoff pack is persisted on agent-state and injected once into the next
-turn's system block (re-prefill text, not KV reuse).
+A switch is refused while a run or child tool/edit is in flight for that chat.
 """
 from __future__ import annotations
 
@@ -49,16 +50,20 @@ def same_family_kv_reuse(
     previous_local_model_id: str = "",
     target_local_model_id: str = "",
 ) -> tuple[bool, str]:
-    """KV reuse is only feasible for the exact same local/NPU model family.
+    """Raw KV reuse is not available on this stack — even same local/NPU family.
 
-    Cross-provider (openai↔xai↔local) and distinct local model ids always miss
-    the cache. Same local id on NPU/GGUF may keep an in-process session, but we
-    still re-prefill from the text handoff so a restarted runtime stays correct.
+    Cross-provider (openai↔xai↔local) never shares KV. GenieX/llama-server expose
+    no KV export. QNN ONNX past_key_values cannot leave the live HTP session.
+    Same-family continuity is sealed handoff + forced re-prefill
+    (``prefix_cache_mode=sealed_reprefill``), not tensor restore.
     """
     prev = normalize_provider(previous)
     dest = normalize_provider(target)
     if prev != dest:
-        return False, "KV is not portable across providers; re-prefill from handoff text."
+        return False, (
+            "KV is not portable across providers; sealed handoff is force-re-prefaced "
+            "on the destination model."
+        )
     if prev in {"openai", "xai"}:
         return False, "Cloud providers do not expose a transferable KV cache to Prometheus."
     if prev == "local":
@@ -66,15 +71,21 @@ def same_family_kv_reuse(
         b = (target_local_model_id or "").strip()
         if a and b and a == b:
             return False, (
-                "Same local/NPU model family, but session KV is not snapshotted across "
-                "switches yet; re-prefill from handoff text (artifacts retained)."
+                "Same local/NPU model family, but GenieX/llama/QNN do not offer portable "
+                "KV snapshot+restore; continuity is sealed handoff forced re-prefill "
+                "(artifacts retained)."
             )
-        return False, "Local model id changed; KV dimensions may differ — re-prefill from handoff."
-    return False, "KV reuse unavailable; re-prefill from handoff text."
+        return False, "Local model id changed; KV dimensions may differ — sealed re-prefill."
+    return False, "KV reuse unavailable; sealed handoff forced re-prefill."
 
 
 def switch_blocked_reason(chat_id: str = "", run_id: Optional[str] = None) -> Optional[str]:
-    """Return a human reason when a mid-conversation switch must wait."""
+    """Return a human reason when a mid-conversation switch must wait.
+
+    Blocks while any run for the chat is ``running``, with a sharper message when
+    a child tool/edit is live or ``live_status`` looks toolish. Callers must not
+    switch models mid-tool — the next turn would race the in-flight mutation.
+    """
     from agents import run_control
 
     active = run_control.list_active(chat_id or None)
@@ -84,9 +95,14 @@ def switch_blocked_reason(chat_id: str = "", run_id: Optional[str] = None) -> Op
         status = str(row.get("status") or "")
         if status != "running":
             continue
-        children = row.get("children") or []
+        children = [
+            c
+            for c in (row.get("children") or [])
+            if str((c or {}).get("status") or "").lower() in {"", "running", "active"}
+        ]
         live = str(row.get("live_status") or "").strip().lower()
-        if children or live in _LIVE_TOOLISH or any(tag in live for tag in ("edit", "tool", "write")):
+        toolish = live in _LIVE_TOOLISH or any(tag in live for tag in ("edit", "tool", "write", "patch"))
+        if children or toolish:
             return (
                 "A tool or edit is in flight for this chat. "
                 "Finish or stop the run before switching models."
@@ -115,58 +131,118 @@ def _collect_uris(*texts: str) -> list[str]:
     return uris
 
 
-def _artifact_previews(uris: list[str], *, limit: int = 4, max_chars: int = 240) -> list[dict[str, str]]:
-    """Best-effort short previews so the next model sees spilled context without a tool call."""
+def _artifact_previews(
+    uris: list[str],
+    *,
+    query: str = "",
+    limit: int = 4,
+    max_chars: int = 240,
+) -> list[dict[str, str]]:
+    """Best-effort short previews so the next model sees spilled context without a tool call.
+
+    When ``pack_mode=query_pack``, previews use the keep-rule packer against the
+    recent-turn query so needles are less likely to be head-truncated.
+    """
     out: list[dict[str, str]] = []
     try:
         from tools.artifact_store import parse_artifact_uri, read_artifact
     except Exception:
         return out
+    pack_query = (query or "").strip()
     for uri in uris[:limit]:
         parsed = parse_artifact_uri(uri)
         if not parsed:
             continue
         name, run_id = parsed
         try:
-            loaded = read_artifact(name, run_id=run_id, max_chars=max_chars)
+            # Read enough that query_pack can score spans; preview stays short.
+            loaded = read_artifact(name, run_id=run_id, max_chars=12_000)
         except Exception:
             continue
         if not loaded.get("ok"):
             continue
-        body = str(loaded.get("content") or "").strip().replace("\n", " ")
+        body = str(loaded.get("content") or "").strip()
+        try:
+            from memory.query_pack import maybe_pack_loaded_context
+
+            packed = maybe_pack_loaded_context(
+                body, pack_query, max_chars=max_chars, threshold_chars=max_chars
+            )
+            body = str(packed.get("content") or body)
+        except Exception:
+            pass
+        body = body.replace("\n", " ").strip()
         if len(body) > max_chars:
             body = body[: max_chars - 1] + "…"
         out.append({"uri": uri, "preview": body})
     return out
 
 
+def _pack_long_turn(content: str, query: str, *, max_chars: int = 900) -> str:
+    """Keep needles in long recent turns via query_pack (or a hard clip)."""
+    body = str(content or "")
+    if len(body) <= max_chars:
+        return body
+    try:
+        from memory.query_pack import pack_for_query
+
+        packed = pack_for_query(body, query or body[:200], max_chars=max_chars)
+        out = str(packed.get("content") or body)
+        if out.strip():
+            return out
+    except Exception:
+        pass
+    return body[: max_chars // 2] + "\n…\n" + body[-(max_chars // 2) :]
+
+
 def build_switch_handoff(chat_id: str, *, keep_recent: int = 8) -> dict[str, Any]:
-    """Compact text handoff: extractive compact + recent turns + artifact URIs/previews."""
+    """Compact text handoff: extractive compact + recent turns + artifact URIs/previews.
+
+    Long recent turns are query-packed so sealed re-prefill still carries salient
+    codes/rates the destination model needs (raw KV is not transferred).
+    """
     from memory.chat_log import compact_sections, recent_chat_turns
     from memory.tokens import estimate_tokens
 
     sections = compact_sections(chat_id, keep_recent=keep_recent)
+    # Prefer full recent turns (compact_sections may clip bodies); pack below.
     recent_turns = recent_chat_turns(chat_id, limit=keep_recent) if chat_id else []
     older_lines = list(sections.get("older_lines") or [])
-    recent_rows = []
-    for item in sections.get("recent") or []:
-        if isinstance(item, (list, tuple)) and len(item) >= 2:
-            recent_rows.append({"role": item[0], "content": item[1]})
-        elif isinstance(item, dict):
-            recent_rows.append(
-                {"role": item.get("role") or "user", "content": item.get("content") or ""}
-            )
+    recent_rows = [
+        {"role": t.get("role") or "user", "content": t.get("content") or ""}
+        for t in (recent_turns or [])
+        if isinstance(t, dict)
+    ]
     if not recent_rows:
-        recent_rows = [
-            {"role": t.get("role") or "user", "content": t.get("content") or ""}
-            for t in (recent_turns or [])
-            if isinstance(t, dict)
-        ]
+        for item in sections.get("recent") or []:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                recent_rows.append({"role": item[0], "content": item[1]})
+            elif isinstance(item, dict):
+                recent_rows.append(
+                    {"role": item.get("role") or "user", "content": item.get("content") or ""}
+                )
+    # Prefer the latest user turn as the packing query for long bodies + artifacts.
+    preview_query = ""
+    for row in reversed(recent_rows):
+        if str(row.get("role") or "") == "user":
+            preview_query = str(row.get("content") or "")
+            break
+    packed_recent = []
+    for row in recent_rows:
+        packed_recent.append(
+            {
+                "role": row.get("role") or "user",
+                "content": _pack_long_turn(str(row.get("content") or ""), preview_query),
+            }
+        )
+    recent_rows = packed_recent
     uri_texts = [str(line) for line in older_lines]
     uri_texts.extend(str(r.get("content") or "") for r in recent_rows)
     uris = _collect_uris(*uri_texts)
-    previews = _artifact_previews(uris)
+    previews = _artifact_previews(uris, query=preview_query)
     summary = "\n".join(str(line) for line in older_lines)
+    if len(summary) > 1800:
+        summary = _pack_long_turn(summary, preview_query, max_chars=1800)
     pack = {
         "chat_id": chat_id,
         "kind": "model_switch_handoff",
@@ -176,9 +252,10 @@ def build_switch_handoff(chat_id: str, *, keep_recent: int = 8) -> dict[str, Any
         "artifact_uris": uris,
         "artifact_previews": previews,
         "kv_reuse": False,
+        "prefix_cache_mode": "sealed_reprefill",
         "kv_note": (
             "KV cache is not portable across providers or model families. "
-            "The new model re-prefills from this handoff text and may open "
+            "The new model force-re-prefills this sealed handoff text and may open "
             "artifact:// notes via read_note."
         ),
         "created_at": time.time(),
@@ -218,6 +295,12 @@ def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 350
     """Render a one-shot system block the new model re-prefills from."""
     if not isinstance(handoff, dict):
         return ""
+    # Prefer the sealed body when present so re-prefill matches seal_sha256.
+    sealed_body = str(handoff.get("seal_text") or "").strip()
+    if sealed_body and handoff.get("sealed"):
+        if len(sealed_body) > max_chars:
+            return sealed_body[: max_chars - 1] + "…"
+        return sealed_body
     lines = [
         "MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).",
         f"Previous summary ({int(handoff.get('older_count') or 0)} older turns compacted):",
@@ -328,6 +411,15 @@ def switch_provider(
     }
     handoff["kv_reuse"] = bool(kv_ok)
     handoff["kv_note"] = kv_note
+    handoff["prefix_cache_mode"] = "sealed_reprefill"
+    try:
+        from agents.kv_continuity import seal_handoff_pack
+
+        handoff = seal_handoff_pack(handoff)
+        handoff["kv_reuse"] = bool(kv_ok)
+        handoff["kv_note"] = kv_note
+    except Exception:
+        handoff["sealed"] = False
     if chat_id:
         handoff["previous_provider"] = previous
         handoff["provider"] = persist
@@ -342,5 +434,7 @@ def switch_provider(
         "handoff": handoff,
         "kv_reuse": bool(kv_ok),
         "kv_note": kv_note,
+        "prefix_cache_mode": handoff.get("prefix_cache_mode") or "sealed_reprefill",
+        "seal_sha256": handoff.get("seal_sha256") or "",
         "handoff_persisted": bool(chat_id),
     }

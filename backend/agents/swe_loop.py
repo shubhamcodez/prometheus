@@ -613,7 +613,15 @@ def run_swe_loop(
                 "error": "LSP errors remain; use read_file, apply_patch, write_file, or run_tests until clean",
             }
         else:
-            result = dispatch(ws, tool, args, run_id=run_id, plan=plan, allow_writes=not architect)
+            result = dispatch(
+                ws,
+                tool,
+                args,
+                run_id=run_id,
+                plan=plan,
+                allow_writes=not architect,
+                context_query=goal,
+            )
         if isinstance(result, dict) and result.get("ask"):
             last_summary = str(result.get("error") or "Waiting for approval.")
             choices = _pause_choices(result)
@@ -873,7 +881,13 @@ def run_swe_loop(
                     }
                 else:
                     result = dispatch(
-                        ws, call["tool"], call["args"], run_id=run_id, plan=plan, allow_writes=not architect
+                        ws,
+                        call["tool"],
+                        call["args"],
+                        run_id=run_id,
+                        plan=plan,
+                        allow_writes=not architect,
+                        context_query=goal,
                     )
                 notes.append(
                     f"Tool result for {call['tool']}:\n"

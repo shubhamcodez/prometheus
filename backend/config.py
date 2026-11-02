@@ -220,8 +220,9 @@ _DEFAULTS: dict[str, Any] = {
         "memory_tokens": 1400,
         "facts_tokens": 500,
         "identity_tokens": 900,
-        # off | query_pack | salience_compact — adopt only after n≥100 keep rule.
-        "pack_mode": "off",
+        # Phase-3 NPU battery (n=100): keep query_pack (acc 0.17 ≥ 0.95× no_chunk 0.09);
+        # salience_compact rejected (acc 0.0). off | query_pack | salience_compact
+        "pack_mode": "query_pack",
     },
     "grep": {
         "default_root": None,
@@ -673,7 +674,7 @@ def get_context_budgets() -> dict[str, int]:
 
 
 def get_context_pack_mode() -> str:
-    """off | query_pack | salience_compact. Default off until battery keep rule passes."""
+    """off | query_pack | salience_compact. Phase-3 keep adopted query_pack; salience_compact stays off."""
     raw = ((_merged_config().get("context") or {}).get("pack_mode") or "off")
     mode = str(raw).strip().lower()
     if mode in {"query_pack", "salience_compact", "off"}:

@@ -24,6 +24,37 @@ class ModelSwitchTests(unittest.TestCase):
             run_control.cancel_run(rid)
             run_control.finish_run(rid, status="cancelled")
 
+    def test_blocks_when_live_status_is_editing(self):
+        from agents import run_control
+        from agents.model_switch import switch_blocked_reason
+
+        started = run_control.start_run(chat_id="switch-edit", task_id="t-edit")
+        rid = started["run_id"]
+        try:
+            run_control.set_live_status(rid, "editing")
+            reason = switch_blocked_reason("switch-edit")
+            self.assertTrue(reason)
+            self.assertIn("tool or edit", reason.lower())
+        finally:
+            run_control.cancel_run(rid)
+            run_control.finish_run(rid, status="cancelled")
+
+    def test_blocks_when_child_tool_is_running(self):
+        from agents import run_control
+        from agents.model_switch import switch_blocked_reason
+
+        started = run_control.start_run(chat_id="switch-child", task_id="t-child")
+        rid = started["run_id"]
+        try:
+            cid = run_control.register_child(rid, name="apply_patch", agent="coding", line="edit")
+            self.assertTrue(cid)
+            reason = switch_blocked_reason("switch-child")
+            self.assertTrue(reason)
+            self.assertIn("tool or edit", reason.lower())
+        finally:
+            run_control.cancel_run(rid)
+            run_control.finish_run(rid, status="cancelled")
+
     def test_handoff_lists_artifact_uris_without_kv_reuse(self):
         from agents.model_switch import build_switch_handoff
         from memory.chat_log import append_chat_log, create_new_chat
@@ -43,6 +74,24 @@ class ModelSwitchTests(unittest.TestCase):
         self.assertEqual(pack.get("kind"), "model_switch_handoff")
         self.assertFalse(pack.get("kv_reuse"))
         self.assertTrue(any("artifact://" in u for u in pack.get("artifact_uris") or []))
+
+    def test_handoff_query_packs_long_recent_turns(self):
+        from agents.model_switch import build_switch_handoff
+        from memory.chat_log import append_chat_log, create_new_chat
+
+        long_body = ("filler line about widgets\n" * 80) + "Hidden code VERDICT-82 rate 0.0825.\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch("memory.chat_log.chats_dir", return_value=root):
+                with patch("config.chats_dir", return_value=root):
+                    chat_id = create_new_chat()
+                    append_chat_log("user", "What code and rate?", chat_id=chat_id)
+                    append_chat_log("assistant", long_body, chat_id=chat_id)
+                    pack = build_switch_handoff(chat_id)
+        blob = "\n".join(str(r.get("content") or "") for r in pack.get("recent") or [])
+        self.assertIn("VERDICT-82", blob)
+        self.assertIn("0.0825", blob)
+        self.assertLess(len(blob), len(long_body))
 
     def test_force_switch_persists_local_for_npu_alias(self):
         from agents.model_switch import switch_provider
@@ -71,7 +120,28 @@ class ModelSwitchTests(unittest.TestCase):
             target_local_model_id="phi-qnn",
         )
         self.assertFalse(ok2)
-        self.assertIn("handoff", note2.lower())
+        self.assertIn("re-prefill", note2.lower())
+
+    def test_switch_seals_handoff_for_forced_reprefill(self):
+        from agents.kv_continuity import kv_stack_limits, seal_handoff_pack
+        from agents.model_switch import build_switch_handoff
+
+        limits = kv_stack_limits()
+        self.assertFalse(limits.get("raw_kv_portable"))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch("memory.chat_log.chats_dir", return_value=root):
+                with patch("config.chats_dir", return_value=root):
+                    from memory.chat_log import append_chat_log, create_new_chat
+
+                    chat_id = create_new_chat()
+                    append_chat_log("user", "keep this fact CODE-9", chat_id=chat_id)
+                    append_chat_log("assistant", "noted CODE-9", chat_id=chat_id)
+                    pack = seal_handoff_pack(build_switch_handoff(chat_id))
+        self.assertTrue(pack.get("sealed"))
+        self.assertTrue(pack.get("seal_sha256"))
+        self.assertEqual(pack.get("prefix_cache_mode"), "sealed_reprefill")
+        self.assertFalse(pack.get("kv_reuse"))
 
     def test_switch_persists_handoff_for_next_turn_consume(self):
         from agents.model_switch import (

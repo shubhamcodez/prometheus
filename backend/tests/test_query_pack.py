@@ -50,6 +50,31 @@ class QueryPackTests(unittest.TestCase):
         self.assertIn("CODE-77", blob)
         self.assertIn("0.5512", blob)
 
+    def test_maybe_pack_respects_pack_mode(self):
+        from unittest.mock import patch
+
+        from memory.query_pack import maybe_pack_loaded_context
+
+        filler = "\n\n".join(
+            f"Filler notes for module {i:02d} with no result and extra padding text."
+            for i in range(30)
+        )
+        body = (
+            "Build report section naming the result code.\nVERDICT-82\n\n"
+            f"{filler}\n\n"
+            "Validation notes include the expected rate.\n0.0825\n"
+        )
+        self.assertGreater(len(body), 900)
+        with patch("config.get_context_pack_mode", return_value="off"):
+            raw = maybe_pack_loaded_context(body, "code rate", max_chars=400)
+        self.assertFalse(raw.get("packed"))
+        self.assertEqual(raw.get("method"), "raw")
+        with patch("config.get_context_pack_mode", return_value="query_pack"):
+            packed = maybe_pack_loaded_context(body, "result code expected rate", max_chars=400)
+        self.assertTrue(packed.get("packed"))
+        self.assertIn("VERDICT-82", packed.get("content") or "")
+        self.assertLess(len(packed.get("content") or ""), len(body))
+
 
 if __name__ == "__main__":
     unittest.main()

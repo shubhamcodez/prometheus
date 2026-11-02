@@ -3883,6 +3883,7 @@ function App() {
         return
       }
       if (value === 'openai' || value === 'xai') {
+        // Await handoff/block check before painting — in-flight tools return 409.
         await persistProviderChoice(value)
         setModelProvider(value)
         return
@@ -3890,10 +3891,10 @@ function App() {
       const mid = value.startsWith('local:') ? value.slice(6) : localModelId
       if (!mid) return
       if (mid === 'external') {
+        await persistProviderChoice('local', 'external')
         setModelProvider('local')
         setLocalModelId('external')
         localWarmKeyRef.current = ''
-        await persistProviderChoice('local', 'external')
         refreshLocalModels()
         return
       }
@@ -3906,12 +3907,11 @@ function App() {
         localWarmKeyRef.current = ''
         return
       }
-      // Persist + paint the new selection first so the dropdown does not sit on
-      // the old provider while weights load into memory (can take many seconds).
+      // Persist (and block if a tool/edit is live) before painting the selection.
+      await persistProviderChoice('local', mid)
       setModelProvider('local')
       setLocalModelId(mid)
       localWarmKeyRef.current = ''
-      await persistProviderChoice('local', mid)
       if (entry && entry.installed && !entry.loaded) {
         localWarmKeyRef.current = `try:${mid}`
         setLocalJob({

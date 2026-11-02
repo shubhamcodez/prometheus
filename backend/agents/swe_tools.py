@@ -450,9 +450,11 @@ def dispatch(
     plan: list[dict[str, Any]],
     allow_writes: bool = True,
     skip_hook_ask: bool = False,
+    context_query: str = "",
 ) -> dict[str, Any]:
     args = args or {}
     n = (name or "").strip()
+    _context_query = (context_query or "").strip()
     try:
         from tools.product_asks import consult_hook, save_hook_pending
 
@@ -931,8 +933,27 @@ def dispatch(
         parsed = parse_artifact_uri(raw)
         if parsed:
             note_name, bucket = parsed
-            return read_artifact(note_name, run_id=bucket or run_id)
-        return read_artifact(raw, run_id=run_id)
+            loaded = read_artifact(note_name, run_id=bucket or run_id)
+        else:
+            loaded = read_artifact(raw, run_id=run_id)
+        if not loaded.get("ok"):
+            return loaded
+        body = str(loaded.get("content") or "")
+        query = str(args.get("query") or _context_query or "").strip()
+        try:
+            from memory.query_pack import maybe_pack_loaded_context
+
+            packed = maybe_pack_loaded_context(body, query, max_chars=900)
+        except Exception:
+            packed = {"packed": False, "content": body, "method": "raw"}
+        if packed.get("packed"):
+            loaded = dict(loaded)
+            loaded["content"] = str(packed.get("content") or body)
+            loaded["pack_method"] = packed.get("method")
+            loaded["packed"] = True
+            if loaded.get("truncated"):
+                loaded["truncated"] = False
+        return loaded
     if n == "record_decision":
         if not allow_writes:
             return {"ok": False, "error": "read-only subagent cannot record a decision"}

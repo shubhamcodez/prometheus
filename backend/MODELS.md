@@ -36,4 +36,10 @@ Runtime pick (fastest *supported* llama.cpp build): discrete NVIDIA → CUDA; AM
 
 On a Qualcomm Hexagon NPU, Prometheus downloads GenieX (`agents/geniex_bin.py`) and serves chat from `http://127.0.0.1:8101/v1`. A normal GGUF is pulled as `Q4_0` and run with GenieX's llama.cpp backend (`--compute hybrid`). The catalog row `qwen3-4b-qairt` is a Qualcomm AI Hub bundle and uses the `qairt` backend, which stays on the NPU. NVIDIA, AMD, Intel, and machines without Hexagon never download GenieX. Until that server answers `GET /v1/models`, the NPU client still uses the in-process Phi-3.5 ONNX loop.
 
+### Mid-conversation model switch
+
+`POST /settings/model/switch` (`agents/model_switch.py`) refuses a switch while a run for that chat is still active (including in-flight tools/edits). Continuity is an extractive **text + artifact handoff** persisted on agent-state and injected once into the next turn — not KV transfer.
+
+**KV same-family limits:** OpenAI ↔ xAI ↔ local never share KV. GenieX (`:8101`) and llama-server expose chat Completions only (no KV export). In-process QNN `past_key_values` are tied to the live HTP session and absolute `cos_cache` positions, so they are not a portable snapshot across `reset_sessions`, process restart, or provider change. Mid-conversation continuity is a **sealed handoff** (`seal_sha256` + `prefix_cache_mode=sealed_reprefill` in `agents/kv_continuity.py` / `model_switch.py`): the destination model force-re-prefills the sealed text (and may `read_note` artifacts). `kv_reuse` stays false. Soft compression is measured under the keep rule (`memory/soft_compress.py`); fail → do not adopt.
+
 Host **shell** stays off in a packaged install unless `PROMETHEUS_ENABLE_SHELL=1`. **Finance** uses yfinance. The coding sandbox also allows matplotlib, numpy, pandas, and yfinance. Market data is informational, not financial advice.

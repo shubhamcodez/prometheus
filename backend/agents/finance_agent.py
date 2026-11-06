@@ -42,6 +42,27 @@ Rules:
 """
 
 
+_PROMPT_BUNDLE_CHARS = 8000
+# Bulky fields dropped, in order, before a mid-string cut. A cut used to land
+# inside the second ticker's info, so its P/E never reached the analyst.
+_BULKY_FIELDS = (("info", "longBusinessSummary"), (None, "quarterly_financials_sample"), (None, "history_tail"), (None, "fast_info"))
+
+
+def _bundle_for_prompt(bundle: dict, cap: int = _PROMPT_BUNDLE_CHARS) -> str:
+    text = canonical_json(bundle)
+    if len(text) <= cap:
+        return text
+    slim = json.loads(text)
+    for parent, key in _BULKY_FIELDS:
+        for block in slim.get("tickers") or []:
+            holder = block.get(parent) if parent else block
+            if isinstance(holder, dict):
+                holder.pop(key, None)
+        text = canonical_json(slim)
+        if len(text) <= cap:
+            return text
+    return text[:cap]
+
 def _finance_system(name: str, fallback: str) -> str:
     from harness.store import route_system
 
@@ -194,7 +215,7 @@ def run_finance_agent(
     user_analysis = (
         f"**User question (restated):** {restated}\n\n"
         f"**Original message:** {goal}\n\n"
-        f"**yfinance data (JSON):**\n```json\n{bundle_json[:8000]}\n```"
+        f"**yfinance data (JSON):**\n```json\n{_bundle_for_prompt(bundle)}\n```"
     )
     create_kw2: dict = {
         "model": model,

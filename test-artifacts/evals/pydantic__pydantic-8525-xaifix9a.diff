@@ -1,0 +1,32 @@
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 1dbf607c3..fde3d62c4 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -237,6 +237,27 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+ 
+         if cls.__pydantic_post_init__:
+             m.model_post_init(None)
++            # Values for private attributes may be supplied explicitly (for example when
++            # reconstructing a model from a serialization that includes `__pydantic_private__`).
++            # `model_post_init` only installs defaults, so copy any provided private values
++            # into `__pydantic_private__` and keep them out of the public `__dict__`.
++            private_attrs = getattr(m, '__private_attributes__', None)
++            if private_attrs and values:
++                private = getattr(m, '__pydantic_private__', None)
++                if private is None:
++                    private = {}
++                    _object_setattr(m, '__pydantic_private__', private)
++                for key in list(values):
++                    if key in private_attrs:
++                        private[key] = values.pop(key)
++                # Drop private keys that were already copied into `__dict__` or extras.
++                if m.__dict__:
++                    for key in private_attrs:
++                        m.__dict__.pop(key, None)
++                extra = getattr(m, '__pydantic_extra__', None)
++                if extra:
++                    for key in private_attrs:
++                        extra.pop(key, None)
+         elif not cls.__pydantic_root_model__:
+             # Note: if there are any private attributes, cls.__pydantic_post_init__ would exist
+             # Since it doesn't, that means that `__pydantic_private__` should be set to None

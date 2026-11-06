@@ -171,6 +171,7 @@ BUILTIN_SLASH = [
     {"name": "architect", "description": "Propose, then pause before the editor writes", "argument_hint": "task"},
     {"name": "editor", "description": "Run the editor model on the paused architect proposal", "argument_hint": "optional note"},
     {"name": "fan", "description": "Split the repo into isolated worktrees", "argument_hint": "count"},
+    {"name": "worktree", "description": "Isolated branch worktrees: new, list, merge, discard, prune", "argument_hint": "new|list|merge|discard|prune name"},
     {"name": "repos", "description": "Link another repo into this session", "argument_hint": "add name path"},
     {"name": "decision", "description": "Append one line to DECISIONS.md", "argument_hint": "text"},
     {"name": "hook", "description": "Rewrite a tool call and optionally ask first", "argument_hint": "write_file ask Confirm"},

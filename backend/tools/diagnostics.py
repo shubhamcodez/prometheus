@@ -297,12 +297,71 @@ def unittest_discover_args(root: Path, path: str = "") -> Optional[tuple[str, st
     return label, "test*.py"
 
 
-def project_python(root: Path) -> str:
-    """Interpreter that already has this checkout installed, when one exists."""
-    for rel in (Path(".venv") / "Scripts" / "python.exe", Path(".venv") / "bin" / "python"):
-        candidate = root / rel
+def _venv_python(folder: Path) -> Optional[str]:
+    for rel in (Path("Scripts") / "python.exe", Path("bin") / "python", Path("python.exe")):
+        candidate = folder / rel
         if candidate.is_file():
             return str(candidate)
+    return None
+
+
+def _poetry_env(root: Path) -> Optional[str]:
+    """`poetry env info -p` for a Poetry project (QA-50). Cached per root; 8 s cap."""
+    key = str(root)
+    if key in _POETRY_CACHE:
+        return _POETRY_CACHE[key]
+    found = None
+    try:
+        text = (root / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+        if "[tool.poetry" in text and shutil.which("poetry"):
+            proc = subprocess.run(
+                ["poetry", "env", "info", "-p"], cwd=str(root), capture_output=True, text=True, timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            line = (proc.stdout or "").strip().splitlines()[-1:] or [""]
+            if proc.returncode == 0 and line[0]:
+                found = _venv_python(Path(line[0].strip()))
+    except Exception:
+        found = None
+    _POETRY_CACHE[key] = found
+    return found
+
+
+_POETRY_CACHE: dict = {}
+
+
+def project_python(root: Path) -> str:
+    """Interpreter that already has this checkout installed, when one exists.
+
+    QA-50: ./.venv, ./venv, ./env, ./.env, then $VIRTUAL_ENV / $CONDA_PREFIX when they
+    belong to this checkout, then the Poetry env.
+    """
+    root = Path(root)
+    for name in (".venv", "venv", "env", ".env"):
+        if (root / name).is_dir():
+            found = _venv_python(root / name)
+            if found:
+                return found
+    for var in ("VIRTUAL_ENV", "CONDA_PREFIX"):
+        raw = (os.environ.get(var) or "").strip()
+        if raw:
+            try:
+                Path(raw).resolve().relative_to(root.resolve())
+            except (OSError, ValueError):
+                continue
+            found = _venv_python(Path(raw))
+            if found:
+                return found
+    poetry = _poetry_env(root)
+    if poetry:
+        return poetry
+    if getattr(sys, "frozen", False):
+        # A packaged sidecar's sys.executable is the server itself. `-m pytest`
+        # would boot a second server, so use a Python on PATH instead.
+        for name in ("python", "python3", "py"):
+            found = shutil.which(name)
+            if found and "WindowsApps" not in found:
+                return found
     return sys.executable
 
 
@@ -323,6 +382,9 @@ def _unittest_command(start: str, pattern: str) -> list[str]:
 
 
 def discover_test_command(root: Path, path: str = "") -> list[str]:
+    parts = (path or "").split()
+    if len(parts) > 1 and all(p.endswith(".py") and (Path(root) / p).is_file() for p in parts):
+        return [sys.executable, "-m", "pytest", *parts, "-q", "--tb=short", "-p", "no:cacheprovider"]
     unit = unittest_discover_args(root, path)
     if unit is not None:
         return _unittest_command(unit[0], unit[1])
@@ -333,7 +395,7 @@ def discover_test_command(root: Path, path: str = "") -> list[str]:
         except (OSError, ValueError):
             explicit = ""
         else:
-            return [sys.executable, "-m", "pytest", explicit, "-q", "--tb=short"]
+            return [sys.executable, "-m", "pytest", explicit, "-q", "--tb=short", "-p", "no:cacheprovider"]
     npm = _npm_test_cmd(root)
     if npm and not (root / "pytest.ini").is_file() and not (root / "tests").is_dir() and not list(root.glob("test_*.py")):
         return npm
@@ -349,7 +411,7 @@ def discover_test_command(root: Path, path: str = "") -> list[str]:
     except Exception:
         has_pytest = bool(shutil.which("pytest"))
     if has_pytest:
-        return [sys.executable, "-m", "pytest", target, "-q", "--tb=short"]
+        return [sys.executable, "-m", "pytest", target, "-q", "--tb=short", "-p", "no:cacheprovider", "--continue-on-collection-errors"]
     start = target if target not in ("", ".") else "."
     return [sys.executable, "-m", "unittest", "discover", "-s", start, "-t", ".", "-q"]
 
@@ -411,8 +473,15 @@ def _ensure_test_worker() -> subprocess.Popen[str]:
     script = Path(__file__).with_name("test_worker.py")
     env = os.environ.copy()
     env["JARVIS_TEST_PARENT_PID"] = str(os.getpid())
+    if getattr(sys, "frozen", False):
+        # Packaged: the sidecar exe runs tools.test_worker when this is set
+        # (prometheus_sidecar.py). There is no test_worker.py on disk.
+        env["PROMETHEUS_TEST_WORKER"] = "1"
+        argv = [sys.executable]
+    else:
+        argv = [sys.executable, str(script)]
     _WORKER = popen_hidden(
-        [sys.executable, str(script)],
+        argv,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -601,6 +670,32 @@ def _run_command(
     return result
 
 
+def related_tests(root: Path, changed: list[str], limit: int = 6) -> str:
+    """Space-joined test files for changed modules (tests/test_<stem>.py, <dir>/test_<stem>.py).
+
+    A whole large suite (pydantic: 4k tests, optional deps missing) times out or aborts on
+    collection, so every run_tests after a patch read as a failure (QA-56).
+    """
+    picks: list[str] = []
+    for rel in changed or []:
+        p = Path(rel)
+        if p.suffix != ".py" or p.name.startswith("test_") or p.name.endswith("_test.py"):
+            if p.suffix == ".py" and (root / rel).is_file() and p.name.startswith("test_"):
+                picks.append(rel.replace("\\", "/"))
+            continue
+        stem = p.stem.lstrip("_") or p.stem
+        names = {f"test_{stem}.py", f"{stem}_test.py"}
+        if stem in ("__init__", "init", "main"):
+            names = {f"test_{p.parent.name}.py"} if p.parent.name else set()
+        for tdir in ("tests", "test", str(p.parent / "tests"), str(p.parent)):
+            for name in names:
+                cand = root / tdir / name
+                if cand.is_file():
+                    picks.append(str(Path(tdir) / name).replace("\\", "/"))
+    picks = list(dict.fromkeys(picks))[:limit]
+    return " ".join(picks)
+
+
 def run_python_tests(
     workspace: OverlayWorkspace,
     *,
@@ -619,6 +714,8 @@ def run_python_tests(
                 "command": "",
                 "summary": "No test suite in this folder.",
             }
+        if not (path or "").strip():
+            path = related_tests(dest, workspace.changed_paths()) or ""
         cmd = discover_test_command(dest, path)
         py = project_python(Path(workspace.root))
         if cmd and cmd[0] == sys.executable and py != sys.executable:
@@ -628,6 +725,10 @@ def run_python_tests(
         if (dest / "src").is_dir():
             prefix = str(dest / "src") + os.pathsep + prefix
         prior = run_env.get("PYTHONPATH")
+        if cmd and cmd[0] != sys.executable:
+            # QA-50: the project's own interpreter must not inherit the server's
+            # PYTHONPATH (its site-packages shadow the project's packages).
+            prior = ""
         run_env["PYTHONPATH"] = prefix if not prior else prefix + os.pathsep + prior
         unit = _unittest_args_from_cmd(cmd)
         limit = max(5.0, min(float(timeout_sec), 120.0))

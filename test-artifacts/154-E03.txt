@@ -1,0 +1,10 @@
+Prometheus
+Used Swe
+Subagent · /swe-fix
+
+Approve hunks 1 of backend/agents/computer_use/fen.py before the next write.
+
+Paused. The next model step waits until this is approved.
+
+1:02 pm
+/hunk approve backend/agents/computer_use/fen.py 1

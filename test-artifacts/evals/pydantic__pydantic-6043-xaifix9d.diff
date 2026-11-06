@@ -1,0 +1,116 @@
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 8cb4359e5..b29d4c9be 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -114,6 +114,54 @@ JsonRef = NewType('JsonRef', str)
+ CoreModeRef = Tuple[CoreRef, JsonSchemaMode]
+ JsonSchemaKeyT = TypeVar('JsonSchemaKeyT', bound=Hashable)
+ 
++# Array keywords whose order is meaningful or part of the public schema contract.
++# `default` / `const` cover example data that must not be reshuffled.
++_ORDER_SENSITIVE_ARRAY_KEYS = frozenset(
++    {
++        'allOf',
++        'anyOf',
++        'const',
++        'default',
++        'enum',
++        'examples',
++        'items',
++        'oneOf',
++        'prefixItems',
++        'required',
++        'type',
++    }
++)
++
++
++def _is_json_primitive(value: Any) -> bool:
++    return value is None or isinstance(value, (str, int, float, bool))
++
++
++def _primitive_sort_key(value: Any) -> Tuple[int, Union[str, int, float]]:
++    """Comparable key for JSON primitives so mixed-type arrays can be sorted."""
++    if value is None:
++        return (0, '')
++    # bool is a subclass of int; keep it in its own bucket.
++    if isinstance(value, bool):
++        return (1, int(value))
++    if isinstance(value, (int, float)):
++        return (2, value)
++    if isinstance(value, str):
++        return (3, value)
++    raise TypeError(f'Cannot sort non-primitive JSON value of type {type(value).__name__}')
++
++
++def _list_items_are_order_insensitive(parent_key: Union[str, None], items: List[Any]) -> bool:
++    """Return whether reordering this schema array cannot change its meaning.
++
++    Only arrays of primitives under keywords that are not order-sensitive are sorted.
++    Arrays of objects (for example ``anyOf`` branches) keep their original order; their
++    keys are still sorted by the recursive walk.
++    """
++    if parent_key in _ORDER_SENSITIVE_ARRAY_KEYS:
++        return False
++    return all(_is_json_primitive(item) for item in items)
++
+ 
+ class GenerateJsonSchema:
+     """
+@@ -261,7 +309,7 @@ class GenerateJsonSchema:
+                     refs_map[(key, mode)] = defs_ref
+ 
+         self._used = True
+-        return refs_map, self.definitions
++        return refs_map, self.sort(self.definitions)
+ 
+     def generate(self, schema: CoreSchema, mode: JsonSchemaMode = 'validation') -> JsonSchemaValue:
+         """
+@@ -317,9 +365,47 @@ class GenerateJsonSchema:
+         # this method and adding the following line after a call to super().generate(schema):
+         # json_schema['$schema'] = self.schema_dialect
+ 
++        json_schema = self.sort(json_schema)
++
+         self._used = True
+         return json_schema
+ 
++    def sort(self, value: Any, parent_key: str | None = None) -> Any:
++        """Best-effort recursive sort of a JSON schema so output is deterministic.
++
++        Dictionary keys are sorted so text representations (for example ``json.dumps``)
++        do not change when internal construction order changes. The ``properties``
++        mapping keeps field declaration order, which is meaningful and commonly asserted.
++
++        List item order is preserved for keywords where order is meaningful or part of
++        the public contract (``anyOf``, ``oneOf``, ``allOf``, ``prefixItems``, ``enum``,
++        ``required``, ``examples``, ``type``, ``items``, and data under ``default`` /
++        ``const``). Nested objects inside those lists still have their keys sorted.
++        Other lists of primitives are sorted when that cannot change schema meaning.
++
++        Args:
++            value: The JSON schema fragment to sort.
++            parent_key: Key of this value in its parent object, if any.
++
++        Returns:
++            A new, best-effort sorted JSON schema fragment.
++        """
++        if isinstance(value, dict):
++            items = value.items()
++            # Field order on `properties` is part of the public schema.
++            if parent_key != 'properties':
++                items = sorted(items)
++            return {k: self.sort(v, parent_key=k) for k, v in items}
++        if isinstance(value, list):
++            sorted_items = [self.sort(item, parent_key=parent_key) for item in value]
++            if not _list_items_are_order_insensitive(parent_key, sorted_items):
++                return sorted_items
++            try:
++                return sorted(sorted_items, key=_primitive_sort_key)
++            except TypeError:
++                return sorted_items
++        return value
++
+     def generate_inner(self, schema: CoreSchemaOrField) -> JsonSchemaValue:
+         """
+         Generates a JSON schema for a given `CoreSchemaOrField`.

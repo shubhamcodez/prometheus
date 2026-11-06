@@ -537,6 +537,12 @@ def run_slash(
                 "markdown": f"Linked `{added.get('name')}`. Read its files as `{added.get('name')}:path`.",
             }
         return {"ok": False, "kind": "local", "markdown": "Usage: `/repos` or `/repos add name path`."}
+    if cmd in {"worktree", "worktrees", "wt"}:
+        if not root:
+            return {"ok": False, "kind": "local", "markdown": "Link a workspace (a git repo) before using worktrees."}
+        from tools.worktrees import worktree_slash
+
+        return worktree_slash(root, extra)
     if cmd == "fan":
         if not root:
             return {"ok": False, "kind": "local", "markdown": "Link a workspace before fanning worktrees."}
@@ -947,6 +953,25 @@ def run_slash(
             if not result.get("ok"):
                 return {"ok": False, "kind": "local", "markdown": f"No hunk {parts[2]} on {parts[1]}."}
             waiting = ", ".join(result.get("open") or []) or "none"
+            if not result.get("open"):
+                from tools.remaining import apply_approved_hunks
+
+                done = apply_approved_hunks(parts[1])
+                if done.get("ok"):
+                    from tools.remaining import take_paused_goal
+
+                    out = {"ok": True, "kind": "local", "markdown": f"Approved hunk {parts[2]} and applied the change to `{parts[1]}`. `/undo` restores it."}
+                    goal = take_paused_goal(parts[1])
+                    if goal and not list_open_hunks():
+                        # QA-70: resume the paused task; the frontend sends this as the next turn.
+                        out["markdown"] += " Resuming the task."
+                        out["resume_prompt"] = (
+                            f"Continue the task below. The approved change to `{parts[1]}` is already on disk; "
+                            f"do not redo it, finish the remaining files.\n\nTask: {goal}"
+                        )
+                    return out
+                if done.get("error") not in ("hunks still open", "no staged change"):
+                    return {"ok": False, "kind": "local", "markdown": f"Approved hunk {parts[2]} of {parts[1]}, but it could not be applied: {done.get('error')}"}
             return {"ok": True, "kind": "local", "markdown": f"Approved hunk {parts[2]} of {parts[1]}. Still open: {waiting}."}
         open_rows = list_open_hunks()
         if not open_rows:

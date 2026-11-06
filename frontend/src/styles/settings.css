@@ -246,6 +246,12 @@
   flex: none;
 }
 
+/* QA-33: in a stacked (column) row, a flex-basis becomes a height, so --wide (340px) left a tall gap. */
+.settings-row--stack > .settings-row__control {
+  flex: none;
+  max-width: 28rem;
+}
+
 .settings-row__title {
   display: flex;
   flex-wrap: wrap;

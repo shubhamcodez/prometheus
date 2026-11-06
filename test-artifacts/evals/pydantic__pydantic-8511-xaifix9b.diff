@@ -1,0 +1,56 @@
+diff --git a/pydantic/dataclasses.py b/pydantic/dataclasses.py
+index acdf4d638..279cbe2df 100644
+--- a/pydantic/dataclasses.py
++++ b/pydantic/dataclasses.py
+@@ -206,6 +206,51 @@ def dataclass(
+             cls = types.new_class(cls.__name__, bases)
+ 
+         make_pydantic_fields_compatible(cls)
++        # stdlib builds __repr__/__init__/__eq__ from dataclasses.Field flags. Wrapping
++        # FieldInfo in dataclasses.field() drops Field(repr=False) (and init/compare/hash).
++        for _fname, _dc_field in list(cls.__dict__.items()):
++            if not isinstance(_dc_field, dataclasses.Field):
++                continue
++            _info = _dc_field.default if _dc_field.default is not dataclasses.MISSING else None
++            if not isinstance(_info, FieldInfo) and _dc_field.default_factory is not dataclasses.MISSING:
++                try:
++                    _produced = _dc_field.default_factory()
++                except Exception:
++                    _produced = None
++                if isinstance(_produced, FieldInfo):
++                    _info = _produced
++            if not isinstance(_info, FieldInfo):
++                continue
++            _repr = getattr(_info, 'repr', True)
++            _init = getattr(_info, 'init', None)
++            _compare = getattr(_info, 'compare', None)
++            _hash = getattr(_info, 'hash', None)
++            _new_repr = _repr if isinstance(_repr, bool) else _dc_field.repr
++            _new_init = _init if isinstance(_init, bool) else _dc_field.init
++            _new_compare = _compare if isinstance(_compare, bool) else _dc_field.compare
++            _new_hash = _hash if isinstance(_hash, bool) else _dc_field.hash
++            if (
++                _new_repr is _dc_field.repr
++                and _new_init is _dc_field.init
++                and _new_compare is _dc_field.compare
++                and _new_hash is _dc_field.hash
++            ):
++                continue
++            _field_kwargs = {
++                'init': _new_init,
++                'repr': _new_repr,
++                'hash': _new_hash,
++                'compare': _new_compare,
++            }
++            if _dc_field.metadata:
++                _field_kwargs['metadata'] = _dc_field.metadata
++            if _dc_field.default is not dataclasses.MISSING:
++                _field_kwargs['default'] = _dc_field.default
++            if _dc_field.default_factory is not dataclasses.MISSING:
++                _field_kwargs['default_factory'] = _dc_field.default_factory
++            if hasattr(_dc_field, 'kw_only') and isinstance(getattr(_dc_field, 'kw_only'), bool):
++                _field_kwargs['kw_only'] = _dc_field.kw_only
++            setattr(cls, _fname, dataclasses.field(**_field_kwargs))
+ 
+         cls = dataclasses.dataclass(  # type: ignore[call-overload]
+             cls,

@@ -116,6 +116,12 @@ def _gb(nbytes: float | int | None) -> float | None:
 
 def _vendor_from_name(name: str) -> str:
     low = name.lower()
+    if any(x in low for x in ("coral", "edge tpu", "edgetpu", "global unichip", "apex")):
+        return "google"
+    if any(x in low for x in ("ryzen ai", "xdna", "amd ipu", "ipu compute")):
+        return "amd"
+    if "ai boost" in low:
+        return "intel"
     if any(x in low for x in ("nvidia", "geforce", "rtx", "gtx", "quadro", "tesla", "titan")):
         return "nvidia"
     if any(x in low for x in ("amd", "radeon", "rx ", "vega", "instinct")):
@@ -346,7 +352,7 @@ def _win_npus() -> list[dict[str, Any]]:
     raw = _ps(
         "$devs = Get-CimInstance Win32_PnPEntity | Where-Object { "
         "$_.Name -match 'NPU|Neural Processing|Hexagon|AI Boost|Intel\\(R\\) AI Boost|"
-        "Snapdragon.*NPU|Qualcomm.*NPU|Copilot\\+ PC NPU|Ryzen AI' }; "
+        "Snapdragon.*NPU|Qualcomm.*NPU|Copilot\\+ PC NPU|Ryzen AI|XDNA|IPU Compute|Coral|Edge TPU|Apex' }; "
         "if (-not $devs) { '[]' } else { $devs | Select-Object Name, PNPDeviceID, Manufacturer | "
         "ConvertTo-Json -Compress }"
     )
@@ -376,15 +382,16 @@ def _win_npus() -> list[dict[str, Any]]:
             )
         ):
             continue
-        if not any(
+        is_tpu = any(x in low for x in ("coral", "edge tpu", "apex"))
+        if not is_tpu and not any(
             x in low
-            for x in ("npu", "hexagon", "neural processing", "ai boost", "ryzen ai")
+            for x in ("npu", "hexagon", "neural processing", "ai boost", "ryzen ai", "xdna", "ipu compute")
         ):
             continue
         seen.add(name.lower())
         out.append(
             {
-                "kind": "npu",
+                "kind": "tpu" if is_tpu else "npu",
                 "vendor": _vendor_from_name(name),
                 "name": name,
                 "memory_gb": None,
@@ -442,17 +449,31 @@ def _linux_sysfs_gpus() -> list[dict[str, Any]]:
     return out
 
 
-def _linux_npus() -> list[dict[str, Any]]:
+_ACCEL_DRIVERS = {"intel_vpu": "intel", "amdxdna": "amd", "qcom": "qualcomm", "qaic": "qualcomm", "fastrpc": "qualcomm"}
+_CORAL_USB = {("1a6e", "089a"), ("18d1", "9302")}
+
+
+def _linux_npus(root: str = "/") -> list[dict[str, Any]]:
+    """NPUs under /sys/class/accel (vendor from the driver), plus Coral Edge TPUs."""
+    base = Path(root)
     out: list[dict[str, Any]] = []
     try:
-        accel = Path("/sys/class/accel")
+        accel = base / "sys/class/accel"
         if accel.is_dir():
-            for p in accel.iterdir():
+            for p in sorted(accel.iterdir()):
+                vendor = "unknown"
+                try:
+                    driver = (p / "device" / "driver").resolve().name.lower()
+                except OSError:
+                    driver = ""
+                for key, value in _ACCEL_DRIVERS.items():
+                    if key in driver:
+                        vendor = value
                 out.append(
                     {
                         "kind": "npu",
-                        "vendor": "unknown",
-                        "name": p.name,
+                        "vendor": vendor,
+                        "name": f"{p.name} ({driver})" if driver else p.name,
                         "memory_gb": None,
                         "memory_shared": True,
                         "source": "sysfs-accel",
@@ -460,6 +481,27 @@ def _linux_npus() -> list[dict[str, Any]]:
                 )
     except OSError:
         pass
+    try:
+        apex = sorted((base / "dev").glob("apex_*"))
+    except OSError:
+        apex = []
+    for p in apex:
+        out.append(
+            {"kind": "tpu", "vendor": "google", "name": f"Coral Edge TPU (PCIe {p.name})", "memory_gb": None, "memory_shared": True, "source": "dev-apex"}
+        )
+    try:
+        usb = list((base / "sys/bus/usb/devices").iterdir())
+    except OSError:
+        usb = []
+    for dev in usb:
+        try:
+            ids = ((dev / "idVendor").read_text().strip().lower(), (dev / "idProduct").read_text().strip().lower())
+        except OSError:
+            continue
+        if ids in _CORAL_USB:
+            out.append(
+                {"kind": "tpu", "vendor": "google", "name": "Coral USB Accelerator (Edge TPU)", "memory_gb": None, "memory_shared": True, "source": "sysfs-usb"}
+            )
     return out
 
 
@@ -703,9 +745,10 @@ def detect_hardware(*, force: bool = False) -> dict[str, Any]:
             "devices": devices,
             "has_gpu": any(d.get("kind") == "gpu" for d in devices),
             "has_npu": any(d.get("kind") == "npu" for d in devices),
+            "has_tpu": any(d.get("kind") == "tpu" for d in devices),
             "usable_memory_gb": usable_gb,
             "usable_from": usable_from,
-            "accelerator_count": sum(1 for d in devices if d.get("kind") in ("gpu", "npu")),
+            "accelerator_count": sum(1 for d in devices if d.get("kind") in ("gpu", "npu", "tpu")),
             "recommended_runtime": _runtime_hint(devices),
         }
         _CACHE = result

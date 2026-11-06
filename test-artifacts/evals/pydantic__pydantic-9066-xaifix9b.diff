@@ -1,0 +1,32 @@
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 02c05a26e..874b154a1 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -1008,8 +1008,27 @@ class GenerateJsonSchema:
+         # else:
+         #     return json_schema
+ 
++        import ipaddress
++
++        if isinstance(
++            default,
++            (
++                ipaddress.IPv4Address,
++                ipaddress.IPv4Interface,
++                ipaddress.IPv4Network,
++                ipaddress.IPv6Address,
++                ipaddress.IPv6Interface,
++                ipaddress.IPv6Network,
++            ),
++        ):
++            default = str(default)
++
+         try:
+             encoded_default = self.encode_default(default)
++            # stdlib ipaddress defaults (IPv4Address, IPv6Address, networks, interfaces)
++            # are not JSON serializable; include them in the schema as strings.
++            if getattr(type(encoded_default), '__module__', None) == 'ipaddress':
++                encoded_default = str(encoded_default)
+         except pydantic_core.PydanticSerializationError:
+             self.emit_warning(
+                 'non-serializable-default',

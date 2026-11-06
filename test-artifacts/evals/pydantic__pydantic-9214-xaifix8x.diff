@@ -1,0 +1,18 @@
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 3e63ecc08..8894dbc2e 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -1577,6 +1577,13 @@ class GenerateJsonSchema:
+         if description:
+             json_schema['description'] = description
+ 
++        # RootModel flattens to the root field schema, dropping Field metadata.
++        # Re-apply Field(description=...) when the class docstring did not set one.
++        if getattr(cls, '__pydantic_root_model__', False) and 'description' not in json_schema:
++            root_field = getattr(cls, 'model_fields', {}).get('root')
++            if root_field is not None and getattr(root_field, 'description', None) is not None:
++                json_schema['description'] = root_field.description
++
+         return json_schema
+ 
+     def arguments_schema(self, schema: core_schema.ArgumentsSchema) -> JsonSchemaValue:

@@ -21,14 +21,22 @@ from tools.project_rules import load_project_rules
 
 from .swe_tools import catalog_prompt, dispatch
 
-_MAX_STEPS = 18
+_MAX_STEPS = 36  # QA-56: 18 was binding on real repos (7/8 SWE-Gym runs hit it with no patch)
+_LOOKUP_STEPS = 10
+_REPORT_STEPS = 10
+_READ_NUDGE = 6  # read-only steps before "patch now" (was 3; too few to localize in a large repo)
+_READ_BLOCK = 20  # read-only steps before reads are refused
+_FORCE_EDIT_LEFT = 10  # gap #1: was 5; fix9 8567 patched at step 37 of 36 with no turns left to test
+_PATCH_ONLY_LEFT = 3  # QA-64: last model turns with no write are patch-only
+_COPY_READS = 6  # QA-64: one-file reads allowed after discovery closes, to copy the exact old text
+_INLINE_RESULT = 12_000  # tool results up to this many chars stay in the prompt (QA-56)  # model turns left with no write -> force an edit
 _CRITIC_RETRIES = 2
 _TOOL_RESULT_CHARS = 7000
 
 _SWE_SYSTEM = """You are Prometheus's software engineering agent. This is a local unit-test coding exercise in a toy repository. You solve repo tasks with tools.
 
 Stable workflow (do not skip):
-1. Localize with list_dir, grep, read_file, and git_history (log/blame) until you know the exact files and lines.
+1. Localize with search (symbol index: definitions, callers), grep, read_file, and git_history (log/blame) until you know the exact files and lines.
 2. update_plan with 3–8 concrete steps.
 3. apply_patch with a unique old string. Prefer surgical edits over rewrite.
 4. After each patch, fix LSP / syntax diagnostics before run_tests. finish is refused while those diagnostics still fail.
@@ -263,6 +271,59 @@ def swe_prompt_prefix() -> str:
     return route_system("swe", _SWE_SYSTEM, include_decisions=False) + "\n\n" + catalog_prompt()
 
 
+_FAIL_ID = re.compile(r"(?:^|\n)\s*(?:FAILED|ERROR)\s+(\S+)")
+
+
+def _failing_ids(tests: Any) -> set[str]:
+    text = str((tests or {}).get("summary") or "") + "\n" + str((tests or {}).get("error") or "")
+    return {m.group(1) for m in _FAIL_ID.finditer(text)}
+
+
+def _with_baseline(ws: OverlayWorkspace, tests: Any, cache: dict[str, Any]) -> Any:
+    """Gap #1: tell the critic which failures were already there before the edit.
+
+    Large repos (pydantic) fail some tests on a clean checkout, and the critic used to blame
+    the patch for them. Runs the same related tests once on the untouched tree.
+    """
+    if not isinstance(tests, dict) or tests.get("passed") or tests.get("skipped") or not ws.changed_paths():
+        return tests
+    try:
+        from tools.diagnostics import related_tests
+
+        path = related_tests(Path(ws.root), ws.changed_paths()) or ""
+        if path not in cache:
+            cache[path] = run_python_tests(OverlayWorkspace(ws.root), path=path)
+        base = cache[path]
+    except Exception:
+        return tests
+    if not isinstance(base, dict):
+        return tests
+    now, before = _failing_ids(tests), _failing_ids(base)
+    new = sorted(now - before)
+    if base.get("passed"):
+        note = "Baseline before the edit: these tests PASSED, so the failures are new."
+    elif now and not new:
+        note = f"Baseline before the edit: the same {len(before)} test(s) already failed. No new failures from this change."
+    else:
+        note = f"Baseline before the edit: {len(before)} failing; new after the edit: {', '.join(new[:8]) or 'unknown'}."
+    return {**tests, "baseline_passed": bool(base.get("passed")), "new_failures": new,
+            "summary": note + "\n" + str(tests.get("summary") or "")}
+
+
+def _keep_index_answer(summary: str, index_answer: str) -> str:
+    """QA-77: the model said "not found" while the symbol index had the definition (S-07)."""
+    m = re.search(r"Defined at (\S+?:\d+)", index_answer or "")
+    text = summary or ""
+    if not m or m.group(1) in text:
+        return summary
+    if re.search(r"\bnot (?:found|defined)\b|could not (?:find|locate)|no path:line", text, re.I) or not text.strip():
+        return (
+            "The symbol index found it (the model's search missed it):\n" + index_answer.strip()[:1500]
+            + ("\n\nModel notes: " + text.strip()[:800] if text.strip() else "")
+        )
+    return summary
+
+
 def critic_evaluate(
     api_key: str,
     provider: str,
@@ -339,6 +400,26 @@ def critic_evaluate(
         }
 
 
+def _code_lines(text: str) -> list[str]:
+    out = []
+    for line in str(text or "").splitlines():
+        t = line.strip()
+        if not t or t.startswith("#") or t.startswith("//"):
+            continue
+        out.append(re.sub(r"\s+#.*$", "", t))
+    return out
+
+
+def _trivial_patch(tool: str, args: dict) -> bool:
+    """True when an apply_patch only changes comments or whitespace."""
+    if tool != "apply_patch":
+        return False
+    old, new = args.get("old"), args.get("new")
+    if not isinstance(old, str) or not isinstance(new, str) or old == new:
+        return False
+    return _code_lines(old) == _code_lines(new)
+
+
 def run_swe_loop(
     goal: str,
     workspace_root: str,
@@ -376,8 +457,18 @@ def run_swe_loop(
         pass
     if not goal:
         return "No task provided.", {}
+    from tools.coding_harness import lookup_goal, report_only_goal
+    from tools.skills import display_goal
+
+    # "Run the tests and tell me which fail and why" reads and runs; it never patches (QA-18).
+    report_only = (not architect) and report_only_goal(goal)
+    # QA-54: "where is X defined" is a read-and-answer search, not an edit task.
+    lookup = (not architect) and (not report_only) and lookup_goal(goal)
+    report_only = report_only or lookup
+    no_writes = architect or report_only
 
     ws = OverlayWorkspace(workspace_root)
+    baseline_cache: dict[str, Any] = {}
     try:
         from tools.coding_harness import seed_open_buffer
 
@@ -387,11 +478,26 @@ def run_swe_loop(
     run_id = new_run_id()
 
     def _stored(text: str, name: str) -> str:
-        """Put a long chunk in the artifact store and leave a short id in the prompt."""
+        """Put a long chunk in the artifact store and leave a short id in the prompt.
+
+        QA-56: the store's 900-char default spilled almost every tool result and even the task itself,
+        so the model spent every other turn on read_note. The task, tool results and replies now stay
+        inline up to a size that fits the window; only truly large bodies become handles.
+        """
         from observability.redact import redact_for_model
         from tools.artifact_store import prompt_handle
 
-        return prompt_handle(redact_for_model(str(text or ""), limit=200_000), name=name, run_id=run_id)
+        if name == "task.txt":
+            inline = 16_000
+        elif name.startswith("step-") and name.endswith(".json"):
+            inline = _INLINE_RESULT
+        elif name.endswith("-reply.txt"):
+            inline = 4_000
+        else:
+            inline = 900
+        return prompt_handle(
+            redact_for_model(str(text or ""), limit=200_000), name=name, run_id=run_id, inline_chars=inline
+        )
     plan: list[dict[str, Any]] = []
     loc = localize(ws, goal)
     thin = len(loc.get("files") or []) <= 1
@@ -443,6 +549,18 @@ def run_swe_loop(
             "\n\nARCHITECT MODE: Read the code and describe the edit. "
             "Do not apply_patch or write_file. The editor model writes only after the user runs /editor."
         )
+    if lookup:
+        system += (
+            "\n\nSEARCH MODE: the user asked a question about the code. Use grep and read_file to find the answer, "
+            "then finish. The finish summary is the answer: list each hit as path:line with a short note, "
+            "and say plainly when something was not found. Do not run tests, apply_patch or write_file."
+        )
+    elif report_only:
+        system += (
+            "\n\nREPORT MODE: the user asked you to run something and explain the result. "
+            "Call run_tests (or run_file for a named script), then finish. The finish summary must say how many "
+            "tests ran, which failed, and why, quoting the key output lines. Do not apply_patch or write_file."
+        )
     if rules:
         system += "\n\n" + _stored(rules[:8000], "project-rules.md")
     try:
@@ -478,16 +596,52 @@ def run_swe_loop(
     system = with_decisions(system)
 
     likely = ", ".join((loc.get("files") or [])[:6]) or "unknown"
+    last_lookup = ""
+    presearch = ""
+    presearch_answer = ""
+    try:
+        # QA-48: answer code questions from the symbol index + ripgrep before the first model turn.
+        from tools.code_index import search_code
+
+        q = display_goal(goal) if lookup else ""
+        if lookup and q:
+            found = search_code(ws.root, q, max_results=30)
+            if found.get("ok") and found.get("results"):
+                presearch = (
+                    "\n\nIndexed search already ran for this question (symbol index + ripgrep, "
+                    f"{found.get('secs')} s). These locations are ground truth from the real tree: answer "
+                    "from them even when a premise in the question (for example 'the largest file') does not "
+                    "hold; say which premise is wrong. Never name a file that is not listed here or in a tool "
+                    "result. Verify with read_file only if needed, then finish:\n"
+                    + str(found.get("answer") or "")[:3500]
+                )
+                last_lookup = canonical_json(found)[:4000]
+                presearch_answer = str(found.get("answer") or "")
+                if on_step:
+                    on_step(0, "Indexed code search", "search", str(found.get("answer") or "")[:400], None, False)
+    except Exception:
+        presearch = ""
     history: list[dict[str, str]] = [
         {
             "role": "user",
             "content": (
                 "Coding-benchmark task (not a real production system):\n"
                 + _stored(goal, "task.txt")
+                + presearch
                 + "\n\n"
                 f"Start at these files: {likely}\n"
-                "Read the failing tests, apply_patch the implementation, then run_tests. "
-                "First tool call now."
+                + (
+                    "search (or grep) and read_file to answer the question, then finish with path:line answers. "
+                    "Do not edit files. First tool call now."
+                    if lookup
+                    else "Run the tests (run_tests) or the named script (run_file), then finish with an explanation "
+                    "of the output. Do not edit files. First tool call now."
+                    if report_only
+                    else "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+                    "implementation, then run_tests on the most relevant test file (run_tests path=tests/test_x.py). "
+                    f"You have {max_steps} model turns; patch by the halfway point. "
+                    "First tool call now."
+                )
             ),
         }
     ]
@@ -508,6 +662,7 @@ def run_swe_loop(
     queued_calls: list[dict[str, Any]] = []
     saw_source = False
     patch_block: set[str] = set()
+    copy_reads = 0
     last_run_file: Optional[dict[str, Any]] = None
     lsp_blocked = False
     critic_retries = 0
@@ -515,6 +670,11 @@ def run_swe_loop(
     step = 0
     model_turns = 0
     model_budget = max(2, int(max_steps))
+    if lookup:
+        model_budget = min(model_budget, _LOOKUP_STEPS)
+    elif report_only:
+        model_budget = min(model_budget, _REPORT_STEPS)
+    force_noted = False
     while model_turns < model_budget and step < model_budget * 8:
         if control_run_id:
             try:
@@ -533,8 +693,25 @@ def run_swe_loop(
         else:
             model_turns += 1
             step_used = model_turns
+            turn_system = system
+            if (
+                not no_writes
+                and not lookup
+                and not report_only
+                and not architect
+                and writes == 0
+                and saw_source
+                and model_budget - model_turns < _PATCH_ONLY_LEFT
+            ):
+                # QA-64: with reads allowed the model read to the end of the budget and never patched.
+                # The last turns are patch-only, like the critic follow-up.
+                turn_system = (
+                    system
+                    + "\n\nFINAL TURNS: nothing is patched yet. Reply with exactly one apply_patch (or write_file) "
+                    "call that fixes the root cause in the source you already read. Any other tool is refused."
+                )
             try:
-                raw = _llm_json(api_key, provider, system, history, max_tokens=1800, model=editor_model)
+                raw = _llm_json(api_key, provider, turn_system, history, max_tokens=1800, model=editor_model)
                 if control_run_id:
                     from agents.run_control import add_tokens, estimate_tokens, stop_reason
 
@@ -589,15 +766,40 @@ def run_swe_loop(
         tool = call["tool"]
         args = call["args"]
         reread_blocked = tool == "read_file" and str(args.get("path") or "") in patch_block
+        # QA-60: the block used to refuse read_file too and never lifted after a comment-only
+        # patch, so the model could not read the exact lines it had to patch and looped. Only
+        # broad discovery is refused now; reading/grepping one known file stays allowed.
+        _target = str(args.get("path") or "").strip()
+        _one_file = (
+            bool(_target)
+            and Path(_target).suffix != ""
+            and tool in ("read_file", "grep")
+            and copy_reads < _COPY_READS
+            and model_budget - model_turns >= _PATCH_ONLY_LEFT
+        )
+        search_blocked = False
         if (
-            saw_source
-            and readonly_streak >= 3
+            not no_writes
+            and saw_source
+            and (
+                readonly_streak >= _READ_BLOCK
+                or (writes == 0 and model_budget - model_turns < _FORCE_EDIT_LEFT - 1)
+            )
             and not reread_blocked
-            and tool in ("list_dir", "grep", "read_file", "git_history")
+            and not _one_file
+            and tool in ("list_dir", "grep", "read_file", "git_history", "search")
         ):
+            search_blocked = True
             result = {
                 "ok": False,
-                "error": "You already read the source. apply_patch now. Do not search again until a patch is applied.",
+                "error": (
+                    "Discovery is closed: you already localized the code. apply_patch now. "
+                    + (
+                        "read_file (offset/limit) or grep on ONE named file is still allowed to copy the exact old text."
+                        if copy_reads < _COPY_READS and model_budget - model_turns >= _PATCH_ONLY_LEFT
+                        else "No reads are left: patch with text already shown above."
+                    )
+                ),
             }
         elif tool == "apply_patch" and str(args.get("path") or "") in patch_block:
             result = {
@@ -619,12 +821,19 @@ def run_swe_loop(
                 args,
                 run_id=run_id,
                 plan=plan,
-                allow_writes=not architect,
+                allow_writes=not no_writes,
                 context_query=goal,
             )
         if isinstance(result, dict) and result.get("ask"):
             last_summary = str(result.get("error") or "Waiting for approval.")
             choices = _pause_choices(result)
+            if tool in ("apply_patch", "write_file") and str(args.get("path") or "").strip():
+                try:
+                    from tools.remaining import note_paused_goal
+
+                    note_paused_goal(str(args.get("path")), goal)
+                except Exception:
+                    pass
             if on_step:
                 on_step(step, raw[:400], tool, "paused for approval", _clip(result, 800), True)
             return (
@@ -637,14 +846,19 @@ def run_swe_loop(
             result.get("office_check"), dict
         )
         ran_office = tool == "run_python" and isinstance(result, dict) and bool(result.get("office_checks"))
-        if tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office):
+        if tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office) and _trivial_patch(tool, args):
+            # QA-57: a comment/whitespace-only patch made to "unlock" reads does not count as progress.
+            result = {**result, "note": "Comment-only change: this does not fix anything. Patch the real code."}
+        elif tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office):
             writes += 1
             readonly_streak = 0
         elif ran_office:
             writes += 1
             readonly_streak = 0
-        elif tool in ("list_dir", "grep", "read_file", "git_history"):
+        elif tool in ("list_dir", "grep", "read_file", "git_history", "search") and not search_blocked:
             readonly_streak += 1
+            if readonly_streak > _READ_BLOCK:
+                copy_reads += 1
             if (
                 tool == "read_file"
                 and isinstance(result, dict)
@@ -685,7 +899,7 @@ def run_swe_loop(
         if isinstance(result, dict):
             tests = result.get("tests") if isinstance(result.get("tests"), dict) else {}
             tsum = str((tests or {}).get("summary") or result.get("error") or "")[:80]
-        detail = str(args.get("pattern") or args.get("offset") or "")[:80]
+        detail = str(args.get("pattern") or args.get("query") or args.get("offset") or "")[:80]
         fp = f"{tool}|{args.get('path') or ''}|{detail}|{tsum}"
         if fp == last_fp:
             stall += 1
@@ -701,6 +915,8 @@ def run_swe_loop(
                 desc = f"read {args.get('path')}"
             elif tool == "grep":
                 desc = f"grep {args.get('pattern')}"
+            elif tool == "search":
+                desc = f"search {str(args.get('query') or '')[:80]}"
             elif tool in ("run_file", "run_tests") and isinstance(result, dict):
                 from tools.coding_harness import terminal_from_tool
 
@@ -722,6 +938,10 @@ def run_swe_loop(
 
         if tool == "run_file" and isinstance(result, dict):
             last_run_file = result
+        if tool == "finish" and report_only:
+            last_summary = str((args or {}).get("summary") or (result or {}).get("summary") or "")
+            finished = True
+            break
         if tool == "finish":
             from tools.coding_harness import failed_run_blocks_finish
 
@@ -770,6 +990,7 @@ def run_swe_loop(
                 last_syntax = syntax_check_python(ws)
                 last_lsp = _lsp_after_edit(ws)
                 last_tests = run_python_tests(ws)
+            last_tests = _with_baseline(ws, last_tests, baseline_cache)
             critic = critic_evaluate(
                 api_key,
                 provider,
@@ -808,12 +1029,25 @@ def run_swe_loop(
         history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
         stored = _stored(canonical_json(result), f"step-{step}-{tool}.json")
         follow = f"Tool result for {tool}:\n" + stored
-        if readonly_streak >= 3 and writes == 0:
-            if architect:
+        if lookup and tool in ("grep", "search", "read_file", "list_files", "run_shell"):
+            last_lookup = result if isinstance(result, str) else canonical_json(result)
+        left = model_budget - model_turns
+        if not no_writes and writes == 0 and left <= _FORCE_EDIT_LEFT and not force_noted:
+            force_noted = True
+            follow += (
+                f"\n\nBUDGET: only {left} model turns remain and nothing is patched yet. "
+                "apply_patch your best fix for the root cause now (smallest correct change), then run_tests."
+            )
+        elif readonly_streak >= (3 if no_writes else _READ_NUDGE) and writes == 0:
+            if lookup:
+                follow += "\n\nSearch mode: if you have the answer, finish now with path:line results."
+            elif report_only:
+                follow += "\n\nReport mode: call run_tests now if you have not, then finish with the explanation."
+            elif architect:
                 follow += "\n\nArchitect mode: finish with the proposal. Do not edit files."
             else:
                 follow += (
-                    "\n\nYou have only inspected files. apply_patch the implementation now. "
+                    "\n\nYou have only inspected files. Call apply_patch now with the implementation. "
                     "Do not finish until a patch is applied and run_tests has been called."
                 )
         if tool == "apply_patch" and not result.get("ok"):
@@ -830,23 +1064,33 @@ def run_swe_loop(
             )
         if stall >= 2:
             follow += "\n\nNo progress: you repeated the same tool/path. Try a different file or a smaller unique patch."
+            if writes == 0 and not no_writes and not lookup and not report_only and not architect:
+                follow += " You already have this file's text: call apply_patch now with a block copied from it."
         history.append({"role": "user", "content": follow})
         if stall >= 4:
             last_summary = "Stopped: no progress"
             break
         if len(history) > 20:
-            compact = "Earlier steps compacted. Plan=" + canonical_json(plan) + " Changed=" + ",".join(ws.changed_paths())
+            compact = (
+                "Earlier steps compacted. TASK (unchanged, keep working on it):\n"
+                + display_goal(goal)[:6000]
+                + "\n\nPlan="
+                + canonical_json(plan)
+                + " Changed="
+                + ",".join(ws.changed_paths())
+            )
             history = [{"role": "user", "content": compact}, *history[-12:]]
 
     if not finished and last_tests is None and ws.changed_paths():
         last_syntax = syntax_check_python(ws)
         last_lsp = _lsp_after_edit(ws)
         last_tests = run_python_tests(ws)
+        last_tests = _with_baseline(ws, last_tests, baseline_cache)
         critic = critic_evaluate(
             api_key, provider, goal, ws.changed_paths(), last_tests, last_syntax, last_summary, last_lsp
         )
     follow_up_edit = False
-    if critic and not critic.get("passed") and ws.changed_paths() and api_key and not architect:
+    if critic and not critic.get("passed") and ws.changed_paths() and api_key and not no_writes:
         history.append(
             {
                 "role": "user",
@@ -886,7 +1130,7 @@ def run_swe_loop(
                         call["args"],
                         run_id=run_id,
                         plan=plan,
-                        allow_writes=not architect,
+                        allow_writes=not no_writes,
                         context_query=goal,
                     )
                 notes.append(
@@ -932,6 +1176,7 @@ def run_swe_loop(
             office_line = "\n\n**Office check:** passed."
 
     checkpoint_id = ""
+    critic_soft = False
     if (
         apply_writes
         and critic is not None
@@ -939,7 +1184,21 @@ def run_swe_loop(
         and not follow_up_edit
         and not _collection_errors_only(last_tests)
     ):
-        apply_writes = False
+        # QA-73: every critic rejection threw the whole overlay away. In SWE-Gym fix8, 3 of 6
+        # no_diff runs (8583, 6104, 8004) had made clean, LSP-checked edits that were dropped.
+        # fix9 showed "tests failed" is not enough either: large repos (pydantic) have suite
+        # failures that predate the edit, so 8567 was dropped again. Like Cursor/Antigravity, apply
+        # a syntactically valid change behind a checkpoint and show the critic + test result;
+        # hold it only when the syntax check fails. PROMETHEUS_CRITIC_HOLD=1 restores the strict gate.
+        import os as _os
+
+        tests_failed = isinstance(last_tests, dict) and not last_tests.get("passed") and not last_tests.get("skipped")
+        syntax_bad = isinstance(last_syntax, dict) and last_syntax.get("ok") is False
+        strict = _os.environ.get("PROMETHEUS_CRITIC_HOLD", "").strip() == "1"
+        if syntax_bad or (strict and tests_failed):
+            apply_writes = False
+        else:
+            critic_soft = True
     if apply_writes and control_run_id:
         try:
             from agents.run_control import stop_reason
@@ -967,7 +1226,85 @@ def run_swe_loop(
                 checkpoint_id = str(snap.get("id") or "")
         except Exception:
             pass
-        ws.apply_to_root(skip=office_hold)
+        # QA-73: repro/debug scripts the agent wrote for itself (e.g. _repro_order.py) stay in the overlay.
+        _scratch = {
+            rel for rel in ws.changed_paths()
+            if re.match(r"^_(repro|debug|dump|scratch|tmp|check)[\w-]*\.py$", Path(rel).name)
+            and not (Path(ws.root) / rel).exists()
+        }
+        ws.apply_to_root(skip=set(office_hold) | _scratch)
+
+    if report_only and not finished and history and (not str(last_summary or "").strip() or str(last_summary).startswith("Stopped")):
+        # QA-68: a lookup that spent its 10 turns on searches ended with "finished without a
+        # summary" plus a raw JSON dump (S-03, S-04) even though the hits were in history.
+        # Ask once more, tools off, for the answer from what was already found.
+        try:
+            closing = history + [
+                {
+                    "role": "user",
+                    "content": (
+                        "The tool budget is spent. Do not call search, grep or read_file. Reply only "
+                        '{"tool":"finish","args":{"summary":"..."}} answering the question with the '
+                        "file:line evidence already shown above. Say what is still unverified."
+                    ),
+                }
+            ]
+            raw_close = _llm_json(api_key, provider, system, closing, max_tokens=1800, model=editor_model)
+            for _c in _parse_tool_calls(raw_close) or []:
+                if _c.get("tool") == "finish":
+                    _closing = str((_c.get("args") or {}).get("summary") or "").strip()
+                    if _closing:
+                        last_summary = _closing
+                        finished = True
+                    break
+        except Exception:
+            pass
+    if report_only and not lookup and last_tests is None and not (
+        isinstance(last_run_file, dict) and str(last_run_file.get("stdout") or last_run_file.get("stderr") or "").strip()
+    ):
+        # QA-35: a small local model can fail to emit tool JSON (4k context). A report-only ask
+        # still gets real test results: run the suite directly (read-only) and report them.
+        try:
+            direct = dispatch(ws, "run_tests", {}, run_id=run_id, plan=plan, allow_writes=False, context_query=goal)
+            if isinstance(direct, dict):
+                last_tests = direct.get("tests") or direct
+                if not isinstance(last_tests, dict):
+                    last_tests = None
+                elif str(last_summary or "").startswith("Stopped"):
+                    last_summary = (
+                        f"{last_summary}. The model could not drive the tools, so the tests were run directly."
+                    )
+        except Exception:
+            pass
+    if report_only:
+        tests_part = ""
+        if last_tests is not None:
+            tests_part = "\n\n**Tests:** " + ("passed" if last_tests.get("passed") else "failed")
+            if last_tests.get("summary"):
+                tests_part += f"\n```\n{str(last_tests.get('summary'))[:1800]}\n```"
+        run_part = ""
+        if isinstance(last_run_file, dict) and str(last_run_file.get("stdout") or last_run_file.get("stderr") or "").strip():
+            printed = str(last_run_file.get("stdout") or "") + str(last_run_file.get("stderr") or "")
+            run_part = f"\n\n**Run:** {last_run_file.get('path') or 'script'}\n```\n{printed.strip()[:1800]}\n```"
+        last_summary = _keep_index_answer(last_summary, presearch_answer) if lookup else last_summary
+        reply = (
+            ("" if lookup else f"**Report:** {display_goal(goal)[:400]}\n\n")
+            + (last_summary or "The run finished without a summary.")
+            + run_part
+            + tests_part
+            + ("\n\nLast search result:\n```\n" + last_lookup[:1800] + "\n```" if lookup and not finished and last_lookup else "")
+            + "\n\nNo files were changed (read-only report)."
+        )
+        if on_step:
+            on_step(step_used + 1, last_summary or "Report complete.", "done", reply[:500], None, True)
+        return reply, {
+            "name": "swe_loop",
+            "input": display_goal(goal)[:4000],
+            "result": json.dumps(
+                {"changed": [], "report_only": True, "tests": {"passed": (last_tests or {}).get("passed")} if last_tests else None, "run_id": run_id},
+                ensure_ascii=False,
+            ),
+        }
 
     fences = ws.prometheus_file_fences()
     tests_line = ""
@@ -985,6 +1322,12 @@ def run_swe_loop(
     critic_line = ""
     if critic:
         critic_line = f"\n\n**Critic:** score={critic.get('score')} passed={critic.get('passed')}"
+        if critic_soft:
+            critic_line += (
+                " (applied anyway: the syntax check passed"
+                + ("; tests are failing, which may predate this change" if isinstance(last_tests, dict) and not last_tests.get("passed") else "")
+                + ". Review the diff; `/undo` restores it.)"
+            )
         if critic.get("issues"):
             critic_line += " — " + "; ".join(str(x) for x in critic["issues"][:4])
 
@@ -996,7 +1339,7 @@ def run_swe_loop(
             dest = Path(ws.root) / ".prometheus"
             dest.mkdir(parents=True, exist_ok=True)
             (dest / "architect-proposal.md").write_text(
-                f"# Architect proposal\n\n{goal}\n\n{last_summary or ''}\n",
+                f"# Architect proposal\n\n{display_goal(goal)}\n\n{last_summary or ''}\n",
                 encoding="utf-8",
             )
             architect_hold = True
@@ -1004,7 +1347,7 @@ def run_swe_loop(
         pass
 
     intro = (
-        f"**SWE task:** {goal}\n\n"
+        f"**SWE task:** {display_goal(goal)}\n\n"
         f"Changed files: {', '.join(ws.changed_paths()) or '(none)'}\n"
         f"Steps: {step_used}. Isolation: overlay worktree"
         + (" applied to disk." if apply_writes else " — review diffs before apply.")

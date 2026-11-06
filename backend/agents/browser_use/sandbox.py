@@ -903,9 +903,16 @@ def _goal_day(goal: str):
     return None
 
 
-def _goal_iso(goal: str, default: str = "2026-11-02") -> str:
+def _practice_day() -> str:
+    """A departure 30 days out, so the practice site's default never lands in the past (QA-08)."""
+    from datetime import date, timedelta
+
+    return (date.today() + timedelta(days=30)).isoformat()
+
+
+def _goal_iso(goal: str, default: str | None = None) -> str:
     day = _goal_day(goal)
-    return day.isoformat() if day is not None else default
+    return day.isoformat() if day is not None else (default or _practice_day())
 
 
 def _month_stamp(text: str) -> tuple[int, int] | None:
@@ -1103,7 +1110,7 @@ def run_sandbox_check(task: str = "book") -> str:
     low = (task or "").strip().lower()
     finding = _is_find(task)
     if low in {"", "book"}:
-        goal = "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com"
+        goal = f"Book a flight from SFO to JFK on {_practice_day()} for Ada Lovelace ada@example.com"
     elif low in {"find", "lookup"} or ("help" in low and "docs" not in low):
         goal = "Find the help desk hours"
     elif (
@@ -1112,7 +1119,7 @@ def run_sandbox_check(task: str = "book") -> str:
         and "from" not in low
         and _directory_link(task) is None
     ):
-        goal = "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com"
+        goal = f"Book a flight from SFO to JFK on {_practice_day()} for Ada Lovelace ada@example.com"
     session = SandboxSession()
     return run_browser_loop(goal, session, planner=scripted_planner, max_steps=8)
 

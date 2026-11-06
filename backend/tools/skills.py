@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Optional
@@ -56,6 +57,11 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 
 def _app_skill_dir() -> Path:
+    frozen_root = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and frozen_root:
+        # Packaged sidecar: prometheus-backend.spec ships .agents/skills inside the bundle.
+        # parents[2] of the extracted module is outside the bundle, so no skill was found.
+        return Path(frozen_root) / ".agents" / "skills"
     return Path(__file__).resolve().parents[2] / ".agents" / "skills"
 
 
@@ -301,3 +307,27 @@ def skills_for_prompt(message: str, workspace_root: Optional[str] = None) -> str
     cat = catalog_text(skills)
     full = format_selected(select_skills(skills, message))
     return "\n\n".join(p for p in (cat, full) if p)
+
+
+_BRIEF_MARKERS = (
+    "\n\nWORKSPACE SKILLS (",
+    "\n\nACTIVE SKILLS (",
+    "\n\nYou are a subagent.",
+)
+
+
+_HARNESS_REQUEST = "User request:\n"
+
+
+def display_goal(goal: str) -> str:
+    """The user's goal without the skill catalog a subagent brief appends (QA-16),
+    and without the "Coding harness:" context block placed in front of it (QA-19)."""
+    text = goal or ""
+    if text.lstrip().startswith("Coding harness:") and _HARNESS_REQUEST in text:
+        text = text.split(_HARNESS_REQUEST, 1)[1]
+    cut = len(text)
+    for marker in _BRIEF_MARKERS:
+        idx = text.find(marker)
+        if idx != -1:
+            cut = min(cut, idx)
+    return text[:cut].strip()

@@ -158,6 +158,84 @@ def wants_fix(message: str) -> bool:
     return bool(_FIX_WORD.search(message or ""))
 
 
+_REPORT_ASK = re.compile(
+    r"\b(?:explain|report|tell me|summari[sz]e|what (?:does|do|did)|which (?:ones?|tests?)|why|how many|"
+    r"interpret|analy[sz]e|what (?:the )?output)\b",
+    re.IGNORECASE,
+)
+_REPORT_RUN = re.compile(r"\b(?:run|execute|rerun|re-run)\b|\b(?:tests?|pytest|unittest|output|terminal)\b", re.IGNORECASE)
+_EDIT_ASK = re.compile(
+    r"\b(?:fix|fixes|repair|debug|patch|change|edit|modify|update|implement|add|refactor|rename|remove|delete|"
+    r"rewrite|write|create|make (?:it|them|the tests?) pass|resolve|correct|"
+    # QA-74: "replace every call of X with Y" / "continue the rename" are edits, not reports.
+    r"replace|renamed?|renaming|migrate|extract|inline|move)\b",
+    re.IGNORECASE,
+)
+
+
+_NEGATED_EDIT = re.compile(
+    r"\b(?:don['\u2019]?t|do not|dont|never|without|no need to|please don['\u2019]?t)\s+"
+    r"(?:\w+\s+){0,2}?(?:change|edit|modify|touch|fix|patch|write|update|rewrite)\w*"
+    r"(?:\s+(?:any|the|my)?\s*(?:files?|code|anything|it|them))?",
+    re.IGNORECASE,
+)
+
+
+def report_only_goal(message: str) -> bool:
+    """Run-and-explain requests ("run the tests and tell me which fail and why") are read-only (QA-18/QA-23).
+
+    Only the user's own words count: the harness prefix and any appended tool output are ignored.
+    """
+    from tools.skills import display_goal
+
+    text = display_goal(message or "").strip()
+    first = text.split("\n\n", 1)[0]
+    # QA-42: "don't change any files" is a read-only instruction, not edit intent.
+    first = _NEGATED_EDIT.sub(" ", first)
+    if not first.strip() or _EDIT_ASK.search(first):
+        return False
+    return bool(_REPORT_ASK.search(first) and _REPORT_RUN.search(first))
+
+
+_LOOKUP_ASK = re.compile(
+    r"^\s*(?:where|which|what|who|how (?:is|are|does|do)|find|locate|list|show me|trace|search(?: for)?|grep|"
+    r"give (?:me )?(?:the )?(?:file|path|line)s?)\b|\bfile:line\b|\bdefined\b|\bcall(?:er|ers|ed| sites?)\b",
+    re.IGNORECASE,
+)
+
+
+_LOOKUP_START = re.compile(
+    r"^\s*(?:where|which|what|who|how (?:is|are|does|do)|find|locate|list|show me|trace|search(?: for)?|grep)\b",
+    re.IGNORECASE,
+)
+_EDIT_IMPERATIVE = re.compile(
+    r"(?:^|[.;!?]\s*|,\s*|\b(?:and|then|also|please|so)\s+)(?:fix|repair|patch|change|edit|modify|update|implement|"
+    r"add|refactor|rename|remove|delete|rewrite|create|make)\b(?!\s+sites?\b)",
+    re.IGNORECASE,
+)
+
+
+def lookup_goal(message: str) -> bool:
+    """Code search questions ("where is X defined", "find every caller of Y") read and answer (QA-54).
+
+    The inspect-only nudge must not push them into apply_patch. Long bug reports never count.
+    """
+    from tools.skills import display_goal
+
+    text = display_goal(message or "").strip()
+    first = text.split("\n\n", 1)[0].strip()
+    if not first or len(first) > 400 or "```" in text or "Traceback" in text:
+        return False
+    first = _NEGATED_EDIT.sub(" ", first)
+    # QA-63: in a where/which/find question, "write site", "read and written" or "the update path"
+    # are nouns, not edit asks. Only an imperative edit clause ("... and fix it") makes it an edit.
+    if _LOOKUP_START.search(first):
+        return not _EDIT_IMPERATIVE.search(first)
+    if _EDIT_ASK.search(first):
+        return False
+    return bool(_LOOKUP_ASK.search(first))
+
+
 def _script_matches(pattern: re.Pattern[str], text: str) -> list[str]:
     named: list[str] = []
     seen: set[str] = set()
@@ -473,6 +551,9 @@ def locate_mentions(message: str, root: str | Path | None) -> list[dict[str, Any
                 rel = str(Path(abs_path).resolve().relative_to(base)).replace("\\", "/")
             except (OSError, ValueError):
                 rel = Path(abs_path).name
+            if rel.startswith(".prometheus/"):
+                # Prometheus' own notes (architect proposals, plans) are not project code.
+                continue
             if rel and rel not in paths:
                 paths.append(rel)
                 via = via or "grep"

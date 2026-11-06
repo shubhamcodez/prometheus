@@ -6,6 +6,8 @@ from typing import Any, Optional
 
 from openai import OpenAI
 
+from agents.models.http_limits import llm_http_limits
+
 # Default to gpt-5.4 (snapshot gpt-5.4-2026-03-05). Override: OPENAI_CHAT_MODEL, OPENAI_VISION_MODEL.
 _DEFAULT_CHAT = "gpt-5.4"
 _DEFAULT_VISION = "gpt-5.4"
@@ -47,7 +49,7 @@ def should_omit_temperature(provider: str, model: str) -> bool:
 
 
 def _client(api_key: str) -> OpenAI:
-    return OpenAI(api_key=api_key)
+    return OpenAI(api_key=api_key, **llm_http_limits())
 
 
 def _provider_openai() -> str:

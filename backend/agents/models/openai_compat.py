@@ -13,6 +13,8 @@ from typing import Any, Optional
 
 from openai import OpenAI
 
+from agents.models.http_limits import llm_http_limits
+
 _DROP_SAMPLING = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "n")
 
 _CLASSIFY_SYSTEM = """You are a classifier. The user is talking to an assistant that can either (1) chat normally (answer questions, summarize, discuss) or (2) perform actions on the computer (open URLs, navigate, click, fill forms, etc.).
@@ -96,7 +98,7 @@ class OpenAICompat:
         self.VISION_MODEL = (os.environ.get(vision_env) or vision_model).strip() or vision_model
 
     def _client(self, api_key: str) -> _Client:
-        raw = OpenAI(api_key=api_key, base_url=self.base_url)
+        raw = OpenAI(api_key=api_key, base_url=self.base_url, **llm_http_limits())
         return _Client(raw, self.provider, drop_sampling=self.drop_sampling)
 
     def _messages(

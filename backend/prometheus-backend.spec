@@ -19,6 +19,32 @@ if worker.exists():
 catalog = here / "plugins" / "catalog.json"
 if catalog.exists():
     datas.append((str(catalog), "plugins"))
+# Shipped SKILL.md playbooks (tools/skills.py _app_skill_dir). Without them a plan step
+# that names only a skill (shell-task, market-data, ...) loses its runtime.
+for skill_md in sorted((here.parent / ".agents" / "skills").glob("*/SKILL.md")):
+    datas.append((str(skill_md), f".agents/skills/{skill_md.parent.name}"))
+
+# QA-31: pywinpty's conpty.dll starts OpenConsole.exe from its own folder. PyInstaller
+# bundles the .dll but not the .exe (plain data), so every packaged terminal session
+# exited at once ("Shell session ended."). Ship the console host next to conpty.dll.
+binaries = []
+if sys.platform == "win32":
+    try:
+        import winpty as _winpty
+
+        _wp = Path(_winpty.__file__).resolve().parent
+        for _name in ("OpenConsole.exe", "conpty.dll"):
+            if (_wp / _name).is_file():
+                binaries.append((str(_wp / _name), "winpty"))
+    except Exception:
+        pass
+
+# QA-48: bundled ripgrep (tools.file_grep.rg_path looks in <_MEIPASS>/bin/ripgrep/<arch>/rg.exe).
+for _rg in sorted((here / "bin" / "ripgrep").glob("*/rg.exe")):
+    binaries.append((str(_rg), f"bin/ripgrep/{_rg.parent.name}"))
+_rg_license = here / "bin" / "ripgrep" / "UNLICENSE"
+if _rg_license.is_file():
+    datas.append((str(_rg_license), "bin/ripgrep"))
 
 # Packages whose optional subtrees break collect_submodules (missing meta
 # package, circular imports). Skip those leaves; the app does not import them.
@@ -73,7 +99,7 @@ for pkg in (
 a = Analysis(
     [str(here / "prometheus_sidecar.py")],
     pathex=[str(here)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hidden + ["main", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto"],
     hookspath=[],

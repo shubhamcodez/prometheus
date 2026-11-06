@@ -66,7 +66,9 @@ def _which(*names: str) -> str | None:
     return None
 
 
-def _python_argv(path: Path) -> list[str]:
+def _python_argv(path: Path, python: str | None = None) -> list[str]:
+    if python:
+        return [python, str(path)]
     if getattr(sys, "frozen", False):
         py = _which("python", "python3", "py")
         if not py:
@@ -77,7 +79,7 @@ def _python_argv(path: Path) -> list[str]:
     return [sys.executable, str(path)]
 
 
-def command_for_path(path: Path, *, jail: Path | None = None) -> dict[str, Any]:
+def command_for_path(path: Path, *, jail: Path | None = None, python: str | None = None) -> dict[str, Any]:
     """Map a file to argv + runtime label. Does not execute."""
     from tools.code_exec import node_argv
 
@@ -87,7 +89,7 @@ def command_for_path(path: Path, *, jail: Path | None = None) -> dict[str, Any]:
 
     root = Path(jail).resolve() if jail is not None else path.resolve().parent
     if ext in {".py", ".pyw"}:
-        argv = _python_argv(path)
+        argv = _python_argv(path, python)
         return {"argv": argv, "runtime": "Python"}
     if ext in {".js", ".mjs", ".cjs"}:
         return {"argv": node_argv(path, root), "runtime": "Node"}
@@ -196,6 +198,7 @@ def run_tree_file(
     timeout_sec: float | None = None,
     *,
     suffixes: frozenset[str] | None = None,
+    python: str | None = None,
 ) -> dict[str, Any]:
     """Run one script with cwd at root. suffixes limits the coding agent to Python and JavaScript."""
     from tools.workspace_io import resolve_under_root
@@ -215,7 +218,15 @@ def run_tree_file(
     if not target.is_file():
         return _fail(f"File not found: {rel_path}")
     try:
-        spec = command_for_path(target, jail=base)
+        if python is None and target.suffix.lower() in {".py", ".pyw"}:
+            # QA-61: repo code needs the checkout's own venv (its deps), not Prometheus's.
+            try:
+                from tools.diagnostics import project_python
+
+                python = project_python(base)
+            except Exception:
+                python = None
+        spec = command_for_path(target, jail=base, python=python)
     except (ValueError, FileNotFoundError) as e:
         return _fail(str(e))
 

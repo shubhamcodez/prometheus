@@ -82,7 +82,7 @@ def _pointer_block(act: str) -> Optional[str]:
         return blocked
     if not is_desktop_armed():
         return (
-            "Desktop GUI control is not armed. Turn on **Allow GUI control** in Settings "
+            "Screen control is not armed. Turn on **Screen control** in Settings "
             "for this session, then retry."
         )
     if needs_approval("write") and not desktop_input_approved():

@@ -282,10 +282,10 @@ def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str,
         size = target.stat().st_size
     except OSError as exc:
         return {"ok": False, "error": str(exc), "path": rel, "file": rel}
-    if size > 100_000:
+    if size > 1_000_000:  # QA-62: 100 KB refused goto_definition on pydantic/json_schema.py (105 KB)
         return {
             "ok": False,
-            "error": f"File is {size} bytes, over the 100000 byte read cap.",
+            "error": f"File is {size} bytes, over the 1000000 byte LSP cap.",
             "path": rel,
             "file": rel,
         }

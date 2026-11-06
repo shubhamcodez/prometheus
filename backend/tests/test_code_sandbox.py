@@ -104,6 +104,8 @@ class CodeSandboxTests(unittest.TestCase):
         lang, source = _parse_code_from_llm('{"language":"JavaScript","code":"console.log(1)"}')
         self.assertEqual(lang, "javascript")
         self.assertEqual(source, "console.log(1)")
+        fenced = _parse_code_from_llm("I'll write it.\n```javascript\nconsole.log(1)\n```")
+        self.assertEqual(fenced, ("javascript", "console.log(1)"))
 
     def test_workspace_javascript_file(self):
         node = shutil.which("node")

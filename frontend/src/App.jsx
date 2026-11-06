@@ -123,6 +123,7 @@ import {
   cancelLocalModelDownload,
   deleteLocalModel,
   loadLocalModel,
+  setLocalAccelerator,
   connectLocalEndpoint,
   clearLocalEndpoint,
   listCustomAgents,
@@ -245,6 +246,8 @@ import {
   clearWorkspaceUndo,
 } from './workspaceUndoHistory'
 import ReactMarkdown from 'react-markdown'
+import { plainMath } from './plainMath'
+import { cleanPty } from './termText.js'
 import remarkGfm from 'remark-gfm'
 import { markdownUrlTransform } from './markdownUrl.js'
 import './App.css'
@@ -1799,14 +1802,18 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
     const c = cmd.trim()
     if (!c || busy) return
     setCmd('')
-    setLines((L) => [...L, { kind: 'in', text: c }].slice(-400))
+    // QA-32: a ConPTY shell echoes the typed line itself, so only echo locally for pipe shells.
+    const echo = { kind: 'in', text: c }
     setBusy(true)
     try {
       await ensureSession()
+      if (!ptyRef.current) setLines((L) => [...L, echo].slice(-400))
       const r = await writeShellSession(sessionRef.current, c)
       if (r.shell) setShellLabel(r.shell)
       if (r.backend) setBackendLabel(terminalBackendLabel(r.backend, r.shell))
+      const wasPty = ptyRef.current
       ptyRef.current = !!r.pty
+      if (wasPty && !r.pty) setLines((L) => [...L, echo].slice(-400))
       if (!r.ok) {
         if ((r.error || '').toLowerCase().includes('unknown shell session')) sessionRef.current = ''
         setLines((L) => [...L, { kind: 'err', text: r.error || 'The shell rejected that line.' }].slice(-400))
@@ -1816,7 +1823,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
       // PTY output arrives via poll into `stream`.
     } catch (e) {
       sessionRef.current = ''
-      setLines((L) => [...L, { kind: 'err', text: e?.message || String(e) }].slice(-400))
+      setLines((L) => [...L, echo, { kind: 'err', text: e?.message || String(e) }].slice(-400))
     } finally {
       setBusy(false)
     }
@@ -1905,7 +1912,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
             ))}
             {stream ? (
               <div className="chat-terminal__line chat-terminal__line--out">
-                <pre className="chat-terminal__pre chat-terminal__pre--stream">{stream}</pre>
+                <pre className="chat-terminal__pre chat-terminal__pre--stream">{cleanPty(stream)}</pre>
               </div>
             ) : null}
           </>
@@ -2046,6 +2053,9 @@ function App() {
   const [currentChatId, setCurrentChatIdState] = useState(null)
   const [chatMeta, setChatMeta] = useState(null)
   const currentChatIdRef = useRef(null)
+  // QA-26: New chat awaits stopEverything() (slow while a local model is busy).
+  // A send typed in that window must wait for the new chat id, not reuse the old one.
+  const newChatPendingRef = useRef(null)
   const loopPollRef = useRef(null)
   const terminalRef = useRef(null)
   const [messages, setMessages] = useState([])
@@ -2062,6 +2072,8 @@ function App() {
   const [modelCapabilities, setModelCapabilities] = useState(null)
   const [localModelId, setLocalModelId] = useState('')
   const [localModelsInfo, setLocalModelsInfo] = useState(null)
+  const [accelBusy, setAccelBusy] = useState(false)
+  const [accelError, setAccelError] = useState('')
   const [localJob, setLocalJob] = useState(null)
   const [localEndpointDraft, setLocalEndpointDraft] = useState('')
   const [localEndpointModelDraft, setLocalEndpointModelDraft] = useState('')
@@ -2772,6 +2784,20 @@ function App() {
     }
   }, [])
 
+  const chooseAccelerator = useCallback(async (backend) => {
+    setAccelBusy(true)
+    setAccelError('')
+    try {
+      const res = await setLocalAccelerator(backend)
+      if (res?.status) setLocalModelsInfo(res.status)
+      if (res?.reload_error) setAccelError(res.reload_error)
+    } catch (e) {
+      setAccelError(e?.message || String(e))
+    } finally {
+      setAccelBusy(false)
+    }
+  }, [])
+
   const refreshGoogleAuth = useCallback(async () => {
     try {
       const status = await getGoogleAuthStatus()
@@ -3055,6 +3081,19 @@ function App() {
     let cancelled = false
     ;(async () => {
       await initApiAuth()
+      if (cancelled) return
+      // QA-17: on a cold start the sidecar can still be booting. Wait for runtime settings
+      // so the model picker and key status don't stick to the defaults.
+      for (let i = 0; i < 20 && !cancelled; i += 1) {
+        try {
+          const rt = await getRuntimeSettings()
+          if (rt?.provider) break
+        } catch {
+          /* backend still starting */
+        }
+        await new Promise((r) => setTimeout(r, 1500))
+        await initApiAuth()
+      }
       if (cancelled) return
       await refreshRuntime()
       if (cancelled) return
@@ -4704,6 +4743,13 @@ function App() {
 
   const handleSend = async (opts = {}) => {
     const raw = (opts.text != null ? String(opts.text) : input).trim()
+    if (newChatPendingRef.current && !opts.chatId) {
+      try {
+        await newChatPendingRef.current
+      } catch {
+        /* ignore */
+      }
+    }
     const setupBlocked = setupKnown && !modelReady && !/^\/(help|doctor|introduce)\b/i.test(raw || '')
     const explicitWs = (opts.webSearchQuery || '').trim()
     const extraWs =
@@ -4977,6 +5023,10 @@ function App() {
           await selectChat(cid)
         }
         refreshChatList()
+        if (typeof data?.resume_prompt === 'string' && data.resume_prompt.trim()) {
+          // QA-70: an approved hunk resumes the paused agent run.
+          await handleSend({ text: data.resume_prompt, skipSlash: true })
+        }
         return
       } catch (e) {
         if (!/unknown command/i.test(e?.message || '')) {
@@ -5040,7 +5090,7 @@ function App() {
     if (!raw && filesToSend.length === 0 && !extraWs && !projectContextActive) {
       return
     }
-    let chatId = opts.chatId || currentChatId
+    let chatId = opts.chatId || currentChatIdRef.current || currentChatId
     if (!chatId) {
       chatId = (await getCurrentChatId()) || null
       if (chatId) {
@@ -5504,7 +5554,18 @@ function App() {
   }
 
   const handleKeyDown = (e) => {
-    const su = slashUiRef.current
+    let su = slashUiRef.current
+    // A fully typed command (`/diff` + Enter) sends instead of only completing it.
+    if (
+      su &&
+      e.key === 'Enter' &&
+      !e.shiftKey &&
+      su.matches.some((row) => String(row.name || '').toLowerCase() === su.query)
+    ) {
+      slashUiRef.current = null
+      setSlashMention(null)
+      su = null
+    }
     if (su && su.matches.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
@@ -5747,8 +5808,16 @@ function App() {
                     type="button"
                     className="ui-btn ui-btn--sm ui-btn--primary"
                     onClick={async () => {
-                      await resolveAgentApproval(p.id, true, currentChatId)
-                      refreshPendingApprovals()
+                      // QA-40: hide the card at once; a desktop run can take minutes before this returns.
+                      setPendingApprovals((prev) => prev.filter((x) => x.id !== p.id))
+                      try {
+                        const r = await resolveAgentApproval(p.id, true, currentChatId)
+                        if (r && r.ok === false && r.error) {
+                          notifyPrometheus('Approval did not run', String(r.error).slice(0, 200))
+                        }
+                      } finally {
+                        refreshPendingApprovals()
+                      }
                     }}
                   >
                     Confirm
@@ -6072,7 +6141,7 @@ function App() {
                       urlTransform={markdownUrlTransform}
                       components={workspaceEditMarkdownComponents}
                     >
-                      {msg.content}
+                      {plainMath(msg.content)}
                     </ReactMarkdown>
                   </div>
                   <div className="msg-actions msg-bot-actions" role="group" aria-label="Reply actions">
@@ -6311,7 +6380,7 @@ function App() {
                     urlTransform={markdownUrlTransform}
                     components={workspaceEditMarkdownComponents}
                   >
-                    {liveReply}
+                    {plainMath(liveReply)}
                   </ReactMarkdown>
                 </div>
                 <div className="msg-actions msg-bot-actions msg-actions--live">
@@ -6526,7 +6595,7 @@ function App() {
                   title="Tab accepts this as a draft without sending"
                 >
                   <span className="chat-composer-suggest__label">Suggested</span>
-                  <span className="chat-composer-suggest__text">{composerSuggestion}</span>
+                  <span className="chat-composer-suggest__text">{plainMath(composerSuggestion)}</span>
                   <kbd className="ui-kbd">Tab</kbd>
                 </button>
                 <button
@@ -6628,6 +6697,9 @@ function App() {
                 showAllModes={codingModeEnabled}
                 onRunMode={async (m) => {
                   try {
+                    // QA-37: /chat/new resets the server to Ask. Wait for a pending
+                    // New chat so this pick is saved after that reset, not before it.
+                    if (newChatPendingRef.current) await newChatPendingRef.current.catch(() => {})
                     await setRunMode(m)
                     setRunModeState(m)
                   } catch (e) {
@@ -6876,19 +6948,31 @@ function App() {
           setPanel('chats')
         }}
         onDeleteChat={requestDeleteChat}
-        onNewChat={async () => {
-          try {
-            await stopEverything()
-            const chatId = await createNewChat()
-            setCurrentChatIdState(chatId)
-            setMessages([])
-            await setRunMode('ask')
-            setRunModeState('ask')
-            setPanel('chats')
-            await refreshChatList()
-          } catch (e) {
-            console.error(e)
-          }
+        onNewChat={() => {
+          if (newChatPendingRef.current) return newChatPendingRef.current
+          const pending = (async () => {
+            try {
+              // QA-26: clear the view and reset the mode first, so a prompt typed
+              // while the old run is being stopped lands in the new chat.
+              setMessages([])
+              setRunModeState('ask')
+              setPanel('chats')
+              const modeP = setRunMode('ask').catch(() => {})
+              await stopEverything()
+              const chatId = await createNewChat()
+              currentChatIdRef.current = chatId
+              setCurrentChatIdState(chatId)
+              setMessages([])
+              await modeP
+            } catch (e) {
+              console.error(e)
+            } finally {
+              newChatPendingRef.current = null
+            }
+            refreshChatList().catch(() => {})
+          })()
+          newChatPendingRef.current = pending
+          return pending
         }}
         searchQuery={chatSearchQ}
         searchHits={chatSearchHits}
@@ -6922,7 +7006,7 @@ function App() {
           setPanel('chats')
         }}
         codingMode={codingModeEnabled}
-        projectLabel={workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : ''}
+        projectLabel={workspaceSnapshot.trim() || workspaceDiskPath ? workspaceDisplayLabel() || 'Project linked' : ''}
         onToggleCoding={() => {
           if (!codingModeEnabled) setPanel('chats')
           setCodingModeEnabled(!codingModeEnabled)
@@ -6984,7 +7068,7 @@ function App() {
             window.setTimeout(() => document.getElementById('settings-model')?.scrollIntoView({ block: 'start' }), 60)
           }}
           codingMode={codingModeEnabled}
-          projectLabel={workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : ''}
+          projectLabel={workspaceSnapshot.trim() || workspaceDiskPath ? workspaceDisplayLabel() || 'Project linked' : ''}
           projectPath={workspaceDiskPath}
           onOpenFolder={() => pickLocalProjectFolder()}
           openFolderBusy={projectImportBusy}
@@ -7315,7 +7399,7 @@ function App() {
                     className={`chat-rail-header__project${workspaceSnapshot.trim() ? '' : ' chat-rail-header__project--idle'}`}
                     title={workspaceDisplayLabel() || ''}
                   >
-                    {workspaceSnapshot.trim() ? workspaceDisplayLabel() || 'Project linked' : 'No folder linked'}
+                    {workspaceSnapshot.trim() || workspaceDiskPath ? workspaceDisplayLabel() || 'Project linked' : 'No folder linked'}
                   </span>
                 </div>
               </header>
@@ -7779,6 +7863,51 @@ function App() {
                             ) : null}
                           </div>
                         </div>
+                        {localModelsInfo.accelerators?.candidates?.length ? (() => {
+                          const acc = localModelsInfo.accelerators
+                          const running = acc.running_label || localModelsInfo.runtime?.accelerator_label || ''
+                          const order = (acc.order || [])
+                            .map((id) => (acc.candidates || []).find((c) => c.id === id))
+                            .filter(Boolean)
+                          return (
+                            <div className="settings-row settings-row--stack" data-testid="settings-accelerator">
+                              <div className="settings-row__text">
+                                <label className="settings-row__label" htmlFor="settings-local-accelerator">
+                                  Runs on
+                                </label>
+                                <p className="settings-row__desc">
+                                  {running ? `Now: ${running}. ` : ''}
+                                  {`Automatic picks NPU, then TPU, then GPU, then CPU, and falls back if one fails. Next: ${acc.chosen_label || acc.chosen}.`}
+                                  {order.length > 1 ? ` Fallback order: ${order.map((c) => c.id).join(' → ')}.` : ''}
+                                </p>
+                                {acc.override_note ? <p className="settings-row__desc">{acc.override_note}</p> : null}
+                                {accelError ? <p className="settings-row__desc settings-row__desc--error">{accelError}</p> : null}
+                              </div>
+                              <div className="settings-row__control settings-row__control--wide">
+                                <select
+                                  id="settings-local-accelerator"
+                                  className="ui-input"
+                                  value={acc.override || 'auto'}
+                                  disabled={accelBusy}
+                                  onChange={(e) => chooseAccelerator(e.target.value)}
+                                >
+                                  {(acc.options || []).map((o) => (
+                                    <option
+                                      key={o.id}
+                                      value={o.id}
+                                      disabled={o.id !== 'auto' && o.runnable === false}
+                                      title={o.reason || ''}
+                                    >
+                                      {o.label}
+                                      {o.id !== 'auto' && o.runnable === false ? ' (unavailable)' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                {accelBusy ? <span className="ui-chip">Reloading…</span> : null}
+                              </div>
+                            </div>
+                          )
+                        })() : null}
                         <div className="settings-row settings-row--stack">
                           <div className="settings-row__text">
                             <label className="settings-row__label" htmlFor="settings-local-endpoint">

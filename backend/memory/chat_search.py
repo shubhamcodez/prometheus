@@ -97,13 +97,27 @@ def extractive_compact(chat_id: str, keep_recent: int = 8) -> str:
     return "\n".join(lines).strip()
 
 
+_HARNESS_BLOCK = re.compile(r"Coding harness:.*?User request:\s*", re.DOTALL)
+_HARNESS_TAIL = re.compile(r"\n*Edit only when the user asked to change something\. A question is read-only\.\s*")
+
+
+def _public_text(text: str) -> str:
+    """Drop prompt scaffolding (coding-harness context, subagent skill briefs) from recap text (QA-19)."""
+    from tools.skills import display_goal
+
+    out = _HARNESS_BLOCK.sub("", text or "")
+    out = _HARNESS_TAIL.sub("\n", out)
+    return display_goal(out)
+
+
 def recap_markdown(chat_id: str, extra: str = "") -> str:
     """Codex/Claude-style /recap: structured recovery, not a transcript dump."""
     from memory.chat_log import recap_snapshot
 
     snap = recap_snapshot(chat_id)
-    last_user = snap["last_user"] or "(none)"
-    last_bot = snap["last_assistant"] or "(none)"
+    last_user = _public_text(snap["last_user"]) or "(none)"
+    last_bot = _public_text(snap["last_assistant"]) or "(none)"
+    extra = _public_text(extra)
     files = snap["files"]
     lines = [
         "# Recap",

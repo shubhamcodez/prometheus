@@ -478,7 +478,7 @@ def require_desktop_armed() -> Optional[str]:
     if is_desktop_armed():
         return None
     return (
-        "Desktop GUI control is not armed. Turn on **Allow GUI control** in Settings "
+        "Screen control is not armed. Turn on **Screen control** in Settings "
         "for this session, then retry."
     )
 

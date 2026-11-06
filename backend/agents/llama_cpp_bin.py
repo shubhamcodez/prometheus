@@ -23,6 +23,14 @@ LLAMA_PORT = 8099
 _MARKER_MAX = 64_000
 _GH_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=25"
 _PROC: subprocess.Popen | None = None
+# Asset name fragments the accelerator layer asked for (None = this machine's default).
+_VARIANT: list[str] | None = None
+
+
+def use_assets(prefs: list[str] | None) -> None:
+    """Pin the llama.cpp build (cuda, hip, sycl, vulkan, opencl, cpu ...) for the next start."""
+    global _VARIANT
+    _VARIANT = [p for p in (prefs or []) if p] or None
 
 
 def runtime_dir() -> Path:
@@ -46,6 +54,8 @@ def _hw_devices() -> list[dict[str, Any]]:
 
 def _asset_preferences() -> list[str]:
     """Ordered llama.cpp asset name fragments for this machine."""
+    if _VARIANT:
+        return list(_VARIANT)
     try:
         from agents.hardware import hardware_snapshot
 
@@ -124,6 +134,8 @@ def _marker_prefers_refresh(marker: dict[str, Any]) -> bool:
     if not prefs:
         return False
     asset = str(marker.get("asset") or "")
+    if _VARIANT:
+        return not any(p.lower() in asset.lower() for p in _VARIANT)
     if not asset or not _asset_is_opencl(asset):
         return False
     # Only stop retrying when a prior download already proved no CPU asset exists.
@@ -376,7 +388,54 @@ def _infer_asset_label(exe: Optional[Path], marker: dict[str, Any]) -> str:
     return ""
 
 
+def _variants_path() -> Path:
+    return runtime_dir() / "variants.json"
+
+
+def _read_variants() -> dict[str, Any]:
+    try:
+        path = _variants_path()
+        if path.is_file() and path.stat().st_size < _MARKER_MAX:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _remember_variant(payload: dict[str, Any]) -> None:
+    data = _read_variants()
+    data[str(payload.get("asset") or "")] = payload
+    try:
+        _variants_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _cached_variant() -> Path | None:
+    """A build already extracted for the pinned variant; it becomes current again."""
+    if not _VARIANT:
+        return None
+    root = runtime_dir().resolve()
+    for pref in _VARIANT:
+        for asset, payload in _read_variants().items():
+            if pref.lower() not in asset.lower() or not isinstance(payload, dict):
+                continue
+            exe = Path(str(payload.get("exe") or ""))
+            try:
+                exe.resolve().relative_to(root)
+            except (OSError, ValueError):
+                continue
+            if exe.is_file():
+                (runtime_dir() / "current.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+                return exe
+    return None
+
+
 def ensure_binary(progress_cb=None) -> Path:
+    cached = _cached_variant()
+    if cached is not None:
+        return cached
     existing = binary_path()
     marker = dict(_read_marker())
     if not marker.get("asset"):
@@ -428,7 +487,8 @@ def ensure_binary(progress_cb=None) -> Path:
             raise RuntimeError("Refusing that llama.cpp download.")
         _emit_progress(progress_cb, f"Downloading {name}", progress=0, received=0, total=0)
         _download_asset(client, url, dest_file, progress_cb, name)
-    extract = release_dir(tag)
+    variant = re.sub(r"[^A-Za-z0-9._-]+", "-", name.split("-bin-", 1)[-1].rsplit(".zip", 1)[0].rsplit(".tar", 1)[0])[:60]
+    extract = release_dir(f"{tag}-{variant}" if _VARIANT and variant else tag)
     if extract is None:
         raise RuntimeError("Refusing that llama.cpp download.")
     if progress_cb:
@@ -458,6 +518,7 @@ def ensure_binary(progress_cb=None) -> Path:
         json.dumps(payload, indent=2),
         encoding="utf-8",
     )
+    _remember_variant(payload)
     return exe
 
 
@@ -627,10 +688,12 @@ def last_server_error_tail(limit: int = 1200) -> str:
         return ""
 
 
-def start_server(model_path: str, n_ctx: int = 4096) -> str:
+def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) -> str:
     """Start llama-server and return the OpenAI-compatible base URL."""
     global _PROC
     base = f"http://127.0.0.1:{LLAMA_PORT}"
+    if _VARIANT and _marker_prefers_refresh(_read_marker()):
+        stop_server()
     # Keep a healthy server that this process already owns.
     if server_process_alive():
         ok, detail = _health_ready(base)
@@ -667,7 +730,9 @@ def start_server(model_path: str, n_ctx: int = 4096) -> str:
         "--jinja",
     ]
     # Dedicated NVIDIA can offload layers; Adreno OpenCL OOMs on multi-GB GGUFs.
-    if _asset_is_opencl(asset) or _asset_is_opencl(str(exe)):
+    if ngl is not None:
+        args.extend(["-ngl", str(int(ngl))])
+    elif _asset_is_opencl(asset) or _asset_is_opencl(str(exe)):
         args.extend(["-ngl", "0"])
     elif "cuda" in asset.lower() or "cuda" in str(exe).lower():
         args.extend(["-ngl", "99"])

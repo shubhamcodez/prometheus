@@ -6,6 +6,8 @@ from typing import Optional
 
 from openai import OpenAI
 
+from agents.models.http_limits import llm_http_limits
+
 # Grok 2 IDs (e.g. grok-2-1212) are retired on the API. Chat and vision default to Grok 4.7.
 # Override via env: XAI_CHAT_MODEL, XAI_VISION_MODEL (https://docs.x.ai/developers/models).
 _DEFAULT_CHAT = "grok-4.7"
@@ -17,7 +19,7 @@ XAI_BASE_URL = "https://api.x.ai/v1"
 
 
 def _client(api_key: str) -> OpenAI:
-    return OpenAI(api_key=api_key, base_url=XAI_BASE_URL)
+    return OpenAI(api_key=api_key, base_url=XAI_BASE_URL, **llm_http_limits())
 
 
 def _build_messages(

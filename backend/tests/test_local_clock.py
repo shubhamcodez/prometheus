@@ -44,6 +44,9 @@ class LocalClockTests(unittest.TestCase):
         again = compute_supervisor_decision("k", "xai", follow)
         self.assertFalse(again["run_agent"])
 
+        specs = compute_supervisor_decision("k", "xai", "What's the specs on my computer?")
+        self.assertFalse(specs["run_agent"])
+
         chess = compute_supervisor_decision(
             "k",
             "xai",
@@ -71,6 +74,72 @@ class LocalClockTests(unittest.TestCase):
         self.assertLess(first.system.index("HARNESS-STABLE"), first.system.index("LOCAL CLOCK"))
         stable_end = first.system.index("LOCAL CLOCK")
         self.assertEqual(first.system[:stable_end], second.system[:stable_end])
+
+
+class HostQueryTests(unittest.TestCase):
+    def test_specs_cpu_and_documents_stay_apart(self):
+        import os
+
+        from agents.host_queries import host_commands
+
+        specs = host_commands("What's the specs on my computer?")
+        self.assertEqual(len(specs), 1)
+        if os.name == "nt":
+            self.assertIn("Win32_ComputerSystem", specs[0])
+        else:
+            self.assertIn("hostname", specs[0])
+        self.assertFalse(host_commands("write a specification for the API"))
+        self.assertFalse(host_commands("remind me at 5pm"))
+        both = host_commands("how much ram and what cpu do I have?")
+        self.assertEqual(len(both), 2)
+
+    def test_a_described_command_still_runs(self):
+        from agents.shell_agent import run_shell_agent
+
+        scripts = [
+            "I'll run `Get-ComputerInfo` and report the result exactly.",
+            '{"done": true, "command": "", "thought": "The command finished."}',
+        ]
+        ran: list[str] = []
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                text = scripts.pop(0)
+                message = type("M", (), {"content": text})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        def gate(command, *, chat_id=None, execute=None):
+            return execute()
+
+        def run_command(command, timeout_sec=None, run_id=None):
+            ran.append(command)
+            return {"ok": True, "returncode": 0, "stdout": "Name: WORKSTATION\n", "stderr": "", "shell": "powershell"}
+
+        with (
+            patch("agents.shell_agent.get_llm_client", return_value=Mod()),
+            patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.shell_agent.run_shell_command", side_effect=run_command),
+            patch("agents.hitl.maybe_gate_shell", side_effect=gate),
+        ):
+            reply, tool = run_shell_agent("show the machine", api_key="k")
+        self.assertEqual(ran, ["Get-ComputerInfo"])
+        self.assertIn("WORKSTATION", reply)
+        self.assertEqual(tool["runs"][0]["display"], "Get-ComputerInfo")
+        self.assertEqual(scripts, [])
 
 
 class ShellNarrationTests(unittest.TestCase):

@@ -1,0 +1,5 @@
+Prometheus
+
+I'll trace the Confirm click from the approval card in App.jsx through the HTTP call to the Python function that runs the action. Let me start in the frontend handler.
+
+12:56 pm

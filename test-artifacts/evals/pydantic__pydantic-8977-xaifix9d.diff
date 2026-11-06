@@ -1,0 +1,16 @@
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index 0fd7da403..b76bc0759 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -381,7 +381,10 @@ class GenerateSchema:
+         return core_schema.set_schema(self.generate_schema(items_type))
+ 
+     def _frozenset_schema(self, tp: Any, items_type: Any) -> CoreSchema:
+-        return core_schema.frozenset_schema(self.generate_schema(items_type))
++        return core_schema.frozenset_schema(
++            self.generate_schema(items_type),
++            strict=True if self._config_wrapper.strict else None,
++        )
+ 
+     def _arbitrary_type_schema(self, tp: Any) -> CoreSchema:
+         if not isinstance(tp, type):

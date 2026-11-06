@@ -1550,7 +1550,8 @@ def _recap_from_messages(messages: list) -> dict[str, Any]:
         text = (message.get("content") or "").strip()
         if role == "user" and text:
             users += 1
-            last_user = text[:800]
+            if not text.startswith("/"):
+                last_user = text[:800]
         elif role == "assistant" and text:
             assistants += 1
             last_assistant = text[:1200]
@@ -1618,8 +1619,9 @@ def _stream_recap(path: Path) -> Optional[dict[str, Any]]:
                     text = (message.get("content") or "").strip()
                     if role == "user" and text:
                         users += 1
-                        last_user = text[:800]
-                        last_user_cut = False
+                        if not text.startswith("/"):
+                            last_user = text[:800]
+                            last_user_cut = False
                     elif role == "assistant" and text:
                         assistants += 1
                         last_assistant = text[:1200]

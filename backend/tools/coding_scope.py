@@ -110,13 +110,35 @@ def scope_prompt_line() -> str:
     """One line for the coding or shell prompt while a folder is open."""
     scope = _SCOPE.get()
     if not scope or not scope.get("active"):
-        return ""
+        return _linked_repo_line()
     root = scope.get("root") or "the open folder"
     return (
         f"CODING FOLDER: {root}\n"
         "Keep every file change inside this folder. "
         "The shell working directory is this folder. "
         "Write somewhere else only when the user names that location."
+    )
+
+
+def _linked_repo_line() -> str:
+    """QA-55: with no coding toggle, a repo linked by /cd still anchors searches.
+
+    Without it the shell agent grepped the app's own source tree or listed the user's home folder.
+    """
+    try:
+        from config import get_workspace_root
+
+        root = (get_workspace_root() or "").strip()
+    except Exception:
+        return ""
+    if not root or not Path(root).is_dir():
+        return ""
+    return (
+        f"LINKED REPO: {root}\n"
+        "Questions about \"this repo\" or \"the code\" mean this folder: search it with absolute paths. "
+        "Do not search or list other folders (such as the user's home) unless the user names them. "
+        "rg may not be installed; on PowerShell use "
+        "Get-ChildItem -Recurse -File -Include *.py | Select-String -Pattern '...'."
     )
 
 

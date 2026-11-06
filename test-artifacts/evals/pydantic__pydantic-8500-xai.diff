@@ -1,0 +1,18 @@
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 59afce4e7..18f714335 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -222,7 +222,12 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+                 defaults[name] = field.get_default(call_default_factory=True)
+         if _fields_set is None:
+             _fields_set = set(fields_values.keys())
+-        fields_values.update(defaults)
++        # Preserve field definition order: defaults first (in model field order),
++        # then explicitly provided values overwrite them without reordering keys.
++        # Python 3.7+ dicts keep insertion order, so updating an ordered defaults
++        # dict keeps model field order instead of input-dict order.
++        ordered_values = {**defaults, **fields_values}
++        fields_values = ordered_values
+ 
+         _extra: dict[str, Any] | None = None
+         if cls.model_config.get('extra') == 'allow':

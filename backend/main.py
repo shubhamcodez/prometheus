@@ -1450,6 +1450,14 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             if extra:
                 sys_final = ((sys_final or "") + "\n\n" + extra).strip()
         try:
+            from agents.supervisor import shell_off_note
+
+            off_note = shell_off_note(message or "")
+            if off_note:
+                sys_final = ((sys_final or "") + "\n\n" + off_note).strip()
+        except Exception:
+            pass
+        try:
             observe("context.system_tokens", float(pack.stats.get("system_tokens") or 0))
             observe("context.stable_tokens", float(pack.stats.get("stable_tokens") or 0))
             observe("context.dynamic_tokens", float(pack.stats.get("dynamic_tokens") or 0))
@@ -1609,10 +1617,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             thread = merge_thread(thread_from_state(load_state(chat_id)), infer_thread_from_turns(recent_turns))
         except Exception:
             thread = {}
-        from agents.local_clock import asks_for_clock, run_clock_shell
+        from agents.host_queries import run_host_query
 
-        if asks_for_clock(message, recent_turns):
-            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, stream_run_id)
+        host = await asyncio.to_thread(run_host_query, message, recent_turns, stream_run_id)
+        if host:
+            clock_text, clock_tool = host
             if clock_tool and chat_id:
                 append_chat_log("tool", json.dumps(clock_tool), chat_id=chat_id)
             trace_log(
@@ -3376,6 +3385,31 @@ async def api_local_endpoint_clear():
     return await asyncio.to_thread(clear_endpoint)
 
 
+class LocalAcceleratorRequest(BaseModel):
+    backend: str = "auto"
+
+
+@app.post("/settings/local-models/accelerator")
+async def api_local_models_accelerator(body: LocalAcceleratorRequest):
+    """Pin where local models run (or "auto"). A loaded model is reloaded there."""
+    from agents.accelerators import set_override
+    from agents.local_models import load_model, loaded_model_id, public_status
+
+    try:
+        choice = await asyncio.to_thread(set_override, body.backend)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    reload_error = ""
+    mid = loaded_model_id()
+    if mid:
+        try:
+            await asyncio.to_thread(load_model, mid)
+        except Exception as exc:  # noqa: BLE001 - shown in Settings
+            reload_error = str(exc)[:600]
+    status = await asyncio.to_thread(public_status)
+    return {"ok": True, "backend": choice, "reload_error": reload_error, "status": status}
+
+
 @app.post("/settings/local-models/load")
 async def api_local_models_load(body: LocalModelRequest):
     from agents.local_models import load_model
@@ -3774,7 +3808,9 @@ async def api_agent_pending(chat_id: Optional[str] = None):
 
 
 @app.post("/agent/approve")
-async def api_agent_approve(body: AgentApproveRequest):
+# QA-40: plain def so FastAPI runs the approved action (a whole desktop run) in the threadpool.
+# As async def it blocked the event loop and the run deadlocked with the server hung.
+def api_agent_approve(body: AgentApproveRequest):
     from agents.hitl import resolve_approval
 
     return resolve_approval(body.approval_id, bool(body.approve), chat_id=body.chat_id)

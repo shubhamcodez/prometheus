@@ -84,6 +84,36 @@ def add_extra_root(primary: Path | str, name: str, folder: Path | str) -> dict[s
 
 _HUNKS: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
 _HUNK_MAX = 8
+# QA-70: the SWE goal that paused on a staged hunk, keyed by the hunk's path. Approving the
+# last hunk of that path hands the goal back so the chat resumes without a re-prompt.
+_PAUSED_GOALS: OrderedDict[str, str] = OrderedDict()
+
+
+def _goal_key(path: str) -> str:
+    return str(path or "").replace("\\", "/").strip().lstrip("./").lower()
+
+
+def note_paused_goal(path: str, goal: str) -> None:
+    key = _goal_key(path)
+    try:
+        # build27 UI: the raw goal carried the WORKSPACE SKILLS catalog, so the resumed turn
+        # was routed to Google Workspace. Keep only the user's own words.
+        from tools.skills import display_goal
+
+        goal = display_goal(goal) or goal
+    except Exception:
+        pass
+    goal = str(goal or "").split("\n\nWORKSPACE SKILLS", 1)[0]
+    if not key or not goal.strip():
+        return
+    _PAUSED_GOALS[key] = str(goal)[:4000]
+    _PAUSED_GOALS.move_to_end(key)
+    while len(_PAUSED_GOALS) > _HUNK_MAX:
+        _PAUSED_GOALS.popitem(last=False)
+
+
+def take_paused_goal(path: str) -> str:
+    return _PAUSED_GOALS.pop(_goal_key(path), "")
 
 
 def _remember_hunks(key: str, hunks: list[dict[str, Any]]) -> None:
@@ -163,6 +193,50 @@ def begin_patch_approval(path: str, old: str, new: str) -> dict[str, Any]:
         "hunks": [row["id"] for row in hunks],
     }
 
+
+
+def apply_approved_hunks(path: str) -> dict[str, Any]:
+    """QA-53: once every hunk of a staged patch is approved, write it.
+
+    Before, approving only flagged the rows. The paused run never resumed, and a
+    re-run staged a fresh patch that needed approval again, so nothing landed.
+    """
+    from tools.workspace_io import read_file, write_file
+
+    key = path.replace("\\", "/")
+    rows = _HUNKS.get(key) or []
+    if not rows or any(not row.get("approved") for row in rows):
+        return {"ok": False, "error": "hunks still open"}
+    old = rows[0].get("old")
+    new = rows[0].get("new")
+    if old is None or new is None:
+        return {"ok": False, "error": "no staged change"}
+    cur = read_file(key)
+    if not cur.get("ok") and not old and new and "not found" in str(cur.get("error") or "").lower():
+        # QA-69: a new file staged with old="" failed on approval with "File not found".
+        got = write_file(key, new)
+        if got.get("ok"):
+            _HUNKS.pop(key, None)
+        return got
+    text = str(cur.get("content") or "") if cur.get("ok") else ""
+    if not cur.get("ok"):
+        return {"ok": False, "error": cur.get("error") or "could not read file"}
+    # QA-66: the overlay reads text with universal newlines, so the staged old/new
+    # use LF. A CRLF file on disk never matched and every approval failed.
+    crlf = "\r\n" in text
+    base = text.replace("\r\n", "\n") if crlf else text
+    old_n = old.replace("\r\n", "\n")
+    new_n = new.replace("\r\n", "\n")
+    if old_n and base.count(old_n) != 1:
+        return {"ok": False, "error": "the file changed since the diff was staged; re-run the task"}
+    updated = base.replace(old_n, new_n, 1) if old_n else new_n
+    # write_file uses text mode, which already turns LF into CRLF on Windows.
+    if crlf and os.linesep != "\r\n":
+        updated = updated.replace("\n", "\r\n")
+    got = write_file(key, updated)
+    if got.get("ok"):
+        _HUNKS.pop(key, None)
+    return got
 
 def hunk_block_reason(path: str) -> str | None:
     key = path.replace("\\", "/")
@@ -333,16 +407,20 @@ def fan_git_worktrees(root: Path | str, count: int) -> list[str]:
         if dest.exists():
             made.append(str(dest))
             continue
-        try:
-            proc = popen_hidden(
-                ["git", "worktree", "add", "--detach", str(dest), "HEAD"],
-                cwd=base,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            code = proc.wait()
-        except OSError:
-            continue
+        code = 1
+        # QA-51: one branch per worktree (prometheus/wt-<repo>-<i>) so `/worktree merge|discard` can track it;
+        # fall back to a detached worktree when that branch already exists.
+        for cmd in (
+            ["git", "worktree", "add", "-b", f"prometheus/wt-{base.name}-{i}", str(dest), "HEAD"],
+            ["git", "worktree", "add", "--detach", str(dest), "HEAD"],
+        ):
+            try:
+                proc = popen_hidden(cmd, cwd=base, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                code = proc.wait()
+            except OSError:
+                code = 1
+            if code == 0:
+                break
         if code == 0:
             made.append(str(dest))
     return made

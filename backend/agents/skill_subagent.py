@@ -111,7 +111,8 @@ def run_subagent(
         from agents.computer_use.budget import implied_duration, parse_duration, steps_for_budget
         from agents.desktop_agent import run_desktop_agent
 
-        dur = parse_duration(brief) or implied_duration(brief)
+        # QA-47: read the time budget from the user's goal, not the skill text in the brief.
+        dur = parse_duration(goal) or implied_duration(goal)
         reply = run_desktop_agent(
             brief,
             steps_for_budget(dur, 25),

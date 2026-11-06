@@ -14,6 +14,29 @@ from agents.browser_use.snapshot import Element, PageSnapshot
 from agents.execution_policy import assert_allowed
 from agents.supervisor import _sanitize_plan_entry
 
+
+def _rel_dates():
+    """Test dates relative to today, so the fixtures never go stale (QA-08)."""
+    from datetime import date, timedelta
+
+    dep = date.today() + timedelta(days=30)
+    ret = dep + timedelta(days=7)
+    long = lambda d: f"{d:%B} {d.day}, {d.year}"
+    return {
+        "DEP": dep.isoformat(),
+        "RET": ret.isoformat(),
+        "AFTER": (ret + timedelta(days=1)).isoformat(),
+        "EARLY": (dep - timedelta(days=1)).isoformat(),
+        "DEP_LONG": long(dep),
+        "RET_LONG": long(ret),
+        "DEP_US": dep.strftime("%m/%d/%Y"),
+        "DEP_UNPAD": f"{dep.year}-{dep.month}-{dep.day}",
+        "RET_UNPAD": f"{ret.year}-{ret.month}-{ret.day}",
+    }
+
+
+globals().update(_rel_dates())
+
 # Full Edge/Playwright gates need a real browser. Default discover stays on sandbox
 # + unit paths; opt in with PROMETHEUS_BROWSER_E2E=1. Those classes open one shared
 # Chromium for the suite (fresh context per test) so the run stays minutes, not ~20+.
@@ -71,28 +94,28 @@ class SandboxTests(unittest.TestCase):
 
     def test_a_business_goal_confirms_business(self):
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 business for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK on {DEP} business for Ada Lovelace ada@example.com"
         )
         self.assertIn("in Business", text)
         self.assertNotIn("in Economy", text)
 
     def test_a_named_flight_is_the_one_booked(self):
         text = run_sandbox_check(
-            "Book PB-1003 from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com"
+            f"Book PB-1003 from SFO to JFK on {DEP} for Ada Lovelace ada@example.com"
         )
         self.assertIn("Confirmation PB-1003", text)
         self.assertNotIn("PB-1001", text)
 
     def test_the_evening_flight_is_booked_on_the_practice_site(self):
         text = run_sandbox_check(
-            "Book the evening flight PB-1003 from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com"
+            f"Book the evening flight PB-1003 from SFO to JFK on {DEP} for Ada Lovelace ada@example.com"
         )
         self.assertIn("departing 21:05", text)
         self.assertNotIn("departing 08:15", text)
 
     def test_the_cheapest_flight_is_booked_on_the_practice_site(self):
         text = run_sandbox_check(
-            "Book the cheapest PB-1003 from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com"
+            f"Book the cheapest PB-1003 from SFO to JFK on {DEP} for Ada Lovelace ada@example.com"
         )
         self.assertIn("departing 21:05", text)
         self.assertNotIn("departing 08:15", text)
@@ -120,13 +143,13 @@ class SandboxTests(unittest.TestCase):
 
     def test_a_phone_number_is_confirmed_and_a_short_one_is_refused(self):
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com phone 415-555-0100"
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@example.com phone 415-555-0100"
         )
         self.assertIn("Booked PB-1001", text)
         self.assertIn("Ada Lovelace", text)
         self.assertIn("phone 415-555-0100", text)
         bad = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com phone 12"
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@example.com phone 12"
         )
         self.assertIn("Phone is invalid", bad)
         self.assertNotIn("Confirmation PB-1001", bad)
@@ -197,7 +220,7 @@ class SandboxTests(unittest.TestCase):
 
     def test_a_spaced_phone_number_is_confirmed(self):
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com phone +1 (415) 555-0100"
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@example.com phone +1 (415) 555-0100"
         )
         self.assertIn("phone +1 (415) 555-0100", text)
         self.assertIn("Confirmation PB-1001 for Ada Lovelace", text)
@@ -218,20 +241,20 @@ class SandboxTests(unittest.TestCase):
 
         tomorrow = (date.today() + timedelta(days=1)).isoformat()
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK tomorrow returning 2026-11-09 for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK tomorrow returning {RET} for Ada Lovelace ada@example.com"
         )
-        self.assertIn(f"Searching SFO to JFK on {tomorrow} returning 2026-11-09", text)
-        self.assertIn("Confirmation PB-1001 for Ada Lovelace in Economy returning 2026-11-09", text)
-        self.assertNotIn("on 2026-11-09 returning", text)
+        self.assertIn(f"Searching SFO to JFK on {tomorrow} returning {RET}", text)
+        self.assertIn(f"Confirmation PB-1001 for Ada Lovelace in Economy returning {RET}", text)
+        self.assertNotIn(f"on {RET} returning", text)
 
     def test_a_return_date_is_confirmed_and_an_earlier_return_is_refused(self):
         booked = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 returning 2026-11-09 for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK on {DEP} returning {RET} for Ada Lovelace ada@example.com"
         )
-        self.assertIn("returning 2026-11-09", booked)
-        self.assertIn("Confirmation PB-1001 for Ada Lovelace in Economy returning 2026-11-09", booked)
+        self.assertIn(f"returning {RET}", booked)
+        self.assertIn(f"Confirmation PB-1001 for Ada Lovelace in Economy returning {RET}", booked)
         early = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 returning 2026-11-01 for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK on {DEP} returning {EARLY} for Ada Lovelace ada@example.com"
         )
         self.assertIn("Return is before the departure", early)
         self.assertNotIn("Confirmation", early)
@@ -245,7 +268,7 @@ class SandboxTests(unittest.TestCase):
                 "ELEMENTS:",
                 '[1] button "Book PB-1003"',
                 "TEXT:",
-                "Departing 2026-11-02",
+                f"Departing {DEP}",
             ]
         )
         decision = page_planner("Book PB-1003 from SFO to JFK", shown)
@@ -253,15 +276,15 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(decision["actions"][0]["action"], "click")
         self.assertEqual(decision["actions"][0]["ref"], 1)
         chosen = page_planner(
-            "Book a flight on 2026-11-02",
-            "VERSION: 2\nTEXT:\nDeparting 2026-11-02",
+            f"Book a flight on {DEP}",
+            f"VERSION: 2\nTEXT:\nDeparting {DEP}",
         )
         self.assertTrue(chosen["done"])
         passenger = "\n".join(
             [
                 "VERSION: 3",
                 "TEXT:",
-                "Departing 2026-11-02",
+                f"Departing {DEP}",
                 "ELEMENTS:",
                 '[2] textbox "First name"',
                 '[3] textbox "Last name"',
@@ -275,7 +298,7 @@ class SandboxTests(unittest.TestCase):
         picks = "\n".join(
             [
                 "TEXT:",
-                "Departing 2026-11-02",
+                f"Departing {DEP}",
                 "ELEMENTS:",
                 '[1] button "Select" context="Flight PB-1001"',
                 '[2] button "Select" context="Flight PB-1003"',
@@ -391,7 +414,7 @@ class SandboxTests(unittest.TestCase):
         from agents.browser_use.sandbox import page_planner
 
         decision = page_planner(
-            "Book a flight from SFO to JFK on 2026-11-02 returning 2026-11-01",
+            f"Book a flight from SFO to JFK on {DEP} returning {EARLY}",
             'URL: file:///book.html\nVERSION: 1\nELEMENTS:\n[1] link "Flights"',
         )
         self.assertTrue(decision["done"])
@@ -479,8 +502,8 @@ class SandboxTests(unittest.TestCase):
         session.page = "search"
         session.form["from"] = "SFO"
         session.form["to"] = "JFK"
-        session.form["date"] = "2026-11-10"
-        session.form["return"] = "2026-11-9"
+        session.form["date"] = f"{AFTER}"
+        session.form["return"] = f"{RET_UNPAD}"
         session.form["cabin"] = "Economy"
         search = next(el for el in session.snapshot().elements if el.name == "Search")
         self.assertEqual(session.click(search.ref), "Return is before the departure")
@@ -489,14 +512,14 @@ class SandboxTests(unittest.TestCase):
 
     def test_the_planner_reads_an_unpadded_return_date(self):
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-10 returning 2026-11-9 for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK on {AFTER} returning {RET_UNPAD} for Ada Lovelace ada@example.com"
         )
         self.assertIn("Return is before the departure", text)
         self.assertNotIn("Confirmation", text)
         booked = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-2 returning 2026-11-9 for Ada Lovelace ada@example.com"
+            f"Book a flight from SFO to JFK on {DEP_UNPAD} returning {RET_UNPAD} for Ada Lovelace ada@example.com"
         )
-        self.assertIn("returning 2026-11-09", booked)
+        self.assertIn(f"returning {RET}", booked)
         self.assertIn("Confirmation PB-1001", booked)
 
     def test_an_impossible_date_is_not_a_departure(self):
@@ -552,12 +575,12 @@ class SandboxTests(unittest.TestCase):
         from agents.browser_use.sandbox import page_planner
 
         text = run_sandbox_check(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@bad"
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@bad"
         )
         self.assertIn("Email is invalid", text)
         self.assertNotIn("Confirmation", text)
         decision = page_planner(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@bad",
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@bad",
             'URL: file:///book.html\nVERSION: 1\nELEMENTS:\n[1] link "Flights"',
         )
         self.assertTrue(decision["done"])
@@ -567,8 +590,8 @@ class SandboxTests(unittest.TestCase):
         session = SandboxSession()
         session.form["from"] = "SFO"
         session.form["to"] = "JFK"
-        session.form["date"] = "2026-11-02"
-        session.query = {"from": "SFO", "to": "JFK", "date": "2026-11-02"}
+        session.form["date"] = f"{DEP}"
+        session.query = {"from": "SFO", "to": "JFK", "date": f"{DEP}"}
         session.page = "results"
         snap = session.snapshot()
         book = next(el for el in snap.elements if el.name.startswith("Book PB-1001"))
@@ -635,7 +658,7 @@ class SandboxTests(unittest.TestCase):
         session.goto("search")
         session.form["from"] = "SFO"
         session.form["to"] = "JFK"
-        session.form["date"] = "2026-11-02"
+        session.form["date"] = f"{DEP}"
         snap = session.snapshot()
         search = next(el for el in snap.elements if el.name == "Search")
         early = apply_actions(session, [{"action": "click", "ref": search.ref, "version": snap.version}])
@@ -732,7 +755,7 @@ class RouteTests(unittest.TestCase):
         session = SandboxSession()
         session.goto("search")
         decision = scripted_planner(
-            "Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com",
+            f"Book a flight from SFO to JFK on {DEP} for Ada Lovelace ada@example.com",
             session.snapshot().text(),
         )
         kinds = [item["action"] for item in decision["actions"]]
@@ -1693,12 +1716,12 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight from SFO to JFK on 2026-11-02",
+                f"Book a flight from SFO to JFK on {DEP}",
                 session,
                 planner=page_planner,
                 max_steps=4,
             )
-            self.assertIn("Departing 2026-11-02", text)
+            self.assertIn(f"Departing {DEP}", text)
         finally:
             session.close()
 
@@ -1717,13 +1740,13 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight from SFO to JFK on 2026-11-02 returning 2026-11-09",
+                f"Book a flight from SFO to JFK on {DEP} returning {RET}",
                 session,
                 planner=page_planner,
                 max_steps=4,
             )
-            self.assertIn("Departing 2026-11-02 returning 2026-11-09", text)
-            self.assertNotIn("Departing 2026-11-09", text)
+            self.assertIn(f"Departing {DEP} returning {RET}", text)
+            self.assertNotIn(f"Departing {RET}", text)
         finally:
             session.close()
 
@@ -1768,12 +1791,12 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight from SFO to JFK on 2026-11-02",
+                f"Book a flight from SFO to JFK on {DEP}",
                 session,
                 planner=page_planner,
                 max_steps=3,
             )
-            self.assertIn("From SFO to JFK total on 2026-11-02", text)
+            self.assertIn(f"From SFO to JFK total on {DEP}", text)
             self.assertNotIn("total JFK", text)
         finally:
             session.close()
@@ -2264,13 +2287,13 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             snap = session.snapshot()
-            self.assertFalse(any("November 2, 2026" in el.name for el in snap.elements))
+            self.assertFalse(any(f"{DEP_LONG}" in el.name for el in snap.elements))
             opener = next(el for el in snap.elements if el.name == "Choose date")
             apply_actions(session, [{"action": "click", "ref": opener.ref, "version": snap.version}])
             opened = session.snapshot()
-            day = next(el for el in opened.elements if el.name == "November 2, 2026")
+            day = next(el for el in opened.elements if el.name == f"{DEP_LONG}")
             apply_actions(session, [{"action": "click", "ref": day.ref, "version": opened.version}])
-            self.assertIn("Departing 2026-11-02", session.body_text())
+            self.assertIn(f"Departing {DEP}", session.body_text())
         finally:
             session.close()
 
@@ -2289,13 +2312,13 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight on 2026-11-02",
+                f"Book a flight on {DEP}",
                 session,
                 planner=page_planner,
                 max_steps=4,
             )
-            self.assertIn("Departing 2026-11-02", text)
-            self.assertIn("Choosing November 2, 2026", text)
+            self.assertIn(f"Departing {DEP}", text)
+            self.assertIn(f"Choosing {DEP_LONG}", text)
         finally:
             session.close()
 
@@ -2363,43 +2386,43 @@ class EdgeGateTests(_SharedBrowserSuite):
             from agents.browser_use.sandbox import page_planner
         except Exception as exc:
             self.skipTest(str(exc))
-        html = """<!DOCTYPE html>
+        html = f"""<!DOCTYPE html>
 <html><body>
   <button id="open" type="button">Choose date</button>
   <button id="ret" type="button" hidden>Choose return</button>
   <div id="cal" role="grid" hidden></div>
   <p id="out">No date chosen</p>
   <script>
-    function cell(label, day, done) {
+    function cell(label, day, done) {{
       const el = document.createElement("div");
       el.setAttribute("role", "gridcell");
       el.setAttribute("aria-label", label);
       el.tabIndex = 0;
       el.textContent = day;
-      el.addEventListener("click", () => {
+      el.addEventListener("click", () => {{
         const cal = document.getElementById("cal");
         cal.hidden = true;
         cal.replaceChildren();
-        if (done.indexOf("Returning") === 0) {
-          document.getElementById("out").textContent = "Departing 2026-11-02 " + done;
+        if (done.indexOf("Returning") === 0) {{
+          document.getElementById("out").textContent = "Departing {DEP} " + done;
           document.getElementById("ret").hidden = true;
           return;
-        }
+        }}
         document.getElementById("out").textContent = done + " No return chosen";
         document.getElementById("ret").hidden = false;
-      });
+      }});
       return el;
-    }
-    document.getElementById("open").addEventListener("click", () => {
+    }}
+    document.getElementById("open").addEventListener("click", () => {{
       const cal = document.getElementById("cal");
       cal.hidden = false;
-      cal.replaceChildren(cell("November 2, 2026", "2", "Departing 2026-11-02"));
-    });
-    document.getElementById("ret").addEventListener("click", () => {
+      cal.replaceChildren(cell("{DEP_LONG}", "2", "Departing {DEP}"));
+    }});
+    document.getElementById("ret").addEventListener("click", () => {{
       const cal = document.getElementById("cal");
       cal.hidden = false;
-      cal.replaceChildren(cell("November 9, 2026", "9", "Returning 2026-11-09"));
-    });
+      cal.replaceChildren(cell("{RET_LONG}", "9", "Returning {RET}"));
+    }});
   </script>
 </body></html>
 """
@@ -2413,13 +2436,13 @@ class EdgeGateTests(_SharedBrowserSuite):
                 path.write_text(html, encoding="utf-8")
                 session.goto(path.as_uri())
                 text = run_browser_loop(
-                    "Book a flight on 2026-11-02 returning 2026-11-09",
+                    f"Book a flight on {DEP} returning {RET}",
                     session,
                     planner=page_planner,
                     max_steps=6,
                 )
-            self.assertIn("Returning 2026-11-09", text)
-            self.assertIn("Choosing November 9, 2026", text)
+            self.assertIn(f"Returning {RET}", text)
+            self.assertIn(f"Choosing {RET_LONG}", text)
         finally:
             session.close()
 
@@ -2441,14 +2464,14 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight from SFO to JFK tomorrow returning 2026-11-09",
+                f"Book a flight from SFO to JFK tomorrow returning {RET}",
                 session,
                 planner=page_planner,
                 max_steps=8,
             )
-            self.assertIn(f"on {tomorrow} returning 2026-11-09", text)
-            self.assertIn(f"returning 2026-11-09 departing {tomorrow}", text)
-            self.assertNotIn("departing 2026-11-09", text)
+            self.assertIn(f"on {tomorrow} returning {RET}", text)
+            self.assertIn(f"returning {RET} departing {tomorrow}", text)
+            self.assertNotIn(f"departing {RET}", text)
         finally:
             session.close()
 
@@ -2650,8 +2673,8 @@ class EdgeGateTests(_SharedBrowserSuite):
                 [
                     {"action": "type", "ref": refs["From"], "text": "SFO", "version": form.version},
                     {"action": "type", "ref": refs["To"], "text": "JFK", "version": form.version},
-                    {"action": "type", "ref": refs["Date"], "text": "2026-11-10", "version": form.version},
-                    {"action": "type", "ref": refs["Return"], "text": "2026-11-9", "version": form.version},
+                    {"action": "type", "ref": refs["Date"], "text": f"{AFTER}", "version": form.version},
+                    {"action": "type", "ref": refs["Return"], "text": f"{RET_UNPAD}", "version": form.version},
                     {"action": "select", "ref": refs["Cabin"], "text": "Economy", "version": form.version},
                     {"action": "click", "ref": refs["Search"], "version": form.version},
                 ],
@@ -2730,13 +2753,13 @@ class EdgeGateTests(_SharedBrowserSuite):
         try:
             session.goto(fixture.as_uri())
             text = run_browser_loop(
-                "Book a flight from SFO to JFK on 2026-11-2 returning 2026-11-9",
+                f"Book a flight from SFO to JFK on {DEP_UNPAD} returning {RET_UNPAD}",
                 session,
                 planner=page_planner,
                 max_steps=8,
             )
-            self.assertIn("on 2026-11-02 returning 2026-11-09", text)
-            self.assertIn("returning 2026-11-09 departing 2026-11-02", text)
+            self.assertIn(f"on {DEP} returning {RET}", text)
+            self.assertIn(f"returning {RET} departing {DEP}", text)
         finally:
             session.close()
 
@@ -3256,10 +3279,10 @@ class EdgeGateTests(_SharedBrowserSuite):
             self.assertIn("date", departure.context)
             typed = apply_actions(
                 session,
-                [{"action": "type", "ref": departure.ref, "text": "November 2, 2026", "version": snap.version}],
+                [{"action": "type", "ref": departure.ref, "text": f"{DEP_LONG}", "version": snap.version}],
             )
             self.assertIn("Typed", typed[0])
-            self.assertEqual(session.value_of(departure.ref), "2026-11-02")
+            self.assertEqual(session.value_of(departure.ref), f"{DEP}")
             again = session.snapshot()
             departure = next(el for el in again.elements if el.name == "Departure")
             search = next(el for el in again.elements if el.name == "Search")
@@ -3272,18 +3295,18 @@ class EdgeGateTests(_SharedBrowserSuite):
             )
             self.assertEqual(len(refused), 1)
             self.assertIn("Refusing that value", refused[0])
-            self.assertEqual(session.value_of(departure.ref), "2026-11-02")
+            self.assertEqual(session.value_of(departure.ref), f"{DEP}")
             self.assertIn("Waiting", session.body_text())
             when = next(el for el in again.elements if el.name == "When")
             apply_actions(
                 session,
                 [
-                    {"action": "type", "ref": when.ref, "text": "November 2, 2026 3:30 PM", "version": again.version},
+                    {"action": "type", "ref": when.ref, "text": f"{DEP_LONG} 3:30 PM", "version": again.version},
                     {"action": "click", "ref": search.ref, "version": again.version},
                 ],
             )
-            self.assertEqual(session.value_of(when.ref), "2026-11-02T15:30")
-            self.assertIn("Leaving 2026-11-02 at 2026-11-02T15:30", session.body_text())
+            self.assertEqual(session.value_of(when.ref), f"{DEP}T15:30")
+            self.assertIn(f"Leaving {DEP} at {DEP}T15:30", session.body_text())
         finally:
             session.close()
 
@@ -3419,7 +3442,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                 {"action": "type", "ref": refs["From"], "text": "SFO", "version": version},
                 {"action": "type", "ref": refs["To"], "text": "JFK", "version": version},
                 {"action": "select", "ref": refs["Cabin"], "text": "Economy", "version": version},
-                {"action": "type", "ref": refs["Date"], "text": "2026-11-02", "version": version},
+                {"action": "type", "ref": refs["Date"], "text": f"{DEP}", "version": version},
                 {"action": "press", "ref": refs["Date"], "key": "Enter", "version": version},
             ])
             self.assertIn("Flights SFO to JFK economy", session.body_text())
@@ -3588,7 +3611,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                 [
                     {"action": "type", "ref": refs["From"], "text": "SFO", "version": form.version},
                     {"action": "type", "ref": refs["To"], "text": "JFK", "version": form.version},
-                    {"action": "type", "ref": refs["Date"], "text": "2026-11-02", "version": form.version},
+                    {"action": "type", "ref": refs["Date"], "text": f"{DEP}", "version": form.version},
                     {"action": "click", "ref": refs["Search"], "version": form.version},
                 ],
             )
@@ -3666,8 +3689,8 @@ class EdgeGateTests(_SharedBrowserSuite):
             8,
         )
         run(
-            "Book a flight from SFO to JFK on 2026-11-02 returning 2026-11-09",
-            "Confirmation PB-1001 for Ada Lovelace in Economy returning 2026-11-09",
+            f"Book a flight from SFO to JFK on {DEP} returning {RET}",
+            f"Confirmation PB-1001 for Ada Lovelace in Economy returning {RET}",
             8,
         )
         run("Find the help desk hours", "Help desk is open weekdays 9 to 5.", 4)

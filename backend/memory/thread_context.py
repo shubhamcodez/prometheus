@@ -137,11 +137,11 @@ def format_thread_context(thread: Optional[dict[str, Any]]) -> str:
         if armed:
             lines.append(
                 "If the user continues or retries, keep the desktop specialist. "
-                "Do not deny screen control while Desktop GUI control is Armed."
+                "Do not deny screen control while Screen control is on."
             )
         else:
             lines.append(
-                "Desktop GUI control is Off. Do not claim you can click. "
-                "Tell the user to set Settings → Desktop GUI control to Armed, then retry."
+                "Screen control is Off. Do not claim you can click. "
+                "Tell the user to set Settings → Screen control on, then retry."
             )
     return "\n".join(lines)

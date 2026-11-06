@@ -63,6 +63,22 @@ def _plan_step_tool(step: dict) -> str:
     return str(step.get("tool") or step.get("agent") or "").strip().lower()
 
 
+def _workspace_linked() -> bool:
+    try:
+        from tools.workspace_io import status as ws_status
+
+        return bool((ws_status() or {}).get("path"))
+    except Exception:
+        return False
+
+def _asks_for_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _EDIT_ASK, report_only_goal
+
+        return bool(_EDIT_ASK.search(goal or "")) and not report_only_goal(goal or "")
+    except Exception:
+        return True
+
 def apply_supervisor_gates(
     decision: Optional[dict],
     *,
@@ -105,9 +121,19 @@ def apply_supervisor_gates(
         agents = filter_supervisor_plan(agents, list(tools))
     if mode_name in ("ask", "plan"):
         allowed = set(_ASK_PLAN_SAFE_TOOLS)
-        if coding_mode and mode_name == "ask":
+        if mode_name == "ask" and coding_mode:
+            # QA-49: Ask answers code questions about the linked folder read-only.
             allowed.add("coding")
-        agents = [item for item in agents if _plan_step_tool(item) in allowed]
+        kept = [item for item in agents if _plan_step_tool(item) in allowed]
+        if mode_name == "ask" and agents and not kept and (coding_mode or _workspace_linked()):
+            # The plan wanted a writer (swe, shell, skill). In Ask that becomes a
+            # read-only coding pass, so it doesn't stop after "Let me start ...".
+            goal0 = str(agents[0].get("goal") or out.get("goal") or "").strip()
+            tool0 = _plan_step_tool(agents[0])
+            codeish = tool0 in ("swe", "coding", "code", "subagent", "skill") or (tool0 == "shell" and len(goal0.split()) > 3)
+            if goal0 and codeish and not _asks_for_edit(goal0):
+                kept = [{"tool": "coding", "agent": "coding", "goal": goal0}]
+        agents = kept
     out["agents"] = agents
     out["run_agent"] = bool(agents)
     if agents:
@@ -289,10 +315,11 @@ async def _chat_node(state: RouterState) -> RouterState:
     # The model history is prompt_history. Retrieval and tools only need the tail.
     recent_turns = recent_turns_for_chat(chat_id)
     if message and not paths:
-        from agents.local_clock import asks_for_clock, run_clock_shell
+        from agents.host_queries import run_host_query
 
-        if asks_for_clock(message, recent_turns):
-            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, state.get("run_id"))
+        host = await asyncio.to_thread(run_host_query, message, recent_turns, state.get("run_id"))
+        if host:
+            clock_text, clock_tool = host
             out: RouterState = {"reply": clock_text, "route": "shell"}
             if clock_tool:
                 out["tool_used"] = clock_tool

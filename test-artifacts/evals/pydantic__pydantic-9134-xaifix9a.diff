@@ -1,0 +1,19 @@
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 684f58bb1..5336c938b 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -764,8 +764,12 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+                     return attribute.__get__(self, type(self))  # type: ignore
+ 
+                 try:
+-                    # Note: self.__pydantic_private__ cannot be None if self.__private_attributes__ has items
+-                    return self.__pydantic_private__[item]  # type: ignore
++                    # `__pydantic_private__` can be None when a subclass reads a private
++                    # attribute inside `model_post_init` before `super().model_post_init()`.
++                    private = object.__getattribute__(self, '__pydantic_private__')
++                    if private is None:
++                        private = self._init_private_attributes()
++                    return private[item]  # type: ignore
+                 except KeyError as exc:
+                     raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}') from exc
+             else:

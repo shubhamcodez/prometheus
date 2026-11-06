@@ -1,0 +1,493 @@
+﻿diff --git a/backend/agents/coding_agent.py b/backend/agents/coding_agent.py
+index 04de334..5adf45b 100644
+--- a/backend/agents/coding_agent.py
++++ b/backend/agents/coding_agent.py
+@@ -8,7 +8,7 @@ from typing import Callable, Optional
+ from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
+ from canonical_json import canonical_json
+ from observability.redact import redact_for_model
+-from tools.python_sandbox import extract_python_fences
++from tools.python_sandbox import extract_javascript_fences, extract_python_fences
+ from tools.sandbox_markdown import redact_sandbox_result_dict, redact_image_stdout, stdout_to_markdown_body
+ 
+ _MAX_PROJECT_CONTEXT_CHARS = 20_000
+@@ -291,6 +291,9 @@ def _parse_code_from_llm(raw: str) -> Optional[tuple[str, str]]:
+     blocks = extract_python_fences(raw or "")
+     if blocks:
+         return "python", "\n\n".join(blocks).strip()
++    scripts = extract_javascript_fences(raw or "")
++    if scripts:
++        return "javascript", "\n\n".join(scripts).strip()
+     return None
+ 
+ 
+@@ -605,6 +608,31 @@ def run_coding_agent(
+         except Exception:
+             pass
+     parsed = _parse_code_from_llm(raw)
++    if not parsed:
++        raw_retry = call_llm(
++            [
++                {"role": "assistant", "content": (raw or "")[:1500]},
++                {
++                    "role": "user",
++                    "content": (
++                        "That did not include runnable code. "
++                        'Output ONLY JSON: {"language":"python"|"javascript","code":"..."}.'
++                    ),
++                },
++            ]
++        )
++        if run_id:
++            try:
++                from agents.run_control import charge_model_call
++
++                halt = charge_model_call(run_id, "code retry", raw_retry or "")
++                if halt:
++                    return halt, {}
++            except Exception:
++                pass
++        parsed = _parse_code_from_llm(raw_retry)
++        if parsed:
++            raw = raw_retry
+     if not parsed:
+         reply = (
+             f"Coding task (goal: {goal}).\n\n"
+diff --git a/backend/agents/finance_agent.py b/backend/agents/finance_agent.py
+index e48150c..a6e88ec 100644
+--- a/backend/agents/finance_agent.py
++++ b/backend/agents/finance_agent.py
+@@ -42,6 +42,27 @@ Rules:
+ """
+ 
+ 
++_PROMPT_BUNDLE_CHARS = 8000
++# Bulky fields dropped, in order, before a mid-string cut. A cut used to land
++# inside the second ticker's info, so its P/E never reached the analyst.
++_BULKY_FIELDS = (("info", "longBusinessSummary"), (None, "quarterly_financials_sample"), (None, "history_tail"), (None, "fast_info"))
++
++
++def _bundle_for_prompt(bundle: dict, cap: int = _PROMPT_BUNDLE_CHARS) -> str:
++    text = canonical_json(bundle)
++    if len(text) <= cap:
++        return text
++    slim = json.loads(text)
++    for parent, key in _BULKY_FIELDS:
++        for block in slim.get("tickers") or []:
++            holder = block.get(parent) if parent else block
++            if isinstance(holder, dict):
++                holder.pop(key, None)
++        text = canonical_json(slim)
++        if len(text) <= cap:
++            return text
++    return text[:cap]
++
+ def _finance_system(name: str, fallback: str) -> str:
+     from harness.store import route_system
+ 
+@@ -194,7 +215,7 @@ def run_finance_agent(
+     user_analysis = (
+         f"**User question (restated):** {restated}\n\n"
+         f"**Original message:** {goal}\n\n"
+-        f"**yfinance data (JSON):**\n```json\n{bundle_json[:8000]}\n```"
++        f"**yfinance data (JSON):**\n```json\n{_bundle_for_prompt(bundle)}\n```"
+     )
+     create_kw2: dict = {
+         "model": model,
+diff --git a/backend/agents/router.py b/backend/agents/router.py
+index 5bcfe9d..ea949ca 100644
+--- a/backend/agents/router.py
++++ b/backend/agents/router.py
+@@ -289,10 +289,11 @@ async def _chat_node(state: RouterState) -> RouterState:
+     # The model history is prompt_history. Retrieval and tools only need the tail.
+     recent_turns = recent_turns_for_chat(chat_id)
+     if message and not paths:
+-        from agents.local_clock import asks_for_clock, run_clock_shell
++        from agents.host_queries import run_host_query
+ 
+-        if asks_for_clock(message, recent_turns):
+-            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, state.get("run_id"))
++        host = await asyncio.to_thread(run_host_query, message, recent_turns, state.get("run_id"))
++        if host:
++            clock_text, clock_tool = host
+             out: RouterState = {"reply": clock_text, "route": "shell"}
+             if clock_tool:
+                 out["tool_used"] = clock_tool
+diff --git a/backend/agents/shell_agent.py b/backend/agents/shell_agent.py
+index 98682a4..bf1aab1 100644
+--- a/backend/agents/shell_agent.py
++++ b/backend/agents/shell_agent.py
+@@ -46,6 +46,59 @@ _PROMISE = re.compile(
+     r"\b(?:i['ΓÇÖ]ll|i will|let me|going to)\s+(?:run|execute|call|use|get|check|paste|return|report)\b",
+     re.IGNORECASE,
+ )
++_SALVAGE_FENCE = re.compile(
++    r"```(?:powershell|pwsh|bash|sh|shell|cmd|console)?[^\n]*\n(.*?)```",
++    re.IGNORECASE | re.DOTALL,
++)
++_SALVAGE_TICK = re.compile(r"`([^`\n]{2,180})`")
++_SALVAGE_READ = re.compile(
++    r"(?i)(?<![A-Za-z0-9_-])("
++    r"Get-[A-Za-z][\w-]*(?:\s+[^\n`;]{0,80})?"
++    r"|whoami|hostname|systeminfo|ipconfig(?:\s+/all)?"
++    r"|uname(?:\s+-\w+)?|df(?:\s+-h)?|pwd"
++    r")"
++)
++_UNSAFE_SALVAGE = (
++    "set-",
++    "remove-",
++    "new-",
++    "del ",
++    "rm ",
++    "format",
++    "stop-",
++    "restart-",
++    "shutdown",
++    "invoke-expression",
++    "iex ",
++)
++
++
++def _safe_salvage(command: str) -> bool:
++    low = (command or "").strip().lower()
++    if not low or len(low) > 400:
++        return False
++    return not any(low.startswith(prefix) for prefix in _UNSAFE_SALVAGE)
++
++
++def salvage_shell_command(text: str) -> str:
++    """A command the model described instead of putting in JSON. Reads only."""
++    blob = text or ""
++    for fence in _SALVAGE_FENCE.findall(blob):
++        line = ""
++        for row in fence.splitlines():
++            row = row.strip()
++            if row and not row.startswith("#"):
++                line = row
++                break
++        if _safe_salvage(line):
++            return line[:400]
++    for tick in _SALVAGE_TICK.findall(blob):
++        if _safe_salvage(tick):
++            return tick.strip()[:400]
++    match = _SALVAGE_READ.search(blob)
++    if match and _safe_salvage(match.group(1)):
++        return match.group(1).strip()[:400]
++    return ""
+ 
+ 
+ def _trim_shell_context(messages: list[dict], transcript: list[str]) -> list[dict]:
+@@ -104,15 +157,16 @@ def run_shell_agent(
+     if not goal:
+         return "No task provided.", {}
+ 
+-    from agents.local_clock import asks_for_clock, run_clock_shell
++    from agents.host_queries import run_host_query
+ 
+-    if asks_for_clock(goal.split("\n\n", 1)[0]):
+-        clock_line, clock_tool = run_clock_shell(run_id)
+-        command = str(clock_tool.get("input") or "date")
+-        shown = canonical_json({"terminal": True, "runs": clock_tool.get("runs") or []})
++    host = run_host_query(goal.split("\n\n", 1)[0], run_id=run_id)
++    if host:
++        host_line, host_tool = host
++        command = str(host_tool.get("input") or "shell")
++        shown = canonical_json({"terminal": True, "runs": host_tool.get("runs") or []})
+         if on_step:
+-            on_step(1, "Read the clock", "shell", command, shown, True, screenshot_base64=None)
+-        return clock_line, clock_tool
++            on_step(1, "Read this machine", "shell", command[:500], shown, True, screenshot_base64=None)
++        return host_line, host_tool
+ 
+     if not is_shell_enabled():
+         return (
+@@ -209,6 +263,10 @@ def run_shell_agent(
+         done = bool(data.get("done")) if parsed else False
+         command = str(data.get("command") or "").strip() if parsed else ""
+         promised = bool(_PROMISE.search(f"{thought}\n{raw}"))
++        if not command:
++            command = salvage_shell_command(raw) or salvage_shell_command(goal.split("\n\n", 1)[0])
++            if command:
++                done = False
+ 
+         narration = not command and not transcript and (parsed is None or promised or not done)
+         if narration and empty_replies < _EMPTY_COMMAND_RETRIES:
+diff --git a/backend/agents/supervisor.py b/backend/agents/supervisor.py
+index e3fc0fe..0deb1ce 100644
+--- a/backend/agents/supervisor.py
++++ b/backend/agents/supervisor.py
+@@ -682,7 +682,10 @@ def _heuristic_desktop_task(
+             "Heuristic: on-screen click / live game ΓÇö desktop GUI, not chat.",
+             "1. Look at the screen 2. Click the live UI 3. Continue until the goal is done",
+         )
+-    prior = (thread or {}).get("last_goal") or _last_desktop_goal(recent_turns)
++    # A thread goal only resumes GUI control when that goal was a desktop one;
++    # "continue" after a paused coding run must not reach desktop-control.
++    thread_desktop = (thread or {}).get("last_route") == "desktop"
++    prior = ((thread or {}).get("last_goal") if thread_desktop else None) or _last_desktop_goal(recent_turns)
+     unfinished_desktop = (thread or {}).get("last_route") == "desktop" and (thread or {}).get(
+         "last_status"
+     ) == "unfinished"
+@@ -693,9 +696,7 @@ def _heuristic_desktop_task(
+                 "Heuristic: continue the open desktop goal from thread context.",
+                 "1. Resume GUI control 2. Finish the same goal",
+             )
+-        if unfinished_desktop or "desktop" in " ".join(
+-            str((t or {}).get("content") or "") for t in (recent_turns or [])
+-        ).lower():
++        if unfinished_desktop:
+             return _decision_with_agents(
+                 [{"agent": "desktop", "goal": m}],
+                 "Heuristic: user asked to continue desktop work.",
+@@ -781,11 +782,11 @@ def _parse_agents_array(out: dict[str, Any], user_message: str) -> list[dict[str
+ 
+ 
+ def _clock_chat_decision(message: str, recent_turns: Optional[list] = None) -> Optional[dict]:
+-    from agents.local_clock import asks_for_clock
++    from agents.host_queries import host_commands
+ 
+-    if not asks_for_clock(message, recent_turns):
++    if not host_commands(message, recent_turns):
+         return None
+-    return _decision_with_agents([], "The date and time come from this machine's clock.", "")
++    return _decision_with_agents([], "This machine is read with a shell command.", "")
+ 
+ 
+ def supervisor_decision(
+diff --git a/backend/main.py b/backend/main.py
+index fb38510..f80184c 100644
+--- a/backend/main.py
++++ b/backend/main.py
+@@ -1609,10 +1609,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
+             thread = merge_thread(thread_from_state(load_state(chat_id)), infer_thread_from_turns(recent_turns))
+         except Exception:
+             thread = {}
+-        from agents.local_clock import asks_for_clock, run_clock_shell
++        from agents.host_queries import run_host_query
+ 
+-        if asks_for_clock(message, recent_turns):
+-            clock_text, clock_tool = await asyncio.to_thread(run_clock_shell, stream_run_id)
++        host = await asyncio.to_thread(run_host_query, message, recent_turns, stream_run_id)
++        if host:
++            clock_text, clock_tool = host
+             if clock_tool and chat_id:
+                 append_chat_log("tool", json.dumps(clock_tool), chat_id=chat_id)
+             trace_log(
+diff --git a/backend/prometheus_sidecar.py b/backend/prometheus_sidecar.py
+index 1fec126..dcf8872 100644
+--- a/backend/prometheus_sidecar.py
++++ b/backend/prometheus_sidecar.py
+@@ -40,6 +40,11 @@ def main() -> None:
+ 
+         worker_main()
+         return
++    if _truthy("PROMETHEUS_TEST_WORKER"):
++        from tools.test_worker import main as test_worker_main
++
++        test_worker_main()
++        return
+     _prepare_env()
+     import uvicorn
+ 
+diff --git a/backend/tests/test_code_sandbox.py b/backend/tests/test_code_sandbox.py
+index f25ca11..3dd4370 100644
+--- a/backend/tests/test_code_sandbox.py
++++ b/backend/tests/test_code_sandbox.py
+@@ -104,6 +104,8 @@ class CodeSandboxTests(unittest.TestCase):
+         lang, source = _parse_code_from_llm('{"language":"JavaScript","code":"console.log(1)"}')
+         self.assertEqual(lang, "javascript")
+         self.assertEqual(source, "console.log(1)")
++        fenced = _parse_code_from_llm("I'll write it.\n```javascript\nconsole.log(1)\n```")
++        self.assertEqual(fenced, ("javascript", "console.log(1)"))
+ 
+     def test_workspace_javascript_file(self):
+         node = shutil.which("node")
+diff --git a/backend/tests/test_local_clock.py b/backend/tests/test_local_clock.py
+index 15fbb57..ef7fcad 100644
+--- a/backend/tests/test_local_clock.py
++++ b/backend/tests/test_local_clock.py
+@@ -44,6 +44,9 @@ class LocalClockTests(unittest.TestCase):
+         again = compute_supervisor_decision("k", "xai", follow)
+         self.assertFalse(again["run_agent"])
+ 
++        specs = compute_supervisor_decision("k", "xai", "What's the specs on my computer?")
++        self.assertFalse(specs["run_agent"])
++
+         chess = compute_supervisor_decision(
+             "k",
+             "xai",
+@@ -73,6 +76,72 @@ class LocalClockTests(unittest.TestCase):
+         self.assertEqual(first.system[:stable_end], second.system[:stable_end])
+ 
+ 
++class HostQueryTests(unittest.TestCase):
++    def test_specs_cpu_and_documents_stay_apart(self):
++        import os
++
++        from agents.host_queries import host_commands
++
++        specs = host_commands("What's the specs on my computer?")
++        self.assertEqual(len(specs), 1)
++        if os.name == "nt":
++            self.assertIn("Win32_ComputerSystem", specs[0])
++        else:
++            self.assertIn("hostname", specs[0])
++        self.assertFalse(host_commands("write a specification for the API"))
++        self.assertFalse(host_commands("remind me at 5pm"))
++        both = host_commands("how much ram and what cpu do I have?")
++        self.assertEqual(len(both), 2)
++
++    def test_a_described_command_still_runs(self):
++        from agents.shell_agent import run_shell_agent
++
++        scripts = [
++            "I'll run `Get-ComputerInfo` and report the result exactly.",
++            '{"done": true, "command": "", "thought": "The command finished."}',
++        ]
++        ran: list[str] = []
++
++        class Mod:
++            CHAT_MODEL = "fake"
++
++            def _client(self, key):
++                return self
++
++            @property
++            def chat(self):
++                return self
++
++            @property
++            def completions(self):
++                return self
++
++            def create(self, **kwargs):
++                text = scripts.pop(0)
++                message = type("M", (), {"content": text})()
++                choice = type("C", (), {"message": message})()
++                return type("R", (), {"choices": [choice]})()
++
++        def gate(command, *, chat_id=None, execute=None):
++            return execute()
++
++        def run_command(command, timeout_sec=None, run_id=None):
++            ran.append(command)
++            return {"ok": True, "returncode": 0, "stdout": "Name: WORKSTATION\n", "stderr": "", "shell": "powershell"}
++
++        with (
++            patch("agents.shell_agent.get_llm_client", return_value=Mod()),
++            patch("agents.shell_agent.is_shell_enabled", return_value=True),
++            patch("agents.shell_agent.run_shell_command", side_effect=run_command),
++            patch("agents.hitl.maybe_gate_shell", side_effect=gate),
++        ):
++            reply, tool = run_shell_agent("show the machine", api_key="k")
++        self.assertEqual(ran, ["Get-ComputerInfo"])
++        self.assertIn("WORKSTATION", reply)
++        self.assertEqual(tool["runs"][0]["display"], "Get-ComputerInfo")
++        self.assertEqual(scripts, [])
++
++
+ class ShellNarrationTests(unittest.TestCase):
+     def test_a_promise_to_run_date_is_not_the_answer(self):
+         from agents.shell_agent import run_shell_agent
+diff --git a/backend/tools/diagnostics.py b/backend/tools/diagnostics.py
+index 9fb19e5..cd8b779 100644
+--- a/backend/tools/diagnostics.py
++++ b/backend/tools/diagnostics.py
+@@ -303,6 +303,13 @@ def project_python(root: Path) -> str:
+         candidate = root / rel
+         if candidate.is_file():
+             return str(candidate)
++    if getattr(sys, "frozen", False):
++        # A packaged sidecar's sys.executable is the server itself. `-m pytest`
++        # would boot a second server, so use a Python on PATH instead.
++        for name in ("python", "python3", "py"):
++            found = shutil.which(name)
++            if found and "WindowsApps" not in found:
++                return found
+     return sys.executable
+ 
+ 
+@@ -411,8 +418,15 @@ def _ensure_test_worker() -> subprocess.Popen[str]:
+     script = Path(__file__).with_name("test_worker.py")
+     env = os.environ.copy()
+     env["JARVIS_TEST_PARENT_PID"] = str(os.getpid())
++    if getattr(sys, "frozen", False):
++        # Packaged: the sidecar exe runs tools.test_worker when this is set
++        # (prometheus_sidecar.py). There is no test_worker.py on disk.
++        env["PROMETHEUS_TEST_WORKER"] = "1"
++        argv = [sys.executable]
++    else:
++        argv = [sys.executable, str(script)]
+     _WORKER = popen_hidden(
+-        [sys.executable, str(script)],
++        argv,
+         stdin=subprocess.PIPE,
+         stdout=subprocess.PIPE,
+         stderr=subprocess.DEVNULL,
+diff --git a/backend/tools/sandbox_worker.py b/backend/tools/sandbox_worker.py
+index 0ccc153..4608f38 100644
+--- a/backend/tools/sandbox_worker.py
++++ b/backend/tools/sandbox_worker.py
+@@ -155,6 +155,14 @@ SAFE_BUILTINS: dict = {
+     "sum": sum,
+     "tuple": tuple,
+     "zip": zip,
++    # `class` statements need __build_class__; the class body reads __name__.
++    "__build_class__": b.__build_class__,
++    "object": object,
++    "super": super,
++    "property": property,
++    "staticmethod": staticmethod,
++    "classmethod": classmethod,
++    "callable": callable,
+     "True": True,
+     "False": False,
+     "None": None,
+@@ -301,7 +309,7 @@ def _run(code: str) -> dict:
+     limit = _capture_limit()
+     stdout_buf = _CappedText(limit)
+     stderr_buf = _CappedText(min(limit, 32_000))
+-    g: dict = {"__builtins__": SAFE_GLOBALS}
++    g: dict = {"__builtins__": SAFE_GLOBALS, "__name__": "__main__"}
+     try:
+         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+             exec(compile(code, "<sandbox>", "exec"), g, g)
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index a1b5c90..6a529b6 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -5504,7 +5504,18 @@ function App() {
+   }
+ 
+   const handleKeyDown = (e) => {
+-    const su = slashUiRef.current
++    let su = slashUiRef.current
++    // A fully typed command (`/diff` + Enter) sends instead of only completing it.
++    if (
++      su &&
++      e.key === 'Enter' &&
++      !e.shiftKey &&
++      su.matches.some((row) => String(row.name || '').toLowerCase() === su.query)
++    ) {
++      slashUiRef.current = null
++      setSlashMention(null)
++      su = null
++    }
+     if (su && su.matches.length > 0) {
+       if (e.key === 'ArrowDown') {
+         e.preventDefault()
+diff --git a/scripts/build-windows.ps1 b/scripts/build-windows.ps1
+index cd09445..083a61a 100644
+--- a/scripts/build-windows.ps1
++++ b/scripts/build-windows.ps1
+@@ -261,7 +261,9 @@ $targetArgs = @()
+ if ($triple -ne $hostTriple) {
+   $targetArgs = @("--target", $triple)
+ }
+-npm run tauri:build -- @targetArgs
++# --ci: an empty signing password must not open an interactive prompt.
++# PowerShell drops an env var set to "", so the password check above cannot keep it.
++npm run tauri:build -- --ci @targetArgs
+ if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+ } finally {
+   if ($switchedPoetry -and $previousPython) {

@@ -1307,11 +1307,11 @@ class CloseoutTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            (root / "big.py").write_text("x = '" + ("a" * 100_000) + "'\n", encoding="utf-8")
+            (root / "big.py").write_text("x = '" + ("a" * 1_000_000) + "'\n", encoding="utf-8")
             found = goto_definition(root, "big.py", 1, 1)
         self.assertFalse(found.get("ok"))
         self.assertEqual(found.get("file"), "big.py")
-        self.assertIn("100000", found.get("error") or "")
+        self.assertIn("1000000", found.get("error") or "")  # QA-62 raised the cap
         self.assertNotIn("aaaa", found.get("error") or "")
 
     def test_goto_definition_in_an_extra_repo(self):

@@ -1,0 +1,55 @@
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 59afce4e7..6b20f9136 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -212,17 +212,21 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+         """
+         m = cls.__new__(cls)
+         fields_values: dict[str, Any] = {}
+-        defaults: dict[str, Any] = {}  # keeping this separate from `fields_values` helps us compute `_fields_set`
++        # Insert values in model field definition order. Defaults must be placed in that order
++        # (not appended afterwards) so `__dict__` insertion order matches serialization order.
++        # `_fields_set` still only includes values that were explicitly provided.
++        fields_set: set[str] = set()
+         for name, field in cls.model_fields.items():
+             if field.alias and field.alias in values:
+                 fields_values[name] = values.pop(field.alias)
++                fields_set.add(name)
+             elif name in values:
+                 fields_values[name] = values.pop(name)
++                fields_set.add(name)
+             elif not field.is_required():
+-                defaults[name] = field.get_default(call_default_factory=True)
++                fields_values[name] = field.get_default(call_default_factory=True)
+         if _fields_set is None:
+-            _fields_set = set(fields_values.keys())
+-        fields_values.update(defaults)
++            _fields_set = fields_set
+ 
+         _extra: dict[str, Any] | None = None
+         if cls.model_config.get('extra') == 'allow':
+@@ -801,8 +805,23 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+                     # attribute _does_ already exist on instance, and was not in extra, so update it
+                     _object_setattr(self, name, value)
+         else:
+-            self.__dict__[name] = value
++            # New fields are appended to `__dict__`. If defaults were already inserted by
++            # `model_construct`, that would put required fields after defaults and `model_dump()`
++            # would not follow model field order. Reorder only when a field is first set.
++            # `__dict__` is annotated as a mapping proxy for type checkers, but instances use a real dict.
++            d = typing.cast(dict, self.__dict__)
++            new_field = name not in d
++            d[name] = value
+             self.__pydantic_fields_set__.add(name)
++            if new_field and len(d) > 1:
++                model_fields = self.model_fields
++                ordered_keys = [k for k in model_fields if k in d]
++                extra_keys = [k for k in d if k not in model_fields]
++                if list(d) != ordered_keys + extra_keys:
++                    ordered = {k: d[k] for k in ordered_keys}
++                    ordered.update((k, d[k]) for k in extra_keys)
++                    d.clear()
++                    d.update(ordered)
+ 
+     def __delattr__(self, item: str) -> Any:
+         if item in self.__private_attributes__:

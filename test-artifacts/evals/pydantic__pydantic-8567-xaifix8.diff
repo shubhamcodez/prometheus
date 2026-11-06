@@ -1,0 +1,36 @@
+diff --git a/pydantic/functional_validators.py b/pydantic/functional_validators.py
+index 091452846..568eacd11 100644
+--- a/pydantic/functional_validators.py
++++ b/pydantic/functional_validators.py
+@@ -153,13 +153,29 @@ class PlainValidator:
+     func: core_schema.NoInfoValidatorFunction | core_schema.WithInfoValidatorFunction
+ 
+     def __get_pydantic_core_schema__(self, source_type: Any, handler: _GetCoreSchemaHandler) -> core_schema.CoreSchema:
++        # Plain validation replaces inner validation, but inner annotations must still run.
++        # Otherwise a PlainSerializer placed before this validator is never consulted and
++        # serialization silently falls back to the plain type (e.g. bool -> true).
++        # Some valid uses cannot generate a core schema for source_type; keep the
++        # validator-only schema in that case.
++        from .errors import PydanticSchemaGenerationError
++
++        serialization: Any = None
++        try:
++            serialization = handler(source_type).get('serialization')
++        except PydanticSchemaGenerationError:
++            pass
++
+         info_arg = _inspect_validator(self.func, 'plain')
+         if info_arg:
+             func = cast(core_schema.WithInfoValidatorFunction, self.func)
+-            return core_schema.with_info_plain_validator_function(func, field_name=handler.field_name)
++            schema = core_schema.with_info_plain_validator_function(func, field_name=handler.field_name)
+         else:
+             func = cast(core_schema.NoInfoValidatorFunction, self.func)
+-            return core_schema.no_info_plain_validator_function(func)
++            schema = core_schema.no_info_plain_validator_function(func)
++        if serialization is not None:
++            schema['serialization'] = serialization
++        return schema
+ 
+ 
+ @dataclasses.dataclass(frozen=True, **_internal_dataclass.slots_true)

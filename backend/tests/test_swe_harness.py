@@ -903,8 +903,10 @@ class TestRejectedFinish(unittest.TestCase):
                     return_value={"passed": False, "score": 0.1, "issues": ["rejected"]},
                 ),
                 patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch.dict("os.environ", {"PROMETHEUS_CRITIC_HOLD": "1"}),
                 patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
-                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": False, "summary": "FAILED test_a - AssertionError"}),
+                patch("agents.swe_tools.run_python_tests", return_value={"passed": False, "summary": "FAILED test_a - AssertionError"}),
                 patch("tools.office_check.office_finish_block", return_value=None),
                 patch("tools.office_check.office_changed_reports", return_value=[]),
                 patch("agents.execution_policy.deny_if_blocked", return_value=False),
@@ -913,6 +915,42 @@ class TestRejectedFinish(unittest.TestCase):
             ):
                 run_swe_loop("add a note", str(root), api_key="test", apply_writes=True, max_steps=4)
             self.assertFalse((root / "note.txt").exists())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_rejected_finish_with_green_tests_applies_qa73(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-reject-"))
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            (root / "b.py").write_text("b = 1\n", encoding="utf-8")
+            calls = iter(
+                [
+                    json.dumps({"tool": "write_file", "args": {"path": "note.txt", "content": "changed\n"}}),
+                    json.dumps({"tool": "run_tests", "args": {}}),
+                    json.dumps({"tool": "finish", "args": {"summary": "done"}}),
+                ]
+            )
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=lambda *_a, **_k: next(calls)),
+                patch("agents.swe_loop._CRITIC_RETRIES", 0),
+                patch(
+                    "agents.swe_loop.critic_evaluate",
+                    return_value={"passed": False, "score": 0.1, "issues": ["rejected"]},
+                ),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("tools.office_check.office_changed_reports", return_value=[]),
+                patch("agents.execution_policy.deny_if_blocked", return_value=False),
+                patch("agents.execution_policy.force_hitl", return_value=False),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                reply, _meta = run_swe_loop("add a note", str(root), api_key="test", apply_writes=True, max_steps=4)
+            self.assertTrue((root / "note.txt").exists())
+            self.assertIn("/undo", reply)
         finally:
             shutil.rmtree(root, ignore_errors=True)
 

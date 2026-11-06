@@ -155,6 +155,14 @@ SAFE_BUILTINS: dict = {
     "sum": sum,
     "tuple": tuple,
     "zip": zip,
+    # `class` statements need __build_class__; the class body reads __name__.
+    "__build_class__": b.__build_class__,
+    "object": object,
+    "super": super,
+    "property": property,
+    "staticmethod": staticmethod,
+    "classmethod": classmethod,
+    "callable": callable,
     "True": True,
     "False": False,
     "None": None,
@@ -301,7 +309,7 @@ def _run(code: str) -> dict:
     limit = _capture_limit()
     stdout_buf = _CappedText(limit)
     stderr_buf = _CappedText(min(limit, 32_000))
-    g: dict = {"__builtins__": SAFE_GLOBALS}
+    g: dict = {"__builtins__": SAFE_GLOBALS, "__name__": "__main__"}
     try:
         with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
             exec(compile(code, "<sandbox>", "exec"), g, g)

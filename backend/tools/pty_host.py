@@ -222,6 +222,25 @@ class _UnixPtyHost(_BasePtyHost):
             pass
 
 
+def _winpty_console_host_ok() -> None:
+    """QA-31: pywinpty's conpty.dll needs OpenConsole.exe beside it; fail fast if missing."""
+    import winpty
+
+    folder = Path(winpty.__file__).resolve().parent
+    if (folder / "conpty.dll").is_file() and not (folder / "OpenConsole.exe").is_file():
+        raise RuntimeError("pywinpty OpenConsole.exe missing next to conpty.dll")
+
+
+def _survives_startup(host: Any, wait_s: float = 0.6) -> bool:
+    """A shell that dies within the first moments is a broken console host, not a session."""
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        if host.poll() is not None:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def _open_conpty(
     argv: list[str],
     *,
@@ -232,7 +251,11 @@ def _open_conpty(
 ) -> PtyOpenResult:
     # Prefer pywinpty (real ConPTY). Fall back to a ctypes CreatePseudoConsole host.
     try:
+        _winpty_console_host_ok()
         host = _WinptyHost(argv, cwd=cwd, cols=cols, rows=rows, env=env)
+        if not _survives_startup(host):
+            host.close()
+            raise RuntimeError("winpty shell exited during startup")
         return PtyOpenResult(ok=True, host=host, backend="conpty")
     except Exception as winpty_exc:
         winpty_err = str(winpty_exc)

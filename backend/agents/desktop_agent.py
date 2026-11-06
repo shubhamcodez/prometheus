@@ -20,6 +20,16 @@ def execute_action(action: dict) -> Optional[str]:
     return _execute(action)
 
 
+def _approval_goal(goal: Optional[str]) -> str:
+    """User-facing goal for the approval card, without harness or skills text (QA-41)."""
+    text = goal or ""
+    for marker in (" Wait for confirmation", " Confirm the first desktop action", "\n\nWORKSPACE SKILLS", "\nWORKSPACE SKILLS", "ACTIVE SKILLS", "You are a subagent", " First desktop action waits"):
+        k = text.find(marker)
+        if k > 0:
+            text = text[:k]
+    return text.strip()
+
+
 def run_desktop_agent(
     goal: str,
     max_steps: int = 25,
@@ -46,14 +56,24 @@ def run_desktop_agent(
     from agents.hitl import enqueue_approval, grant_desktop_input, needs_approval
 
     if duration_sec is None:
-        duration_sec = parse_duration(goal) or implied_duration(goal)
+        _g = _approval_goal(goal)  # QA-47: skip injected skills/context
+        duration_sec = parse_duration(_g) or implied_duration(_g)
     if duration_sec:
         max_steps = max(max_steps, steps_for_budget(duration_sec, max_steps))
 
+    approved_note = [False]
+
     def _run() -> str:
         with grant_desktop_input():
+            # QA-43: the loop must not plan a "wait for confirmation" step; the user already approved.
+            loop_goal = _approval_goal(goal) or (goal or "")
+            if approved_note[0]:
+                loop_goal += (
+                    "\n\nThe user already confirmed desktop input for this run in the app. "
+                    "Do not wait for or ask for more confirmation; start acting now."
+                )
             return run_computer_use_loop(
-                goal,
+                loop_goal,
                 api_key=api_key,
                 provider=provider,
                 max_steps=max_steps,
@@ -62,13 +82,18 @@ def run_desktop_agent(
                 run_id=run_id,
             )
 
-    if needs_approval("write"):
+    def _run_approved() -> str:
+        approved_note[0] = True
+        return _run()
+
+    # QA-44: screen input is high impact, so it asks at every autonomy level (Settings: "screen clicks still ask you first").
+    if needs_approval("high_impact"):
         pending = enqueue_approval(
             kind="desktop",
-            summary=f"Desktop input: {(goal or '')[:300]}",
+            summary=f"Desktop input: {_approval_goal(goal)[:300]}",
             args={"goal": (goal or "")[:500]},
             chat_id=chat_id,
-            execute=_run,
+            execute=_run_approved,
         )
         msg = f"Awaiting user confirmation before desktop input. Approval {pending['id']}."
         if on_step:

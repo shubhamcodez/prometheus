@@ -95,7 +95,7 @@ _PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "local": {
         "model": "local",
-        "context_tokens": 4096,
+        "context_tokens": 16384,  # QA-36: default local window on a 32 GB PC; see agents/local_context.py
         "efforts": (),
         "default": "",
         "fast": False,
@@ -141,7 +141,7 @@ def capability(provider: str) -> dict[str, Any]:
         "fast": bool(spec["fast"]),
         "fast_note": spec["fast_note"],
         "note": spec["note"],
-        "context_tokens": int(spec.get("context_tokens") or 0),
+        "context_tokens": _context_for(key, spec),
     }
 
 
@@ -183,3 +183,23 @@ def generation_kwargs(provider: str, *, effort: str | None, fast: bool) -> dict[
     if spec["fast"] and fast:
         out["service_tier"] = "fast"
     return out
+
+
+def _context_for(name: str, spec: dict[str, Any]) -> int:
+    """The local window is per model and RAM (QA-36), so read the live value instead of a constant."""
+    base = int(spec.get("context_tokens") or 0)
+    if name != "local":
+        return base
+    try:
+        from agents import geniex_bin, llama_cpp_bin  # noqa: F401
+        from agents.local_context import local_context_tokens
+        from agents.local_models import catalog_entry, loaded_model_id
+
+        live = int(getattr(geniex_bin, "_NCTX", 0) or 0)
+        if live:
+            return live
+        mid = loaded_model_id()
+        entry = catalog_entry(mid) if mid else None
+        return local_context_tokens(entry) if entry else base
+    except Exception:
+        return base

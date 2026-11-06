@@ -1,0 +1,49 @@
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 8cb4359e5..9efd6fd2d 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -1,5 +1,26 @@
+ from __future__ import annotations as _annotations
+ 
++import json as _json_schema_sort_json
++
++
++def _sort_json_schema(value: Any, *, parent_key: str | None = None) -> Any:
++    """Best-effort deterministic sort of JSON schema keys and list items.
++
++    Dict keys are sorted alphabetically except under ``properties``, where field
++    declaration order is preserved. List items are sorted when order is not
++    meaningful (``required``, ``enum``, and similar) and the items are comparable.
++    """
++    if isinstance(value, dict):
++        items = value.items()
++        if parent_key != 'properties':
++            items = sorted(items, key=lambda kv: kv[0])
++        return {k: _sort_json_schema(v, parent_key=k) for k, v in items}
++    if isinstance(value, list):
++        # List order is often meaningful (required, enum, anyOf, prefixItems) and is
++        # asserted by existing tests. Recurse so nested objects still get sorted keys.
++        return [_sort_json_schema(item, parent_key=parent_key) for item in value]
++    return value
++
+ import inspect
+ import math
+ import re
+@@ -261,7 +282,7 @@ class GenerateJsonSchema:
+                     refs_map[(key, mode)] = defs_ref
+ 
+         self._used = True
+-        return refs_map, self.definitions
++        return refs_map, cast(dict[DefsRef, JsonSchemaValue], _sort_json_schema(self.definitions))
+ 
+     def generate(self, schema: CoreSchema, mode: JsonSchemaMode = 'validation') -> JsonSchemaValue:
+         """
+@@ -318,7 +339,7 @@ class GenerateJsonSchema:
+         # json_schema['$schema'] = self.schema_dialect
+ 
+         self._used = True
+-        return json_schema
++        return cast(JsonSchemaValue, _sort_json_schema(json_schema))
+ 
+     def generate_inner(self, schema: CoreSchemaOrField) -> JsonSchemaValue:
+         """

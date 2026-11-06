@@ -161,7 +161,7 @@ class GuiPolicyTests(unittest.TestCase):
             "agents.execution_policy.mode_label", return_value="agent"
         ):
             note = gui_policy_for_prompt()
-            self.assertIn("Armed", note)
+            self.assertIn("Screen control is on", note)  # QA-39 wording
             self.assertIn("Do not say you cannot", note)
 
 

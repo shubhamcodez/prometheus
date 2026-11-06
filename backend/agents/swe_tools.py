@@ -47,6 +47,12 @@ TOOL_CATALOG = [
         "args": {"pattern": "string", "path": "optional file or directory", "regex": "bool optional", "max_results": "int optional"},
     },
     {
+        "name": "search",
+        "risk": "read",
+        "description": "Fast code search (symbol index + ripgrep). Ask in words or name a symbol: 'where is run_agent defined', 'callers of needs_approval', '`os.environ.get(\"X_`'. Returns a ranked path:line answer. Use this before grep.",
+        "args": {"query": "string", "max_results": "int optional"},
+    },
+    {
         "name": "read_file",
         "risk": "read",
         "description": "Read a file with 1-based line numbers. The result names the file. Use offset/limit for large files.",
@@ -450,7 +456,13 @@ def _run_project_file(workspace: OverlayWorkspace, args: dict[str, Any]) -> dict
             shutil.rmtree(dest, ignore_errors=True)
             return {"ok": False, "error": str(exc), "path": rel}
     try:
-        result = run_tree_file(tree, rel, timeout_sec=timeout, suffixes=AGENT_SCRIPT_SUFFIXES)
+        try:
+            from tools.diagnostics import project_python
+
+            interp = project_python(Path(workspace.root))  # QA-61: the overlay copy has no .venv
+        except Exception:
+            interp = None
+        result = run_tree_file(tree, rel, timeout_sec=timeout, suffixes=AGENT_SCRIPT_SUFFIXES, python=interp)
     finally:
         if dest is not None:
             shutil.rmtree(dest, ignore_errors=True)
@@ -512,24 +524,69 @@ def dispatch(
         if prefix:
             paths = [p for p in paths if p == prefix or p.startswith(prefix + "/")]
         return {"ok": True, "paths": paths[:400], "count": len(paths)}
+    if n == "search":
+        from tools.code_index import search_code
+
+        query = str(args.get("query") or args.get("pattern") or "").strip()
+        if not query:
+            return {"ok": False, "error": "search needs a query"}
+        try:
+            found = search_code(workspace.root, query, max_results=max(5, min(_int_arg(args.get("max_results"), 30), 80)))
+        except Exception as exc:  # never let the index break a run
+            return {"ok": False, "error": f"search failed: {type(exc).__name__}: {exc}"}
+        return found
     if n == "grep":
         pattern = str(args.get("pattern") or "")
         raw_path = str(args.get("path") or "").strip()
         if _absolute_path(raw_path):
             return _grep_grant(raw_path, pattern, regex=bool(args.get("regex")), max_results=int(args.get("max_results") or 40))
-        regex = bool(args.get("regex"))
+        # QA-56: honour a relative `path` (folder or file), treat obvious regex syntax as regex, rank source first.
+        if "regex" in args:
+            regex = bool(args.get("regex"))
+        else:
+            import re as _re
+
+            regex = bool(_re.search(r"\\[wdsbWDSB(.\[]|\.\*|\.\+|\||^\^|\$$", pattern))
         max_results = int(args.get("max_results") or 40)
-        raw = grep_files(
-            workspace.root,
-            pattern,
-            max_results=max(1, min(max_results, 80)),
-            fixed_string=not regex,
-            ignore_case=True,
-        )
+        cap = max(1, min(max_results, 80))
+        scope = workspace.root
+        only_file = ""
+        if raw_path and raw_path not in (".", "./"):
+            try:
+                cand = (workspace.root / raw_path).resolve()
+                cand.relative_to(workspace.root.resolve())
+                if cand.is_dir():
+                    scope = cand
+                elif cand.is_file():
+                    scope, only_file = cand.parent, cand.name
+            except (OSError, ValueError):
+                pass
+        if only_file:
+            # One file: scan it directly (a folder-wide rg capped at N hits can miss it entirely).
+            import re as _re2
+
+            hits = []
+            try:
+                rx = _re2.compile(pattern if regex else _re2.escape(pattern), _re2.I)
+            except _re2.error:
+                rx = _re2.compile(_re2.escape(pattern), _re2.I)
+            target = scope / only_file
+            try:
+                text = workspace.raw_text(str(target.relative_to(workspace.root.resolve())).replace("\\", "/"))
+            except Exception:
+                text = target.read_text(encoding="utf-8", errors="replace")
+            for i, line in enumerate(str(text).splitlines(), 1):
+                if rx.search(line):
+                    hits.append({"path": str(target), "line": i, "snippet": line.strip()})
+            raw = {"ok": True, "engine": "python-file", "matches": hits, "truncated": False}
+        else:
+            raw = grep_files(scope, pattern, max_results=200, fixed_string=not regex, ignore_case=True)
         matches = []
         root_s = str(workspace.root.resolve())
         for m in raw.get("matches") or []:
             abs_path = str(m.get("path") or "")
+            if only_file and Path(abs_path).name != only_file:
+                continue
             rel = abs_path
             try:
                 rel = str(Path(abs_path).resolve().relative_to(workspace.root.resolve())).replace("\\", "/")
@@ -537,9 +594,16 @@ def dispatch(
                 if abs_path.startswith(root_s):
                     rel = abs_path[len(root_s) :].lstrip("\\/").replace("\\", "/")
             matches.append({"path": rel, "line": m.get("line"), "snippet": (m.get("snippet") or "")[:200]})
+        try:
+            from tools.code_index import _path_rank
+
+            matches.sort(key=lambda m: (_path_rank(m["path"]), m["path"], int(m.get("line") or 0)))
+        except Exception:
+            pass
+        more = len(matches) > cap
+        matches = matches[:cap]
         from tools.remaining import extra_roots
 
-        cap = max(1, min(max_results, 80))
         for name, folder in extra_roots(workspace.root):
             if len(matches) >= cap:
                 break
@@ -557,7 +621,7 @@ def dispatch(
                 except (OSError, ValueError):
                     rel = Path(abs_path).name
                 matches.append({"path": f"{name}:{rel}", "line": m.get("line"), "snippet": (m.get("snippet") or "")[:200]})
-        return {"ok": raw.get("ok", False) or bool(matches), "engine": raw.get("engine"), "matches": matches, "truncated": raw.get("truncated")}
+        return {"ok": raw.get("ok", False) or bool(matches), "engine": raw.get("engine"), "matches": matches, "truncated": bool(raw.get("truncated") or more)}
     if n == "read_file":
         rel = str(args.get("path") or "")
         if _absolute_path(rel):
@@ -838,6 +902,13 @@ def dispatch(
             result = dict(result)
             result["office_checks"] = checks
             result["office_files"] = saved
+        if isinstance(result, dict) and "not allowed in the sandbox" in str(result.get("error") or ""):
+            result = dict(result)
+            result["hint"] = (
+                "run_python is an isolated sandbox without the project's packages. To run repo code "
+                "(imports, a repro), write_file a script such as _repro.py and run_file it: run_file uses "
+                "the project's own interpreter and sees unapplied edits."
+            )
         return result
     if n == "run_file":
         return _run_project_file(workspace, args)
@@ -907,9 +978,13 @@ def dispatch(
             write_artifact(plan_name, body, kind="plan")
             from agents.execution_policy import deny_if_blocked
 
-            if not deny_if_blocked("workspace_write"):
+            # QA-67: every run (lookups too) dropped an untracked PLAN.md in the repo root,
+            # outside the hunk gate. Only mirror the plan into a repo that opted in:
+            # the file already exists or .prometheus/plan-name names one.
+            target = Path(workspace.root) / plan_name
+            opted_in = target.is_file() or (Path(workspace.root) / ".prometheus" / "plan-name").is_file()
+            if allow_writes and opted_in and not deny_if_blocked("workspace_write"):
                 try:
-                    target = Path(workspace.root) / plan_name
                     target.write_text(body, encoding="utf-8")
                 except OSError:
                     pass

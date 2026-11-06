@@ -1,0 +1,13 @@
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index 0fd7da403..abdb80a9f 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -854,6 +854,8 @@ class GenerateSchema:
+             return self._list_schema(obj, self._get_first_arg_or_any(obj))
+         elif origin in SET_TYPES:
+             return self._set_schema(obj, self._get_first_arg_or_any(obj))
++        if origin is collections.abc.Set or origin is typing.AbstractSet:
++            return self._abstract_set_schema(obj)
+         elif origin in FROZEN_SET_TYPES:
+             return self._frozenset_schema(obj, self._get_first_arg_or_any(obj))
+         elif origin in DICT_TYPES:

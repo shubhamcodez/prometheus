@@ -1,0 +1,35 @@
+diff --git a/docs/concepts/json_schema.md b/docs/concepts/json_schema.md
+index 89ed07fb7..19179476d 100644
+--- a/docs/concepts/json_schema.md
++++ b/docs/concepts/json_schema.md
+@@ -1036,7 +1036,7 @@ following priority order (when there is an equivalent available):
+ 
+ 1. [JSON Schema Core](http://json-schema.org/latest/json-schema-core.html#rfc.section.4.3.1)
+ 2. [JSON Schema Validation](http://json-schema.org/latest/json-schema-validation.html)
+-3. [OpenAPI Data Types](https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.2.md#data-types)
++3. [OpenAPI Data Types](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.0.3.md#data-types)
+ 4. The standard `format` JSON field is used to define Pydantic extensions for more complex `string` sub-types.
+ 
+ The field schema mapping from Python or Pydantic to JSON schema is done as follows:
+diff --git a/pydantic/v1/schema.py b/pydantic/v1/schema.py
+index ea16a72a6..e129fbd35 100644
+--- a/pydantic/v1/schema.py
++++ b/pydantic/v1/schema.py
+@@ -709,7 +709,7 @@ def field_singleton_sub_fields_schema(
+         )
+     else:
+         s: Dict[str, Any] = {}
+-        # https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.2.md#discriminator-object
++        # https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.0.3.md#discriminator-object
+         field_has_discriminator: bool = field.discriminator_key is not None
+         if field_has_discriminator:
+             assert field.sub_fields_mapping is not None
+@@ -1037,7 +1037,7 @@ def get_annotation_with_constraints(annotation: Any, field_info: FieldInfo) -> T
+     """
+     used_constraints: Set[str] = set()
+ 
+-    def go(type_: Any) -> Type[Any]:
++    def go(type_: Any) -> Any:
+         if (
+             is_literal_type(type_)
+             or isinstance(type_, ForwardRef)

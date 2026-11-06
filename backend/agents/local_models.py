@@ -306,7 +306,28 @@ def loaded_remote_model() -> str:
 
 def runtime_status() -> dict[str, Any]:
     """Whether weights are in memory / llama-server is ready for chat."""
+    out = _runtime_status()
+    out["accelerator"] = _RUNTIME.get("accelerator") or ""
+    out["accelerator_label"] = _RUNTIME.get("accelerator_label") or ""
+    return out
+
+
+def _runtime_status() -> dict[str, Any]:
     backend = _RUNTIME.get("backend")
+    if backend == "accel_server":
+        from agents.accel_servers import server_process_alive
+
+        alive = server_process_alive()
+        return {
+            "status": "ready" if alive else "idle",
+            "ready": alive,
+            "detail": "ok" if alive else "stopped",
+            "process_alive": alive,
+            "runtime": str((_RUNTIME.get("llm") or {}).get("engine") or "accel_server"),
+            "model_id": loaded_model_id() or "",
+            "backend": backend,
+            "remote_model": _RUNTIME.get("remote_model") or "",
+        }
     mid = loaded_model_id() or ""
     if backend == "openai_compat":
         llm = _RUNTIME.get("llm") or {}
@@ -510,11 +531,20 @@ def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
             "geniex": _geniex_available(hw),
         },
         "catalog": [_public_entry(e, usable) for e in _visible_catalog(hw)],
+        "accelerators": _safe_accelerator_plan(hw),
         "loaded_model_id": loaded_model_id(),
         "runtime": runtime_status(),
         "job": job_status(),
         "endpoint": endpoint_status(),
     }
+
+
+def _safe_accelerator_plan(hw: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return accelerator_plan(hw=hw)
+    except Exception as exc:
+        logging.getLogger("prometheus.models").exception("accelerator plan failed")
+        return {"error": str(exc), "candidates": [], "order": [], "chosen": "cpu", "options": []}
 
 
 def _public_entry(e: dict[str, Any], usable_gb: float) -> dict[str, Any]:
@@ -1013,7 +1043,7 @@ def _geniex_api_model(entry: dict[str, Any], path: str) -> str:
     return pull(model_request(entry, installed))
 
 
-def _load_geniex(entry: dict[str, Any], path: str, *, required: bool) -> bool:
+def _load_geniex(entry: dict[str, Any], path: str, *, required: bool, compute: str = "npu") -> bool:
     """Start GenieX for this model. A GGUF falls back to llama-server when this returns False."""
     from agents.geniex_bin import set_active_model, start_server, wants_geniex
 
@@ -1021,7 +1051,9 @@ def _load_geniex(entry: dict[str, Any], path: str, *, required: bool) -> bool:
         return False
     try:
         name = _geniex_api_model(entry, path)
-        base = start_server()
+        from agents.local_context import local_context_tokens
+
+        base = start_server(compute, nctx=local_context_tokens(entry))
         set_active_model(name)
     except Exception:
         if required:
@@ -1045,6 +1077,138 @@ def _load_geniex(entry: dict[str, Any], path: str, *, required: bool) -> bool:
     return True
 
 
+def _load_llama_server(entry: dict[str, Any], path: str, row: dict[str, Any] | None = None) -> None:
+    """llama-server with the build the accelerator row asked for (CUDA, HIP, SYCL, Vulkan, Metal, CPU)."""
+    from agents import llama_cpp_bin
+
+    assets = list((row or {}).get("assets") or [])
+    ngl = (row or {}).get("ngl")
+    llama_cpp_bin.use_assets(assets or None)
+    try:
+        _set_job(message=f"Loading {entry['name']} into memory ({(row or {}).get('label') or 'llama.cpp'})")
+        from agents.local_context import local_context_tokens
+
+        vram = (row or {}).get("vram_gb") if ngl not in (None, 0) else None
+        base = llama_cpp_bin.start_server(path, local_context_tokens(entry, vram_gb=vram), ngl=ngl)
+    except Exception:
+        if (row or {}).get("id") == "cpu" and llama_cpp_available():
+            _load_llama_cpp_inprocess(entry, path)
+            return
+        raise
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        _RUNTIME.update(
+            {
+                "llm": {"base_url": base},
+                "backend": "llama_server",
+                "model_id": entry["id"],
+                "chat_model": entry["name"],
+            }
+        )
+    if not (isinstance(old, dict) and old.get("base_url") == base and not old.get("engine")):
+        _close_old(old)
+
+
+def _load_llama_cpp_inprocess(entry: dict[str, Any], path: str) -> None:
+    from llama_cpp import Llama
+
+    from agents.local_context import local_context_tokens
+
+    llm = Llama(model_path=path, n_ctx=local_context_tokens(entry), n_gpu_layers=_n_gpu_layers(), verbose=False)
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        _RUNTIME.update({"llm": llm, "backend": "llama_cpp", "model_id": entry["id"], "chat_model": entry["name"]})
+    _close_old(old)
+
+
+def _load_accel_server(entry: dict[str, Any], row: dict[str, Any]) -> None:
+    from agents import accel_servers
+
+    base, name = accel_servers.start(
+        row["engine"], str(row.get("artifact_ref") or ""), target_device=str(row.get("target_device") or "NPU")
+    )
+    with _LOCK:
+        old = _RUNTIME.get("llm")
+        _RUNTIME.update(
+            {
+                "llm": {"base_url": base, "engine": row["engine"]},
+                "backend": "accel_server",
+                "model_id": entry["id"],
+                "chat_model": entry["name"],
+                "remote_model": name,
+            }
+        )
+    _close_old(old)
+
+
+def _model_gb(entry: dict[str, Any], path: str) -> float:
+    try:
+        p = Path(path)
+        if p.is_file() and p.suffix.lower() == ".gguf":
+            return p.resolve().stat().st_size / (1024 ** 3)
+    except OSError:
+        pass
+    return float(entry.get("size_gb") or 0)
+
+
+def accelerator_plan(model_id: str | None = None, hw: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ranked accelerators for one model (default: the loaded or configured one)."""
+    from agents import accelerators
+
+    mid = (model_id or loaded_model_id() or "").strip()
+    if not mid:
+        try:
+            from config import get_local_model_id
+
+            mid = get_local_model_id()
+        except Exception:
+            mid = ""
+    entry = catalog_entry(mid) if mid else None
+    rec = installed_record(mid) if mid else None
+    kind = str((rec or {}).get("kind") or "gguf")
+    path = str((rec or {}).get("path") or "")
+    model_gb = _model_gb(entry, path) if entry else None
+    artifacts = accelerators.model_artifacts(entry, kind) if entry else None
+    out = accelerators.plan(hw, model_gb=model_gb, artifacts=artifacts)
+    out["model_id"] = mid
+    out["running"] = _RUNTIME.get("accelerator") or ""
+    out["running_label"] = _RUNTIME.get("accelerator_label") or ""
+    return out
+
+
+def _load_on_best_accelerator(entry: dict[str, Any], path: str, kind: str) -> None:
+    """NPU > TPU > GPU > CPU. Each failure is logged and the next backend is tried."""
+    from agents import accelerators
+
+    plan = accelerator_plan(entry["id"])
+    if plan.get("override_note"):
+        logging.getLogger("prometheus.models").warning(plan["override_note"])
+    rows = {r["id"]: r for r in plan["candidates"]}
+    order = [rows[i] for i in plan["order"] if i in rows]
+    logging.getLogger("prometheus.models").info(
+        "accelerator order for %s: %s", entry["id"], " > ".join(r["id"] for r in order) or "(none)"
+    )
+
+    def attempt(row: dict[str, Any]) -> None:
+        engine = row["engine"]
+        _set_job(message=f"Loading {entry['name']} on {row['label']}")
+        if engine == "geniex":
+            _load_geniex(entry, path, required=True, compute=str(row.get("compute") or "npu"))
+        elif engine == "llama_server":
+            if kind != "gguf":
+                raise RuntimeError("llama.cpp needs a GGUF file")
+            _load_llama_server(entry, path, row)
+        elif engine in ("ovms", "lemonade"):
+            _load_accel_server(entry, row)
+        else:
+            raise RuntimeError(row.get("reason") or f"{row['id']} cannot run chat models")
+
+    row, _ = accelerators.run_chain(order, attempt, model_id=entry["id"])
+    with _LOCK:
+        _RUNTIME["accelerator"] = row["id"]
+        _RUNTIME["accelerator_label"] = row["label"]
+
+
 def load_model(model_id: str) -> dict[str, Any]:
     entry = catalog_entry(model_id)
     if not entry:
@@ -1065,54 +1229,8 @@ def load_model(model_id: str) -> dict[str, Any]:
         cancel_requested=False,
     )
     try:
-        if kind == "geniex" or entry.get("engine") == "geniex":
-            _load_geniex(entry, path, required=True)
-        elif kind == "gguf" and _load_geniex(entry, path, required=False):
-            pass
-        elif kind == "gguf":
-            # Prefer the sidecar server: health probes + UI loading state work there.
-            # In-process llama_cpp is a fallback when the binary is unavailable.
-            if llama_server_available():
-                from agents.llama_cpp_bin import start_server
-
-                _set_job(message=f"Loading {entry['name']} into memory…")
-                base = start_server(path)
-                with _LOCK:
-                    old = _RUNTIME.get("llm")
-                    _RUNTIME.update(
-                        {
-                            "llm": {"base_url": base},
-                            "backend": "llama_server",
-                            "model_id": entry["id"],
-                            "chat_model": entry["name"],
-                        }
-                    )
-                _close_old(old)
-            elif llama_cpp_available():
-                from llama_cpp import Llama
-
-                llm = Llama(
-                    model_path=path,
-                    n_ctx=4096,
-                    n_gpu_layers=_n_gpu_layers(),
-                    verbose=False,
-                )
-                with _LOCK:
-                    old = _RUNTIME.get("llm")
-                    _RUNTIME.update(
-                        {
-                            "llm": llm,
-                            "backend": "llama_cpp",
-                            "model_id": entry["id"],
-                            "chat_model": entry["name"],
-                        }
-                    )
-                _close_old(old)
-            else:
-                raise RuntimeError(
-                    "No local llama.cpp runtime is available. Open Settings and retry; "
-                    "Prometheus will download the CPU/GPU build for this PC."
-                )
+        if kind in ("gguf", "geniex") or entry.get("engine") == "geniex":
+            _load_on_best_accelerator(entry, path, kind)
         else:
             if not transformers_available():
                 raise RuntimeError(
@@ -1184,6 +1302,8 @@ def _close_old(old: Any, *, force: bool = False) -> None:
                 return
             if old.get("engine") == "geniex":
                 from agents.geniex_bin import stop_server
+            elif old.get("engine") in ("ovms", "lemonade"):
+                from agents.accel_servers import stop_server
             else:
                 from agents.llama_cpp_bin import stop_server
 
@@ -1273,6 +1393,30 @@ def clear_endpoint(*, switch_provider: bool = True) -> dict[str, Any]:
     return {"ok": True, "endpoint": endpoint_status()}
 
 
+def _note_backend_crash(what: str) -> None:
+    """The running backend died: remember it so the reload falls through to the next one."""
+    bid = str(_RUNTIME.get("accelerator") or "")
+    if not bid:
+        return
+    tail = ""
+    try:
+        if _RUNTIME.get("backend") == "geniex":
+            from agents.geniex_bin import last_server_error_tail
+
+            tail = last_server_error_tail(400)
+        elif _RUNTIME.get("backend") == "llama_server":
+            from agents.llama_cpp_bin import last_server_error_tail
+
+            tail = last_server_error_tail(400)
+    except Exception:
+        tail = ""
+    from agents.accelerators import record_failure
+
+    record_failure(bid, f"{what}. {tail}".strip(), model_id=loaded_model_id() or "")
+    with _LOCK:
+        _RUNTIME["accelerator"] = ""
+
+
 def ensure_ready(model_id: Optional[str] = None) -> None:
     mid = (model_id or loaded_model_id() or "").strip()
     if not mid:
@@ -1291,12 +1435,21 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
 
             if server_process_alive() and wait_until_ready(timeout_sec=2.0):
                 return
+            _note_backend_crash("GenieX server exited")
         elif _RUNTIME.get("backend") == "llama_server":
             from agents.llama_cpp_bin import server_process_alive, wait_until_ready
 
             if server_process_alive() and wait_until_ready(timeout_sec=2.0):
                 return
+            if not server_process_alive():
+                _note_backend_crash("llama-server exited")
             # Stale handle (process died or still loading) — reload.
+        elif _RUNTIME.get("backend") == "accel_server":
+            from agents.accel_servers import server_process_alive
+
+            if server_process_alive():
+                return
+            _note_backend_crash("accelerator server exited")
         elif _RUNTIME.get("backend") == "openai_compat":
             _ensure_endpoint_ready()
             return
@@ -1383,7 +1536,7 @@ def generate_chat(
             )
         clean.append({"role": role, "content": str(content or "").strip() or " "})
 
-    if backend in ("llama_server", "openai_compat", "geniex"):
+    if backend in ("llama_server", "openai_compat", "geniex", "accel_server"):
         from openai import OpenAI
 
         if not isinstance(llm, dict) or not llm.get("base_url"):
@@ -1394,7 +1547,7 @@ def generate_chat(
 
         chat_model = "local"
         request_extra: dict[str, Any] = {}
-        if backend in ("openai_compat", "geniex"):
+        if backend in ("openai_compat", "geniex", "accel_server"):
             chat_model = (
                 (_RUNTIME.get("remote_model") or "").strip()
                 or "local"

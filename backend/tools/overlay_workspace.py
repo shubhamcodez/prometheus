@@ -48,7 +48,8 @@ def _disk_text_window(target: Path, *, start: int, cap: int, max_bytes: int, siz
     """Lines in the requested window. Bytes past the window stay unread when the file continues."""
     chunk: list[str] = []
     total = 0
-    budget = min(size, max_bytes)
+    # QA-58: stream to the requested window. max_bytes bounds a single line, not how far into the file a window may start.
+    budget = size
     stopped = False
 
     def add_line(part: bytes) -> None:

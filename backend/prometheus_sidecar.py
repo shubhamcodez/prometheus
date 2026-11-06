@@ -40,6 +40,11 @@ def main() -> None:
 
         worker_main()
         return
+    if _truthy("PROMETHEUS_TEST_WORKER"):
+        from tools.test_worker import main as test_worker_main
+
+        test_worker_main()
+        return
     _prepare_env()
     import uvicorn
 

@@ -1,0 +1,101 @@
+diff --git a/pydantic/_internal/_model_construction.py b/pydantic/_internal/_model_construction.py
+index 8a43b1b4a..2a3ea0cdd 100644
+--- a/pydantic/_internal/_model_construction.py
++++ b/pydantic/_internal/_model_construction.py
+@@ -7,10 +7,10 @@ import weakref
+ from abc import ABCMeta
+ from functools import partial
+ from types import FunctionType
+-from typing import Any, Callable, Generic, Mapping
++from typing import Any, Callable, Generic, Mapping, cast
+ 
+ from pydantic_core import PydanticUndefined, SchemaSerializer
+-from typing_extensions import dataclass_transform, deprecated
++from typing_extensions import Annotated, dataclass_transform, deprecated
+ 
+ from ..errors import PydanticUndefinedAnnotation, PydanticUserError
+ from ..plugin._schema_validator import create_schema_validator
+@@ -617,3 +617,83 @@ def default_ignored_types() -> tuple[type[Any], ...]:
+         ComputedFieldInfo,
+         ValidateCallWrapper,
+     )
++
++
++def _private_attr_from_annotation(annotation: Any) -> Any:
++    """Extract a `PrivateAttr` stored as `Annotated` metadata.
++
++    `PrivateAttr` is not a type, so `Annotated[datetime, PrivateAttr(...)]` is not
++    recognized by `typing.get_origin` / `get_args` the way `Field` is. Walk the
++    annotation (including nested `Annotated`) and return the first `ModelPrivateAttr`
++    found, or `None`.
++    """
++    from ..fields import ModelPrivateAttr
++
++    if isinstance(annotation, ModelPrivateAttr):
++        return annotation
++
++    if isinstance(annotation, str):
++        return None
++
++    origin = typing.get_origin(annotation)
++    if origin is Annotated or origin is typing.Annotated:
++        for arg in typing.get_args(annotation)[1:]:
++            found = _private_attr_from_annotation(arg)
++            if found is not None:
++                return found
++        return None
++
++    # typing_extensions.Annotated may not compare equal to typing.Annotated on older Pythons.
++    metadata = getattr(annotation, '__metadata__', None)
++    if metadata:
++        for arg in metadata:
++            found = _private_attr_from_annotation(arg)
++            if found is not None:
++                return found
++    return None
++
++
++def inspect_namespace(  # noqa: C901
++    namespace: dict[str, Any],
++    raw_annotations: dict[str, Any],
++    ignored_types: tuple[type[Any], ...],
++    class_vars: set[str],
++    base_field_names: set[str],
++) -> dict[str, ModelPrivateAttr]:
++    """Inspect a namespace and return private attributes found there.
++
++    Private attributes are recognized in two forms:
++
++    * assigned values: `_x: int = PrivateAttr(...)`
++    * annotation metadata: `_x: Annotated[int, PrivateAttr(...)]`
++
++    The second form previously left the name out of `__private_attributes__`, so
++    instance access raised `AttributeError` even though the annotation was valid.
++    """
++    from ..fields import ModelPrivateAttr
++
++    private_attributes: dict[str, ModelPrivateAttr] = {}
++    for var_name, value in list(namespace.items()):
++        if isinstance(value, ModelPrivateAttr):
++            if var_name.startswith('__'):
++                raise NameError(
++                    'Private attributes must not use dunder names;'
++                    ' use a single underscore prefix instead of '
++                    f'{var_name!r}.'
++                )
++            private_attributes[var_name] = value
++            del namespace[var_name]
++
++    for ann_name, ann_type in list(raw_annotations.items()):
++        if ann_name in private_attributes or ann_name in class_vars or ann_name in base_field_names:
++            continue
++        if not ann_name.startswith('_') or ann_name.startswith('__'):
++            continue
++        private_attr = _private_attr_from_annotation(ann_type)
++        if private_attr is not None:
++            private_attributes[ann_name] = private_attr
++            # Drop the annotation so it is not also collected as a model field.
++            raw_annotations.pop(ann_name, None)
++
++    return private_attributes
++

@@ -116,7 +116,7 @@ def gui_is_armed() -> bool:
 
 
 def gui_policy_for_prompt() -> str:
-    """Chat/supervisor must follow Settings → Desktop GUI control, not a blanket claim."""
+    """Chat/supervisor must follow Settings → Screen control, not a blanket claim."""
     armed = gui_is_armed()
     mode = mode_label()
     if mode == "ask":
@@ -127,7 +127,7 @@ def gui_policy_for_prompt() -> str:
     if mode == "plan":
         return (
             "GUI POLICY: Plan mode is on, so mouse and keyboard will not run. "
-            "Do not claim you clicked. Settings → Desktop GUI control must also be Armed to use the desktop agent."
+            "Do not claim you clicked. Settings → Screen control must also be on to use the desktop agent."
         )
     if mode == "architect":
         return (
@@ -138,14 +138,14 @@ def gui_policy_for_prompt() -> str:
         return (
             "GUI POLICY: Draft mode asks before mouse and keyboard run. "
             "Do not claim you clicked until the user confirms. "
-            "Settings → Desktop GUI control must also be Armed."
+            "Settings → Screen control must also be on."
         )
     if not armed:
         return (
-            "GUI POLICY: Settings → Desktop GUI control is Off. "
+            "GUI POLICY: Settings → Screen control is Off. "
             "You cannot see or click the user's screen this session. "
             "If they ask to click, play a site, or control the GUI, tell them to set "
-            "Desktop GUI control to Armed in Settings, then retry. "
+            "Screen control on in Settings, then retry. "
             "Do not invent clicks, moves, or pretend you are driving the desktop."
         )
     confirm = ""
@@ -157,7 +157,7 @@ def gui_policy_for_prompt() -> str:
     except Exception:
         confirm = ""
     return (
-        "GUI POLICY: Settings → Desktop GUI control is Armed. "
+        "GUI POLICY: Settings → Screen control is on. "
         "The desktop specialist can screenshot and click/type. "
         "Do not say you cannot see or interact with the screen. "
         "Unfinished desktop goals resume with that specialist, not a chat refusal."

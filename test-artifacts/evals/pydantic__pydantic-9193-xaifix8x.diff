@@ -1,0 +1,21 @@
+diff --git a/pydantic/_internal/_model_construction.py b/pydantic/_internal/_model_construction.py
+index 74766293c..35727edfb 100644
+--- a/pydantic/_internal/_model_construction.py
++++ b/pydantic/_internal/_model_construction.py
+@@ -11,6 +11,16 @@ from functools import partial
+ from types import FunctionType
+ from typing import Any, Callable, Generic, NoReturn
+ 
++# Python < 3.10 does not define ``typing.Generic.__annotations__``. Direct access
++# raises AttributeError. typing_extensions 4.10 and libraries such as the OpenAI
++# SDK hit this while models are built. Match 3.10+ by installing an empty mapping
++# before typing_extensions is imported.
++if not hasattr(Generic, '__annotations__'):
++    try:
++        Generic.__annotations__ = {}
++    except (AttributeError, TypeError):
++        pass
++
+ import typing_extensions
+ from pydantic_core import PydanticUndefined, SchemaSerializer
+ from typing_extensions import dataclass_transform, deprecated

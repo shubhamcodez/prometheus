@@ -1,0 +1,32 @@
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index c72280414..49e0a1d82 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -203,7 +203,7 @@ class GenerateSchema:
+         from_dunder_get_core_schema: bool = True,
+         from_prepare_args: bool = True,
+     ) -> core_schema.CoreSchema:
+-        if isinstance(obj, type(Annotated[int, 123])):
++        if isinstance(obj, type(Annotated[int, 123])):  # type: ignore[arg-type]
+             return self._annotated_schema(obj)
+         return self._generate_schema_for_type(
+             obj, from_dunder_get_core_schema=from_dunder_get_core_schema, from_prepare_args=from_prepare_args
+@@ -263,6 +263,9 @@ class GenerateSchema:
+                 root_field = self._common_field_schema('root', fields['root'], decorators)
+                 inner_schema = root_field['schema']
+                 inner_schema = apply_model_validators(inner_schema, model_validators, 'inner')
++                # RootModel JSON schema is generated from the inner root field, so the model's
++                # title/description modifier must run *after* the field's js functions. Otherwise
++                # the field's title (often None) overwrites the class name / docstring.
+                 model_schema = core_schema.model_schema(
+                     cls,
+                     inner_schema,
+@@ -271,7 +274,7 @@ class GenerateSchema:
+                     post_init=getattr(cls, '__pydantic_post_init__', None),
+                     config=core_config,
+                     ref=model_ref,
+-                    metadata={**metadata, **root_field['metadata']},
++                    metadata={**root_field['metadata'], **metadata},
+                 )
+             else:
+                 self._config_wrapper_stack.append(config_wrapper)

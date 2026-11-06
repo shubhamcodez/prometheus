@@ -85,6 +85,55 @@ def _rg_globs_for_ignores() -> list[str]:
     return globs
 
 
+def _host_arch() -> str:
+    raw = (os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE") or "").upper()
+    if not raw:
+        import platform
+
+        raw = platform.machine().upper()
+    return "arm64" if raw in ("ARM64", "AARCH64") else "x64"
+
+
+_RG_CACHE: list = []
+
+
+def rg_path() -> "str | None":
+    """ripgrep: PROMETHEUS_RG, then the copy bundled in the sidecar (bin/ripgrep/<arch>/rg.exe), then PATH (QA-48).
+
+    The bundled folder is also put on PATH once, so shell agents can call `rg` too (QA-55).
+    """
+    if _RG_CACHE:
+        return _RG_CACHE[0]
+    import sys
+
+    found = None
+    env = (os.environ.get("PROMETHEUS_RG") or "").strip()
+    if env and Path(env).is_file():
+        found = env
+    if not found:
+        exe = "rg.exe" if os.name == "nt" else "rg"
+        bases = []
+        if getattr(sys, "_MEIPASS", None):
+            bases.append(Path(sys._MEIPASS))
+        bases.append(Path(__file__).resolve().parent.parent)
+        for base in bases:
+            for arch in (_host_arch(), "x64"):
+                cand = base / "bin" / "ripgrep" / arch / exe
+                if cand.is_file():
+                    found = str(cand)
+                    break
+            if found:
+                break
+        if found:
+            folder = str(Path(found).parent)
+            if folder not in (os.environ.get("PATH") or ""):
+                os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    if not found:
+        found = shutil.which("rg")
+    _RG_CACHE.append(found)
+    return found
+
+
 def search_with_ripgrep(
     root: Path,
     pattern: str,
@@ -97,7 +146,7 @@ def search_with_ripgrep(
     Run ripgrep --json. Returns (matches, truncated, ran_ok).
     ran_ok is True if ripgrep executed and exited 0 or 1 (no matches vs matches).
     """
-    rg = shutil.which("rg")
+    rg = rg_path()
     if not rg:
         return [], False, False
 
@@ -414,7 +463,7 @@ def grep_files(
     truncated = False
     engine = "python"
 
-    if shutil.which("rg"):
+    if rg_path():
         matches, truncated, rg_ok = search_with_ripgrep(
             r,
             pattern,

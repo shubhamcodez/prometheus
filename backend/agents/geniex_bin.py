@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import platform
 import shutil
 import subprocess
@@ -31,6 +33,9 @@ _S3 = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-geniex/"
 _DOWNLOAD_HOSTS = frozenset({"qaihub-public-assets.s3.us-west-2.amazonaws.com"})
 _PROC: subprocess.Popen | None = None
 _ACTIVE_MODEL = ""
+_COMPUTE = ""
+_NCTX = 0
+COMPUTE_MODES = ("npu", "hybrid", "gpu", "cpu")
 
 # Qualcomm AI Hub bundle. Pre-quantized, NPU only, served by the qairt backend.
 QAIRT_REPO = "ai-hub-models/Qwen3-4B-Instruct-2507"
@@ -114,20 +119,50 @@ def pick_cli_asset(manifest: dict[str, Any], *, platform_name: str) -> dict[str,
 
 
 def model_request(entry: dict[str, Any], installed_path: str | None = None) -> dict[str, Any]:
-    """How a catalog row is pulled. GGUF asks for Q4_0; an AI Hub bundle stays qairt."""
+    """How a catalog row is pulled into GenieX.
+
+    An AI Hub bundle stays ``qairt``. A GGUF already on disk is handed over
+    through ``localfs`` from a staging folder that holds a real ``*.gguf``
+    (the Hugging Face cache keeps symlinks, which GenieX's layout check
+    rejects). Any quant works: GenieX runs Q4_K_M on the HTP too. Only a
+    model that is not on disk yet is pulled from Hugging Face by quant.
+    """
     if str(entry.get("runtime") or "") == "qairt" or str(entry.get("quant") or "") == "qairt":
         name = str(entry.get("repo_id") or QAIRT_REPO)
         return {"name": name, "hub": "aihub", "local_path": None, "runtime": "qairt"}
     path = Path(installed_path) if installed_path else None
-    if path is not None and path.is_file() and "q4_0" in path.name.lower():
+    if path is not None and path.suffix.lower() == ".gguf" and path.exists():
+        model_id = re.sub(r"[^A-Za-z0-9._-]+", "-", str(entry.get("id") or "model")).strip("-") or "model"
         return {
-            "name": f"local/{entry.get('id') or 'model'}",
+            "name": f"local/{model_id}",
             "hub": "localfs",
-            "local_path": str(path.parent),
+            "local_path": str(runtime_dir() / "local" / model_id),
+            "source": str(path),
             "runtime": "llama_cpp",
         }
     repo = str(entry.get("repo_id") or entry.get("id") or "")
-    return {"name": f"{repo}:Q4_0", "hub": "hf", "local_path": None, "runtime": "llama_cpp"}
+    quant = str(entry.get("quant") or "Q4_K_M")
+    return {"name": f"{repo}:{quant}", "hub": "hf", "local_path": None, "runtime": "llama_cpp"}
+
+
+def stage_local_gguf(source: str | Path, folder: str | Path) -> Path:
+    """Put the real GGUF (not a symlink) in ``folder``. A hard link costs no disk."""
+    src = Path(source)
+    real = src.resolve()
+    dest_dir = Path(folder)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / (src.name if src.name.lower().endswith(".gguf") else real.name + ".gguf")
+    for other in dest_dir.glob("*.gguf"):
+        if other.name != target.name:
+            other.unlink(missing_ok=True)
+    if target.exists() and target.stat().st_size == real.stat().st_size:
+        return dest_dir
+    target.unlink(missing_ok=True)
+    try:
+        os.link(real, target)
+    except OSError:
+        shutil.copy2(real, target)
+    return dest_dir
 
 
 def _read_marker() -> dict[str, Any]:
@@ -353,12 +388,32 @@ def _run(args: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]
     )
 
 
+def _pulled_stamp(name: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:120] or "model"
+    return runtime_dir() / "pulled" / f"{safe}.source.json"
+
+
 def pull(spec: dict[str, Any], *, timeout: float = 1800.0) -> str:
     """Cache one model. Returns the name ``/v1/chat/completions`` should send."""
     name = str(spec.get("name") or "").strip()
     hub = str(spec.get("hub") or "").strip()
     if not name or hub not in ("hf", "aihub", "localfs"):
         raise RuntimeError("GenieX pull needs a model name and a known hub.")
+    source = str(spec.get("source") or "")
+    stamp = _pulled_stamp(name)
+    fingerprint = ""
+    if source:
+        try:
+            st = Path(source).resolve().stat()
+            fingerprint = f"{Path(source).resolve()}|{st.st_size}|{int(st.st_mtime)}"
+        except OSError:
+            fingerprint = ""
+        try:
+            if fingerprint and stamp.is_file() and json.loads(stamp.read_text(encoding="utf-8")).get("fingerprint") == fingerprint:
+                return name
+        except (OSError, json.JSONDecodeError, AttributeError):
+            pass
+        stage_local_gguf(source, str(spec.get("local_path") or runtime_dir() / "local" / "model"))
     args = ["pull", name, "--model-hub", hub, "--model-type", "llm"]
     local_path = spec.get("local_path")
     if local_path:
@@ -367,6 +422,12 @@ def pull(spec: dict[str, Any], *, timeout: float = 1800.0) -> str:
     if completed.returncode != 0:
         detail = ((completed.stderr or "") + "\n" + (completed.stdout or "")).strip()
         raise RuntimeError(detail[-800:] or "geniex pull failed.")
+    if fingerprint:
+        try:
+            stamp.parent.mkdir(parents=True, exist_ok=True)
+            stamp.write_text(json.dumps({"fingerprint": fingerprint, "name": name}), encoding="utf-8")
+        except OSError:
+            pass
     return name
 
 
@@ -485,8 +546,9 @@ def _kill_port_listeners() -> None:
 
 
 def stop_server(*, force: bool = False) -> None:
-    global _PROC
+    global _PROC, _COMPUTE
     if _PROC is None:
+        _COMPUTE = ""
         _kill_port_listeners()
         return
     try:
@@ -506,15 +568,40 @@ def stop_server(*, force: bool = False) -> None:
     _kill_port_listeners()
 
 
-def start_server() -> str:
-    """Start ``geniex serve`` if it is not already answering /v1/models."""
-    global _PROC
+def active_compute() -> str:
+    return _COMPUTE
+
+
+def active_nctx() -> int:
+    return _NCTX
+
+
+def start_server(compute: str = "npu", nctx: int = 4096) -> str:
+    """Start ``geniex serve --compute <compute> --nctx <nctx>`` unless that server already answers."""
+    global _PROC, _COMPUTE, _NCTX
+    compute = compute if compute in COMPUTE_MODES else "npu"
+    nctx = int(nctx or 4096)
     base = openai_base_url()
-    if server_process_alive() and wait_until_ready(timeout_sec=5.0):
-        return base
-    ok, _detail = _health_ready(base)
-    if ok:
-        return base
+    if nctx > 4096:
+        try:
+            return _start_server_once(compute, nctx)
+        except Exception:
+            import logging
+
+            logging.getLogger("prometheus.models").warning("geniex nctx %s failed; retrying 4096", nctx)
+            nctx = 4096
+    return _start_server_once(compute, nctx)
+
+
+def _start_server_once(compute: str, nctx: int) -> str:
+    global _PROC, _COMPUTE, _NCTX
+    base = openai_base_url()
+    if compute == _COMPUTE and nctx == _NCTX:
+        if server_process_alive() and wait_until_ready(timeout_sec=5.0):
+            return base
+        ok, _detail = _health_ready(base)
+        if ok:
+            return base
     stop_server()
     exe = ensure_binary()
     args = [
@@ -523,9 +610,9 @@ def start_server() -> str:
         "--host",
         f"127.0.0.1:{GENIEX_PORT}",
         "--compute",
-        "hybrid",
+        compute,
         "--nctx",
-        "4096",
+        str(nctx),
         "--origins",
         "http://127.0.0.1",
     ]
@@ -556,6 +643,8 @@ def start_server() -> str:
             except OSError:
                 tail = ""
             raise RuntimeError(tail.strip() or "geniex serve did not become ready.")
+        _COMPUTE = compute
+        _NCTX = nctx
         return base
     finally:
         try:
@@ -564,10 +653,17 @@ def start_server() -> str:
             pass
 
 
-def prepare_and_serve(spec: dict[str, Any]) -> tuple[str, str]:
+def last_server_error_tail(limit: int = 1200) -> str:
+    try:
+        return (runtime_dir() / "geniex-server.last.err").read_text(encoding="utf-8", errors="replace")[-limit:]
+    except OSError:
+        return ""
+
+
+def prepare_and_serve(spec: dict[str, Any], compute: str = "npu") -> tuple[str, str]:
     """Pull the model, start the server, and remember the API model name."""
     name = pull(spec)
-    base = start_server()
+    base = start_server(compute)
     set_active_model(name)
     return base, name
 

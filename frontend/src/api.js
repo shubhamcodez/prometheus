@@ -31,6 +31,8 @@ export async function initApiAuth() {
     })()
   }
   await _authReady
+  // QA-17: a cold first launch can outlast the 4 s window. Let the next call retry.
+  if (!_apiToken) _authReady = null
 }
 
 export function authHeaders() {
@@ -483,6 +485,14 @@ export async function loadLocalModel(modelId) {
   return request('/settings/local-models/load', {
     method: 'POST',
     body: JSON.stringify({ model_id: modelId }),
+  })
+}
+
+/** Pin where local models run: "auto" or an accelerator id (qnn-npu, cuda, vulkan, cpu, ...). */
+export async function setLocalAccelerator(backend) {
+  return request('/settings/local-models/accelerator', {
+    method: 'POST',
+    body: JSON.stringify({ backend: backend || 'auto' }),
   })
 }
 

@@ -1,0 +1,25 @@
+diff --git a/pydantic/fields.py b/pydantic/fields.py
+index e369b52d8..3afd47749 100644
+--- a/pydantic/fields.py
++++ b/pydantic/fields.py
+@@ -401,6 +401,11 @@ class FieldInfo(_repr.Representation):
+         if len(field_infos) == 1:
+             # No merging necessary, but we still need to make a copy and apply the overrides
+             field_info = copy(field_infos[0])
++            # `...` is the required-field sentinel (see FieldInfo.__init__). setattr bypasses that
++            # conversion, so Annotated fields assigned `...` (including via create_model) were stored
++            # with default=Ellipsis and omitted from JSON schema `required`.
++            if overrides.get('default', _Unset) is Ellipsis:
++                overrides = {**overrides, 'default': PydanticUndefined}
+             field_info._attributes_set.update(overrides)
+             for k, v in overrides.items():
+                 setattr(field_info, k, v)
+@@ -414,6 +419,8 @@ class FieldInfo(_repr.Representation):
+                 if not isinstance(x, FieldInfo):
+                     metadata[type(x)] = x
+         new_kwargs.update(overrides)
++        if new_kwargs.get('default', _Unset) is Ellipsis:
++            new_kwargs['default'] = PydanticUndefined
+         field_info = FieldInfo(**new_kwargs)
+         field_info.metadata = list(metadata.values())
+         return field_info

@@ -1,0 +1,116 @@
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 59afce4e7..6cdb29cdd 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -58,6 +58,69 @@ __all__ = 'BaseModel', 'create_model'
+ _object_setattr = _model_construction.object_setattr
+ 
+ 
++def _set_model_field_ordered(model: BaseModel, name: str, value: Any) -> None:
++    """Assign a model field, keeping ``__dict__`` in declaration order.
++
++    ``model_construct()`` writes defaulted fields immediately and leaves required fields unset.
++    A later assignment would otherwise append the missing field, so serialization would emit
++    defaults before fields declared earlier.
++    """
++    # ``__dict__`` is a real dict at runtime; the stub types it as a mapping proxy.
++    fields_values: dict[str, Any] = model.__dict__  # type: ignore[assignment]
++    if name in fields_values or name not in model.__class__.model_fields:
++        fields_values[name] = value
++        return
++
++    ordered: dict[str, Any] = {}
++    for field_name in model.__class__.model_fields:
++        if field_name == name:
++            ordered[name] = value
++        elif field_name in fields_values:
++            ordered[field_name] = fields_values[field_name]
++    for key, existing in fields_values.items():
++        if key not in ordered:
++            ordered[key] = existing
++    _object_setattr(model, '__dict__', ordered)
++
++
++def _set_model_field_value(model: Any, name: str, value: Any) -> None:
++    """Set a field on ``model.__dict__`` without disturbing declaration order.
++
++    ``model_construct()`` stores defaulted fields immediately. A later assignment of an
++    earlier field must be inserted among those keys; appending would make ``model_dump()``
++    emit fields out of order.
++    """
++    values = model.__dict__
++    fields = model.model_fields
++    if name in values or name not in fields:
++        values[name] = value
++        return
++
++    passed_name = False
++    later_present = False
++    for field_name in fields:
++        if field_name == name:
++            passed_name = True
++        elif passed_name and field_name in values:
++            later_present = True
++            break
++    if not later_present:
++        values[name] = value
++        return
++
++    rebuilt: dict[str, Any] = {}
++    for field_name in fields:
++        if field_name == name:
++            rebuilt[name] = value
++        elif field_name in values:
++            rebuilt[field_name] = values[field_name]
++    for key, current in values.items():
++        if key not in fields:
++            rebuilt[key] = current
++    values.clear()
++    values.update(rebuilt)
++
++
+ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+     """Usage docs: https://docs.pydantic.dev/2.6/concepts/models/
+ 
+@@ -222,7 +285,14 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+                 defaults[name] = field.get_default(call_default_factory=True)
+         if _fields_set is None:
+             _fields_set = set(fields_values.keys())
+-        fields_values.update(defaults)
++        if defaults:
++            # Merge defaults in declaration order. dict.update() would append them, so a field
++            # provided to model_construct() would be serialized before an earlier default.
++            fields_values = {
++                name: fields_values[name] if name in fields_values else defaults[name]
++                for name in cls.model_fields
++                if name in fields_values or name in defaults
++            }
+ 
+         _extra: dict[str, Any] | None = None
+         if cls.model_config.get('extra') == 'allow':
+@@ -263,13 +333,14 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+             if self.model_config.get('extra') == 'allow':
+                 for k, v in update.items():
+                     if k in self.model_fields:
+-                        copied.__dict__[k] = v
++                        _set_model_field_value(copied, k, v)
+                     else:
+                         if copied.__pydantic_extra__ is None:
+                             copied.__pydantic_extra__ = {}
+                         copied.__pydantic_extra__[k] = v
+             else:
+-                copied.__dict__.update(update)
++                for k, v in update.items():
++                    _set_model_field_value(copied, k, v)
+             copied.__pydantic_fields_set__.update(update.keys())
+         return copied
+ 
+@@ -801,7 +872,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+                     # attribute _does_ already exist on instance, and was not in extra, so update it
+                     _object_setattr(self, name, value)
+         else:
+-            self.__dict__[name] = value
++            _set_model_field_value(self, name, value)
+             self.__pydantic_fields_set__.add(name)
+ 
+     def __delattr__(self, item: str) -> Any:

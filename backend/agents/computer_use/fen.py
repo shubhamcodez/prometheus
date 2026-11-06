@@ -17,7 +17,11 @@ _PLACEMENT = re.compile(r"^([rnbqkpRNBQKP1-8]+/){7}[rnbqkpRNBQKP1-8]+$")
 
 
 def normalize_placement(raw: str) -> Optional[str]:
-    s = (raw or "").strip().split()[0]
+    # QA-45: an empty board read crashed the chess run with IndexError.
+    parts = str(raw or "").strip().split()
+    if not parts:
+        return None
+    s = parts[0]
     s = s.replace("\\", "/")
     if not _PLACEMENT.match(s):
         return None

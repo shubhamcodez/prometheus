@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client
@@ -257,10 +258,17 @@ def _sanitize_plan_entry(
         from agents.skill_subagent import tool_for_skill
 
         declared = tool_for_skill(skill_name)
+        if not declared:
+            # A shipped skill keeps its runtime even when its SKILL.md is not on disk.
+            declared = next((t for t, s in _TOOL_SKILLS.items() if s == skill_name.lower()), "")
         if declared:
             named = declared
             if _google_reroute_for(low):
                 named = "google"
+    if named == "finance" and not _market_data_signal(signal_text or g):
+        # QA-27/QA-34: small local planners send plain Q&A or a pasted number series to
+        # market-data. With no ticker, company or market words, answer in chat instead.
+        return None
     if named == "shell" and not is_shell_enabled():
         return None
     if not named and not skill_name:
@@ -381,6 +389,39 @@ def _finance_quant_coding_signals(low: str) -> bool:
     return False
 
 
+_CODE_SIGNAL = re.compile(
+    r"\b(?:this|the|our|my) (?:repo|repository|codebase|code|project|backend|frontend)\b|\bfile:line\b|"
+    r"\b(?:function|method|class|symbol|call ?sites?|callers?|defined|definition|imports?|references?)\b|"
+    r"\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z0-9]+[A-Z]\w*\b|\.(?:py|jsx?|tsx?|rs|go|java|json|toml)\b",
+)
+
+
+def _heuristic_code_lookup(message: str) -> Optional[dict]:
+    """QA-65: code search questions in a linked repo go to the code-task lookup (symbol index), not the shell.
+
+    The shell agent answered them with recursive PowerShell greps (31-110 s, junk follow-up commands).
+    """
+    m = (message or "").strip()
+    if not m or len(m) > 400 or re.search(r"https?://", m):
+        return None
+    try:
+        from config import get_workspace_root
+        from tools.coding_harness import lookup_goal
+
+        root = (get_workspace_root() or "").strip()
+        if not root or not Path(root).is_dir():
+            return None
+        if not (lookup_goal(m) and _CODE_SIGNAL.search(m)):
+            return None
+    except Exception:
+        return None
+    return _decision_with_agents(
+        [{"agent": "coding", "goal": m}],
+        "Heuristic: code search question in the linked repo (symbol index lookup).",
+        "1. Index search 2. Read the hits 3. Answer with file:line",
+    )
+
+
 def _heuristic_coding_task(message: str) -> Optional[dict]:
     m = (message or "").strip()
     if not m:
@@ -424,6 +465,27 @@ def _heuristic_coding_task(message: str) -> Optional[dict]:
                 "1. Generate Python for the goal 2. Run in sandbox 3. Return output",
             )
     return None
+
+
+_SHELL_RUN_ASK = re.compile(
+    r"\b(?:run|execute|exec)\b[^\n]{0,40}\b(?:shell|terminal|powershell|command|cmd|bash|script|python -c|pip|npm|git)\b"
+    r"|\b(?:run|execute)\s+(?:`|\"|')",
+    re.IGNORECASE,
+)
+
+
+def shell_off_note(message: str) -> str:
+    """System note for chat when the user asked for a host command while shell is off (QA-20)."""
+    if is_shell_enabled():
+        return ""
+    if not _SHELL_RUN_ASK.search(message or ""):
+        return ""
+    return (
+        "Host commands are OFF in this app (Settings > Privacy & safety > Commands on this PC). "
+        "You cannot run any command in this turn. Do not say you will run it or that you are running it. "
+        "Say plainly that commands on this PC are turned off and how to turn them on. "
+        "You may add what the command would most likely print, clearly labelled as a prediction."
+    )
 
 
 def _heuristic_shell_task(message: str) -> Optional[dict]:
@@ -589,6 +651,38 @@ def _heuristic_finance_task(message: str) -> Optional[dict]:
     return None
 
 
+_MARKET_SIGNAL_WORDS = (
+    "stock", "share price", "shares", "ticker", "equity", "equities", "etf", "mutual fund", "index fund",
+    "invest", "portfolio", "dividend", "earnings", "p/e", "pe ratio", "valuation", "market cap",
+    "stock market", "nasdaq", "nyse", "s&p", "dow jones", "yfinance", "yahoo finance", "crypto", "bitcoin",
+    "ethereum", "btc", "forex", "exchange rate", "bond", "treasury", "yield", "quote", "trading",
+    "options chain", "price of", "stock price", "52-week", "52 week", "ytd", "year to date", "year-to-date",
+    "hedge", "short interest", "ipo", "-usd",
+)
+_NON_TICKER_ACRONYMS = frozenset(
+    "A I QA AI API CPU GPU NPU TPU PC OK USA US UK EU UN URL PDF CSV JSON HTML SQL UI UX OS PM AM ID FAQ TL DR "
+    "IT HR CEO CTO VS".split()
+)
+
+
+def _market_data_signal(text: str) -> bool:
+    """True when the user's words point at market data (tickers, companies, prices)."""
+    raw = text or ""
+    low = raw.lower()
+    if any(w in low for w in _MARKET_SIGNAL_WORDS):
+        return True
+    if _heuristic_finance_task(raw):
+        return True
+    if any(name in low for name in _FINANCE_COMPANY_NAMES if name.strip()):
+        return True
+    if re.search(r"\$[A-Za-z]{1,5}\b", raw):
+        return True
+    for tok in re.findall(r"\b[A-Z]{1,5}(?:\.[A-Z])?\b", raw):
+        if tok not in _NON_TICKER_ACRONYMS:
+            return True
+    return False
+
+
 _DESKTOP_GOAL_RE = re.compile(r"Desktop task \(goal:\s*(.+?)\)\s*\.", re.S)
 _CONTINUE_DESKTOP = (
     "try again",
@@ -682,7 +776,10 @@ def _heuristic_desktop_task(
             "Heuristic: on-screen click / live game — desktop GUI, not chat.",
             "1. Look at the screen 2. Click the live UI 3. Continue until the goal is done",
         )
-    prior = (thread or {}).get("last_goal") or _last_desktop_goal(recent_turns)
+    # A thread goal only resumes GUI control when that goal was a desktop one;
+    # "continue" after a paused coding run must not reach desktop-control.
+    thread_desktop = (thread or {}).get("last_route") == "desktop"
+    prior = ((thread or {}).get("last_goal") if thread_desktop else None) or _last_desktop_goal(recent_turns)
     unfinished_desktop = (thread or {}).get("last_route") == "desktop" and (thread or {}).get(
         "last_status"
     ) == "unfinished"
@@ -693,9 +790,7 @@ def _heuristic_desktop_task(
                 "Heuristic: continue the open desktop goal from thread context.",
                 "1. Resume GUI control 2. Finish the same goal",
             )
-        if unfinished_desktop or "desktop" in " ".join(
-            str((t or {}).get("content") or "") for t in (recent_turns or [])
-        ).lower():
+        if unfinished_desktop:
             return _decision_with_agents(
                 [{"agent": "desktop", "goal": m}],
                 "Heuristic: user asked to continue desktop work.",
@@ -781,11 +876,11 @@ def _parse_agents_array(out: dict[str, Any], user_message: str) -> list[dict[str
 
 
 def _clock_chat_decision(message: str, recent_turns: Optional[list] = None) -> Optional[dict]:
-    from agents.local_clock import asks_for_clock
+    from agents.host_queries import host_commands
 
-    if not asks_for_clock(message, recent_turns):
+    if not host_commands(message, recent_turns):
         return None
-    return _decision_with_agents([], "The date and time come from this machine's clock.", "")
+    return _decision_with_agents([], "This machine is read with a shell command.", "")
 
 
 def supervisor_decision(
@@ -847,6 +942,10 @@ def supervisor_decision(
     hinted_desk = _heuristic_desktop_task(user_message, recent_turns, thread)
     if hinted_desk:
         return hinted_desk
+
+    hinted_lookup = _heuristic_code_lookup(user_message)
+    if hinted_lookup:
+        return hinted_lookup
 
     hinted = _heuristic_coding_task(user_message)
     if hinted:

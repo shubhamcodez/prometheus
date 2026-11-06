@@ -121,14 +121,15 @@ class GeniexGateTests(unittest.TestCase):
         self.assertEqual(windows["kind"], "cli-installer")
         self.assertEqual(linux["kind"], "cli-archive")
 
-    def test_gguf_asks_for_q4_0_and_hub_bundle_stays_qairt(self):
+    def test_gguf_asks_for_catalog_quant_and_hub_bundle_stays_qairt(self):
         gguf = {
             "id": "qwen25-3b-q4",
             "repo_id": "bartowski/Qwen2.5-3B-Instruct-GGUF",
             "quant": "Q4_K_M",
         }
         spec = model_request(gguf, None)
-        self.assertEqual(spec["name"], "bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_0")
+        # QA-29: bartowski repos have no plain Q4_0; ask for the quant the catalog downloaded.
+        self.assertEqual(spec["name"], "bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M")
         self.assertEqual(spec["hub"], "hf")
         self.assertEqual(spec["runtime"], "llama_cpp")
 

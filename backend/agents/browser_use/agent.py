@@ -7,9 +7,20 @@ from typing import Optional
 _URL_RE = re.compile(r"(sandbox://\S+|https?://\S+)", re.I)
 
 
+# QA-46: "open youtube.com" had no scheme, so the goal fell through to the
+# offline practice sandbox whenever its context mentioned "sandbox".
+_BARE_HOST_RE = re.compile(
+    r"(?<![\w@/.-])((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|ai|edu|gov|co|uk|in|de|tv|app)(?:/[^\s'\")]*)?)(?![\w-])",
+    re.I,
+)
+
+
 def _first_url(text: str) -> str:
     match = _URL_RE.search(text or "")
-    return match.group(1).rstrip(").,") if match else ""
+    if match:
+        return match.group(1).rstrip(").,'\"")
+    bare = _BARE_HOST_RE.search(text or "")
+    return ("https://" + bare.group(1).rstrip(").,'\"")) if bare else ""
 
 
 def open_session(goal: str, start_url: Optional[str] = None):

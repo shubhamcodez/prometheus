@@ -373,6 +373,19 @@ def run_shell_command(
             "shell": mode,
         }
 
+    # QA-09: spawn_limited reports a missing executable as a generic
+    # "subprocess failed" dict instead of raising, so map it back here.
+    _err = str(spawned.get("error") or "")
+    if not spawned.get("ok") and _err.startswith("subprocess failed: FileNotFoundError"):
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": "shell not found: " + _err.split("FileNotFoundError:", 1)[-1].strip(),
+            "shell": mode,
+        }
+
     if spawned.get("timed_out"):
         result = {
             "ok": False,

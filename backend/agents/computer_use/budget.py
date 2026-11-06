@@ -5,7 +5,8 @@ import re
 from typing import Optional
 
 _DURATION_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b",
+    # QA-47: one-letter units must touch the number ("5m"), so "8 h" or "2 s" in prose do not count.
+    r"(\d+(?:\.\d+)?)(?:\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)|(h|m|s))\b",
     re.I,
 )
 
@@ -14,7 +15,7 @@ def parse_duration(text: str) -> Optional[float]:
     best = None
     for m in _DURATION_RE.finditer(text or ""):
         n = float(m.group(1))
-        unit = m.group(2).lower()
+        unit = (m.group(2) or m.group(3)).lower()
         if unit.startswith("h"):
             sec = n * 3600
         elif unit.startswith("m"):

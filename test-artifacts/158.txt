@@ -1,0 +1,5 @@
+Prometheus
+
+I'll inspect normalize_placement and the surrounding code so I can pinpoint the IndexError before changing anything.
+
+1:12 pm

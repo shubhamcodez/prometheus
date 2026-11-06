@@ -1,0 +1,86 @@
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 3e63ecc08..b0c436c11 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -1393,7 +1393,8 @@ class GenerateJsonSchema:
+ 
+         json_schema_extra = config.get('json_schema_extra')
+         if cls.__pydantic_root_model__:
+-            root_json_schema_extra = cls.model_fields['root'].json_schema_extra
++            root_field = cls.model_fields['root']
++            root_json_schema_extra = root_field.json_schema_extra
+             if json_schema_extra and root_json_schema_extra:
+                 raise ValueError(
+                     '"model_config[\'json_schema_extra\']" and "Field.json_schema_extra" on "RootModel.root"'
+@@ -1401,6 +1402,16 @@ class GenerateJsonSchema:
+                 )
+             if root_json_schema_extra:
+                 json_schema_extra = root_json_schema_extra
++            # Field metadata (description, examples, title, ...) is stored on the root field,
++            # not on the inner type schema. Copy it onto the generated schema so
++            # RootModel.model_json_schema() honors Field(description=...).
++            if isinstance(json_schema, dict):
++                if root_field.description is not None and 'description' not in json_schema:
++                    json_schema['description'] = root_field.description
++                if root_field.title is not None and 'title' not in json_schema:
++                    json_schema['title'] = root_field.title
++                if root_field.examples is not None and 'examples' not in json_schema:
++                    json_schema['examples'] = root_field.examples
+ 
+         json_schema = self._update_class_schema(json_schema, title, config.get('extra', None), cls, json_schema_extra)
+ 
+diff --git a/pydantic/main.py b/pydantic/main.py
+index 647f13506..3c206975c 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -325,20 +325,36 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+         Returns:
+             A dictionary representation of the model.
+         """
+-        return self.__pydantic_serializer__.to_python(
+-            self,
+-            mode=mode,
+-            by_alias=by_alias,
+-            include=include,
+-            exclude=exclude,
+-            context=context,
+-            exclude_unset=exclude_unset,
+-            exclude_defaults=exclude_defaults,
+-            exclude_none=exclude_none,
+-            round_trip=round_trip,
+-            warnings=warnings,
+-            serialize_as_any=serialize_as_any,
+-        )
++        # pydantic-core <2.16 does not accept context/serialize_as_any.
++        dump_kwargs: dict[str, Any] = {
++            'mode': mode,
++            'by_alias': by_alias,
++            'include': include,
++            'exclude': exclude,
++            'exclude_unset': exclude_unset,
++            'exclude_defaults': exclude_defaults,
++            'exclude_none': exclude_none,
++            'round_trip': round_trip,
++            'warnings': warnings,
++        }
++        to_python = self.__pydantic_serializer__.to_python
++        try:
++            accepted = to_python.__signature__.parameters  # type: ignore[attr-defined]
++        except AttributeError:
++            accepted = None
++        if accepted is None:
++            try:
++                import inspect
++
++                accepted = inspect.signature(to_python).parameters
++            except (TypeError, ValueError):
++                accepted = None
++        if accepted is not None:
++            if 'context' in accepted:
++                dump_kwargs['context'] = context
++            if 'serialize_as_any' in accepted:
++                dump_kwargs['serialize_as_any'] = serialize_as_any
++        return to_python(self, **dump_kwargs)
+ 
+     def model_dump_json(
+         self,

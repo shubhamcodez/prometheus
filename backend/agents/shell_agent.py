@@ -8,6 +8,7 @@ from typing import Callable, Optional
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
 from canonical_json import canonical_json
 from observability.redact import redact_for_model
+from tools.skills import display_goal
 from tools.shell_runner import is_shell_enabled, run_shell_command, shell_runtime_label
 
 
@@ -46,6 +47,59 @@ _PROMISE = re.compile(
     r"\b(?:i['’]ll|i will|let me|going to)\s+(?:run|execute|call|use|get|check|paste|return|report)\b",
     re.IGNORECASE,
 )
+_SALVAGE_FENCE = re.compile(
+    r"```(?:powershell|pwsh|bash|sh|shell|cmd|console)?[^\n]*\n(.*?)```",
+    re.IGNORECASE | re.DOTALL,
+)
+_SALVAGE_TICK = re.compile(r"`([^`\n]{2,180})`")
+_SALVAGE_READ = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])("
+    r"Get-[A-Za-z][\w-]*(?:\s+[^\n`;]{0,80})?"
+    r"|whoami|hostname|systeminfo|ipconfig(?:\s+/all)?"
+    r"|uname(?:\s+-\w+)?|df(?:\s+-h)?|pwd"
+    r")"
+)
+_UNSAFE_SALVAGE = (
+    "set-",
+    "remove-",
+    "new-",
+    "del ",
+    "rm ",
+    "format",
+    "stop-",
+    "restart-",
+    "shutdown",
+    "invoke-expression",
+    "iex ",
+)
+
+
+def _safe_salvage(command: str) -> bool:
+    low = (command or "").strip().lower()
+    if not low or len(low) > 400:
+        return False
+    return not any(low.startswith(prefix) for prefix in _UNSAFE_SALVAGE)
+
+
+def salvage_shell_command(text: str) -> str:
+    """A command the model described instead of putting in JSON. Reads only."""
+    blob = text or ""
+    for fence in _SALVAGE_FENCE.findall(blob):
+        line = ""
+        for row in fence.splitlines():
+            row = row.strip()
+            if row and not row.startswith("#"):
+                line = row
+                break
+        if _safe_salvage(line):
+            return line[:400]
+    for tick in _SALVAGE_TICK.findall(blob):
+        if _safe_salvage(tick):
+            return tick.strip()[:400]
+    match = _SALVAGE_READ.search(blob)
+    if match and _safe_salvage(match.group(1)):
+        return match.group(1).strip()[:400]
+    return ""
 
 
 def _trim_shell_context(messages: list[dict], transcript: list[str]) -> list[dict]:
@@ -104,15 +158,16 @@ def run_shell_agent(
     if not goal:
         return "No task provided.", {}
 
-    from agents.local_clock import asks_for_clock, run_clock_shell
+    from agents.host_queries import run_host_query
 
-    if asks_for_clock(goal.split("\n\n", 1)[0]):
-        clock_line, clock_tool = run_clock_shell(run_id)
-        command = str(clock_tool.get("input") or "date")
-        shown = canonical_json({"terminal": True, "runs": clock_tool.get("runs") or []})
+    host = run_host_query(goal.split("\n\n", 1)[0], run_id=run_id)
+    if host:
+        host_line, host_tool = host
+        command = str(host_tool.get("input") or "shell")
+        shown = canonical_json({"terminal": True, "runs": host_tool.get("runs") or []})
         if on_step:
-            on_step(1, "Read the clock", "shell", command, shown, True, screenshot_base64=None)
-        return clock_line, clock_tool
+            on_step(1, "Read this machine", "shell", command[:500], shown, True, screenshot_base64=None)
+        return host_line, host_tool
 
     if not is_shell_enabled():
         return (
@@ -198,7 +253,7 @@ def run_shell_agent(
                 if halt:
                     transcript.append(halt)
                     return (
-                        f"**Shell task** (goal: {goal})\n\n{halt}",
+                        f"**Shell task** (goal: {display_goal(goal)})\n\n{halt}",
                         {"name": "shell", "input": goal[:2000], "result": halt},
                     )
             except Exception:
@@ -209,6 +264,10 @@ def run_shell_agent(
         done = bool(data.get("done")) if parsed else False
         command = str(data.get("command") or "").strip() if parsed else ""
         promised = bool(_PROMISE.search(f"{thought}\n{raw}"))
+        if not command:
+            command = salvage_shell_command(raw) or salvage_shell_command(goal.split("\n\n", 1)[0])
+            if command:
+                done = False
 
         narration = not command and not transcript and (parsed is None or promised or not done)
         if narration and empty_replies < _EMPTY_COMMAND_RETRIES:
@@ -235,7 +294,7 @@ def run_shell_agent(
                 summary = thought or (raw or "")[:1500]
                 if transcript and promised:
                     summary = transcript[-1]
-            reply = f"**Shell task** (goal: {goal})\n\n{summary}\n"
+            reply = f"**Shell task** (goal: {display_goal(goal)})\n\n{summary}\n"
             if transcript:
                 reply += "\n**Command log:**\n" + "\n".join(transcript)
             tool_used = _tool_payload(last_tool_result or summary)
@@ -253,7 +312,7 @@ def run_shell_agent(
         if result.get("pending_approval"):
             last_tool_result = redact_for_model(canonical_json(result), 8000)
             reply = (
-                f"**Shell task** (goal: {goal})\n\n"
+                f"**Shell task** (goal: {display_goal(goal)})\n\n"
                 f"Paused for confirmation: `{command}`\n\n"
                 "Approve or deny this command in the Prometheus window, then retry if needed."
             )
@@ -308,7 +367,7 @@ def run_shell_agent(
         messages[:] = _trim_shell_context(messages, transcript)
 
     reply = (
-        f"**Shell task** (goal: {goal})\n\nStopped after {max_steps} steps (limit).\n\n"
+        f"**Shell task** (goal: {display_goal(goal)})\n\nStopped after {max_steps} steps (limit).\n\n"
         + "\n".join(transcript)
     )
     tool_used = _tool_payload(last_tool_result)

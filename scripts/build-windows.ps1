@@ -145,12 +145,32 @@ function Install-NpmLocked([string]$Prefix, [string]$LockRel) {
     Write-Host "==> npm $LockRel (unchanged)"
     return
   }
-  if ($Prefix) {
-    npm install --prefix $Prefix
-  } else {
-    npm install
+  # QA-01: npm's own error was hidden behind a generic throw, and the first run
+  # on a fresh checkout can fail on a transient Windows file lock. Capture the
+  # output, show its tail on failure, and retry once before giving up.
+  $npmArgs = if ($Prefix) { "install --prefix `"$Prefix`"" } else { "install" }
+  $npmLog = Join-Path ([System.IO.Path]::GetTempPath()) ("prometheus-npm-" + ($LockRel -replace '[\\/:]', '_') + ".log")
+  $code = 1
+  for ($attempt = 1; $attempt -le 2; $attempt++) {
+    Push-Location $Root
+    try {
+      cmd /c "npm $npmArgs > `"$npmLog`" 2>&1"
+      $code = $LASTEXITCODE
+    } finally {
+      Pop-Location
+    }
+    if ($code -eq 0) {
+      Get-Content -LiteralPath $npmLog -Tail 5 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+      break
+    }
+    Write-Host "!! npm install for $LockRel failed (attempt $attempt, exit $code). Last output:" -ForegroundColor Yellow
+    Get-Content -LiteralPath $npmLog -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+    if ($attempt -lt 2) {
+      Write-Host "==> Retrying npm install for $LockRel in 5s"
+      Start-Sleep -Seconds 5
+    }
   }
-  if ($LASTEXITCODE -ne 0) { throw "npm install failed for $LockRel" }
+  if ($code -ne 0) { throw "npm install failed for $LockRel (exit $code); full log: $npmLog" }
   Save-Stamp $stampPath $stamp
 }
 
@@ -227,8 +247,14 @@ try {
   } else {
     Write-Host "==> PyInstaller sidecar"
     Push-Location "$Root\backend"
+    # PyInstaller logs INFO lines to stderr. With output redirected (`*>&1`, CI, a log file),
+    # Windows PowerShell turns each line into an error record, and "Stop" aborts the build.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     poetry run pyinstaller --noconfirm prometheus-backend.spec
-    if ($LASTEXITCODE -ne 0) { throw "pyinstaller failed with exit code $LASTEXITCODE" }
+    $pyiExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($pyiExit -ne 0) { throw "pyinstaller failed with exit code $pyiExit" }
     Pop-Location
     if (-not (Test-Path -LiteralPath $sidecar)) {
       throw "PyInstaller did not produce backend/dist/prometheus-backend.exe"
@@ -261,7 +287,14 @@ $targetArgs = @()
 if ($triple -ne $hostTriple) {
   $targetArgs = @("--target", $triple)
 }
-npm run tauri:build -- @targetArgs
+# --ci: an empty signing password must not open an interactive prompt.
+# PowerShell drops an env var set to "", so the password check above cannot keep it.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"  # tauri logs Info lines to stderr (see PyInstaller above)
+npm run tauri:build -- --ci @targetArgs
+$tauriExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+$global:LASTEXITCODE = $tauriExit
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
 } finally {
   if ($switchedPoetry -and $previousPython) {
@@ -315,7 +348,12 @@ Publish-Setup $userSetup $userSetup.Name
 
 $adminConfig = Join-Path $Root "src-tauri\windows\admin-bundle.json"
 Write-Host "==> NSIS (per machine, administrator)"
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 npm run tauri -- bundle --bundles nsis --ci --config $adminConfig @targetArgs
+$tauriExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+$global:LASTEXITCODE = $tauriExit
 if ($LASTEXITCODE -ne 0) { throw "tauri bundle (admin) failed with exit code $LASTEXITCODE" }
 $adminSetup = Find-NsisSetup $archTag $triple
 if (-not $adminSetup) {

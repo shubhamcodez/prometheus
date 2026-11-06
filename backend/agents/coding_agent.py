@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Callable, Optional
 
 from agents.models import chat_completion_limit_kwargs, get_llm_client, should_omit_temperature
 from canonical_json import canonical_json
 from observability.redact import redact_for_model
-from tools.python_sandbox import extract_python_fences
+from tools.skills import display_goal
+from tools.python_sandbox import extract_javascript_fences, extract_python_fences
 from tools.sandbox_markdown import redact_sandbox_result_dict, redact_image_stdout, stdout_to_markdown_body
 
 _MAX_PROJECT_CONTEXT_CHARS = 20_000
@@ -291,7 +293,55 @@ def _parse_code_from_llm(raw: str) -> Optional[tuple[str, str]]:
     blocks = extract_python_fences(raw or "")
     if blocks:
         return "python", "\n\n".join(blocks).strip()
+    scripts = extract_javascript_fences(raw or "")
+    if scripts:
+        return "javascript", "\n\n".join(scripts).strip()
     return None
+
+
+_NAMED_DIR = re.compile(r"(?<![\w])((?:[A-Za-z]:[\\/]|\\\\|/)[^\s\"'`<>|*?]+)")
+
+
+def named_repo_root(user_goal: str, current_root: str = "") -> str:
+    """QA-52: an absolute folder named in the prompt ("In the repo D:\\X, fix ...") wins over the linked one.
+
+    Returns the folder (or the git root above a named file) when it exists and is not inside
+    current_root; otherwise "".
+    """
+    from pathlib import Path
+
+    cur = None
+    if current_root:
+        try:
+            cur = Path(current_root).resolve()
+        except OSError:
+            cur = None
+    for raw in _NAMED_DIR.findall(user_goal or ""):
+        cand = raw.rstrip(".,;:)]}'\"")
+        if os.name == "nt" and cand.startswith("/") and not cand.startswith("//"):
+            continue
+        try:
+            p = Path(cand).expanduser()
+            if not p.exists():
+                continue
+            p = p.resolve()
+        except OSError:
+            continue
+        if p.is_file():
+            top = next((a for a in [p.parent, *p.parents] if (a / ".git").exists()), None)
+            if top is None:
+                continue
+            p = top
+        if not p.is_dir() or p.parent == p:
+            continue
+        if cur is not None:
+            try:
+                p.relative_to(cur)
+                continue  # already inside the linked folder
+            except ValueError:
+                pass
+        return str(p)
+    return ""
 
 
 def _swe_workspace_root(explicit: Optional[str] = None) -> str:
@@ -317,6 +367,27 @@ def _swe_workspace_root(explicit: Optional[str] = None) -> str:
     return ""
 
 
+_SNIPPET_RUN = re.compile(r"\b(run|execute|evaluate|exec)\b[^\n]{0,60}?\b(this|the following|below|snippet|code|python|script|javascript|js)\b")
+_SNIPPET_CODE = re.compile(r"```|(^|\n|:\s)\s*(def |class |import |from \w+ import |print\(|for \w+ in |console\.log\()")
+_SNIPPET_FILE = re.compile(r"(?<![\w.])[\w./\\-]+\.(py|ipynb|js|mjs|cjs|ts|tsx|jsx|sh|ps1|toml|json|csv|md)\b")
+
+
+def _inline_snippet_run(user_goal: str) -> bool:
+    """The user pasted code and asked to run it: sandbox, never a repo patch (QA-15)."""
+    text = user_goal or ""
+    head = text[:240].lower()
+    if not _SNIPPET_RUN.search(head) or not _SNIPPET_CODE.search(text):
+        return False
+    if any(word in head for word in ("fix ", "edit ", "change ", "refactor", "patch ", "implement ")):
+        return False
+    low = text.lower()
+    # QA-72: a bug report that quotes "I run the following code" and asks to fix the repo
+    # (SWE-Gym 6126) went to the sandbox and only re-ran the snippet.
+    if any(cue in low for cue in ("fix this in the repo", "in the repository", "in this repo", "fix the bug", "regression")):
+        return False
+    return not _SNIPPET_FILE.search(low)
+
+
 def _use_swe_loop(goal: str, workspace_root: str, project_context: str) -> bool:
     """Linked folder + edit/work intent → SWE. Plots/Q&A stay on the sandbox/chat path."""
     if not workspace_root:
@@ -325,6 +396,7 @@ def _use_swe_loop(goal: str, workspace_root: str, project_context: str) -> bool:
     if not g:
         return False
     sandbox_first = (
+        "in the sandbox",
         "plot ",
         "chart",
         "histogram",
@@ -389,6 +461,14 @@ def run_coding_agent(
 
     root = _swe_workspace_root(workspace_root)
     user_goal = goal
+    retarget_note = ""
+    named = named_repo_root(user_goal, root)
+    if named:
+        retarget_note = (
+            f"_Working in `{named}`, the folder named in your request"
+            + (f" (the linked folder is `{root}`; use `/cd` to switch it permanently)._\n\n" if root else "._\n\n")
+        )
+        root = named
     try:
         from tools.coding_harness import harness_context
 
@@ -484,7 +564,12 @@ def run_coding_agent(
             if repairs:
                 reply = "\n".join(repairs) + "\n\n" + reply
             still_failing = any(not item.get("ok") for item in runs)
-            if still_failing and fixing and api_key:
+            from tools.coding_harness import report_only_goal
+
+            if report_only_goal(user_goal) and api_key and not fixing:
+                # Terminal analysis: the script ran; let the read-only SWE pass explain it.
+                goal = goal + "\n\nThe script already ran in the terminal. Its output:\n" + reply
+            elif still_failing and fixing and api_key:
                 goal = (
                     goal
                     + "\n\nThe script failed. Patch it and call run_file until it exits 0.\n"
@@ -500,11 +585,14 @@ def run_coding_agent(
                     "result": ran,
                     "runs": [terminal_record(item) for item in runs],
                 }
-    if _use_swe_loop(goal, root, ctx_full):
+    snippet_run = _inline_snippet_run(user_goal)
+    # Route on the user's own words. The harness prefix says "edit the one the user asked to
+    # change" and lists grep hits, which made every request look like a repo edit (QA-23).
+    if not snippet_run and _use_swe_loop(user_goal, root, ctx_full):
         from agents.swe_loop import run_swe_loop
 
         with harness_write_scope(may_write):
-            return run_swe_loop(
+            reply, tool_used = run_swe_loop(
                 goal,
                 root,
                 on_step=on_step,
@@ -515,8 +603,9 @@ def run_coding_agent(
                 control_run_id=run_id,
                 active_file=active_file,
             )
+            return retarget_note + (reply or ""), tool_used
 
-    if len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(goal):
+    if not snippet_run and len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(user_goal):
         plan = (
             "Plan:\n"
             "  1. Use the repository snapshot (from the user's currently open folder) to find paths and current file bodies.\n"
@@ -606,8 +695,33 @@ def run_coding_agent(
             pass
     parsed = _parse_code_from_llm(raw)
     if not parsed:
+        raw_retry = call_llm(
+            [
+                {"role": "assistant", "content": (raw or "")[:1500]},
+                {
+                    "role": "user",
+                    "content": (
+                        "That did not include runnable code. "
+                        'Output ONLY JSON: {"language":"python"|"javascript","code":"..."}.'
+                    ),
+                },
+            ]
+        )
+        if run_id:
+            try:
+                from agents.run_control import charge_model_call
+
+                halt = charge_model_call(run_id, "code retry", raw_retry or "")
+                if halt:
+                    return halt, {}
+            except Exception:
+                pass
+        parsed = _parse_code_from_llm(raw_retry)
+        if parsed:
+            raw = raw_retry
+    if not parsed:
         reply = (
-            f"Coding task (goal: {goal}).\n\n"
+            f"Coding task (goal: {display_goal(goal)}).\n\n"
             "I could not extract valid sandbox code from the model output. Raw response (truncated):\n"
             f"{raw[:1500]}"
         )
@@ -703,7 +817,7 @@ def run_coding_agent(
             note = "_Executed in the restricted Python sandbox (no desktop automation)._"
         else:
             note = "_Executed with Node in the coding sandbox (directory jail, no network, no child processes)._"
-        reply = f"Coding task (goal: {goal}).\n\n{body}\n\n{note}"
+        reply = f"Coding task (goal: {display_goal(goal)}).\n\n{body}\n\n{note}"
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(
@@ -728,7 +842,7 @@ def run_coding_agent(
         err = result.get("error") or "unknown error"
         tb = (result.get("traceback") or "")[:2000]
         reply = (
-            f"Coding task (goal: {goal}).\n\n"
+            f"Coding task (goal: {display_goal(goal)}).\n\n"
             f"Sandbox run failed: **{err}**\n\n"
             f"```\n{tb}\n```"
         )

@@ -103,15 +103,27 @@ def split_ident(name: str) -> list[str]:
     return [p.lower() for p in parts.split() if p]
 
 
+def _process_halt() -> str | None:
+    """Halt text when the current run is stopped. None when this call has no run."""
+    try:
+        from agents.run_control import active_stop_reason
+
+        return active_stop_reason()
+    except Exception:
+        return None
+
+
 def list_source_files(root: Path) -> list[str]:
     """Relative paths of indexable files. rg --files honours .gitignore; os.walk is the fallback."""
     root = Path(root)
-    try:
-        from tools.file_grep import rg_path
+    rg = None
+    if not _process_halt():
+        try:
+            from tools.file_grep import rg_path
 
-        rg = rg_path()
-    except Exception:
-        rg = None
+            rg = rg_path()
+        except Exception:
+            rg = None
     out: list[str] = []
     if rg:
         try:
@@ -125,7 +137,9 @@ def list_source_files(root: Path) -> list[str]:
                 return out[:MAX_FILES]
         except Exception:
             out = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    from tools.workspace_io import walk_tree
+
+    for dirpath, dirnames, filenames in walk_tree(root):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")]
         for fn in filenames:
             if Path(fn).suffix.lower() in _EXT_LANG:
@@ -158,6 +172,25 @@ def build_index(root: Path | str, *, force: bool = False) -> dict[str, Any]:
     """Load the cached index and re-parse only files whose mtime or size changed."""
     root = Path(root).resolve()
     key = str(root).lower()
+    if _process_halt():
+        cached = _MEM.get(key)
+        if isinstance(cached, dict) and cached.get("version") == INDEX_VERSION:
+            return cached
+        cache = _cache_file(root)
+        if cache.is_file():
+            try:
+                loaded = json.loads(cache.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and loaded.get("version") == INDEX_VERSION:
+                    _MEM[key] = loaded
+                    return loaded
+            except Exception:
+                pass
+        return {
+            "version": INDEX_VERSION,
+            "root": str(root),
+            "files": {},
+            "stats": {"files": 0, "parsed": 0, "secs": 0, "stopped": True},
+        }
     lock = _LOCKS.setdefault(key, threading.Lock())
     with lock:
         t0 = time.time()
@@ -231,6 +264,8 @@ def query_terms(query: str) -> dict[str, Any]:
 def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> list[dict[str, Any]]:
     from tools.file_grep import grep_files, rg_path
 
+    if _process_halt():
+        return []
     rg = rg_path()
     if rg:
         try:

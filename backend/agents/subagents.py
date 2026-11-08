@@ -64,6 +64,14 @@ def run_explore(
     summary = ""
     files: list[str] = []
     for _ in range(max_steps):
+        if control_run_id:
+            try:
+                from agents.run_control import stop_reason
+
+                if stop_reason(control_run_id):
+                    break
+            except Exception:
+                pass
         raw = _llm_json(api_key, provider, system, history, max_tokens=900)
         if control_run_id:
             from agents.run_control import add_tokens, estimate_tokens, stop_reason

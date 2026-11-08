@@ -1,11 +1,23 @@
 """A subagent the orchestrator launches. It reads SKILL.md, then does that task."""
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Optional
 
 from tools.skills import catalog_text, discover_skills, format_selected, select_skills
 
-_RUNTIMES = {"desktop", "coding", "shell", "finance", "google", "browser", "mcp"}
+
+class SkillRuntime(StrEnum):
+    DESKTOP = "desktop"
+    CODING = "coding"
+    SHELL = "shell"
+    FINANCE = "finance"
+    GOOGLE = "google"
+    BROWSER = "browser"
+    MCP = "mcp"
+
+
+_RUNTIMES = frozenset(r.value for r in SkillRuntime)
 
 
 def read_skill(name: str, workspace_root: Optional[str] = None) -> Optional[dict]:
@@ -56,10 +68,33 @@ def brief_for_subagent(
     return "\n\n".join(part for part in parts if part), names
 
 
-def _follow_skill_text(brief: str, api_key: str, provider: str) -> str:
+def _follow_skill_text(
+    brief: str,
+    api_key: str,
+    provider: str,
+    run_id: Optional[str] = None,
+) -> str:
     """A skill with no declared tool is still work: the subagent follows the markdown."""
     from agents.models import chat_completion_limit_kwargs, get_llm_client
     from config import get_routing_model
+
+    rid = run_id
+    if not rid:
+        try:
+            from agents.run_control import current_run_id
+
+            rid = current_run_id()
+        except Exception:
+            rid = None
+    if rid:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(rid)
+            if halt:
+                return halt
+        except Exception:
+            pass
 
     mod = get_llm_client(provider)
     client = mod._client(api_key)
@@ -79,7 +114,17 @@ def _follow_skill_text(brief: str, api_key: str, provider: str) -> str:
         ],
         **chat_completion_limit_kwargs(provider, model, 900),
     )
-    return (resp.choices[0].message.content or "").strip()
+    text = (resp.choices[0].message.content or "").strip()
+    if rid:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(rid, (brief or "")[:4000], text)
+            if halt:
+                return halt
+        except Exception:
+            pass
+    return text
 
 
 def run_subagent(
@@ -100,6 +145,44 @@ def run_subagent(
     active_file: Optional[dict] = None,
 ) -> tuple[str, Optional[dict]]:
     """Do one goal by reading a skill. The skill's tool, when it declares one, is how the work runs."""
+    from agents.execution_policy import mcp_tool_scope
+
+    with mcp_tool_scope(custom_agent_tools):
+        return _run_subagent(
+            goal,
+            skill_name,
+            tool=tool,
+            api_key=api_key,
+            provider=provider,
+            on_step=on_step,
+            run_id=run_id,
+            chat_id=chat_id,
+            project_context=project_context,
+            google_session_id=google_session_id,
+            custom_agent_tools=custom_agent_tools,
+            workspace_root=workspace_root,
+            coding_mode=coding_mode,
+            active_file=active_file,
+        )
+
+
+def _run_subagent(
+    goal: str,
+    skill_name: str = "",
+    *,
+    tool: str = "",
+    api_key: str,
+    provider: str = "openai",
+    on_step: Any = None,
+    run_id: Optional[str] = None,
+    chat_id: Optional[str] = None,
+    project_context: Optional[str] = None,
+    google_session_id: Optional[str] = None,
+    custom_agent_tools: Optional[list] = None,
+    workspace_root: Optional[str] = None,
+    coding_mode: bool = False,
+    active_file: Optional[dict] = None,
+) -> tuple[str, Optional[dict]]:
     brief, names = brief_for_subagent(goal, skill_name or None, workspace_root)
     chosen = (skill_name or (names[0] if names else "")).strip()
     runtime = (tool or "").strip().lower()
@@ -183,5 +266,5 @@ def run_subagent(
 
         reply, meta = run_plugin_task(goal)
         return reply or "", meta
-    reply = _follow_skill_text(brief, api_key, provider)
+    reply = _follow_skill_text(brief, api_key, provider, run_id)
     return reply, None

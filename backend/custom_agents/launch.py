@@ -20,15 +20,22 @@ _LAUNCH_ID_MAX = 80
 
 
 def launch_named(name: str) -> dict:
+    from custom_agents.launch_lifecycle import set_launch_pin
+
     wanted = (name or "").strip().lower()
     for agent in list_agents():
         if wanted in {str(agent.get("id") or "").lower(), str(agent.get("name") or "").lower()}:
-            _pointer().write_text(str(agent["id"]), encoding="utf-8")
+            _phase, agent_id = set_launch_pin(launched_agent_id(), str(agent["id"]))
+            if agent_id:
+                _pointer().write_text(agent_id, encoding="utf-8")
             return agent
     raise SystemExit(f"No custom agent named {name!r}")
 
 
 def clear_launch() -> None:
+    from custom_agents.launch_lifecycle import set_launch_pin
+
+    set_launch_pin(launched_agent_id(), None)
     path = _pointer()
     if path.is_file():
         path.unlink()

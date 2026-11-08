@@ -211,6 +211,44 @@ def is_high_impact(name: str) -> bool:
     return bool(_HIGH_IMPACT.search(name or ""))
 
 
+def _activates_control(key: str) -> bool:
+    """Enter and Space activate the focused control. Other keys only edit or move.
+
+    ``browser_key`` turns a blank key, a newline, and a space character into
+    Enter. Those have to count here, or a press skips the payment check and
+    the session still submits the form.
+    """
+    pieces = (key or "").split("+") or [""]
+    for part in pieces:
+        name = browser_key(part).lower().replace(" ", "")
+        if name in {"enter", "space", "numpadenter"}:
+            return True
+    return False
+
+
+def _text_submits(text: str) -> bool:
+    """A newline in typed text is an Enter key. Playwright's keyboard.type sends it."""
+    return "\n" in (text or "") or "\r" in (text or "")
+
+
+def _key_block(snap: PageSnapshot, ref: int | None, key: str, allow_high_impact: bool) -> str | None:
+    """A key that would activate Pay, Buy, or Delete is the same refusal as a click.
+
+    Enter in a text field submits the form, so the refusal is the page, not
+    only the element named on the key.
+    """
+    if allow_high_impact or not _activates_control(key):
+        return None
+    if ref is not None:
+        el = snap.element(ref)
+        if el is not None and is_high_impact(el.name):
+            return f"blocked high-impact control: {el.name}"
+    name = _high_impact_name(snap)
+    if name:
+        return f"blocked high-impact control: {name}"
+    return None
+
+
 def _click_modifiers(value) -> list[str]:
     """Playwright modifier names. ctrl and shift are accepted."""
     aliases = {
@@ -504,10 +542,19 @@ def apply_actions(
             if el.disabled:
                 results.append(f"disabled control: {el.name}")
                 break
-            text = str(action.get("text") or "").strip()
+            if is_high_impact(el.name) and not allow_high_impact:
+                results.append(f"blocked high-impact control: {el.name}")
+                break
+            raw_text = str(action.get("text") or "")
+            text = raw_text.strip()
             if not text:
                 results.append("type requires text")
                 break
+            if not allow_high_impact and _text_submits(raw_text):
+                blocked_name = _high_impact_name(snap)
+                if blocked_name:
+                    results.append(f"blocked high-impact control: {blocked_name}")
+                    break
             if action.get("keys") and hasattr(session, "type_keys"):
                 typed = str(session.type_keys(int(el.ref), text))
             else:
@@ -573,7 +620,7 @@ def apply_actions(
             if ref is None or drag is None:
                 results.append("This page cannot drag that control")
                 break
-            blocked = _control_block(snap, ref)
+            blocked = _pointer_block(snap, ref, allow_high_impact)
             if blocked:
                 results.append(blocked)
                 break
@@ -581,6 +628,10 @@ def apply_actions(
         elif act == "press":
             ref = _ref(action)
             key = str(action.get("key") or "")
+            held = _key_block(snap, ref, key, allow_high_impact)
+            if held:
+                results.append(held)
+                break
             if ref is not None and hasattr(session, "press_ref"):
                 blocked = _control_block(snap, ref)
                 if blocked:
@@ -598,6 +649,10 @@ def apply_actions(
                 results.append("hotkey requires keys")
                 break
             ref = _ref(action)
+            held = _key_block(snap, ref, chord, allow_high_impact)
+            if held:
+                results.append(held)
+                break
             if ref is not None and hasattr(session, "press_ref"):
                 blocked = _control_block(snap, ref)
                 if blocked:
@@ -621,6 +676,13 @@ def apply_actions(
             label = str(action.get("text") or action.get("value") or "").strip()
             if not label:
                 results.append("select requires a label")
+                break
+            chosen = snap.element(ref)
+            if not allow_high_impact and (
+                (chosen is not None and is_high_impact(chosen.name)) or is_high_impact(label)
+            ):
+                shown = chosen.name if chosen is not None and is_high_impact(chosen.name) else label
+                results.append(f"blocked high-impact control: {shown}")
                 break
             results.append(str(session.select(ref, label)))
         elif act == "back":
@@ -774,6 +836,9 @@ def apply_actions(
                 break
             if el.disabled:
                 results.append(f"disabled control: {el.name}")
+                break
+            if is_high_impact(el.name) and not allow_high_impact:
+                results.append(f"blocked high-impact control: {el.name}")
                 break
             if el.role != "file":
                 results.append(f"not a file field: {el.name}")

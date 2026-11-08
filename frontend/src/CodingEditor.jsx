@@ -1,10 +1,22 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { languageExtensionsForPath, themeExtensionsForScheme } from './filePreviewCodeMirror'
 import { Icon } from './icons'
 import { ProjectFileTree } from './ProjectFileTree'
+import {
+  CodingPreviewView,
+  classifyCodingPreviewView,
+  codingPreviewShowsEditor,
+  codingPreviewShowsImage,
+} from './codingPreviewLifecycle'
+import {
+  EditorAction,
+  classifyEditorAction,
+  editorActionBlocksRun,
+  editorActionBlocksSave,
+} from './editorActionLifecycle'
 
 const RUNNABLE_RUNTIME = {
   '.py': 'Python',
@@ -66,6 +78,7 @@ export function CodingEditor({
   const scrollCleanupRef = useRef(null)
   const saveHotkeyRef = useRef(() => {})
   const runHotkeyRef = useRef(() => {})
+  const editorInflightRef = useRef(null)
   const lineGutterRef = useRef(null)
   const flashTimerRef = useRef(null)
 
@@ -103,34 +116,32 @@ export function CodingEditor({
 
   const externalDraft = typeof preview?.draft === 'string' ? preview.draft : null
 
+  const previewView = classifyCodingPreviewView(preview)
+
   useEffect(() => {
-    if (!preview) {
-      setDraft('')
-      return
-    }
-    if (preview.kind === 'image' || preview.loading || preview.error) {
+    if (!codingPreviewShowsEditor(previewView)) {
       setDraft('')
       return
     }
     setDraft(externalDraft ?? preview.body ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync when fields change, not preview reference identity
   }, [
     preview?.relPath,
     preview?.loading,
     preview?.error,
     preview?.body,
     preview?.kind,
+    previewView,
     externalDraft,
   ])
 
   const title = preview?.title ?? ''
-  const loading = !!preview?.loading
   const error = preview?.error ?? null
   const source = preview?.source ?? null
   const body = preview?.body ?? ''
-  const isImage = preview?.kind === 'image'
-  const dirty = !!preview && !loading && !error && !isImage && draft !== body
-  const showEditor = !!preview && !loading && !error && !isImage
+  const isImage = codingPreviewShowsImage(previewView)
+  const showEditor = codingPreviewShowsEditor(previewView)
+  const dirty = showEditor && draft !== body
+  const editorAction = classifyEditorAction({ saving, running })
 
   const handleChange = useCallback(
     (v) => {
@@ -140,8 +151,17 @@ export function CodingEditor({
     [onDraftChange, preview?.relPath],
   )
 
-  const handleSave = useCallback(async () => {
-    if (!onSave || !preview?.relPath || saving || !dirty) return { ok: true, skipped: true }
+  const handleSave = useCallback(async (opts) => {
+    const nested = opts?.nested === true
+    const held =
+      editorInflightRef.current != null ||
+      editorActionBlocksSave(classifyEditorAction({ saving, running }))
+    if (!nested && (!onSave || !preview?.relPath || held || !dirty)) {
+      return { ok: true, skipped: true }
+    }
+    if (!onSave || !preview?.relPath || !dirty) return { ok: true, skipped: true }
+    const owned = nested ? null : {}
+    if (owned) editorInflightRef.current = owned
     setSaving(true)
     setSaveError(null)
     setSaveFlash(null)
@@ -158,35 +178,46 @@ export function CodingEditor({
       setSaveError(msg)
       return { ok: false, error: msg }
     } finally {
-      setSaving(false)
+      const stillOurs = owned != null && editorInflightRef.current === owned
+      if (stillOurs) editorInflightRef.current = null
+      if (nested || stillOurs) setSaving(false)
     }
-  }, [onSave, preview?.relPath, saving, dirty, draft, flash])
+  }, [onSave, preview?.relPath, saving, running, dirty, draft, flash])
 
   const runtimeLabel = runnableRuntimeForPath(preview?.relPath)
   const canRun = !!onRun && !!preview?.relPath && !!runtimeLabel && showEditor
 
   const handleRun = useCallback(async () => {
-    if (!onRun || !preview?.relPath || running || saving) return
+    if (
+      !onRun ||
+      !preview?.relPath ||
+      editorActionBlocksRun(classifyEditorAction({ saving, running })) ||
+      editorInflightRef.current
+    ) {
+      return
+    }
     if (!runnableRuntimeForPath(preview.relPath)) {
       setSaveError('No Run command for this file type.')
       return
     }
-    if (dirty) {
-      if (!onSave) {
-        setSaveError('Save the file first, then Run.')
-        return
-      }
-      const saved = await handleSave()
-      if (!saved?.ok) return
-      if (saved.cacheOnly) {
-        setSaveError('This file is only in the browser cache. Link the folder so Run can execute it on disk.')
-        return
-      }
-    }
-    setRunning(true)
+    const owned = {}
+    editorInflightRef.current = owned
     setSaveError(null)
     setSaveFlash(null)
     try {
+      if (dirty) {
+        if (!onSave) {
+          setSaveError('Save the file first, then Run.')
+          return
+        }
+        const saved = await handleSave({ nested: true })
+        if (!saved?.ok || saved.skipped) return
+        if (saved.cacheOnly) {
+          setSaveError('This file is only in the browser cache. Link the folder so Run can execute it on disk.')
+          return
+        }
+      }
+      setRunning(true)
       const r = await onRun(preview.relPath)
       if (!r?.ok) {
         setSaveError(r?.error || 'Run failed.')
@@ -196,26 +227,26 @@ export function CodingEditor({
     } catch (e) {
       setSaveError(e?.message || 'Run failed.')
     } finally {
-      setRunning(false)
+      if (editorInflightRef.current === owned) {
+        editorInflightRef.current = null
+        setRunning(false)
+      }
     }
   }, [onRun, preview?.relPath, running, saving, dirty, onSave, handleSave, flash])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     saveHotkeyRef.current = () => {
       void handleSave()
     }
-  }, [handleSave])
-
-  useEffect(() => {
     runHotkeyRef.current = () => {
       void handleRun()
     }
-  }, [handleRun])
+  }, [handleSave, handleRun])
 
   useEffect(() => {
     if (!canRun) return undefined
     const onKey = (e) => {
-      if (e.key !== 'F5') return
+      if (e.key !== 'F5' || e.defaultPrevented) return
       e.preventDefault()
       runHotkeyRef.current()
     }
@@ -345,10 +376,10 @@ export function CodingEditor({
                   type="button"
                   className={`ui-btn ui-btn--sm${dirty ? ' ui-btn--primary' : ''} chat-file-preview__save`}
                   onClick={() => handleSave()}
-                  disabled={!dirty || saving || running}
+                  disabled={!dirty || editorActionBlocksSave(editorAction)}
                   title="Save (Ctrl+S)"
                 >
-                  {saving ? 'Saving…' : 'Save'}
+                  {editorAction === EditorAction.SAVING ? 'Saving…' : 'Save'}
                 </button>
               ) : null}
               {canRun ? (
@@ -356,11 +387,11 @@ export function CodingEditor({
                   type="button"
                   className="ui-btn ui-btn--sm chat-file-preview__run"
                   onClick={() => handleRun()}
-                  disabled={saving || running}
+                  disabled={editorActionBlocksRun(editorAction)}
                   title={`Run ${runtimeLabel} File (F5)`}
                 >
                   <Icon name="play" weight="fill" />
-                  {running ? 'Running…' : 'Run'}
+                  {editorAction === EditorAction.RUNNING ? 'Running…' : 'Run'}
                 </button>
               ) : null}
             </div>
@@ -411,13 +442,13 @@ export function CodingEditor({
           </span>
         </p>
       ) : null}
-      {loading ? (
+      {previewView === CodingPreviewView.LOADING ? (
         <div className="chat-file-preview__state chat-file-preview__loading" role="status">
           <span className="chat-file-preview__spinner" aria-hidden />
           <span>Loading file…</span>
         </div>
       ) : null}
-      {error ? (
+      {previewView === CodingPreviewView.ERROR ? (
         <div className="chat-file-preview__state chat-file-preview__error" role="alert">
           <Icon name="warning" className="chat-file-preview__state-icon" />
           <span className="chat-file-preview__state-title">Couldn’t open this file</span>
@@ -456,7 +487,7 @@ export function CodingEditor({
           </div>
         </div>
       ) : null}
-      {isImage && !loading && !error && preview.imageUrl ? (
+      {isImage && preview.imageUrl ? (
         <div className="chat-file-preview__body chat-file-preview__body--media">
           <img src={preview.imageUrl} alt={fileName} className="chat-file-preview__image" />
         </div>

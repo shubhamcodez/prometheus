@@ -230,10 +230,22 @@ def _clip(obj: Any, limit: int = _TOOL_RESULT_CHARS) -> str:
 
         text = redact_text(text, max_len=limit + 200)
     except Exception:
-        pass
+        return ""
     if len(text) > limit:
         return text[: limit - 20] + "…[truncated]"
     return text
+
+
+def _run_halt(control_run_id: Optional[str]) -> Optional[str]:
+    """Halt reason when this run was already stopped. None when it may continue."""
+    if not control_run_id:
+        return None
+    try:
+        from agents.run_control import stop_reason
+
+        return stop_reason(control_run_id)
+    except Exception:
+        return None
 
 
 def _llm_json(
@@ -279,7 +291,12 @@ def _failing_ids(tests: Any) -> set[str]:
     return {m.group(1) for m in _FAIL_ID.finditer(text)}
 
 
-def _with_baseline(ws: OverlayWorkspace, tests: Any, cache: dict[str, Any]) -> Any:
+def _with_baseline(
+    ws: OverlayWorkspace,
+    tests: Any,
+    cache: dict[str, Any],
+    run_id: Optional[str] = None,
+) -> Any:
     """Gap #1: tell the critic which failures were already there before the edit.
 
     Large repos (pydantic) fail some tests on a clean checkout, and the critic used to blame
@@ -292,7 +309,7 @@ def _with_baseline(ws: OverlayWorkspace, tests: Any, cache: dict[str, Any]) -> A
 
         path = related_tests(Path(ws.root), ws.changed_paths()) or ""
         if path not in cache:
-            cache[path] = run_python_tests(OverlayWorkspace(ws.root), path=path)
+            cache[path] = run_python_tests(OverlayWorkspace(ws.root), path=path, run_id=run_id)
         base = cache[path]
     except Exception:
         return tests
@@ -333,6 +350,7 @@ def critic_evaluate(
     syntax: Optional[dict[str, Any]],
     summary: str,
     lsp: Optional[dict[str, Any]] = None,
+    run_id: Optional[str] = None,
 ) -> dict[str, Any]:
     tests_ok = bool((last_tests or {}).get("passed")) if last_tests else None
     syn_ok = bool((syntax or {}).get("ok")) if syntax else None
@@ -373,6 +391,20 @@ def critic_evaluate(
     )
     from tools.product_asks import with_decisions
 
+    rid = None
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = run_id or current_run_id()
+        if rid and stop_reason(rid):
+            return {
+                "score": 0.0,
+                "passed": False,
+                "issues": ["stopped"],
+                "retry_instructions": "",
+            }
+    except Exception:
+        rid = None
     raw = _llm_json(
         api_key,
         provider,
@@ -381,6 +413,13 @@ def critic_evaluate(
         max_tokens=400,
         temperature=0.0,
     )
+    if rid:
+        try:
+            from agents.run_control import charge_model_call
+
+            charge_model_call(rid, payload[:4000], raw or "")
+        except Exception:
+            pass
     raw = re.sub(r"^```(?:json)?\s*", "", raw)
     raw = re.sub(r"\s*```\s*$", "", raw)
     try:
@@ -499,9 +538,12 @@ def run_swe_loop(
             redact_for_model(str(text or ""), limit=200_000), name=name, run_id=run_id, inline_chars=inline
         )
     plan: list[dict[str, Any]] = []
+    halted = _run_halt(control_run_id)
+    if halted:
+        return halted, {"name": "swe", "input": goal[:500], "result": "cancelled"}
     loc = localize(ws, goal)
     thin = len(loc.get("files") or []) <= 1
-    if thin and api_key:
+    if thin and api_key and not _run_halt(control_run_id):
         try:
             from agents.subagents import run_explore
 
@@ -667,6 +709,15 @@ def run_swe_loop(
     lsp_blocked = False
     critic_retries = 0
 
+    from agents.lifecycles.swe import SwePhase, classify_swe_write_mode, set_swe_phase
+
+    swe_phase = SwePhase.RUNNING
+    swe_write_mode = classify_swe_write_mode(
+        architect=architect,
+        report_only=report_only,
+        apply_writes=bool(apply_writes) and not no_writes,
+    )
+
     step = 0
     model_turns = 0
     model_budget = max(2, int(max_steps))
@@ -682,7 +733,14 @@ def run_swe_loop(
 
                 halt = stop_reason(control_run_id)
                 if halt:
-                    return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
+                    swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
+                    return halt, {
+                        "name": "swe",
+                        "input": goal[:500],
+                        "result": SwePhase.CANCELLED.value,
+                        "phase": swe_phase.value,
+                        "write_mode": swe_write_mode.value,
+                    }
             except Exception:
                 pass
         step += 1
@@ -723,7 +781,14 @@ def run_swe_loop(
                     )
                     halt = stop_reason(control_run_id)
                     if halt:
-                        return halt, {"name": "swe", "input": goal[:500], "result": "cancelled"}
+                        swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
+                        return halt, {
+                            "name": "swe",
+                            "input": goal[:500],
+                            "result": SwePhase.CANCELLED.value,
+                            "phase": swe_phase.value,
+                            "write_mode": swe_write_mode.value,
+                        }
             except Exception as e:
                 err = str(e)
                 last_summary = f"Model error: {err}"
@@ -823,6 +888,7 @@ def run_swe_loop(
                 plan=plan,
                 allow_writes=not no_writes,
                 context_query=goal,
+                control_run_id=control_run_id,
             )
         if isinstance(result, dict) and result.get("ask"):
             last_summary = str(result.get("error") or "Waiting for approval.")
@@ -836,11 +902,20 @@ def run_swe_loop(
                     pass
             if on_step:
                 on_step(step, raw[:400], tool, "paused for approval", _clip(result, 800), True)
+            swe_phase = set_swe_phase(swe_phase, SwePhase.PAUSED)
             return (
                 last_summary
                 + "\n\nPaused. The next model step waits until this is approved."
                 + choices,
-                {"name": "swe", "input": goal[:500], "result": "paused", "ask": True, "tool": tool},
+                {
+                    "name": "swe",
+                    "input": goal[:500],
+                    "result": SwePhase.PAUSED.value,
+                    "ask": True,
+                    "tool": tool,
+                    "phase": swe_phase.value,
+                    "write_mode": swe_write_mode.value,
+                },
             )
         wrote_office = tool in ("apply_patch", "write_file") and isinstance(result, dict) and isinstance(
             result.get("office_check"), dict
@@ -941,6 +1016,7 @@ def run_swe_loop(
         if tool == "finish" and report_only:
             last_summary = str((args or {}).get("summary") or (result or {}).get("summary") or "")
             finished = True
+            swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
             break
         if tool == "finish":
             from tools.coding_harness import failed_run_blocks_finish
@@ -986,11 +1062,21 @@ def run_swe_loop(
                 )
                 continue
             last_summary = str((args or {}).get("summary") or result.get("summary") or "")
+            halted = _run_halt(control_run_id)
+            if halted:
+                swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
+                return halted, {
+                    "name": "swe",
+                    "input": goal[:500],
+                    "result": SwePhase.CANCELLED.value,
+                    "phase": swe_phase.value,
+                    "write_mode": swe_write_mode.value,
+                }
             if last_tests is None and ws.changed_paths():
                 last_syntax = syntax_check_python(ws)
                 last_lsp = _lsp_after_edit(ws)
-                last_tests = run_python_tests(ws)
-            last_tests = _with_baseline(ws, last_tests, baseline_cache)
+                last_tests = run_python_tests(ws, run_id=control_run_id)
+            last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
             critic = critic_evaluate(
                 api_key,
                 provider,
@@ -1000,9 +1086,11 @@ def run_swe_loop(
                 last_syntax,
                 last_summary,
                 last_lsp,
+                run_id=control_run_id,
             )
             if critic.get("passed"):
                 finished = True
+                swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
                 break
             hard_failure = (
                 (isinstance(last_syntax, dict) and last_syntax.get("ok") is False)
@@ -1011,6 +1099,7 @@ def run_swe_loop(
             )
             if critic_retries >= _CRITIC_RETRIES and not hard_failure:
                 finished = True
+                swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
                 break
             critic_retries += 1
             history.append({"role": "assistant", "content": _stored(raw, f"step-{step}-reply.txt")})
@@ -1081,13 +1170,23 @@ def run_swe_loop(
             )
             history = [{"role": "user", "content": compact}, *history[-12:]]
 
-    if not finished and last_tests is None and ws.changed_paths():
+    if _run_halt(control_run_id):
+        pass
+    elif not finished and last_tests is None and ws.changed_paths():
         last_syntax = syntax_check_python(ws)
         last_lsp = _lsp_after_edit(ws)
-        last_tests = run_python_tests(ws)
-        last_tests = _with_baseline(ws, last_tests, baseline_cache)
+        last_tests = run_python_tests(ws, run_id=control_run_id)
+        last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
         critic = critic_evaluate(
-            api_key, provider, goal, ws.changed_paths(), last_tests, last_syntax, last_summary, last_lsp
+            api_key,
+            provider,
+            goal,
+            ws.changed_paths(),
+            last_tests,
+            last_syntax,
+            last_summary,
+            last_lsp,
+            run_id=control_run_id,
         )
     follow_up_edit = False
     if critic and not critic.get("passed") and ws.changed_paths() and api_key and not no_writes:
@@ -1108,16 +1207,34 @@ def run_swe_loop(
             "Search tools are rejected until that patch lands."
         )
         for _extra in range(6):
+            if _run_halt(control_run_id):
+                break
             try:
                 raw = _llm_json(api_key, provider, patch_only, history, max_tokens=1800, model=editor_model)
             except Exception:
                 break
+            if _run_halt(control_run_id):
+                break
+            if control_run_id:
+                try:
+                    from agents.run_control import add_tokens, estimate_tokens
+
+                    prior = history[-1].get("content") if history else ""
+                    add_tokens(
+                        control_run_id,
+                        estimate_tokens(str(prior)[:4000]),
+                        estimate_tokens(raw or ""),
+                    )
+                except Exception:
+                    pass
             calls = _parse_tool_calls(raw)
             if not calls:
                 break
             notes: list[str] = []
             patched = False
             for call in calls:
+                if _run_halt(control_run_id):
+                    break
                 if call["tool"] in ("list_dir", "grep", "git_history"):
                     result = {
                         "ok": False,
@@ -1132,6 +1249,7 @@ def run_swe_loop(
                         plan=plan,
                         allow_writes=not no_writes,
                         context_query=goal,
+                        control_run_id=control_run_id,
                     )
                 notes.append(
                     f"Tool result for {call['tool']}:\n"
@@ -1152,7 +1270,7 @@ def run_swe_loop(
     try:
         from tools.office_check import is_office_path, office_changed_reports
 
-        office_reports = office_changed_reports(ws)
+        office_reports = [] if _run_halt(control_run_id) else office_changed_reports(ws)
     except Exception as exc:
         office_reports = []
         office_line = f"\n\n**Office check:** failed ({type(exc).__name__}: {exc}). The run is not done."
@@ -1249,7 +1367,22 @@ def run_swe_loop(
                     ),
                 }
             ]
-            raw_close = _llm_json(api_key, provider, system, closing, max_tokens=1800, model=editor_model)
+            if _run_halt(control_run_id):
+                raw_close = ""
+            else:
+                raw_close = _llm_json(api_key, provider, system, closing, max_tokens=1800, model=editor_model)
+                if control_run_id and raw_close:
+                    try:
+                        from agents.run_control import add_tokens, estimate_tokens
+
+                        prior = closing[-1].get("content") if closing else ""
+                        add_tokens(
+                            control_run_id,
+                            estimate_tokens(str(prior)[:4000]),
+                            estimate_tokens(raw_close),
+                        )
+                    except Exception:
+                        pass
             for _c in _parse_tool_calls(raw_close) or []:
                 if _c.get("tool") == "finish":
                     _closing = str((_c.get("args") or {}).get("summary") or "").strip()
@@ -1259,13 +1392,29 @@ def run_swe_loop(
                     break
         except Exception:
             pass
-    if report_only and not lookup and last_tests is None and not (
-        isinstance(last_run_file, dict) and str(last_run_file.get("stdout") or last_run_file.get("stderr") or "").strip()
+    if (
+        report_only
+        and not lookup
+        and last_tests is None
+        and not _run_halt(control_run_id)
+        and not (
+            isinstance(last_run_file, dict)
+            and str(last_run_file.get("stdout") or last_run_file.get("stderr") or "").strip()
+        )
     ):
         # QA-35: a small local model can fail to emit tool JSON (4k context). A report-only ask
         # still gets real test results: run the suite directly (read-only) and report them.
         try:
-            direct = dispatch(ws, "run_tests", {}, run_id=run_id, plan=plan, allow_writes=False, context_query=goal)
+            direct = dispatch(
+                ws,
+                "run_tests",
+                {},
+                run_id=run_id,
+                plan=plan,
+                allow_writes=False,
+                context_query=goal,
+                control_run_id=control_run_id,
+            )
             if isinstance(direct, dict):
                 last_tests = direct.get("tests") or direct
                 if not isinstance(last_tests, dict):
@@ -1369,14 +1518,22 @@ def run_swe_loop(
     elif fences and apply_writes:
         reply = intro + "\n\n_Edits written to the workspace._"
 
+    if office_hold:
+        finished = False
+    if finished:
+        if swe_phase == SwePhase.RUNNING:
+            swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
+    elif swe_phase == SwePhase.RUNNING:
+        swe_phase = set_swe_phase(swe_phase, SwePhase.FAILED)
+
     if on_step:
         on_step(
             step_used + 1,
             last_summary or "SWE loop complete.",
-            "done",
+            "done" if not office_hold else "error",
             reply[:500],
             None,
-            True,
+            not bool(office_hold),
         )
 
     tool_used = {
@@ -1389,6 +1546,8 @@ def run_swe_loop(
                 "critic": critic,
                 "run_id": run_id,
                 "apply_writes": apply_writes,
+                "phase": swe_phase.value,
+                "ok": not bool(office_hold),
             },
             ensure_ascii=False,
         )[:8000],

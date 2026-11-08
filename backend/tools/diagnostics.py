@@ -238,13 +238,16 @@ def _file_is_stdlib_unittest(path: Path) -> bool:
 def _collect_test_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
+    from tools.workspace_io import walk_tree
+
     found: list[Path] = []
-    for path in directory.rglob("*.py"):
-        name = path.name
-        if name.startswith("test_") or name.endswith("_test.py"):
-            found.append(path)
+    for dirpath, _dirnames, filenames in walk_tree(directory):
+        for name in filenames:
+            if not (name.startswith("test_") or name.endswith("_test.py")) or not name.endswith(".py"):
+                continue
+            found.append(Path(dirpath) / name)
             if len(found) >= 40:
-                break
+                return found
     return found
 
 
@@ -310,6 +313,13 @@ def _poetry_env(root: Path) -> Optional[str]:
     key = str(root)
     if key in _POETRY_CACHE:
         return _POETRY_CACHE[key]
+    try:
+        from agents.run_control import active_stop_reason
+
+        if active_stop_reason():
+            return None
+    except Exception:
+        pass
     found = None
     try:
         text = (root / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
@@ -696,16 +706,50 @@ def related_tests(root: Path, changed: list[str], limit: int = 6) -> str:
     return " ".join(picks)
 
 
+def _stopped_test_run(run_id: str | None = None) -> str | None:
+    """A run that is already stopped must not start pytest, npm, cargo, or go."""
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = run_id or current_run_id()
+        if not rid:
+            return None
+        return stop_reason(rid)
+    except Exception:
+        return None
+
+
 def run_python_tests(
     workspace: OverlayWorkspace,
     *,
     path: str = "",
     timeout_sec: float = 45.0,
     include_all: bool = True,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
+    halt = _stopped_test_run(run_id)
+    if halt:
+        return {
+            "ok": False,
+            "passed": False,
+            "skipped": True,
+            "command": "",
+            "summary": halt,
+            "error": halt,
+        }
     dest = Path(tempfile.mkdtemp(prefix="prometheus-swe-test-"))
     try:
         workspace.materialize(dest, include_all=include_all)
+        halt = _stopped_test_run(run_id)
+        if halt:
+            return {
+                "ok": False,
+                "passed": False,
+                "skipped": True,
+                "command": "",
+                "summary": halt,
+                "error": halt,
+            }
         if _no_test_suite(dest, path):
             return {
                 "ok": True,

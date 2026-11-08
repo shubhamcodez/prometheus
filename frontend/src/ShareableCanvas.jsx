@@ -10,6 +10,7 @@ import {
 } from './api'
 import { mermaidFlowSvg } from './mermaidFlow'
 import { Icon } from './icons'
+import { PreviewTab, parsePreviewTab, setPreviewTab } from './previewTabLifecycle'
 
 function srcDocFor(kind, body) {
   const text = String(body ?? '')
@@ -45,7 +46,8 @@ function shareAbsoluteUrl(path) {
 export default function ShareableCanvas({ canvasId, chatId, onClose, onCanvasId }) {
   const [canvas, setCanvas] = useState(null)
   const [list, setList] = useState([])
-  const [tab, setTab] = useState('preview')
+  const [tab, setTabState] = useState(() => parsePreviewTab(PreviewTab.PREVIEW))
+  const setTab = (next) => setTabState((cur) => setPreviewTab(cur, next))
   const [draft, setDraft] = useState('')
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
@@ -204,15 +206,23 @@ export default function ShareableCanvas({ canvasId, chatId, onClose, onCanvasId 
               aria-label="Canvas title"
             />
             <div className="shareable-canvas__tabs" role="group" aria-label="Canvas view">
-              <button type="button" className={tab === 'preview' ? 'is-active' : ''} onClick={() => setTab('preview')}>
+              <button
+                type="button"
+                className={tab === PreviewTab.PREVIEW ? 'is-active' : ''}
+                onClick={() => setTab(PreviewTab.PREVIEW)}
+              >
                 Preview
               </button>
-              <button type="button" className={tab === 'source' ? 'is-active' : ''} onClick={() => setTab('source')}>
+              <button
+                type="button"
+                className={tab === PreviewTab.SOURCE ? 'is-active' : ''}
+                onClick={() => setTab(PreviewTab.SOURCE)}
+              >
                 Source
               </button>
             </div>
           </div>
-          {tab === 'source' ? (
+          {tab === PreviewTab.SOURCE ? (
             <textarea
               className="shareable-canvas__editor"
               value={draft}

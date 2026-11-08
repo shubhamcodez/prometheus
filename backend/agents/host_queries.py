@@ -150,6 +150,10 @@ def run_host_query(
     commands = host_commands(message, recent_turns)
     if not commands:
         return None
+    from agents.execution_policy import assert_allowed
+
+    if assert_allowed("shell"):
+        return None
     from canonical_json import canonical_json
     from tools.shell_runner import run_shell_command
 

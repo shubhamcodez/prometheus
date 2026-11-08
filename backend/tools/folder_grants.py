@@ -65,8 +65,30 @@ def remove_grant(path: str) -> dict[str, Any]:
     return {"ok": True, "grants": grants}
 
 
+def active_grants() -> list[dict[str, str]]:
+    """Grants a later read or save may use. A stored drive root or home folder is omitted."""
+    from tools.workspace_io import _is_sensitive_workspace
+
+    usable: list[dict[str, str]] = []
+    for grant in list_grants():
+        try:
+            root = Path(grant["path"]).expanduser().resolve()
+        except OSError:
+            continue
+        if _is_sensitive_workspace(root):
+            continue
+        usable.append(grant)
+    return usable
+
+
 def grant_for(path: str) -> dict[str, str] | None:
-    """The most specific grant that contains this file or folder."""
+    """The most specific grant that contains this file or folder.
+
+    A drive root or the home folder is not a grant, even if an older settings
+    file still names it. Writes and saves go through this lookup.
+    """
+    from tools.workspace_io import _is_sensitive_workspace
+
     try:
         target = Path(path).expanduser().resolve()
     except OSError:
@@ -75,8 +97,10 @@ def grant_for(path: str) -> dict[str, str] | None:
     best_len = -1
     for grant in list_grants():
         try:
-            root = Path(grant["path"]).resolve()
+            root = Path(grant["path"]).expanduser().resolve()
         except OSError:
+            continue
+        if _is_sensitive_workspace(root):
             continue
         try:
             target.relative_to(root)

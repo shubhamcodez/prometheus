@@ -266,6 +266,30 @@ def _cancelled(run_id: Optional[str]) -> bool:
         return False
 
 
+def _stopped_spawn_reason(run_id: Optional[str]) -> Optional[str]:
+    """Why this spawn must not start, or None when it may.
+
+    An explicit run id and the current run are both checked. No id at all is
+    not a stop: the user sandbox, workspace Run, and tests pass none.
+    """
+    ids: list[str] = []
+    if run_id:
+        ids.append(run_id)
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        current = current_run_id()
+        if current and current not in ids:
+            ids.append(current)
+        for rid in ids:
+            halt = stop_reason(rid)
+            if halt:
+                return halt
+    except Exception:
+        return None
+    return None
+
+
 def spawn_limited(
     argv: list[str],
     *,
@@ -284,6 +308,16 @@ def spawn_limited(
     """
     from tools.win_subprocess import popen_hidden
 
+    halt = _stopped_spawn_reason(run_id)
+    if halt:
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": halt,
+            "containment": "none",
+        }
     job = _open_kill_job()
     containment = "job" if job else "subprocess"
     proc: subprocess.Popen | None = None

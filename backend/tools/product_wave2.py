@@ -62,6 +62,25 @@ def edit_notebook_cell(path: Path | str, index: int, source: str) -> dict[str, A
     """Replace one cell's source and keep its saved outputs for context."""
     target = Path(path)
     try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    from tools.product_asks import resolved_decisions_reason
+
+    roots: list[Path] = []
+    try:
+        from tools.workspace_io import _root
+
+        roots.append(_root())
+    except (OSError, ValueError):
+        pass
+    if not roots or resolved.parent not in roots:
+        roots.append(resolved.parent)
+    for root in roots:
+        reason = resolved_decisions_reason(str(path), resolved, root)
+        if reason:
+            return {"ok": False, "error": reason, "path": str(path)}
+    try:
         size = target.stat().st_size
     except OSError as e:
         return {"ok": False, "error": str(e)}
@@ -213,20 +232,26 @@ def find_ai_comments(root: Path | str, *, limit: int = 40) -> list[dict[str, Any
     found: list[dict[str, Any]] = []
     if not base.is_dir():
         return found
-    for path in base.rglob("*"):
+    from tools.workspace_io import walk_tree
+
+    skip = {".git", "node_modules", "dist", "target"}
+    for dirpath, dirnames, filenames in walk_tree(base):
         if len(found) >= limit:
             break
-        if not path.is_file() or path.suffix.lower() not in {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".sql"}:
-            continue
-        if any(part in {".git", "node_modules", "dist", "target"} for part in path.parts):
-            continue
-        try:
-            if path.stat().st_size > _AI_FILE_MAX:
+        dirnames[:] = [name for name in dirnames if name not in skip]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if path.suffix.lower() not in {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".sql"}:
                 continue
-            rel = str(path.relative_to(base)).replace("\\", "/")
-            _scan_ai_lines(path, rel, found, limit)
-        except OSError:
-            continue
+            try:
+                if path.stat().st_size > _AI_FILE_MAX:
+                    continue
+                rel = str(path.relative_to(base)).replace("\\", "/")
+                _scan_ai_lines(path, rel, found, limit)
+            except OSError:
+                continue
+            if len(found) >= limit:
+                return found
     return found
 
 

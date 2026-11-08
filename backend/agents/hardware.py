@@ -629,6 +629,8 @@ def _public_hardware(snap: dict[str, Any]) -> dict[str, Any]:
 
 
 def _pending_hardware() -> dict[str, Any]:
+    from agents.lifecycles.hardware import HardwareProbeStatus
+
     ram = _win_ram_ctypes() if sys.platform == "win32" else None
     return {
         "os": f"{platform.system()} {platform.release()}".strip(),
@@ -639,10 +641,10 @@ def _pending_hardware() -> dict[str, Any]:
         "has_gpu": False,
         "has_npu": False,
         "usable_memory_gb": ram,
-        "usable_from": "pending",
+        "usable_from": HardwareProbeStatus.PENDING.value,
         "accelerator_count": 0,
         "recommended_runtime": None,
-        "probe": "pending",
+        "probe": HardwareProbeStatus.PENDING.value,
     }
 
 
@@ -673,7 +675,11 @@ def hardware_snapshot(*, refresh: bool = True) -> dict[str, Any]:
             _CACHE_AT = time.time()
     if refresh:
         stale = _CACHE is None or (time.time() - _CACHE_AT) >= _CACHE_TTL_SEC
-        pending = bool(_CACHE and _CACHE.get("probe") == "pending")
+        from agents.lifecycles.hardware import HardwareProbeStatus, parse_probe_status
+
+        pending = bool(
+            _CACHE and parse_probe_status(_CACHE.get("probe")) == HardwareProbeStatus.PENDING
+        )
         if stale or pending:
             schedule_hardware_probe()
     return _public_hardware(_CACHE) if _CACHE else _pending_hardware()
@@ -705,10 +711,25 @@ def detect_hardware(*, force: bool = False) -> dict[str, Any]:
     global _CACHE, _CACHE_AT
     if not force:
         snap = hardware_snapshot(refresh=True)
-        if snap.get("probe") != "pending" and _CACHE and (time.time() - _CACHE_AT) < _CACHE_TTL_SEC:
+        from agents.lifecycles.hardware import HardwareProbeStatus, parse_probe_status
+
+        if (
+            parse_probe_status(snap.get("probe"), default=HardwareProbeStatus.READY)
+            != HardwareProbeStatus.PENDING
+            and _CACHE
+            and (time.time() - _CACHE_AT) < _CACHE_TTL_SEC
+        ):
             return snap
     with _DETECT_LOCK:
-        if _CACHE and not force and (time.time() - _CACHE_AT) < _CACHE_TTL_SEC and _CACHE.get("probe") != "pending":
+        from agents.lifecycles.hardware import HardwareProbeStatus, parse_probe_status, set_probe_status
+
+        if (
+            _CACHE
+            and not force
+            and (time.time() - _CACHE_AT) < _CACHE_TTL_SEC
+            and parse_probe_status(_CACHE.get("probe"), default=HardwareProbeStatus.READY)
+            != HardwareProbeStatus.PENDING
+        ):
             return _public_hardware(_CACHE)
 
         devices: list[dict[str, Any]] = []
@@ -750,6 +771,10 @@ def detect_hardware(*, force: bool = False) -> dict[str, Any]:
             "usable_from": usable_from,
             "accelerator_count": sum(1 for d in devices if d.get("kind") in ("gpu", "npu", "tpu")),
             "recommended_runtime": _runtime_hint(devices),
+            "probe": set_probe_status(
+                (_CACHE or {}).get("probe") or HardwareProbeStatus.PENDING,
+                HardwareProbeStatus.READY,
+            ).value,
         }
         _CACHE = result
         _CACHE_AT = time.time()

@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from agents.lifecycles.office import OfficeCheckOutcome, set_office_check
+
 _OFFICE_SUFFIXES = {".pptx": "pptx", ".docx": "docx", ".xlsx": "xlsx"}
 _SLIDE_XML = re.compile(r"^ppt/slides/slide\d+\.xml$")
 _SHEET_XML = re.compile(r"^xl/worksheets/sheet\d+\.xml$")
@@ -81,9 +83,9 @@ def check_office_file(
         "name": target.name,
         "kind": kind,
         "errors": [],
-        "render": "skipped",
+        "render": OfficeCheckOutcome.SKIPPED.value,
         "render_reason": "",
-        "recalc": "skipped",
+        "recalc": OfficeCheckOutcome.SKIPPED.value,
         "recalc_reason": "",
         "slides": None,
         "pdf_pages": None,
@@ -150,22 +152,32 @@ def check_office_file(
         dangerous = _dangerous_formula_errors(target)
         if dangerous:
             report["errors"].extend(dangerous)
-            report["recalc"] = "failed"
+            report["recalc"] = set_office_check(
+                report.get("recalc"), OfficeCheckOutcome.FAILED
+            ).value
             report["recalc_reason"] = dangerous[0]
-            report["render"] = "skipped"
+            report["render"] = set_office_check(
+                report.get("render"), OfficeCheckOutcome.SKIPPED
+            ).value
             report["render_reason"] = "xlsx is checked by formula recalc, not page render"
             report["ok"] = False
             return report
         recalc = _recalc_xlsx(target)
-        report["recalc"] = recalc["recalc"]
+        report["recalc"] = set_office_check(
+            report.get("recalc"), recalc.get("recalc")
+        ).value
         report["recalc_reason"] = recalc.get("reason") or ""
         report["cached_values"] = recalc.get("cached_values") or {}
         report["errors"].extend(recalc.get("errors") or [])
-        report["render"] = "skipped"
+        report["render"] = set_office_check(
+            report.get("render"), OfficeCheckOutcome.SKIPPED
+        ).value
         report["render_reason"] = "xlsx is checked by formula recalc, not page render"
     else:
         rendered = _render_pdf(target, kind, slides)
-        report["render"] = rendered["render"]
+        report["render"] = set_office_check(
+            report.get("render"), rendered.get("render")
+        ).value
         report["render_reason"] = rendered.get("reason") or ""
         report["pdf_pages"] = rendered.get("pdf_pages")
         report["errors"].extend(rendered.get("errors") or [])
@@ -194,9 +206,9 @@ def harvest_office_files(root: str | Path, dest: str | Path | None = None) -> li
                 "name": path.name,
                 "kind": _OFFICE_SUFFIXES.get(path.suffix.lower()),
                 "errors": [f"office check failed: {type(exc).__name__}: {exc}"],
-                "render": "skipped",
+                "render": OfficeCheckOutcome.SKIPPED.value,
                 "render_reason": "checker raised",
-                "recalc": "skipped",
+                "recalc": OfficeCheckOutcome.SKIPPED.value,
                 "recalc_reason": "",
                 "slides": None,
                 "pdf_pages": None,
@@ -256,10 +268,10 @@ def check_overlay_file(
             "name": name,
             "kind": _OFFICE_SUFFIXES.get(Path(rel).suffix.lower()),
             "errors": errors,
-            "render": "skipped",
-            "render_reason": "",
-            "recalc": "skipped",
-            "recalc_reason": "",
+                "render": OfficeCheckOutcome.SKIPPED.value,
+                "render_reason": "",
+                "recalc": OfficeCheckOutcome.SKIPPED.value,
+                "recalc_reason": "",
             "slides": None,
             "pdf_pages": None,
             "cached_values": {},
@@ -377,19 +389,21 @@ def keep_passing_office_files(
 
 
 def _iter_office(root: Path) -> list[Path]:
+    from tools.workspace_io import walk_tree
+
     found: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file() or not is_office_path(path.name):
-            continue
-        parts = path.relative_to(root).parts
-        if "node_modules" in parts or any(part.startswith(".") for part in parts):
-            continue
-        try:
-            if path.stat().st_size > _MAX_BYTES:
+    for dirpath, dirnames, filenames in walk_tree(root):
+        dirnames[:] = [name for name in dirnames if name != "node_modules" and not name.startswith(".")]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if not is_office_path(path.name):
                 continue
-        except OSError:
-            continue
-        found.append(path)
+            try:
+                if path.stat().st_size > _MAX_BYTES:
+                    continue
+            except OSError:
+                continue
+            found.append(path)
     return sorted(found)
 
 
@@ -590,11 +604,16 @@ def _is_excel_error(value: Any) -> bool:
 def _recalc_xlsx(path: Path) -> dict[str, Any]:
     formulas = _formula_cells(path)
     if not formulas:
-        return {"recalc": "skipped", "reason": "workbook has no formulas", "errors": [], "cached_values": {}}
+        return {
+            "recalc": OfficeCheckOutcome.SKIPPED.value,
+            "reason": "workbook has no formulas",
+            "errors": [],
+            "cached_values": {},
+        }
     soffice = soffice_executable()
     if not soffice:
         return {
-            "recalc": "failed",
+            "recalc": OfficeCheckOutcome.FAILED.value,
             "reason": "soffice was not found; formulas were not recalculated",
             "errors": ["soffice was not found; formulas were not recalculated"],
             "cached_values": {},
@@ -603,7 +622,7 @@ def _recalc_xlsx(path: Path) -> dict[str, Any]:
         with _soffice_output(path, "xlsx") as converted:
             if converted is None or not converted.is_file():
                 return {
-                    "recalc": "failed",
+                    "recalc": OfficeCheckOutcome.FAILED.value,
                     "reason": "cached values cannot be read",
                     "errors": ["cached values cannot be read"],
                     "cached_values": {},
@@ -625,8 +644,18 @@ def _recalc_xlsx(path: Path) -> dict[str, Any]:
     if unread:
         errors.append("cached values cannot be read: " + ", ".join(unread))
     if errors:
-        return {"recalc": "failed", "reason": errors[0], "errors": errors, "cached_values": cached}
-    return {"recalc": "passed", "reason": "", "errors": [], "cached_values": cached}
+        return {
+            "recalc": OfficeCheckOutcome.FAILED.value,
+            "reason": errors[0],
+            "errors": errors,
+            "cached_values": cached,
+        }
+    return {
+        "recalc": OfficeCheckOutcome.PASSED.value,
+        "reason": "",
+        "errors": [],
+        "cached_values": cached,
+    }
 
 
 def _formula_cells(path: Path) -> list[tuple[str, int, str, str]]:
@@ -679,7 +708,7 @@ def _render_pdf(path: Path, kind: str, slides: Optional[int]) -> dict[str, Any]:
     soffice = soffice_executable()
     if not soffice:
         return {
-            "render": "skipped",
+            "render": OfficeCheckOutcome.SKIPPED.value,
             "reason": "soffice was not found",
             "errors": [],
             "pdf_pages": None,
@@ -688,7 +717,7 @@ def _render_pdf(path: Path, kind: str, slides: Optional[int]) -> dict[str, Any]:
         with _soffice_output(path, "pdf") as pdf:
             if pdf is None or not pdf.is_file():
                 return {
-                    "render": "failed",
+                    "render": OfficeCheckOutcome.FAILED.value,
                     "reason": "soffice did not produce a pdf",
                     "errors": ["soffice did not produce a pdf"],
                     "pdf_pages": None,
@@ -697,7 +726,7 @@ def _render_pdf(path: Path, kind: str, slides: Optional[int]) -> dict[str, Any]:
                 pages = _rasterize_pdf(pdf)
             except Exception as exc:
                 return {
-                    "render": "failed",
+                    "render": OfficeCheckOutcome.FAILED.value,
                     "reason": f"PyMuPDF rasterize failed: {type(exc).__name__}: {exc}",
                     "errors": [f"PyMuPDF rasterize failed: {type(exc).__name__}: {exc}"],
                     "pdf_pages": None,
@@ -709,8 +738,18 @@ def _render_pdf(path: Path, kind: str, slides: Optional[int]) -> dict[str, Any]:
     elif pages < 1:
         errors.append("docx pdf has no pages")
     if errors:
-        return {"render": "failed", "reason": errors[0], "errors": errors, "pdf_pages": pages}
-    return {"render": "passed", "reason": "", "errors": [], "pdf_pages": pages}
+        return {
+            "render": OfficeCheckOutcome.FAILED.value,
+            "reason": errors[0],
+            "errors": errors,
+            "pdf_pages": pages,
+        }
+    return {
+        "render": OfficeCheckOutcome.PASSED.value,
+        "reason": "",
+        "errors": [],
+        "pdf_pages": pages,
+    }
 
 
 def _rasterize_pdf(path: Path) -> int:
@@ -738,6 +777,15 @@ def _soffice_output(src: Path, convert_to: str) -> Iterator[Optional[Path]]:
     if not soffice:
         yield None
         return
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = current_run_id()
+        if rid and stop_reason(rid):
+            yield None
+            return
+    except Exception:
+        pass
     from tools.win_subprocess import run_hidden
 
     root = Path(tempfile.mkdtemp(prefix="prometheus-soffice-"))

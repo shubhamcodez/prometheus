@@ -47,7 +47,10 @@ class ShellSessionPtyTests(unittest.TestCase):
     def test_start_prefers_pty_and_falls_back_cleanly(self):
         from tools.shell_runner import poll_shell_session, resize_shell_session, start_shell_session, stop_shell_session
 
-        with patch.dict(os.environ, {"PROMETHEUS_FORCE_PIPE_SHELL": "1", "PROMETHEUS_ENABLE_SHELL": "1"}):
+        with (
+            patch.dict(os.environ, {"PROMETHEUS_FORCE_PIPE_SHELL": "1", "PROMETHEUS_ENABLE_SHELL": "1"}),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+        ):
             started = start_shell_session(cols=80, rows=24)
         self.assertTrue(started.get("ok"), started)
         self.assertFalse(started.get("pty"))
@@ -82,7 +85,10 @@ class ShellSessionPtyTests(unittest.TestCase):
 
         env = {"PROMETHEUS_ENABLE_SHELL": "1"}
         os.environ.pop("PROMETHEUS_FORCE_PIPE_SHELL", None)
-        with patch.dict(os.environ, env, clear=False):
+        with (
+            patch.dict(os.environ, env, clear=False),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+        ):
             started = start_shell_session(cols=80, rows=24)
         if not started.get("ok"):
             self.skipTest(started.get("error") or "shell off")

@@ -264,6 +264,22 @@ def run_shell_command(
             "error": "Shell tool disabled (PROMETHEUS_ENABLE_SHELL=0 or PROMETHEUS_DISABLE_SHELL=1).",
             "shell": None,
         }
+    if run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(run_id)
+        except Exception:
+            halt = None
+        if halt:
+            return {
+                "ok": False,
+                "returncode": -1,
+                "stdout": "",
+                "stderr": "",
+                "error": halt,
+                "shell": None,
+            }
 
     reason = why_command_blocked(command)
     if reason:
@@ -681,10 +697,59 @@ def _session_env() -> dict[str, str]:
     return env
 
 
+def _run_mode_shell_block() -> dict | None:
+    """Ask, Plan, and Architect do not start a shell, including Get-Date and systeminfo."""
+    from agents.execution_policy import deny_if_blocked
+
+    blocked = deny_if_blocked("shell")
+    if not blocked:
+        return None
+    return blocked
+
+
+def _session_phase(*, present: bool, alive: bool | None = None) -> str:
+    from agents.lifecycles.shell_session import classify_shell_session
+
+    return classify_shell_session(present=present, alive=alive).value
+
+
+def _session_alive(session) -> bool:
+    proc = getattr(session, "proc", None)
+    if proc is None:
+        return False
+    try:
+        return proc.poll() is None
+    except Exception:
+        return False
+
+
+def _phase_for(session) -> str:
+    if session is None:
+        return _session_phase(present=False)
+    return _session_phase(present=True, alive=_session_alive(session))
+
+
+def _blocked_session(session_id: str | None = None) -> dict | None:
+    """Run-mode refusal for a session call, with the session phase when one exists."""
+    blocked = _run_mode_shell_block()
+    if not blocked:
+        return None
+    session = _SESSIONS.get(session_id) if session_id else None
+    blocked["phase"] = _phase_for(session)
+    return blocked
+
+
+def _session_error(session, error: str) -> dict:
+    return {"ok": False, "error": error, "phase": _phase_for(session)}
+
+
 def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
     """Keep a shell open. Prefer ConPTY/Unix PTY; fall back to a pipe session."""
     if not is_shell_enabled():
-        return {"ok": False, "error": "Shell tool disabled."}
+        return _session_error(None, "Shell tool disabled.")
+    blocked = _blocked_session()
+    if blocked:
+        return blocked
     import secrets
 
     from tools.coding_scope import coding_shell_cwd
@@ -707,6 +772,7 @@ def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
             "cols": session.cols,
             "rows": session.rows,
             "fallback": "",
+            "phase": _phase_for(session),
         }
 
     from tools.win_subprocess import popen_hidden
@@ -731,25 +797,29 @@ def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
         "cols": 0,
         "rows": 0,
         "fallback": opened.error or "PTY unavailable; using pipe session.",
+        "phase": _phase_for(session),
     }
 
 
 def write_shell_session(session_id: str, command: str) -> dict:
+    blocked = _blocked_session(session_id)
+    if blocked:
+        return blocked
     session = _SESSIONS.get(session_id)
     if session is None:
-        return {"ok": False, "error": "unknown shell session"}
+        return _session_error(None, "unknown shell session")
     reason = why_command_blocked(command)
     if reason:
-        return {"ok": False, "error": f"Command blocked: {reason}"}
+        return _session_error(session, f"Command blocked: {reason}")
     from tools.coding_scope import shell_outside_reason
 
     outside = shell_outside_reason(command)
     if outside:
-        return {"ok": False, "error": outside}
+        return _session_error(session, outside)
     try:
         output = session.write(command)
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return _session_error(session, str(e))
     return {
         "ok": True,
         "id": session_id,
@@ -757,52 +827,58 @@ def write_shell_session(session_id: str, command: str) -> dict:
         "shell": session.shell,
         "pty": bool(getattr(session, "pty", False)),
         "backend": getattr(session, "backend", "pipe"),
+        "phase": _phase_for(session),
     }
 
 
 def write_shell_session_raw(session_id: str, data: str) -> dict:
     """Raw bytes into a live session (keys, Ctrl-C). Still gated like a command when printable."""
+    blocked = _blocked_session(session_id)
+    if blocked:
+        return blocked
     session = _SESSIONS.get(session_id)
     if session is None:
-        return {"ok": False, "error": "unknown shell session"}
+        return _session_error(None, "unknown shell session")
     text = data if isinstance(data, str) else ""
     # Block only when the payload looks like a full dangerous command line.
     if "\n" in text or "\r" in text or len(text) > 2:
         reason = why_command_blocked(text.strip())
         if reason and text.strip():
-            return {"ok": False, "error": f"Command blocked: {reason}"}
+            return _session_error(session, f"Command blocked: {reason}")
         from tools.coding_scope import shell_outside_reason
 
         outside = shell_outside_reason(text.strip()) if text.strip() else None
         if outside:
-            return {"ok": False, "error": outside}
+            return _session_error(session, outside)
     try:
         session.write_raw(text)
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return _session_error(session, str(e))
     return {
         "ok": True,
         "id": session_id,
         "pty": bool(getattr(session, "pty", False)),
         "backend": getattr(session, "backend", "pipe"),
+        "phase": _phase_for(session),
     }
 
 
 def poll_shell_session(session_id: str, after: int = 0) -> dict:
     session = _SESSIONS.get(session_id)
     if session is None:
-        return {"ok": False, "error": "unknown shell session"}
+        return _session_error(None, "unknown shell session")
     out = session.poll_output(after)
     out["ok"] = True
     out["id"] = session_id
     out["shell"] = session.shell
+    out["phase"] = _session_phase(present=True, alive=out.get("alive") is not False)
     return out
 
 
 def resize_shell_session(session_id: str, cols: int, rows: int) -> dict:
     session = _SESSIONS.get(session_id)
     if session is None:
-        return {"ok": False, "error": "unknown shell session"}
+        return _session_error(None, "unknown shell session")
     ok = session.resize(cols, rows)
     return {
         "ok": True,
@@ -812,21 +888,22 @@ def resize_shell_session(session_id: str, cols: int, rows: int) -> dict:
         "backend": getattr(session, "backend", "pipe"),
         "cols": getattr(session, "cols", 0),
         "rows": getattr(session, "rows", 0),
+        "phase": _phase_for(session),
     }
 
 
 def stop_shell_session(session_id: str) -> dict:
     session = _SESSIONS.pop(session_id, None)
     if session is None:
-        return {"ok": False, "error": "unknown shell session"}
+        return _session_error(None, "unknown shell session")
     close = getattr(session, "close", None)
     if callable(close):
         try:
             close()
-            return {"ok": True, "id": session_id}
+            return {"ok": True, "id": session_id, "phase": _session_phase(present=True, alive=False)}
         except Exception:
             pass
     proc = getattr(session, "proc", None)
     if proc is not None:
         _kill_proc(proc)
-    return {"ok": True, "id": session_id}
+    return {"ok": True, "id": session_id, "phase": _session_phase(present=True, alive=False)}

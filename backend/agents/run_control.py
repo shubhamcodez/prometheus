@@ -11,6 +11,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 from config import chats_dir, get_spend_limits
+from agents.lifecycles.run import (
+    ChildRunStatus,
+    RunStatus,
+    cancel_run_status,
+    finish_child_status,
+    finish_run_status,
+    parse_run_status,
+    start_run_status,
+)
 
 _LOCK = threading.Lock()
 _RUNS: dict[str, dict[str, Any]] = {}
@@ -60,15 +69,14 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
                 existing["task_id"] = task_id
             existing["updated_at"] = time.time()
             # Do not uncancel an in-flight Stop, and do not reset stop_reason.
-            if existing.get("status") not in ("cancelled", "error"):
-                existing["status"] = "running"
+            existing["status"] = start_run_status(existing.get("status")).value
             _prune_runs_locked()
             return public_run(existing)
     rec = {
         "run_id": rid,
         "chat_id": chat_id or "",
         "task_id": task_id or "",
-        "status": "running",
+        "status": RunStatus.RUNNING.value,
         "tokens_in": 0,
         "tokens_out": 0,
         "started_at": time.time(),
@@ -88,7 +96,11 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
 
 def _prune_runs_locked() -> None:
     """Keep every running run and only the newest finished runs."""
-    finished = [rid for rid, rec in _RUNS.items() if rec.get("status") != "running"]
+    finished = [
+        rid
+        for rid, rec in _RUNS.items()
+        if parse_run_status(rec.get("status")) != RunStatus.RUNNING
+    ]
     if len(finished) <= 8:
         return
     finished.sort(key=lambda rid: float(_RUNS[rid].get("updated_at") or 0))
@@ -97,8 +109,12 @@ def _prune_runs_locked() -> None:
 
 
 def public_run(rec: dict[str, Any]) -> dict[str, Any]:
+    from agents.lifecycles.spend import classify_spend_phase
+
     limits = get_spend_limits()
     used = int(rec.get("tokens_in") or 0) + int(rec.get("tokens_out") or 0)
+    cap = int(limits["max_tokens_per_run"])
+    warn = int(limits["warn_tokens"])
     children = []
     for c in rec.get("children") or []:
         children.append({k: v for k, v in c.items() if k != "_cancel"})
@@ -112,8 +128,9 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         "tokens_out": rec.get("tokens_out") or 0,
         "tokens_used": used,
         "usd": round((int(rec.get("tokens_in") or 0) * 0.5 + int(rec.get("tokens_out") or 0) * 1.5) / 1_000_000, 6),
-        "max_tokens": limits["max_tokens_per_run"],
-        "warn_tokens": limits["warn_tokens"],
+        "max_tokens": cap,
+        "warn_tokens": warn,
+        "spend_phase": classify_spend_phase(used, cap, warn).value,
         "started_at": rec.get("started_at"),
         "updated_at": rec.get("updated_at"),
         "children": children,
@@ -136,7 +153,9 @@ def get_run(run_id: Optional[str]) -> Optional[dict[str, Any]]:
 
 def list_active(chat_id: Optional[str] = None) -> list[dict[str, Any]]:
     with _LOCK:
-        items = [r for r in _RUNS.values() if r.get("status") == "running"]
+        items = [
+            r for r in _RUNS.values() if parse_run_status(r.get("status")) == RunStatus.RUNNING
+        ]
     if chat_id:
         items = [r for r in items if r.get("chat_id") == chat_id]
     return [public_run(r) for r in items]
@@ -156,15 +175,22 @@ def add_tokens(run_id: Optional[str], tin: int = 0, tout: int = 0) -> Optional[d
 
 
 def spend_ok(run_id: Optional[str]) -> tuple[bool, dict[str, Any]]:
+    """True unless the allowance phase is capped. Warn and critical do not halt."""
+    from agents.lifecycles.spend import SpendPhase, classify_spend_phase
+
     limits = get_spend_limits()
     info = get_run(run_id) or {
         "tokens_used": 0,
         "max_tokens": limits["max_tokens_per_run"],
         "warn_tokens": limits["warn_tokens"],
     }
-    used = int(info.get("tokens_used") or 0)
-    cap = int(info.get("max_tokens") or limits["max_tokens_per_run"])
-    return used < cap, info
+    phase = info.get("spend_phase")
+    if phase not in {item.value for item in SpendPhase}:
+        used = int(info.get("tokens_used") or 0)
+        cap = int(info.get("max_tokens") or limits["max_tokens_per_run"])
+        warn = int(info.get("warn_tokens") or limits["warn_tokens"])
+        phase = classify_spend_phase(used, cap, warn).value
+    return phase != SpendPhase.CAPPED.value, info
 
 
 def is_cancelled(run_id: Optional[str]) -> bool:
@@ -210,6 +236,14 @@ def stop_reason(run_id: Optional[str]) -> Optional[str]:
     return None
 
 
+def active_stop_reason() -> Optional[str]:
+    """Halt text for the current run. None when this call has no run."""
+    try:
+        return stop_reason(current_run_id())
+    except Exception:
+        return None
+
+
 def _park_budget_once(run_id: str) -> None:
     chat_id = ""
     with _LOCK:
@@ -247,12 +281,12 @@ def cancel_run(run_id: str, reason: str = "user_stop") -> Optional[dict[str, Any
         rec = _RUNS.get(run_id)
         if not rec:
             return None
-        if rec.get("status") != "running":
+        if parse_run_status(rec.get("status")) != RunStatus.RUNNING:
             return public_run(rec)
         ev = rec.get("cancel")
         if ev:
             ev.set()
-        rec["status"] = "cancelled"
+        rec["status"] = cancel_run_status(rec.get("status")).value
         rec["stop_reason"] = reason
         rec["updated_at"] = time.time()
         return public_run(rec)
@@ -283,12 +317,11 @@ def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict
         rec = _RUNS.get(run_id)
         if not rec:
             return None
-        if rec.get("status") == "running":
-            rec["status"] = status
+        rec["status"] = finish_run_status(rec.get("status"), status).value
         rec["updated_at"] = time.time()
         _prune_runs_locked()
         pub = public_run(rec)
-        if pub.get("status") == "complete" and int(pub.get("tokens_used") or 0) > 0:
+        if pub.get("status") == RunStatus.COMPLETE.value and int(pub.get("tokens_used") or 0) > 0:
             _RECENT_COSTS.append(
                 {
                     "run_id": pub.get("run_id"),
@@ -300,7 +333,7 @@ def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict
                 }
             )
             del _RECENT_COSTS[:-8]
-    if pub.get("status") == "complete" and rec.get("task_id"):
+    if pub.get("status") == RunStatus.COMPLETE.value and rec.get("task_id"):
         try:
             from agents.tasks import update_task
 
@@ -356,7 +389,7 @@ def register_child(run_id: Optional[str], *, name: str, agent: str, line: str = 
                 "name": name,
                 "agent": agent,
                 "line": shown,
-                "status": "running",
+                "status": ChildRunStatus.RUNNING.value,
                 "started_at": time.time(),
             }
         )
@@ -373,7 +406,7 @@ def finish_child(run_id: Optional[str], child_id: Optional[str], status: str = "
             return
         for c in rec.get("children") or []:
             if c.get("id") == child_id:
-                c["status"] = status
+                c["status"] = finish_child_status(c.get("status"), status).value
                 c["ended_at"] = time.time()
                 break
         rec["updated_at"] = time.time()
@@ -414,11 +447,19 @@ def record_checkpoint(
 
 
 def _checkpoint_folders(root: Path, run_id: Optional[str]) -> list[Path]:
+    from tools.workspace_io import linked_dir
+
     if run_id:
         folder = root / "".join(c if c.isalnum() or c in "-_" else "_" for c in run_id)
-        return [folder] if folder.is_dir() else []
+        if not folder.is_dir() or linked_dir(str(folder)):
+            return []
+        return [folder]
     try:
-        return [path for path in root.iterdir() if path.is_dir()]
+        found = []
+        for path in root.iterdir():
+            if path.is_dir() and not linked_dir(str(path)):
+                found.append(path)
+        return found
     except OSError:
         return []
 
@@ -548,9 +589,11 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
         if blocked:
             return {**blocked, "id": cid, "kind": kind}
         try:
-            write_file_raw(rel, before)
+            written = write_file_raw(rel, before)
         except Exception as e:
             return {"ok": False, "error": str(e)}
+        if isinstance(written, dict) and not written.get("ok") and "append-only" in str(written.get("error") or ""):
+            return {"ok": True, "restored": "", "skipped": rel, "kind": kind, "id": cid}
         return {"ok": True, "restored": rel, "kind": kind, "id": cid}
     if kind == "overlay_turn":
         from agents.execution_policy import deny_if_blocked
@@ -569,6 +612,21 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
             try:
                 target = resolve_under_root(str(rel))
             except (OSError, ValueError):
+                continue
+            from tools.product_asks import decisions_rewrite_reason, resolved_decisions_reason
+
+            if decisions_rewrite_reason(str(rel)):
+                continue
+            root = None
+            try:
+                from config import get_workspace_root
+
+                raw_root = get_workspace_root()
+                if raw_root:
+                    root = Path(raw_root)
+            except Exception:
+                root = None
+            if resolved_decisions_reason(str(rel), target, root):
                 continue
             before = rec.get("before")
             try:
@@ -636,9 +694,26 @@ def _checkpoint_records_since(since_ts: float) -> list[dict[str, Any]]:
     root = Path(chats_dir()) / "checkpoints"
     if not root.is_dir():
         return []
+    from tools.workspace_io import linked_dir
+
     out: list[dict[str, Any]] = []
     cutoff = float(since_ts or 0)
-    for path in root.glob("*/*.json"):
+    paths: list[Path] = []
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        children = []
+    for child in children:
+        try:
+            if not child.is_dir() or linked_dir(str(child)):
+                continue
+        except OSError:
+            continue
+        try:
+            paths.extend(path for path in child.glob("*.json") if path.is_file())
+        except OSError:
+            continue
+    for path in paths:
         try:
             size = path.stat().st_size
         except OSError:
@@ -712,13 +787,35 @@ def undo_files_since(since_ts: float, *, apply: bool = False) -> dict[str, Any]:
     files = sorted(earliest)
     if not apply:
         return {"ok": True, "files": files, "skipped": skipped, "applied": False}
+    if files:
+        from agents.execution_policy import deny_if_blocked
+
+        blocked = deny_if_blocked("workspace_write")
+        if blocked:
+            return {**blocked, "files": files, "skipped": skipped, "applied": False}
+    from tools.product_asks import decisions_rewrite_reason, resolved_decisions_reason
     from tools.workspace_io import resolve_under_root, write_file_raw
 
     restored: list[str] = []
+    decision_root = None
+    try:
+        from config import get_workspace_root
+
+        raw_root = get_workspace_root()
+        if raw_root:
+            decision_root = Path(raw_root)
+    except Exception:
+        decision_root = None
     for rel in files:
         _created, before, delete_created = earliest[rel]
         try:
+            if decisions_rewrite_reason(rel):
+                skipped.append(rel[:160])
+                continue
             target = resolve_under_root(rel)
+            if resolved_decisions_reason(rel, target, decision_root):
+                skipped.append(rel[:160])
+                continue
             if delete_created:
                 if target.is_file():
                     target.unlink()

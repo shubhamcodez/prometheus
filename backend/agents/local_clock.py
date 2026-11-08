@@ -148,9 +148,13 @@ def shell_tool_payload(command: str, result: dict, *, goal: str = "") -> dict:
 
 def run_clock_shell(run_id: str | None = None) -> tuple[str, dict]:
     """Run the date command and return its output plus the shell card."""
+    from agents.execution_policy import assert_allowed
     from tools.shell_runner import run_shell_command
 
     command = clock_command()
+    blocked = assert_allowed("shell")
+    if blocked:
+        return blocked, {"name": "shell", "input": command, "result": "blocked"}
     result = run_shell_command(command, run_id=run_id)
     tool = shell_tool_payload(command, result)
     stdout = str(result.get("stdout") or "").strip()

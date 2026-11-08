@@ -69,13 +69,39 @@ _APP_LOCK = threading.Lock()
 _APP_CACHE: tuple[str, tuple[int, int], list[dict[str, Any]]] | None = None
 
 
+def iter_skill_markdown(base: Path) -> list[Path]:
+    """SKILL.md one directory down. A symlink directory or junction is not entered."""
+    from tools.workspace_io import linked_dir
+
+    found: list[Path] = []
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return found
+    for entry in entries:
+        try:
+            if entry.is_symlink() or linked_dir(entry.path) or not entry.is_dir(follow_symlinks=False):
+                continue
+        except OSError:
+            continue
+        skill = Path(entry.path) / "SKILL.md"
+        try:
+            if skill.is_symlink() or not skill.is_file():
+                continue
+        except OSError:
+            continue
+        found.append(skill)
+    found.sort()
+    return found
+
+
 def _skill_stamp(root: Path) -> tuple[int, int]:
     if not root.is_dir():
         return (0, 0)
     mix = 0
     count = 0
     try:
-        paths = root.glob("*/SKILL.md")
+        paths = iter_skill_markdown(root)
     except OSError:
         return (0, 0)
     for path in paths:
@@ -99,7 +125,7 @@ def _app_skill_records() -> list[dict[str, Any]]:
             return [dict(item) for item in _APP_CACHE[2]]
     records: list[dict[str, Any]] = []
     if base.is_dir():
-        for path in sorted(base.glob("*/SKILL.md")):
+        for path in iter_skill_markdown(base):
             text = _read_skill_text(path)
             if text is None:
                 continue
@@ -139,8 +165,15 @@ def _workspace_skill_stamp(root: Path) -> tuple[int, int]:
         base = root / rel
         if not base.is_dir():
             continue
+        from tools.workspace_io import walk_tree
+
         try:
-            paths = base.rglob("SKILL.md")
+            paths = [
+                Path(dirpath) / name
+                for dirpath, _dirnames, filenames in walk_tree(base)
+                for name in filenames
+                if name == "SKILL.md"
+            ]
         except OSError:
             continue
         for path in paths:
@@ -195,26 +228,32 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
         base = root / rel
         if not base.is_dir():
             continue
-        for path in base.rglob("SKILL.md"):
-            text = _read_skill_text(path)
-            if text is None:
-                continue
-            meta, body = _parse_frontmatter(text)
-            name = meta.get("name") or path.parent.name
-            key = name.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            declared = _declared_tool(meta)
-            found.append(
-                {
-                    "name": name,
-                    "description": meta.get("description") or (body.splitlines()[0] if body else name),
-                    "path": str(path.relative_to(root)).replace("\\", "/"),
-                    "body": body,
-                    "tool": declared,
-                }
-            )
+        from tools.workspace_io import walk_tree
+
+        for dirpath, _dirnames, filenames in walk_tree(base):
+            for filename in filenames:
+                if filename != "SKILL.md":
+                    continue
+                path = Path(dirpath) / filename
+                text = _read_skill_text(path)
+                if text is None:
+                    continue
+                meta, body = _parse_frontmatter(text)
+                skill_name = meta.get("name") or path.parent.name
+                key = skill_name.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                declared = _declared_tool(meta)
+                found.append(
+                    {
+                        "name": skill_name,
+                        "description": meta.get("description") or (body.splitlines()[0] if body else skill_name),
+                        "path": str(path.relative_to(root)).replace("\\", "/"),
+                        "body": body,
+                        "tool": declared,
+                    }
+                )
             if len(found) >= max_skills:
                 break
         if len(found) >= max_skills:

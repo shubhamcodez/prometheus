@@ -3,6 +3,12 @@
  * No React, no DOM: safe to run under `node --test`.
  */
 
+import {
+  CodingPreviewView,
+  classifyCodingPreviewView,
+  codingPreviewShowsEditor,
+} from './codingPreviewLifecycle.js'
+
 /** Workspace-relative path with `/` separators, no leading `./` or `/`, no empty segments. */
 export function normalizeRelPath(p) {
   const raw = String(p ?? '').trim().replace(/\\/g, '/')
@@ -19,9 +25,11 @@ function baseName(relPath) {
 }
 
 function computeDirty(tab) {
-  if (tab.kind === 'image' || tab.loading || tab.error) return false
+  if (!codingPreviewShowsEditor(classifyCodingPreviewView(tab))) return false
   return (tab.draft ?? '') !== (tab.body ?? '')
 }
+
+export { CodingPreviewView, classifyCodingPreviewView, codingPreviewShowsEditor }
 
 /**
  * Open a tab or merge `partial` into the existing tab with the same relPath.

@@ -10,6 +10,13 @@ from typing import Any, Callable, Optional
 import json
 
 from config import data_root, get_autonomy_level, is_desktop_armed, set_desktop_armed
+from agents.lifecycles.approval import (
+    ActionRisk,
+    ApprovalStatus,
+    classify_risk_label,
+    resolve_approval_status,
+)
+from agents.lifecycles.mode import autonomy_needs_approval, parse_run_mode
 
 _LOCK = threading.Lock()
 _PENDING: dict[str, dict[str, Any]] = {}
@@ -52,7 +59,7 @@ def _persist_pending_locked() -> None:
         return
     rows = []
     for rec in _PENDING.values():
-        if rec.get("status") != "pending":
+        if rec.get("status") != ApprovalStatus.PENDING.value:
             continue
         rows.append({k: v for k, v in rec.items() if k != "_execute"})
     try:
@@ -88,7 +95,7 @@ def _ensure_pending_loaded() -> None:
     for rec in raw:
         if not isinstance(rec, dict) or not rec.get("id"):
             continue
-        if rec.get("status") != "pending":
+        if rec.get("status") != ApprovalStatus.PENDING.value:
             continue
         rec = dict(rec)
         rec["_execute"] = None
@@ -158,36 +165,30 @@ _SHELL_HIGH_IMPACT = (
 def classify_google_op(op: str) -> str:
     o = (op or "").strip().lower()
     if o in HIGH_IMPACT_GOOGLE_OPS:
-        return "high_impact"
-    return "read"
+        return ActionRisk.HIGH_IMPACT.value
+    return ActionRisk.READ.value
 
 
 def classify_shell_command(command: str) -> str:
     low = (command or "").lower()
     if any(h in low for h in _SHELL_HIGH_IMPACT):
-        return "high_impact"
+        return ActionRisk.HIGH_IMPACT.value
     if any(h in low for h in _SHELL_WRITE_HINTS):
-        return "write"
-    return "read"
+        return ActionRisk.WRITE.value
+    return ActionRisk.READ.value
 
 
 def needs_approval(risk: str, autonomy: Optional[str] = None) -> bool:
     from agents.execution_policy import force_hitl, mode_label
 
-    if mode_label() in ("ask", "plan"):
+    mode = parse_run_mode(mode_label())
+    if mode.value in ("ask", "plan"):
         return True
-    level = (autonomy or get_autonomy_level()).strip().lower()
-    r = (risk or "read").strip().lower()
-    if force_hitl("write") and r in ("write", "high_impact"):
+    level = autonomy or get_autonomy_level()
+    r = classify_risk_label(risk)
+    if force_hitl("write") and r in (ActionRisk.WRITE, ActionRisk.HIGH_IMPACT):
         return True
-    if level in ("recommend", "draft"):
-        return r in ("write", "high_impact")
-    if level == "low_risk_auto":
-        return r == "high_impact"
-    if level == "limited_auto":
-        return r == "high_impact"
-    # gated (default): confirm all writes
-    return r in ("write", "high_impact")
+    return autonomy_needs_approval(level, r)
 
 
 def _public_pending(rec: dict[str, Any]) -> dict[str, Any]:
@@ -214,7 +215,7 @@ def enqueue_approval(
         "summary": (summary or "")[:800],
         "args": copy.deepcopy(args) if isinstance(args, dict) else {},
         "chat_id": chat_id or "",
-        "status": "pending",
+        "status": ApprovalStatus.PENDING.value,
         "created_at": time.time(),
         "_execute": execute,
     }
@@ -245,7 +246,7 @@ def _prune_pending_locked() -> None:
     stale = [
         aid
         for aid, rec in _PENDING.items()
-        if rec.get("status") != "pending"
+        if rec.get("status") != ApprovalStatus.PENDING.value
         or now - float(rec.get("created_at") or 0) > _PENDING_TTL_SEC
     ]
     for aid in stale:
@@ -262,7 +263,7 @@ def list_pending(chat_id: Optional[str] = None) -> list[dict[str, Any]]:
         _prune_pending_locked()
         items = []
         for rec in _PENDING.values():
-            if rec.get("status") != "pending":
+            if rec.get("status") != ApprovalStatus.PENDING.value:
                 continue
             rec_chat = rec.get("chat_id") or ""
             if chat_id and rec_chat != chat_id:
@@ -280,11 +281,11 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
         want = (chat_id or "").strip()
         if want and rec_chat and rec_chat != want:
             return {"ok": False, "error": "approval_chat_mismatch"}
-        if rec.get("status") != "pending":
+        if rec.get("status") != ApprovalStatus.PENDING.value:
             return {"ok": False, "error": "already_resolved", "status": rec.get("status")}
         fn = rec.get("_execute")
         if rec.get("stale") or not callable(fn):
-            rec["status"] = "expired"
+            rec["status"] = resolve_approval_status(rec.get("status"), expired=True).value
             _persist_pending_locked()
             return {
                 "ok": False,
@@ -293,9 +294,9 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
                 "stale": True,
             }
         if not approve:
-            rec["status"] = "denied"
+            rec["status"] = resolve_approval_status(rec.get("status"), approve=False).value
             _persist_pending_locked()
-            return {"ok": True, "status": "denied", "id": approval_id}
+            return {"ok": True, "status": ApprovalStatus.DENIED.value, "id": approval_id}
         from agents.execution_policy import assert_allowed
 
         gate = {
@@ -313,9 +314,9 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
                     "blocked": True,
                     "error": blocked,
                     "id": approval_id,
-                    "status": "pending",
+                    "status": ApprovalStatus.PENDING.value,
                 }
-        rec["status"] = "approved"
+        rec["status"] = resolve_approval_status(rec.get("status"), approve=True).value
         _persist_pending_locked()
     result = None
     error = None
@@ -418,7 +419,7 @@ def maybe_gate_shell(
     if in_quiet_hours():
         return {"ok": False, "error": "Quiet hours are enabled; shell is paused."}
     risk = classify_shell_command(command)
-    if risk in ("write", "high_impact"):
+    if classify_risk_label(risk) in (ActionRisk.WRITE, ActionRisk.HIGH_IMPACT):
         try:
             record_checkpoint(
                 None,
@@ -484,5 +485,11 @@ def require_desktop_armed() -> Optional[str]:
 
 
 def arm_desktop(armed: bool) -> bool:
-    set_desktop_armed(bool(armed))
+    from agents.lifecycles.desktop import DesktopArm, set_desktop_arm
+
+    next_arm = set_desktop_arm(
+        DesktopArm.ARMED if is_desktop_armed() else DesktopArm.OFF,
+        armed=bool(armed),
+    )
+    set_desktop_armed(next_arm == DesktopArm.ARMED)
     return is_desktop_armed()

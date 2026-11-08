@@ -27,7 +27,9 @@ def _scan(root: Path, max_files: int = 400) -> dict[str, Any]:
     tests: list[str] = []
     rules: list[str] = []
     counted = 0
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True):
+    from tools.workspace_io import walk_tree
+
+    for dirpath, dirnames, filenames in walk_tree(root):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIR_NAMES and not d.startswith("."))
         rel_dir = Path(dirpath).relative_to(root)
         for fn in filenames:

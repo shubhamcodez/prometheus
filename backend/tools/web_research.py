@@ -1962,6 +1962,59 @@ def _cached_body(cache: dict, url: str, clock: float, max_age: float) -> str | N
     return hit[1]
 
 
+def _json_error_document(body: str) -> bool:
+    """True when a fetch body is an API error object, not a page to cite or cache."""
+    text = (body or "").strip()
+    if not text.startswith("{"):
+        return False
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    # A real page can mention an error and still have a title or a result list.
+    if str(data.get("title") or "").strip() or "results" in data:
+        return False
+    error = data.get("error")
+    if error is True:
+        return True
+    if isinstance(error, str) and error.strip():
+        return True
+    if isinstance(error, (dict, list)) and error:
+        return True
+    if isinstance(error, (int, float)) and error not in (0, 0.0):
+        return True
+    message = str(data.get("message") or "").strip()
+    if message:
+        return True
+    errors = data.get("errors")
+    if isinstance(errors, str) and errors.strip():
+        return True
+    return isinstance(errors, (dict, list)) and bool(errors)
+
+
+def _empty_page(body: str) -> bool:
+    """Whitespace, ``{}``, or a JSON object with a blank title is not a page to reuse."""
+    text = (body or "").strip()
+    if not text:
+        return True
+    if not text.startswith("{"):
+        return False
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    if str(data.get("title") or "").strip():
+        return False
+    results = data.get("results")
+    if isinstance(results, (list, dict)) and results:
+        return False
+    return True
+
+
 def _store_body(cache: dict, url: str, clock: float, body: str, max_age: float) -> None:
     """Keep a fetched page, then drop expired and oldest bodies."""
     cache[url] = (clock, body)
@@ -2019,6 +2072,8 @@ def research(
             blocked_index.add(url)
         if skip_follow:
             blocked_follow.add(url)
+        if _json_error_document(body) or _empty_page(body):
+            return url, ""
         if cache is not None and max_age_sec > 0 and body and not skip_index:
             _store_body(cache, url, clock, body, max_age_sec)
         return url, body

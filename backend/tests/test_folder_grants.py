@@ -1,14 +1,17 @@
 """Folder grants: an extra folder, read-only versus read-write, and path escape."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from tools.folder_grants import (
+    active_grants,
     add_grant,
     fresh_save_path,
+    grant_for,
     list_granted_dir,
     read_granted_file,
     remove_grant,
@@ -337,12 +340,112 @@ class GrantTests(unittest.TestCase):
                 self.assertTrue(short["ok"])
                 self.assertEqual((root / "note.txt").read_text(encoding="utf-8"), "hello")
 
+    def _alias_roots(self) -> list[str]:
+        """Drive-root and home spellings that resolve() accepts without creating a file."""
+        found: list[str] = []
+        home = Path.home()
+        candidates = [
+            rf"\\localhost\C$\Users\{home.name}",
+            rf"\\127.0.0.1\C$\Users\{home.name}",
+            rf"\\?\UNC\localhost\C$\Users\{home.name}",
+        ]
+        try:
+            import socket
+
+            host = socket.gethostname()
+        except OSError:
+            host = ""
+        if host:
+            candidates.append(rf"\\{host}\C$\Users\{home.name}")
+            candidates.append(rf"\\?\UNC\{host}\C$\Users\{home.name}")
+        for raw in candidates:
+            try:
+                folder = Path(raw)
+                if folder.is_dir() and folder.samefile(home):
+                    found.append(raw)
+            except OSError:
+                continue
+        if os.name != "nt":
+            return found
+        import ctypes
+        from ctypes import wintypes
+
+        query = ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW
+        query.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        query.restype = wintypes.BOOL
+        for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            mount = f"{letter}:\\"
+            if not Path(mount).exists():
+                continue
+            buf = ctypes.create_unicode_buffer(1024)
+            if not query(mount, buf, len(buf)):
+                continue
+            vol = buf.value
+            if not vol:
+                continue
+            found.append(vol.rstrip("\\"))
+            found.append(vol.replace("\\", "/").rstrip("/"))
+        return found
+
     def test_refuses_a_drive_root(self):
         box, get, set_ = self._box()
-        with patch("config.get_folder_grants", get), patch("config.set_folder_grants", set_):
-            refused = add_grant("C:\\", "read")
-        self.assertFalse(refused["ok"])
-        self.assertEqual(box["grants"], [])
+        roots = ["C:\\", "C:/"]
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            root = Path(f"{letter}:/")
+            if root.exists():
+                roots.append(str(root))
+        extended = Path(r"\\?\C:\\")
+        if extended.exists():
+            roots.append(str(extended))
+        home = Path.home()
+        extended_home = Path("\\\\?\\" + str(home))
+        if extended_home.exists():
+            roots.append(str(extended_home))
+        roots.extend(self._alias_roots())
+        from tools.workspace_io import link_workspace
+
+        probe = "prometheus-grant-probe.txt"
+        with (
+            patch("config.get_folder_grants", get),
+            patch("config.set_folder_grants", set_),
+            patch("tools.workspace_io.set_workspace_root") as remember,
+            patch("tools.workspace_io._clear_ws_caches"),
+        ):
+            for raw in roots:
+                box["grants"] = []
+                refused = add_grant(raw, "read_write")
+                self.assertFalse(refused["ok"], raw)
+                self.assertEqual(box["grants"], [], raw)
+                linked = link_workspace(raw)
+                self.assertFalse(linked["ok"], raw)
+                remember.assert_not_called()
+                box["grants"] = [{"path": raw, "mode": "read_write"}]
+                target = str(Path(raw) / probe)
+                try:
+                    self.assertIsNone(grant_for(raw), raw)
+                    self.assertIsNone(grant_for(target), raw)
+                    self.assertEqual(active_grants(), [], raw)
+                    from agents.browser_use.loop import browser_instructions
+
+                    self.assertNotIn(raw, browser_instructions(), raw)
+                    saved_root = resolve_save(raw)
+                    saved = resolve_save(target)
+                    uploaded = resolve_upload(target)
+                    fresh_root = fresh_save_path(raw)
+                    fresh = fresh_save_path(target)
+                    self.assertFalse(saved_root["ok"], raw)
+                    self.assertFalse(saved["ok"], raw)
+                    self.assertFalse(uploaded["ok"], raw)
+                    self.assertFalse(fresh_root["ok"], raw)
+                    self.assertFalse(fresh["ok"], raw)
+                    wrote = write_granted_file(target, "nope")
+                    self.assertFalse(wrote["ok"], raw)
+                    self.assertFalse(Path(target).exists(), raw)
+                    self.assertFalse(list_granted_dir(raw)["ok"], raw)
+                finally:
+                    leftover = Path(target)
+                    if leftover.is_file():
+                        leftover.unlink()
 
     def test_a_large_granted_file_is_not_read(self):
         box, get, set_ = self._box()

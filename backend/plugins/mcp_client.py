@@ -172,6 +172,14 @@ def _stdio(target: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
     token = _plain_token(str(target.get("token") or ""))
     if token:
         env["MCP_AUTH_TOKEN"] = token
+    try:
+        from agents.run_control import active_stop_reason
+
+        halt = active_stop_reason()
+    except Exception:
+        halt = None
+    if halt:
+        raise RuntimeError(halt)
     proc = subprocess.Popen(
         [command, *args],
         stdin=subprocess.PIPE,

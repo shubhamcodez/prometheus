@@ -142,10 +142,17 @@ def format_identity_for_prompt(max_chars: int = 8000) -> str:
     _ensure("SOUL.md", _DEFAULT_SOUL)
     _ensure("USER.md", _DEFAULT_USER)
     _ensure("MEMORY.md", _DEFAULT_MEMORY)
+
+    def _piece(name: str) -> str:
+        path = folder / name
+        if _identity_too_big(path):
+            return ""
+        return _read_capped(path, limit).strip()
+
     parts = []
-    soul = _read_capped(folder / "SOUL.md", limit).strip()
-    user = _read_capped(folder / "USER.md", limit).strip()
-    mem = _read_capped(folder / "MEMORY.md", limit).strip()
+    soul = _piece("SOUL.md")
+    user = _piece("USER.md")
+    mem = _piece("MEMORY.md")
     if soul:
         parts.append(soul)
     if user:

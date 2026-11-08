@@ -16,7 +16,20 @@ from typing import Any
 BRANCH_PREFIX = "prometheus/wt-"
 
 
+def _run_stopped() -> str | None:
+    """Git stays down while the current run is stopped. No run still starts it."""
+    try:
+        from agents.run_control import active_stop_reason
+
+        return active_stop_reason()
+    except Exception:
+        return None
+
+
 def _git(args: list[str], cwd: Path | str, inp: str | None = None, timeout: int = 120) -> tuple[int, str]:
+    halt = _run_stopped()
+    if halt:
+        return 1, halt
     try:
         p = subprocess.run(
             ["git", *args], cwd=str(cwd), input=inp, capture_output=True, text=True,
@@ -31,6 +44,9 @@ def _git(args: list[str], cwd: Path | str, inp: str | None = None, timeout: int 
 def _git_bytes(args: list[str], cwd: Path | str, inp: bytes | None = None, timeout: int = 120) -> tuple[int, bytes, str]:
     """QA-71: diffs must travel as bytes. Text mode on Windows turned the patch's LF into
     CRLF on stdin (and dropped CRs from stdout), so `/wt merge` failed with "patch does not apply"."""
+    halt = _run_stopped()
+    if halt:
+        return 1, b"", halt
     try:
         p = subprocess.run(
             ["git", *args], cwd=str(cwd), input=inp, capture_output=True, timeout=timeout,

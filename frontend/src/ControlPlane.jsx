@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { finishedCostRows } from './taskCosts'
 import { Icon } from './icons'
+import { TaskStatus, isOpenTaskStatus } from './taskLifecycle'
+import { classifySpendPhase, spendMeterTone, spendPhaseLabel } from './spendLifecycle'
 
 const ICON_CHECK = <Icon name="check" className="mode-menu__check" />
 const ICON_CHEVRON = <Icon name="chevronDown" className="mode-menu__chevron" size={14} />
@@ -130,15 +132,13 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
   )
 }
 
-const OPEN_TASK_STATUSES = ['pending', 'active', 'blocked', 'waiting_approval', 'paused', 'error']
-
 const TASK_STATUS = {
-  pending: { label: 'Pending', chip: '' },
-  active: { label: 'Running', chip: ' ui-chip--accent' },
-  blocked: { label: 'Blocked', chip: ' ui-chip--warning' },
-  waiting_approval: { label: 'Needs approval', chip: ' ui-chip--warning' },
-  paused: { label: 'Paused', chip: ' ui-chip--warning' },
-  error: { label: 'Error', chip: ' ui-chip--danger' },
+  [TaskStatus.PENDING]: { label: 'Pending', chip: '' },
+  [TaskStatus.ACTIVE]: { label: 'Running', chip: ' ui-chip--accent' },
+  [TaskStatus.BLOCKED]: { label: 'Blocked', chip: ' ui-chip--warning' },
+  [TaskStatus.WAITING_APPROVAL]: { label: 'Needs approval', chip: ' ui-chip--warning' },
+  [TaskStatus.PAUSED]: { label: 'Paused', chip: ' ui-chip--warning' },
+  [TaskStatus.ERROR]: { label: 'Error', chip: ' ui-chip--danger' },
 }
 
 const formatCount = (n) => Number(n || 0).toLocaleString()
@@ -159,7 +159,7 @@ export const ControlPlane = memo(function ControlPlane({
   const remaining = Math.max(0, cap - used)
   const pct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0
   const openTasks = useMemo(
-    () => (tasks || []).filter((t) => OPEN_TASK_STATUSES.includes(t.status)),
+    () => (tasks || []).filter((t) => isOpenTaskStatus(t.status)),
     [tasks],
   )
   const liveRuns = useMemo(() => runs || [], [runs])
@@ -167,12 +167,8 @@ export const ControlPlane = memo(function ControlPlane({
   const [steerFor, setSteerFor] = useState('')
   const [steerText, setSteerText] = useState('')
   const showMeter = liveRuns.length > 0 || used > 0
-  const meterTone =
-    pct >= 90 || used >= cap
-      ? ' control-plane__meter--danger'
-      : used >= warn || pct >= 75
-        ? ' control-plane__meter--warning'
-        : ''
+  const spendPhase = classifySpendPhase({ used, cap, warn })
+  const meterTone = spendMeterTone(spendPhase)
 
   return (
     <div className="control-plane" role="region" aria-label="Run control">
@@ -184,6 +180,7 @@ export const ControlPlane = memo(function ControlPlane({
               title={`Run allowance: ${used} used of ${cap} (warn at ${warn}). ${remaining} left.`}
             >
               <span className="control-plane__meter-name">Allowance</span>
+              <span className="sr-only">{spendPhaseLabel(spendPhase)}</span>
               <span className="control-plane__meter-bar" aria-hidden="true">
                 <span style={{ width: `${Math.max(pct, used > 0 ? 2 : 0)}%` }} />
               </span>
@@ -291,7 +288,7 @@ export const ControlPlane = memo(function ControlPlane({
                     {t.next_action ? <em className="control-plane__task-next">Next: {t.next_action}</em> : null}
                   </div>
                   <div className="control-plane__task-btns">
-                    {t.resumable && ['paused', 'error', 'blocked', 'waiting_approval'].includes(t.status) ? (
+                    {t.resumable && isOpenTaskStatus(t.status) ? (
                       <button type="button" className="ui-btn ui-btn--sm ui-btn--soft" onClick={() => onResumeTask?.(t)}>
                         {ICON_RESUME}
                         Resume

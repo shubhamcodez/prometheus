@@ -56,12 +56,9 @@ class TestFixturesGold(unittest.TestCase):
             src = swe_fixture_path(item)
             work = Path(tempfile.mkdtemp(prefix="prometheus-gold-"))
             try:
-                shutil.copytree(
-                    src,
-                    work,
-                    dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("gold", "__pycache__"),
-                )
+                from tools.workspace_io import copy_tree
+
+                copy_tree(src, work, ignore_names=frozenset({"gold", "__pycache__"}))
                 before = score_workspace(work)
                 self.assertFalse(before.get("passed"), f"{item['id']} should fail before gold")
                 apply_gold(src, work)
@@ -787,7 +784,9 @@ class TestDiscoverTestCommand(unittest.TestCase):
 class TestWarmUnittestRunner(unittest.TestCase):
     def _copy(self, src: Path, *, gold: bool) -> Path:
         work = Path(tempfile.mkdtemp(prefix="ada-warm-"))
-        shutil.copytree(src, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("gold", "__pycache__"))
+        from tools.workspace_io import copy_tree
+
+        copy_tree(src, work, ignore_names=frozenset({"gold", "__pycache__"}))
         if gold:
             apply_gold(src, work)
         return work
@@ -918,6 +917,99 @@ class TestRejectedFinish(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_a_failed_office_check_does_not_finish_or_copy(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            calls = {"n": 0}
+
+            def llm(*_args, **_kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return json.dumps(
+                        {"tool": "write_file", "args": {"path": "deck.pptx", "content": "not-a-deck"}}
+                    )
+                return json.dumps({"tool": "finish", "args": {"summary": "The deck is done."}})
+
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+                patch("agents.swe_loop._CRITIC_RETRIES", 0),
+                patch("agents.swe_loop.critic_evaluate", return_value={"passed": True, "score": 1, "issues": []}),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_tools.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_tools.lsp_check_python", return_value={"ok": True}),
+                patch("agents.swe_tools.syntax_check_python", return_value={"ok": True}),
+                patch(
+                    "tools.office_check.office_changed_reports",
+                    return_value=[{"ok": False, "path": "deck.pptx", "errors": ["not a presentation"]}],
+                ),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.execution_policy.deny_if_blocked", return_value=None),
+                patch("agents.execution_policy.force_hitl", return_value=False),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                reply, tool = run_swe_loop("make a deck", str(root), api_key="test", apply_writes=True, max_steps=3)
+            self.assertFalse((root / "deck.pptx").exists())
+            self.assertIn("not done", reply.lower())
+            payload = json.loads(tool["result"])
+            self.assertFalse(payload["ok"])
+            self.assertEqual(payload["phase"], "failed")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_stopped_run_does_not_call_the_critic(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-stop-"))
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            calls = {"llm": 0, "stop": 0}
+
+            def stop(_run_id):
+                calls["stop"] += 1
+                return "Stopped." if calls["llm"] else None
+
+            def llm(*_args, **_kwargs):
+                calls["llm"] += 1
+                if calls["llm"] == 1:
+                    return json.dumps(
+                        {"tool": "write_file", "args": {"path": "note.txt", "content": "changed\n"}}
+                    )
+                raise AssertionError("critic or follow-up model started after stop")
+
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=llm),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_tools.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_tools.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_tools.lsp_check_python", return_value={"ok": True}),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("tools.office_check.office_changed_reports", return_value=[]),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.execution_policy.deny_if_blocked", return_value=None),
+                patch("agents.execution_policy.force_hitl", return_value=False),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                reply, _tool = run_swe_loop(
+                    "add a note",
+                    str(root),
+                    api_key="test",
+                    apply_writes=True,
+                    max_steps=4,
+                    control_run_id="swe-stop",
+                )
+            self.assertEqual(calls["llm"], 1)
+            self.assertIn("Stopped.", reply)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     def test_a_rejected_finish_with_green_tests_applies_qa73(self):
         from agents.swe_loop import run_swe_loop
 
@@ -1042,6 +1134,223 @@ class TestRejectedFinish(unittest.TestCase):
                     control_run_id="run-cancel",
                 )
             self.assertFalse((root / "note.txt").exists())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_stopped_finish_does_not_start_tests_or_the_critic(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-finish-stop-"))
+        armed = {"on": False}
+
+        def stop(_run_id):
+            return "Stopped by user." if armed["on"] else None
+
+        def dispatch(ws, tool, args, **kwargs):
+            if tool == "finish":
+                armed["on"] = True
+                return {"ok": True, "summary": "done"}
+            if tool == "write_file":
+                ws.write(str(args.get("path") or "note.txt"), str(args.get("content") or "x\n"))
+                return {"ok": True, "path": args.get("path")}
+            raise AssertionError(tool)
+
+        calls = iter(
+            [
+                json.dumps({"tool": "write_file", "args": {"path": "note.txt", "content": "changed\n"}}),
+                json.dumps({"tool": "finish", "args": {"summary": "done"}}),
+            ]
+        )
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            (root / "b.py").write_text("b = 1\n", encoding="utf-8")
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=lambda *_a, **_k: next(calls)),
+                patch("agents.swe_loop.dispatch", side_effect=dispatch),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("agents.swe_loop.run_python_tests", side_effect=AssertionError("tests started after stop")),
+                patch("agents.swe_loop.critic_evaluate", side_effect=AssertionError("critic started after stop")),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                reply, _meta = run_swe_loop(
+                    "add a note",
+                    str(root),
+                    api_key="test",
+                    apply_writes=True,
+                    max_steps=4,
+                    control_run_id="finish-stop",
+                )
+            self.assertIn("Stopped by user.", reply)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_stopped_report_does_not_start_workspace_tests(self):
+        from agents.swe_loop import run_swe_loop
+        from tools.coding_harness import lookup_goal, report_only_goal
+
+        goal = "run pytest and explain the output"
+        self.assertTrue(report_only_goal(goal))
+        self.assertFalse(lookup_goal(goal))
+        root = Path(tempfile.mkdtemp(prefix="prometheus-report-stop-"))
+        armed = {"on": False}
+
+        def stop(_run_id):
+            return "Stopped by user." if armed["on"] else None
+
+        def office(_ws):
+            armed["on"] = True
+            return []
+
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            (root / "b.py").write_text("b = 1\n", encoding="utf-8")
+            with (
+                patch(
+                    "agents.swe_loop._llm_json",
+                    return_value=json.dumps({"tool": "finish", "args": {"summary": "pytest would explain this"}}),
+                ),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("tools.office_check.office_changed_reports", side_effect=office),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("agents.swe_loop.run_python_tests", side_effect=AssertionError("tests started after stop")),
+                patch("agents.swe_tools.run_python_tests", side_effect=AssertionError("tests started after stop")),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                run_swe_loop(
+                    goal,
+                    str(root),
+                    api_key="test",
+                    apply_writes=False,
+                    max_steps=3,
+                    control_run_id="report-stop",
+                )
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_capped_run_does_not_call_the_critic_model(self):
+        from agents.swe_loop import critic_evaluate
+
+        with (
+            patch("agents.swe_loop._llm_json", side_effect=AssertionError("critic model started")),
+            patch("agents.run_control.stop_reason", return_value="Stopped: token budget exceeded."),
+        ):
+            out = critic_evaluate(
+                "k",
+                "openai",
+                "fix the parser",
+                ["a.py"],
+                {"passed": True},
+                {"ok": True},
+                "done",
+                run_id="critic-cap",
+            )
+        self.assertFalse(out.get("passed"))
+        self.assertIn("stopped", out.get("issues") or [])
+
+    def test_the_critic_follow_up_is_billed(self):
+        from agents.swe_loop import run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-bill-"))
+        billed = {"n": 0}
+
+        def bill(run_id, tin=0, tout=0):
+            billed["n"] += 1
+            billed["run"] = run_id
+            return None
+
+        calls = iter(
+            [
+                json.dumps({"tool": "write_file", "args": {"path": "note.txt", "content": "changed\n"}}),
+                json.dumps({"tool": "finish", "args": {"summary": "done"}}),
+                json.dumps({"tool": "finish", "args": {"summary": "still done"}}),
+            ]
+        )
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            (root / "b.py").write_text("b = 1\n", encoding="utf-8")
+            with (
+                patch("agents.swe_loop._llm_json", side_effect=lambda *_a, **_k: next(calls)),
+                patch("agents.swe_loop.critic_evaluate", return_value={"passed": False, "score": 0.1, "issues": ["no"]}),
+                patch("agents.run_control.add_tokens", side_effect=bill),
+                patch("agents.run_control.stop_reason", return_value=None),
+                patch("agents.swe_loop.run_python_tests", return_value={"passed": True, "summary": "ok"}),
+                patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}),
+                patch("agents.swe_loop.lsp_check_python", return_value={"ok": True}),
+                patch("tools.office_check.office_finish_block", return_value=None),
+                patch("tools.office_check.office_changed_reports", return_value=[]),
+                patch("tools.github_issues.fetch_issue", return_value={"ok": False}),
+            ):
+                run_swe_loop(
+                    "add a note",
+                    str(root),
+                    api_key="test",
+                    apply_writes=False,
+                    max_steps=3,
+                    control_run_id="bill-run",
+                )
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+        self.assertGreaterEqual(billed["n"], 1)
+        self.assertEqual(billed["run"], "bill-run")
+
+    def test_a_stopped_run_does_not_start_pytest(self):
+        from tools.diagnostics import run_python_tests
+        from tools.overlay_workspace import OverlayWorkspace
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-stop-tests-"))
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+                patch(
+                    "tools.win_subprocess.popen_hidden",
+                    side_effect=AssertionError("pytest started after stop"),
+                ),
+            ):
+                result = run_python_tests(
+                    OverlayWorkspace(root),
+                    run_id="pytest-stop",
+                )
+            self.assertTrue(result.get("skipped"))
+            self.assertIn("Stopped", result.get("error") or "")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_stop_during_materialize_does_not_start_pytest(self):
+        from tools.diagnostics import run_python_tests
+        from tools.overlay_workspace import OverlayWorkspace
+
+        root = Path(tempfile.mkdtemp(prefix="prometheus-stop-mid-tests-"))
+        armed = {"v": False}
+
+        def stop(_rid):
+            return "Stopped by user." if armed["v"] else None
+
+        def materialize(_self, dest, include_all=True):
+            armed["v"] = True
+            Path(dest).mkdir(parents=True, exist_ok=True)
+
+        try:
+            (root / "a.py").write_text("a = 1\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("agents.run_control.current_run_id", return_value="pytest-stop"),
+                patch.object(OverlayWorkspace, "materialize", materialize),
+                patch(
+                    "tools.win_subprocess.popen_hidden",
+                    side_effect=AssertionError("pytest started after stop"),
+                ),
+                patch(
+                    "tools.diagnostics.subprocess.run",
+                    side_effect=AssertionError("poetry started after stop"),
+                ),
+            ):
+                result = run_python_tests(OverlayWorkspace(root), run_id="pytest-stop")
+            self.assertTrue(result.get("skipped"), result)
+            self.assertIn("Stopped", result.get("error") or "")
         finally:
             shutil.rmtree(root, ignore_errors=True)
 

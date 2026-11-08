@@ -420,7 +420,12 @@ def _edit_binary(workspace: OverlayWorkspace, name: str, args: dict[str, Any]) -
     return {"ok": True, "path": rel, "bytes": saved.get("bytes"), "file": rel}
 
 
-def _run_project_file(workspace: OverlayWorkspace, args: dict[str, Any]) -> dict[str, Any]:
+def _run_project_file(
+    workspace: OverlayWorkspace,
+    args: dict[str, Any],
+    *,
+    control_run_id: Optional[str] = None,
+) -> dict[str, Any]:
     """Run a project script against the overlay so an edit can be trained before it is applied."""
     import shutil
     import tempfile
@@ -462,7 +467,14 @@ def _run_project_file(workspace: OverlayWorkspace, args: dict[str, Any]) -> dict
             interp = project_python(Path(workspace.root))  # QA-61: the overlay copy has no .venv
         except Exception:
             interp = None
-        result = run_tree_file(tree, rel, timeout_sec=timeout, suffixes=AGENT_SCRIPT_SUFFIXES, python=interp)
+        result = run_tree_file(
+            tree,
+            rel,
+            timeout_sec=timeout,
+            suffixes=AGENT_SCRIPT_SUFFIXES,
+            python=interp,
+            run_id=control_run_id,
+        )
     finally:
         if dest is not None:
             shutil.rmtree(dest, ignore_errors=True)
@@ -481,6 +493,7 @@ def dispatch(
     allow_writes: bool = True,
     skip_hook_ask: bool = False,
     context_query: str = "",
+    control_run_id: Optional[str] = None,
 ) -> dict[str, Any]:
     args = args or {}
     n = (name or "").strip()
@@ -856,7 +869,11 @@ def dispatch(
     if n == "run_tests":
         syn = syntax_check_python(workspace)
         lsp = lsp_check_python(workspace)
-        tests = run_python_tests(workspace, path=str(args.get("path") or ""))
+        tests = run_python_tests(
+            workspace,
+            path=str(args.get("path") or ""),
+            run_id=control_run_id,
+        )
         return {
             "ok": bool(tests.get("passed")) and bool(syn.get("ok")) and bool(lsp.get("ok")),
             "syntax": syn,
@@ -876,6 +893,7 @@ def dispatch(
                 str(args.get("language") or "python"),
                 str(args.get("code") or ""),
                 timeout_sec=20.0,
+                run_id=control_run_id,
                 office_dest=dest,
             )
             saved: list[str] = []
@@ -911,7 +929,7 @@ def dispatch(
             )
         return result
     if n == "run_file":
-        return _run_project_file(workspace, args)
+        return _run_project_file(workspace, args, control_run_id=control_run_id)
     if n == "run_script":
         from harness.store import active_root, safe_join
 
@@ -934,7 +952,11 @@ def dispatch(
                 "error": f"Script is {size} bytes, over the 100000 byte read cap.",
                 "file": name,
             }
-        result = run_sandboxed_python(path.read_text(encoding="utf-8", errors="replace"), timeout_sec=20.0)
+        result = run_sandboxed_python(
+            path.read_text(encoding="utf-8", errors="replace"),
+            timeout_sec=20.0,
+            run_id=control_run_id,
+        )
         if isinstance(result, dict):
             result.setdefault("file", name)
         return result
@@ -946,16 +968,21 @@ def dispatch(
             limit=_int_arg(args.get("limit"), 8),
         )
     if n == "update_plan":
+        from agents.lifecycles.swe import SweTodoStatus, normalize_swe_todo_item
+
         items = args.get("items") if isinstance(args.get("items"), list) else []
+        prior = {str(it.get("id") or ""): it.get("status") for it in plan if isinstance(it, dict)}
         plan.clear()
         for it in items[:16]:
             if not isinstance(it, dict):
                 continue
+            tid = str(it.get("id") or len(plan) + 1)
+            row = normalize_swe_todo_item(it, previous=prior.get(tid))
             plan.append(
                 {
-                    "id": str(it.get("id") or len(plan) + 1),
-                    "status": str(it.get("status") or "pending"),
-                    "text": str(it.get("text") or "")[:300],
+                    "id": tid,
+                    "status": row["status"],
+                    "text": str(row.get("text") or "")[:300],
                 }
             )
         from tools.product_asks import plan_progress_line
@@ -968,7 +995,11 @@ def dispatch(
         try:
             lines = ["# Plan", ""]
             for it in plan:
-                mark = {"done": "[x]", "active": "[>]", "pending": "[ ]"}.get(it.get("status") or "", "[ ]")
+                mark = {
+                    SweTodoStatus.DONE.value: "[x]",
+                    SweTodoStatus.ACTIVE.value: "[>]",
+                    SweTodoStatus.PENDING.value: "[ ]",
+                }.get(it.get("status") or "", "[ ]")
                 lines.append(f"- {mark} {it.get('text') or it.get('id')}")
             from tools.product_asks import plan_file_name
 
@@ -984,10 +1015,19 @@ def dispatch(
             target = Path(workspace.root) / plan_name
             opted_in = target.is_file() or (Path(workspace.root) / ".prometheus" / "plan-name").is_file()
             if allow_writes and opted_in and not deny_if_blocked("workspace_write"):
+                from tools.product_asks import resolved_decisions_reason
+
                 try:
-                    target.write_text(body, encoding="utf-8")
+                    resolved = target.resolve()
                 except OSError:
-                    pass
+                    resolved = target
+                # A plan file that is the decision log, including a hard link
+                # under another name, is not a place to overwrite.
+                if not resolved_decisions_reason(plan_name, resolved, Path(workspace.root)):
+                    try:
+                        target.write_text(body, encoding="utf-8")
+                    except OSError:
+                        pass
             try:
                 from agents.run_control import current_chat_id
                 from memory.chat_log import set_chat_plan
@@ -1084,6 +1124,11 @@ def dispatch(
         scoped = _coding_folder_block(rel)
         if scoped:
             return scoped
+        from tools.product_asks import decisions_rewrite_reason
+
+        rewrite = decisions_rewrite_reason(rel)
+        if rewrite:
+            return {"ok": False, "error": rewrite, "path": rel}
         blocked = deny_reason(rel, root=workspace.root)
         if blocked:
             return {"ok": False, "error": blocked}
@@ -1097,6 +1142,11 @@ def dispatch(
                 target = resolve_under(Path(workspace.root), rel)
             except ValueError as exc:
                 return {"ok": False, "error": str(exc), "path": rel}
+            from tools.product_asks import resolved_decisions_reason
+
+            reason = resolved_decisions_reason(rel, target, Path(workspace.root))
+            if reason:
+                return {"ok": False, "error": reason, "path": rel}
             edited = edit_notebook_cell(target, index, source)
             if not edited.get("ok"):
                 return edited
@@ -1134,17 +1184,22 @@ def dispatch(
             panes = open_fan_panes(paths, chat_id=cid, task=task)
             parked = 0
             if task and paths:
+                from tools.park_lifecycle import ParkWake
                 from tools.product_asks import park_prompt
 
                 for path in paths:
-                    park_prompt(cid, fan_prompt(path, task), delay_sec=1, reason="fan")
+                    park_prompt(cid, fan_prompt(path, task), delay_sec=1, reason=ParkWake.FAN.value)
                     parked += 1
             return {"ok": True, "worktrees": paths, "panes": panes, "parked": parked, "task": task}
 
         return _real_workspace_write(f"Create {count} git worktrees", {"count": count}, _fan)
     if n == "mcp_call":
+        from agents.execution_policy import mcp_call_block
         from tools.remaining import call_mcp_tool
 
+        blocked = mcp_call_block()
+        if blocked:
+            return blocked
         raw_args = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
         return call_mcp_tool(
             workspace.root,

@@ -11,6 +11,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from config import chats_dir
+from agents.lifecycles.task import (
+    AgentThreadStatus,
+    PlanStepStatus,
+    advance_plan_step,
+    set_step_status,
+    set_thread_status,
+)
 
 _STATE_LOCK = threading.Lock()
 _STATE_MEM: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -90,7 +97,7 @@ def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, An
         "hitl": [],
         "action_signatures": [],
         "task_id": "",
-        "status": "idle",
+        "status": AgentThreadStatus.IDLE.value,
         "next_action": "",
         "owner": "prometheus",
         "updated_at": time.time(),
@@ -196,7 +203,7 @@ def begin_run(
             {
                 "id": i + 1,
                 "goal": item.get("goal") or "",
-                "status": "pending",
+                "status": PlanStepStatus.PENDING.value,
                 "depends_on": [i] if i else [],
                 "agent": item.get("agent") or item.get("tool"),
                 "tool": item.get("tool") or item.get("agent"),
@@ -204,10 +211,12 @@ def begin_run(
             }
         )
     if plan:
-        plan[0]["status"] = "active"
+        plan[0]["status"] = set_step_status(
+            plan[0].get("status"), PlanStepStatus.ACTIVE, strict=False
+        ).value
     st["plan"] = plan
     st["current_step"] = 1 if plan else 0
-    st["status"] = "active"
+    st["status"] = set_thread_status(st.get("status"), AgentThreadStatus.ACTIVE).value
     st["owner"] = (plan[0].get("agent") if plan else None) or "prometheus"
     st["next_action"] = (plan[0].get("goal") if plan else "") or st.get("goal") or ""
     save_state(st)
@@ -237,6 +246,10 @@ def resume_run(
     *,
     preferred_run_id: Optional[str] = None,
 ) -> dict[str, Any]:
+    from agents.lifecycles.task import task_can_resume
+
+    if not task_can_resume((task or {}).get("status")):
+        return load_state(chat_id)
     st = load_state(chat_id)
     st["chat_id"] = chat_id or st.get("chat_id") or task.get("chat_id") or ""
     st["run_id"] = (
@@ -248,22 +261,32 @@ def resume_run(
     st["goal"] = task.get("goal") or st.get("goal") or ""
     st["plan"] = list(task.get("plan") or st.get("plan") or [])
     st["task_id"] = task.get("id") or ""
-    st["status"] = "active"
+    st["status"] = set_thread_status(st.get("status"), AgentThreadStatus.ACTIVE).value
     st["owner"] = task.get("owner") or "prometheus"
     st["next_action"] = task.get("next_action") or ""
     for step in st["plan"]:
-        if step.get("status") == "error":
-            step["status"] = "pending"
-    if st["plan"] and not any(s.get("status") == "active" for s in st["plan"]):
+        if step.get("status") == PlanStepStatus.ERROR.value:
+            step["status"] = set_step_status(
+                step.get("status"), PlanStepStatus.PENDING, strict=False
+            ).value
+    if st["plan"] and not any(s.get("status") == PlanStepStatus.ACTIVE.value for s in st["plan"]):
         for step in st["plan"]:
-            if step.get("status") == "pending":
-                step["status"] = "active"
+            if step.get("status") == PlanStepStatus.PENDING.value:
+                step["status"] = set_step_status(
+                    step.get("status"), PlanStepStatus.ACTIVE, strict=False
+                ).value
                 break
     save_state(st)
     try:
+        from agents.lifecycles.task import TaskStatus
         from agents.tasks import update_task
 
-        update_task(st["task_id"], status="active", run_id=st["run_id"], plan=st["plan"])
+        update_task(
+            st["task_id"],
+            status=TaskStatus.ACTIVE.value,
+            run_id=st["run_id"],
+            plan=st["plan"],
+        )
     except Exception:
         pass
     return st
@@ -271,18 +294,16 @@ def resume_run(
 
 def mark_plan_step(state: dict[str, Any], index: int, status: str, finding: Optional[str] = None) -> dict[str, Any]:
     plan = list(state.get("plan") or [])
-    if 0 <= index < len(plan):
-        plan[index]["status"] = status
-        if index + 1 < len(plan) and status == "complete":
-            if plan[index + 1].get("status") == "pending":
-                plan[index + 1]["status"] = "active"
-                state["current_step"] = plan[index + 1].get("id") or (index + 2)
+    advance_plan_step(plan, index, status)
+    if 0 <= index < len(plan) and plan[index].get("status") == PlanStepStatus.COMPLETE.value:
+        if index + 1 < len(plan) and plan[index + 1].get("status") == PlanStepStatus.ACTIVE.value:
+            state["current_step"] = plan[index + 1].get("id") or (index + 2)
     state["plan"] = plan
     if finding:
         findings = list(state.get("findings") or [])
         findings.append(finding[:2000])
         state["findings"] = findings[-40:]
-    active = next((s for s in plan if s.get("status") == "active"), None)
+    active = next((s for s in plan if s.get("status") == PlanStepStatus.ACTIVE.value), None)
     if active:
         state["next_action"] = f"{active.get('agent') or ''}: {active.get('goal') or ''}".strip()
         state["owner"] = active.get("agent") or state.get("owner") or "prometheus"
@@ -336,7 +357,16 @@ def record_thread_turn(
 
     state["last_route"] = (route or "").strip()
     state["last_goal"] = (goal or state.get("goal") or "")[:800]
-    state["last_status"] = "unfinished" if unfinished else "complete"
+    state["last_status"] = set_thread_status(
+        state.get("last_status") or state.get("status"),
+        AgentThreadStatus.UNFINISHED if unfinished else AgentThreadStatus.COMPLETE,
+        strict=False,
+    ).value
+    state["status"] = set_thread_status(
+        state.get("status"),
+        AgentThreadStatus.UNFINISHED if unfinished else AgentThreadStatus.COMPLETE,
+        strict=False,
+    ).value
     state["last_summary"] = summarize_agent_trace(reply or "")[:1500]
     if unfinished and state["last_goal"]:
         note = f"{state['last_route'] or 'agent'} goal still open: {state['last_goal'][:200]}"

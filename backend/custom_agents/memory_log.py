@@ -41,32 +41,33 @@ def _clean(text: str) -> str:
 
 
 def _split(memory: str) -> tuple[list[str], list[str]]:
+    from custom_agents.memory_lifecycle import MemorySection, parse_memory_section
+
     open_items: list[str] = []
     done: list[str] = []
-    section = "open"
+    section = MemorySection.OPEN
     for raw in (memory or "").splitlines():
         line = raw.strip()
         low = line.lower().rstrip(":")
-        if low == "open":
-            section = "open"
-            continue
-        if low == "done":
-            section = "done"
+        if low in ("open", "done"):
+            section = parse_memory_section(low)
             continue
         if not line.startswith("- "):
             continue
         item = line[2:].strip()
         if not item:
             continue
-        (done if section == "done" else open_items).append(item)
+        (done if section == MemorySection.DONE else open_items).append(item)
     return open_items, done
 
 
 def _render(open_items: list[str], done: list[str]) -> str:
-    lines = ["Open:"]
+    from custom_agents.memory_lifecycle import MemorySection
+
+    lines = [f"{MemorySection.OPEN.value.capitalize()}:"]
     lines.extend(f"- {item}" for item in open_items[:_OPEN_CAP])
     if done:
-        lines.append("Done:")
+        lines.append(f"{MemorySection.DONE.value.capitalize()}:")
         lines.extend(f"- {item}" for item in done[:_DONE_CAP])
     return "\n".join(lines)
 
@@ -106,13 +107,18 @@ def update_standing_memory(
     open_items, done = _split(agent.get("memory") or "")
     message = user_message or ""
     if _DONE.search(message):
-        kept: list[str] = []
-        for item in open_items:
-            if _same(item, message) or (len(open_items) == 1 and len(message.split()) <= 6):
-                done.insert(0, item)
-            else:
-                kept.append(item)
-        open_items = kept
+        from custom_agents.memory_lifecycle import MemorySection, move_item
+
+        if len(open_items) == 1 and len(message.split()) <= 6:
+            open_items, done = move_item(
+                open_items, done, text=open_items[0], to=MemorySection.DONE
+            )
+        else:
+            for item in list(open_items):
+                if _same(item, message):
+                    open_items, done = move_item(
+                        open_items, done, text=item, to=MemorySection.DONE
+                    )
     for note in notes_from_turn(message, assistant_reply):
         replaced = False
         for idx, item in enumerate(open_items):

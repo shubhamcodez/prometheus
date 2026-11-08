@@ -188,10 +188,12 @@ def _find_exe(root: Path) -> Path | None:
         direct = root / name
         if direct.is_file():
             return direct
-    for name in names:
-        for path in root.rglob(name):
-            if path.is_file():
-                return path
+    from tools.workspace_io import walk_tree
+
+    for _dirpath, _dirnames, filenames in walk_tree(root):
+        for name in names:
+            if name in filenames:
+                return Path(_dirpath) / name
     return None
 
 
@@ -461,21 +463,24 @@ def _health_ready(base: str) -> tuple[bool, str]:
 
 def probe_health() -> dict[str, Any]:
     """UI-facing server state: idle | loading | ready."""
+    from agents.lifecycles.model_job import RuntimeHealth, classify_runtime_health
+
     base = openai_base_url()
     alive = server_process_alive()
     ok, detail = _health_ready(base)
-    if ok:
+    status = classify_runtime_health(ready=ok, process_alive=alive, loading=alive and not ok)
+    if status == RuntimeHealth.READY:
         return {
-            "status": "ready",
+            "status": status.value,
             "ready": True,
             "detail": "ok",
             "process_alive": alive,
             "runtime": "geniex",
             "model": active_model(),
         }
-    if alive:
+    if status == RuntimeHealth.LOADING:
         return {
-            "status": "loading",
+            "status": status.value,
             "ready": False,
             "detail": detail or "starting",
             "process_alive": True,
@@ -483,7 +488,7 @@ def probe_health() -> dict[str, Any]:
             "model": active_model(),
         }
     return {
-        "status": "idle",
+        "status": status.value,
         "ready": False,
         "detail": detail or "idle",
         "process_alive": False,

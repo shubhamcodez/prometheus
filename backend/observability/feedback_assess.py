@@ -189,7 +189,25 @@ def run_feedback_assessment(chat_id: str, selected_provider: Optional[str] = Non
         )
 
     other = _other_provider(selected_provider)
+    rid = None
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = current_run_id()
+        if rid and stop_reason(rid):
+            return {"ok": False, "error": stop_reason(rid), "assessment": stop_reason(rid)}
+    except Exception:
+        rid = None
     alt_reply = _try_single_turn_reply(other, trigger_user or "")
+    if rid:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(rid, (trigger_user or "")[:4000], alt_reply or "")
+            if halt:
+                return {"ok": False, "error": halt, "assessment": halt}
+        except Exception:
+            pass
 
     assess_key, assess_prov = _pick_assessor_key_and_provider()
     assess_client = get_llm_client(assess_prov)
@@ -221,6 +239,15 @@ def run_feedback_assessment(chat_id: str, selected_provider: Optional[str] = Non
         return {"ok": False, "error": f"Assessment failed: {e}"}
 
     text = (assessment or "").strip()
+    if rid:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(rid, user_block[:4000], text)
+            if halt:
+                text = halt
+        except Exception:
+            pass
     return {
         "ok": True,
         "assessment": text,

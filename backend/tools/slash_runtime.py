@@ -555,10 +555,11 @@ def run_slash(
         write_fan_brief(paths, task)
         panes = open_fan_panes(paths, chat_id=chat_id or "", task=task)
         if task:
+            from tools.park_lifecycle import ParkWake
             from tools.product_asks import park_prompt
 
             for path in paths:
-                park_prompt(chat_id or "", fan_prompt(path, task), delay_sec=1, reason="fan")
+                park_prompt(chat_id or "", fan_prompt(path, task), delay_sec=1, reason=ParkWake.FAN.value)
         lines = [f"Created {len(paths)} isolated worktree(s), each in its own pane.", ""]
         if task:
             lines.append(f"Task: {task}")

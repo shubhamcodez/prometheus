@@ -62,6 +62,7 @@ class ShellUndoRoundTripTests(unittest.TestCase):
                 patch("memory.chat_log.chats_dir", return_value=chats),
                 patch("agents.run_control.chats_dir", return_value=chats),
                 patch("tools.workspace_io.get_workspace_root", return_value=str(ws)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
             ):
                 chat_log._CHATS_ROOT = None
                 chat_log._CHATS_ROOT_KEY = None
@@ -95,6 +96,7 @@ class ShellUndoRoundTripTests(unittest.TestCase):
                 patch("config.get_workspace_root", return_value=str(ws)),
                 patch("agents.run_control.chats_dir", return_value=chats),
                 patch("tools.workspace_io.get_workspace_root", return_value=str(ws)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
             ):
                 from tools import workspace_io
 
@@ -155,6 +157,39 @@ class ShellUndoRoundTripTests(unittest.TestCase):
             self.assertTrue(result.get("ok"), result)
             self.assertTrue(result.get("undo_checkpoint"))
             self.assertIn("a.txt", result.get("undo_files") or [])
+
+
+class AskUndoTests(unittest.TestCase):
+    def test_ask_mode_does_not_apply_file_undo(self):
+        from agents.run_control import record_checkpoint, undo_files_since
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "ws"
+            chats = root / "chats"
+            ws.mkdir()
+            chats.mkdir()
+            target = ws / "a.txt"
+            target.write_text("changed\n", encoding="utf-8")
+            with (
+                patch("config.get_workspace_root", return_value=str(ws)),
+                patch("agents.run_control.chats_dir", return_value=chats),
+                patch("tools.workspace_io.get_workspace_root", return_value=str(ws)),
+                patch("agents.execution_policy.get_run_mode", return_value="ask"),
+            ):
+                from tools import workspace_io
+
+                workspace_io._clear_ws_caches()
+                record_checkpoint(
+                    "runask",
+                    kind="workspace_write",
+                    summary="edit a.txt",
+                    payload={"path": "a.txt", "before": "hello\n", "after": "changed\n"},
+                )
+                out = undo_files_since(0, apply=True)
+            self.assertFalse(out.get("ok"))
+            self.assertTrue(out.get("blocked"))
+            self.assertEqual(target.read_text(encoding="utf-8"), "changed\n")
 
 
 if __name__ == "__main__":

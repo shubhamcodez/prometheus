@@ -117,7 +117,9 @@ class OverlayWorkspace:
 
     def list_rel_paths(self, max_files: int = 4000) -> list[str]:
         out: list[str] = []
-        for dirpath, dirnames, filenames in os.walk(self.root, topdown=True):
+        from tools.workspace_io import walk_tree
+
+        for dirpath, dirnames, filenames in walk_tree(self.root):
             dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIR_NAMES and not d.startswith("."))
             rel_dir = Path(dirpath).relative_to(self.root)
             for fn in sorted(filenames):
@@ -240,8 +242,24 @@ class OverlayWorkspace:
                 raise ValueError("Binary file.")
         return target.read_text(encoding="utf-8")
 
+    def _decisions_block(self, rel: str) -> dict[str, Any] | None:
+        from tools.product_asks import resolved_decisions_reason
+
+        target = None
+        try:
+            target = resolve_under(self.root, rel)
+        except (OSError, ValueError):
+            target = None
+        reason = resolved_decisions_reason(rel, target, self.root)
+        if not reason:
+            return None
+        return {"ok": False, "error": reason, "path": rel}
+
     def write(self, rel_path: str, content: str) -> dict[str, Any]:
         rel = normalize_rel(rel_path)
+        blocked = self._decisions_block(rel)
+        if blocked:
+            return blocked
         self.deleted.discard(rel)
         self.blobs.pop(rel, None)
         self.files[rel] = content if isinstance(content, str) else str(content or "")
@@ -255,6 +273,9 @@ class OverlayWorkspace:
             return {"ok": False, "error": str(exc), "path": rel_path}
         if not isinstance(data, (bytes, bytearray)) or not data:
             return {"ok": False, "error": "office file bytes required", "path": rel}
+        blocked = self._decisions_block(rel)
+        if blocked:
+            return blocked
         self.deleted.discard(rel)
         self.files.pop(rel, None)
         self.blobs[rel] = bytes(data)
@@ -262,6 +283,9 @@ class OverlayWorkspace:
 
     def delete(self, rel_path: str) -> dict[str, Any]:
         rel = normalize_rel(rel_path)
+        blocked = self._decisions_block(rel)
+        if blocked:
+            return blocked
         self.files.pop(rel, None)
         self.blobs.pop(rel, None)
         self.deleted.add(rel)
@@ -278,7 +302,9 @@ class OverlayWorkspace:
         result = apply_unique_replace(current, old, new)
         if not result.get("ok"):
             return {**result, "path": rel}
-        self.write(rel, result["content"])
+        saved = self.write(rel, result["content"])
+        if not saved.get("ok"):
+            return saved
         return {"ok": True, "path": rel, "replacements": result.get("replacements", 1)}
 
     def changed_paths(self) -> list[str]:
@@ -307,19 +333,29 @@ class OverlayWorkspace:
         dest_p.mkdir(parents=True, exist_ok=True)
 
         def _ignore(directory: str, names: list[str]) -> set[str]:
-            return {n for n in names if n in _SKIP_DIR_NAMES or n.startswith(".")}
+            from tools.workspace_io import skip_linked_names
+
+            skipped = {n for n in names if n in _SKIP_DIR_NAMES or n.startswith(".")}
+            skipped.update(skip_linked_names(directory, names))
+            return skipped
 
         if include_all:
             shutil.copytree(self.root, dest_p, dirs_exist_ok=True, ignore=_ignore)
         for rel in self.deleted:
+            if self._decisions_block(rel):
+                continue
             target = dest_p / rel
             if target.is_file():
                 target.unlink()
         for rel, content in self.files.items():
+            if self._decisions_block(rel):
+                continue
             target = dest_p / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
         for rel, data in self.blobs.items():
+            if self._decisions_block(rel):
+                continue
             target = dest_p / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -367,21 +403,21 @@ class OverlayWorkspace:
         held = skip or set()
         written: list[str] = []
         for rel in self.deleted:
-            if rel in held:
+            if rel in held or self._decisions_block(rel):
                 continue
             target = resolve_under(self.root, rel)
             if target.is_file():
                 target.unlink()
                 written.append(rel)
         for rel, content in self.files.items():
-            if rel in held:
+            if rel in held or self._decisions_block(rel):
                 continue
             target = resolve_under(self.root, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
             written.append(rel)
         for rel, data in self.blobs.items():
-            if rel in held:
+            if rel in held or self._decisions_block(rel):
                 continue
             target = resolve_under(self.root, rel)
             target.parent.mkdir(parents=True, exist_ok=True)

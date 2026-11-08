@@ -190,6 +190,32 @@ class LspDetectTests(unittest.TestCase):
                 install_missing(root)
             skipped.assert_not_called()
 
+    def test_a_stopped_run_does_not_start_the_next_server_install(self):
+        from tools.lsp_detect import install_missing
+
+        seen = {"n": 0}
+
+        def stop():
+            seen["n"] += 1
+            # The first look is the entry check. The next look is the spawn.
+            return "Stopped by user." if seen["n"] > 1 else None
+
+        def which(name: str):
+            return "go" if name == "go" else None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "go.mod").write_text("module example.com/app\n\ngo 1.22\n", encoding="utf-8")
+            with (
+                patch.dict(os.environ, {"PROMETHEUS_LSP_INSTALL": "1"}, clear=False),
+                patch("tools.lsp_detect.shutil.which", side_effect=which),
+                patch("agents.run_control.active_stop_reason", side_effect=stop),
+                patch("tools.win_subprocess.run_hidden", side_effect=AssertionError("install started after stop")),
+            ):
+                rows = install_missing(root)
+        self.assertGreaterEqual(seen["n"], 2)
+        self.assertTrue(any("Stopped by user." in str(row.get("install_error") or "") for row in rows))
+
     def test_go_diagnostics_name_gopls_and_definition_uses_gopls(self):
         from tools.diagnostics import lsp_check_python
         from tools.lsp_client import goto_definition

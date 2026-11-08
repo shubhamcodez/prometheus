@@ -11,6 +11,7 @@ import {
   uploadPluginArchive,
 } from './api'
 import { Icon } from './icons'
+import { PluginFormMode, parsePluginFormMode, setPluginFormMode } from './pluginsLifecycle'
 
 const SURFACES = { chatgpt: 'ChatGPT', claude: 'Claude', grok: 'Grok' }
 
@@ -91,7 +92,7 @@ function PluginForm({ mode, busy, onCancel, onSubmit }) {
   const [command, setCommand] = useState('')
   const [argsText, setArgsText] = useState('')
   const [token, setToken] = useState('')
-  const title = mode === 'mcp' ? 'Add custom MCP server' : 'Create plugin'
+  const title = mode === PluginFormMode.MCP ? 'Add custom MCP server' : 'Create plugin'
   const titleId = useId()
 
   return (
@@ -173,7 +174,8 @@ export function PluginsPage() {
   const [catalog, setCatalog] = useState([])
   const [plugins, setPlugins] = useState([])
   const [menuOpen, setMenuOpen] = useState(false)
-  const [form, setForm] = useState('')
+  const [form, setFormState] = useState(() => parsePluginFormMode(PluginFormMode.NONE))
+  const setForm = (next) => setFormState((cur) => setPluginFormMode(cur, next))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
@@ -241,10 +243,10 @@ export function PluginsPage() {
   }
 
   const saveForm = (body) => {
-    const action = form === 'mcp' ? addPluginMcp : createPlugin
+    const action = form === PluginFormMode.MCP ? addPluginMcp : createPlugin
     run(async () => {
       await action(body)
-      setForm('')
+      setForm(PluginFormMode.NONE)
     })
   }
 
@@ -276,7 +278,7 @@ export function PluginsPage() {
                 className="plugins-menu__item"
                 onClick={() => {
                   setMenuOpen(false)
-                  setForm('create')
+                  setForm(PluginFormMode.CREATE)
                 }}
               >
                 <Icon name="plus" />
@@ -300,7 +302,7 @@ export function PluginsPage() {
                 className="plugins-menu__item"
                 onClick={() => {
                   setMenuOpen(false)
-                  setForm('mcp')
+                  setForm(PluginFormMode.MCP)
                 }}
               >
                 <Icon name="plugins" />
@@ -329,7 +331,14 @@ export function PluginsPage() {
           {error}
         </p>
       ) : null}
-      {form ? <PluginForm mode={form} busy={busy} onCancel={() => setForm('')} onSubmit={saveForm} /> : null}
+      {form ? (
+        <PluginForm
+          mode={form}
+          busy={busy}
+          onCancel={() => setForm(PluginFormMode.NONE)}
+          onSubmit={saveForm}
+        />
+      ) : null}
 
       <section className="plugins-section" aria-labelledby="plugins-catalog-title">
         <div className="plugins-section__head">

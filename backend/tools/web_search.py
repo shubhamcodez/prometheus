@@ -95,6 +95,15 @@ def _fetch_hits(query: str, n_results: int) -> list | str:
         return f"Web search failed: {e}"
 
 
+def _usable_hit(item: object) -> bool:
+    """A hit the next search can trust has a title or a URL. Blank fields do not."""
+    if not isinstance(item, dict):
+        return False
+    title = str(item.get("title") or "").strip()
+    href = str(item.get("href") or item.get("url") or "").strip()
+    return bool(title or href)
+
+
 def _format_hits(query: str, hits: list) -> str:
     lines: list[str] = [f"Query: {query}\n"]
     for i, r in enumerate(hits, 1):
@@ -128,11 +137,16 @@ def search_web(query: str, max_results: int = _DEFAULT_RESULTS) -> str:
     fetched = _fetch_hits(q, n_results)
     if isinstance(fetched, str):
         return fetched
-    hits = list(fetched or [])
+    hits = [item for item in list(fetched or []) if isinstance(item, dict)]
     if not hits:
         return f"No web results found for: {q!r}"
+    if all(item.get("error") and not str(item.get("href") or item.get("url") or "").strip() for item in hits):
+        return f"Web search failed: {hits[0].get('error')}"
+    usable = [item for item in hits if _usable_hit(item)]
+    if not usable:
+        return f"No web results found for: {q!r}"
 
-    text = _format_hits(q, hits)
+    text = _format_hits(q, usable)
     from observability.redact import redact_for_model
 
     text = redact_for_model(text, 20000)

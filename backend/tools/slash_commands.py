@@ -71,33 +71,39 @@ def discover_commands(workspace_root: Optional[str] = None, max_commands: int = 
         base = root / rel
         if not base.is_dir():
             continue
-        for path in base.rglob("*.md"):
-            if path.name.upper() == "SKILL.MD":
-                continue
-            text = _read_command(path)
-            if text is None:
-                continue
-            meta, body = _parse_frontmatter(text)
-            name = (meta.get("name") or path.stem).strip()
-            if path.parent != base:
-                ns = path.parent.relative_to(base).as_posix().replace("/", ":")
-                if ":" not in name:
-                    name = f"{ns}:{name}"
-            key = name.lower()
-            if not _NAME_RE.match(name) or key in seen:
-                continue
-            seen.add(key)
-            found.append(
-                {
-                    "name": name,
-                    "description": meta.get("description") or (body.splitlines()[0] if body else name),
-                    "path": str(path.relative_to(root)).replace("\\", "/"),
-                    "body": body,
-                    "argument_hint": meta.get("argument-hint") or meta.get("argument_hint") or "",
-                }
-            )
-            if len(found) >= max_commands:
-                return _store_commands(raw, max_commands, now, found)
+        from tools.workspace_io import walk_tree
+
+        for dirpath, _dirnames, filenames in walk_tree(base):
+            for name in filenames:
+                if not name.endswith(".md"):
+                    continue
+                path = Path(dirpath) / name
+                if path.name.upper() == "SKILL.MD":
+                    continue
+                text = _read_command(path)
+                if text is None:
+                    continue
+                meta, body = _parse_frontmatter(text)
+                cmd_name = (meta.get("name") or path.stem).strip()
+                if path.parent != base:
+                    ns = path.parent.relative_to(base).as_posix().replace("/", ":")
+                    if ":" not in cmd_name:
+                        cmd_name = f"{ns}:{cmd_name}"
+                key = cmd_name.lower()
+                if not _NAME_RE.match(cmd_name) or key in seen:
+                    continue
+                seen.add(key)
+                found.append(
+                    {
+                        "name": cmd_name,
+                        "description": meta.get("description") or (body.splitlines()[0] if body else cmd_name),
+                        "path": str(path.relative_to(root)).replace("\\", "/"),
+                        "body": body,
+                        "argument_hint": meta.get("argument-hint") or meta.get("argument_hint") or "",
+                    }
+                )
+                if len(found) >= max_commands:
+                    return _store_commands(raw, max_commands, now, found)
     return _store_commands(raw, max_commands, now, found)
 
 

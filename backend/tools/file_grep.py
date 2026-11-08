@@ -332,6 +332,7 @@ def search_python_scan(
     matches: list[dict[str, Any]] = []
     truncated = False
     from tools.agentignore import path_denied, rules_for
+    from tools.workspace_io import linked_dir
 
     ignore_rules = rules_for(root)
     stack = [str(root)]
@@ -350,6 +351,8 @@ def search_python_scan(
             name = ent.name
             try:
                 if ent.is_symlink():
+                    continue
+                if ent.is_dir(follow_symlinks=False) and linked_dir(ent.path):
                     continue
                 if ent.is_dir(follow_symlinks=False):
                     if name not in IGNORE_DIR_NAMES:
@@ -456,6 +459,20 @@ def grep_files(
             "matches": [],
             "truncated": False,
             "error": "root is not a directory",
+        }
+
+    from agents.run_control import active_stop_reason
+
+    halt = active_stop_reason()
+    if halt:
+        return {
+            "ok": False,
+            "engine": None,
+            "root": str(r),
+            "pattern": pattern,
+            "matches": [],
+            "truncated": False,
+            "error": halt,
         }
 
     cap = max(1, min(max_results, 5000))

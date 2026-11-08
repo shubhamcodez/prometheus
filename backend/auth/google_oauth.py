@@ -601,33 +601,48 @@ def get_valid_access_token_for_session(session_id: str | None) -> tuple[str | No
 
 
 def google_status_by_session(session_id: str | None) -> dict[str, Any]:
+    from agents.lifecycles.google_auth import google_status_payload
+
+    configured = oauth_is_configured()
     if not session_id:
-        return {"connected": False, "configured": oauth_is_configured(), "user": None}
+        return google_status_payload(connected=False, configured=configured, user=None)
     with _LOCK:
         data = _load_store()
         changed = _cleanup_expired(data)
         sessions = data.get("sessions") or {}
         users = data.get("users") or {}
+        pending = data.get("pending") or {}
         row = sessions.get(session_id)
+        has_pending = bool(pending)
         if not row:
             if changed:
                 _save_store(data)
-            return {"connected": False, "configured": oauth_is_configured(), "user": None}
+            return google_status_payload(
+                connected=False,
+                configured=configured,
+                user=None,
+                pending=has_pending,
+            )
         user = users.get(row.get("sub")) or {}
         if changed:
             _save_store(data)
     if not user:
-        return {"connected": False, "configured": oauth_is_configured(), "user": None}
-    return {
-        "connected": True,
-        "configured": oauth_is_configured(),
-        "user": {
+        return google_status_payload(
+            connected=False,
+            configured=configured,
+            user=None,
+            pending=False,
+        )
+    return google_status_payload(
+        connected=True,
+        configured=configured,
+        user={
             "sub": user.get("sub"),
             "email": user.get("email"),
             "name": user.get("name"),
             "picture": user.get("picture"),
         },
-    }
+    )
 
 
 def logout_session(session_id: str | None) -> None:

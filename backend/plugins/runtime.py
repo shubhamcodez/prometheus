@@ -13,15 +13,24 @@ def _named(hay: str, needle: str) -> bool:
 
 
 def run_plugin_task(goal: str) -> tuple[str, dict[str, Any] | None]:
-    from agents.execution_policy import mode_label
+    from agents.execution_policy import mcp_call_block
     from plugins.store import list_plugins
     from tools.remaining import call_mcp_tool
 
-    mode = mode_label()
-    if mode == "architect":
-        return "Architect mode does not call plugins. Switch to Agent.", None
+    blocked = mcp_call_block()
+    if blocked:
+        return str(blocked.get("error") or "Plugins are not available in this mode."), None
 
     text = goal or ""
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = current_run_id()
+        halt = stop_reason(rid) if rid else None
+    except Exception:
+        halt = None
+    if halt:
+        return halt, {"name": "mcp_call", "input": {"goal": text[:500]}, "result": halt}
     rows = [row for row in list_plugins() if row.get("enabled")]
     chosen = None
     for row in sorted(rows, key=lambda item: len(item.get("name") or ""), reverse=True):

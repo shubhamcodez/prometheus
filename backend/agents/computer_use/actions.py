@@ -85,7 +85,7 @@ def _pointer_block(act: str) -> Optional[str]:
             "Screen control is not armed. Turn on **Screen control** in Settings "
             "for this session, then retry."
         )
-    if needs_approval("write") and not desktop_input_approved():
+    if needs_approval("high_impact") and not desktop_input_approved():
         return "Awaiting user confirmation before desktop input."
     return None
 

@@ -28,13 +28,19 @@ def _files(kind: str, root: Path, extra: str) -> list[Path]:
         root / "src-tauri" / "icons" / "icon.ico",
         root / "src-tauri" / "icons" / "icon.icns",
     ]
-    for path in backend.rglob("*"):
-        if not path.is_file():
+    backend_s = str(backend)
+    if backend_s not in sys.path:
+        sys.path.insert(0, backend_s)
+    from tools.workspace_io import walk_tree
+
+    for dirpath, dirnames, filenames in walk_tree(backend):
+        dirnames[:] = [name for name in dirnames if name not in _SKIP]
+        if any(part in _SKIP for part in Path(dirpath).parts):
             continue
-        if any(part in _SKIP for part in path.parts):
-            continue
-        if path.suffix.lower() in {".py", ".yaml", ".yml"}:
-            found.append(path)
+        for name in filenames:
+            path = Path(dirpath) / name
+            if path.suffix.lower() in {".py", ".yaml", ".yml"}:
+                found.append(path)
     return found
 
 

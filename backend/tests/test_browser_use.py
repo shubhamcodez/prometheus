@@ -707,6 +707,30 @@ class SandboxTests(unittest.TestCase):
         self.assertIn("blocked high-impact", results[0])
         self.assertFalse(page.clicked)
 
+    def test_enter_does_not_activate_a_pay_control(self):
+        page = _PayPage()
+        page.pressed = None
+
+        def press_ref(ref, key):
+            page.pressed = (ref, key)
+            return "pressed"
+
+        def press(key):
+            page.pressed = key
+            return "pressed"
+
+        page.press_ref = press_ref
+        page.press = press
+        on_button = apply_actions(page, [{"action": "press", "ref": 1, "key": "Enter", "version": 1}])
+        self.assertIn("blocked high-impact", on_button[0])
+        self.assertIsNone(page.pressed)
+        bare = apply_actions(page, [{"action": "press", "key": "Return", "version": 1}])
+        self.assertIn("blocked high-impact", bare[0])
+        self.assertIsNone(page.pressed)
+        chord = apply_actions(page, [{"action": "hotkey", "ref": 1, "keys": ["enter"], "version": 1}])
+        self.assertIn("blocked high-impact", chord[0])
+        self.assertIsNone(page.pressed)
+
     def test_loop_stops_on_payment(self):
         page = _PayPage()
 
@@ -716,6 +740,292 @@ class SandboxTests(unittest.TestCase):
         text = run_browser_loop("pay", page, planner=planner, max_steps=3)
         self.assertIn("Stopped before a payment", text)
         self.assertFalse(page.clicked)
+
+    def test_a_stopped_run_does_not_open_chromium(self):
+        from agents.browser_use.playwright_session import PlaywrightSession, open_shared_browser
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("chromium started after stop")
+
+        with (
+            patch("agents.run_control.current_run_id", return_value="browser-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("playwright.sync_api.sync_playwright", side_effect=boom),
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                PlaywrightSession()
+            self.assertIn("Stopped by user.", str(raised.exception))
+            with self.assertRaises(RuntimeError):
+                open_shared_browser()
+
+    def test_chromium_still_starts_when_there_is_no_run(self):
+        from agents.browser_use.playwright_session import PlaywrightSession
+
+        started = {"n": 0}
+
+        def boom(*_args, **_kwargs):
+            started["n"] += 1
+            raise RuntimeError("playwright missing in this test")
+
+        with (
+            patch("agents.run_control.current_run_id", return_value=None),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("playwright.sync_api.sync_playwright", side_effect=boom),
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                PlaywrightSession()
+        self.assertEqual(started["n"], 1)
+        self.assertIn("playwright missing", str(raised.exception))
+
+    def test_a_cancelled_run_does_not_click(self):
+        from agents.run_control import cancel_run, start_run
+
+        page = _PayPage()
+        from agents.run_control import set_current_ids
+
+        rec = start_run(chat_id="browser-cancel")
+        cancel_run(rec["run_id"], "user_stop")
+
+        def planner(goal, snap, memory):
+            return {"actions": [{"action": "click", "ref": 1, "version": 1}], "done": False}
+
+        try:
+            text = run_browser_loop("open the page", page, planner=planner, max_steps=3, run_id=rec["run_id"])
+        finally:
+            set_current_ids(run_id="")
+        self.assertIn("Stopped by user", text)
+        self.assertFalse(page.clicked)
+
+    def test_type_and_select_do_not_touch_a_pay_control(self):
+        page = _PayPage()
+        page.typed = None
+        page.selected = None
+        page.type_text = lambda ref, text: setattr(page, "typed", (ref, text)) or "typed"
+        page.type_keys = lambda ref, text: setattr(page, "typed", (ref, text)) or "typed keys"
+        page.select = lambda ref, label: setattr(page, "selected", (ref, label)) or "selected"
+        typed = apply_actions(page, [{"action": "type", "ref": 1, "text": "4111", "keys": True, "version": 1}])
+        self.assertIn("blocked high-impact", typed[0])
+        self.assertIsNone(page.typed)
+        chosen = apply_actions(page, [{"action": "select", "ref": 1, "text": "delete", "version": 1}])
+        self.assertIn("blocked high-impact", chosen[0])
+        self.assertIsNone(page.selected)
+
+    def test_other_actions_cannot_submit_a_pay_control(self):
+        page = _PayPage()
+        page.pressed = None
+        page.typed = None
+        page.uploaded = None
+        page.dragged = None
+
+        def snapshot():
+            return PageSnapshot(
+                1,
+                "https://shop.example/pay",
+                "Pay",
+                [
+                    Element(1, "textbox", "Card", "", True),
+                    Element(2, "button", "Pay now"),
+                    Element(3, "file", "Delete receipt"),
+                ],
+            )
+
+        page.snapshot = snapshot
+        page.press_ref = lambda ref, key: setattr(page, "pressed", (ref, key)) or "pressed"
+        page.press = lambda key: setattr(page, "pressed", key) or "pressed"
+        page.type_text = lambda ref, text: setattr(page, "typed", (ref, text)) or "typed"
+        page.type_keys = lambda ref, text: setattr(page, "typed", (ref, text)) or "typed keys"
+        page.upload = lambda ref, path: setattr(page, "uploaded", (ref, path)) or "uploaded"
+        page.drag = lambda ref: setattr(page, "dragged", ref) or "dragged"
+
+        entered = apply_actions(page, [{"action": "press", "ref": 1, "key": "Enter", "version": 1}])
+        self.assertIn("blocked high-impact", entered[0])
+        blank = apply_actions(page, [{"action": "press", "key": " ", "version": 1}])
+        self.assertIn("blocked high-impact", blank[0])
+        newline = apply_actions(page, [{"action": "press", "key": "\n", "version": 1}])
+        self.assertIn("blocked high-impact", newline[0])
+        self.assertIsNone(page.pressed)
+        typed = apply_actions(
+            page, [{"action": "type", "ref": 1, "text": "4111\n4242", "keys": True, "version": 1}]
+        )
+        self.assertIn("blocked high-impact", typed[0])
+        self.assertIsNone(page.typed)
+        with patch("tools.folder_grants.resolve_upload", return_value={"ok": True, "path": "note.txt"}):
+            uploaded = apply_actions(page, [{"action": "upload", "ref": 3, "path": "note.txt", "version": 1}])
+        self.assertIn("blocked high-impact", uploaded[0])
+        self.assertIsNone(page.uploaded)
+        dragged = apply_actions(page, [{"action": "drag", "ref": 2, "version": 1}])
+        self.assertIn("blocked high-impact", dragged[0])
+        self.assertIsNone(page.dragged)
+
+    def test_fill_does_not_press_enter_and_a_delete_dialog_is_dismissed(self):
+        from agents.browser_use.playwright_session import PlaywrightSession
+
+        page = _PayPage()
+        calls = []
+
+        def snapshot():
+            return PageSnapshot(
+                1,
+                "https://shop.example/pay",
+                "Pay",
+                [Element(1, "textbox", "Card", "", True), Element(2, "button", "Pay now")],
+            )
+
+        page.snapshot = snapshot
+        page.type_text = lambda ref, text: calls.append(("fill", ref, text)) or "typed"
+        page.press = lambda key: calls.append(("press", key)) or "pressed"
+        page.click = lambda ref: calls.append(("click", ref)) or "clicked"
+        filled = apply_actions(page, [{"action": "type", "ref": 1, "text": "4111", "version": 1}])
+        self.assertEqual(filled[0], "typed")
+        self.assertEqual(calls, [("fill", 1, "4111")])
+        self.assertFalse(page.clicked)
+
+        class Dialog:
+            type = "prompt"
+
+            def __init__(self):
+                self.message = "Delete this passenger?"
+                self.accepted = False
+                self.dismissed = False
+
+            def accept(self, reply=""):
+                self.accepted = True
+
+            def dismiss(self):
+                self.dismissed = True
+
+        dialog = Dialog()
+        host = PlaywrightSession.__new__(PlaywrightSession)
+        host._dialogs = []
+        host._prompt_reply = None
+        host._prompt_note = ""
+
+        class AskPage:
+            def snapshot(self):
+                return PageSnapshot(1, "https://shop.example/p", "P", [Element(1, "button", "Confirm change")])
+
+            def click(self, ref):
+                host._on_dialog(dialog)
+                note = host.take_prompt_note()
+                return f"Clicked {ref}" + (f" {note}" if note else "")
+
+        result = apply_actions(
+            AskPage(),
+            [{"action": "click", "ref": 1, "prompt": "yes", "version": 1}],
+        )
+        self.assertTrue(dialog.dismissed)
+        self.assertFalse(dialog.accepted)
+        self.assertIn("Prompt dismissed: Delete this passenger?", result[0])
+
+    def test_a_planner_without_run_id_still_stops_on_the_current_run(self):
+        from agents.browser_use.loop import model_planner
+        from agents.run_control import cancel_run, set_current_ids, start_run
+
+        rec = start_run(chat_id="browser-current")
+        cancel_run(rec["run_id"], "user_stop")
+        calls = {"n": 0}
+
+        class _Client:
+            def __init__(self):
+                self.chat = self
+                self.completions = self
+
+            def create(self, **kwargs):
+                calls["n"] += 1
+                raise AssertionError("model should not be called")
+
+        class _Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return _Client()
+
+        set_current_ids(run_id=rec["run_id"])
+        try:
+            with patch("agents.models.get_llm_client", return_value=_Mod()):
+                decision = model_planner("k", "openai")("book a flight", "SNAPSHOT", "")
+        finally:
+            set_current_ids(run_id="")
+        self.assertEqual(calls["n"], 0)
+        self.assertEqual(decision.get("actions"), [])
+        self.assertIn("Stopped by user", decision.get("halted") or decision.get("memory") or "")
+
+        page = _PayPage()
+
+        def planner(goal, snap, memory):
+            calls["n"] += 1
+            return {"actions": [{"action": "click", "ref": 1, "version": 1}], "done": False}
+
+        set_current_ids(run_id=rec["run_id"])
+        try:
+            text = run_browser_loop("open the page", page, planner=planner, max_steps=3)
+        finally:
+            set_current_ids(run_id="")
+        self.assertIn("Stopped by user", text)
+        self.assertFalse(page.clicked)
+        self.assertEqual(calls["n"], 0)
+
+    def test_a_browser_step_stops_when_the_model_call_crosses_the_cap(self):
+        from agents.run_control import add_tokens, start_run
+
+        page = _PayPage()
+        from agents.run_control import set_current_ids
+
+        rec = start_run(chat_id="browser-cap")
+
+        def planner(goal, snap, memory):
+            add_tokens(rec["run_id"], 10**9, 0)
+            return {"actions": [{"action": "click", "ref": 1, "version": 1}], "done": False}
+
+        try:
+            with patch("tools.product_asks.park_prompt", return_value={"id": "parked"}):
+                text = run_browser_loop("open the page", page, planner=planner, max_steps=3, run_id=rec["run_id"])
+        finally:
+            set_current_ids(run_id="")
+        self.assertIn("token budget", text.lower())
+        self.assertFalse(page.clicked)
+
+    def test_model_planner_records_the_call_on_the_run(self):
+        from agents.browser_use.loop import model_planner
+        from agents.run_control import get_run, start_run
+
+        from agents.run_control import set_current_ids
+
+        rec = start_run(chat_id="browser-tokens")
+
+        class _Msg:
+            content = '{"actions":[],"done":true}'
+
+        class _Choice:
+            message = _Msg()
+
+        class _Resp:
+            choices = [_Choice()]
+
+        class _Client:
+            def __init__(self):
+                self.chat = self
+                self.completions = self
+
+            def create(self, **kwargs):
+                return _Resp()
+
+        class _Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return _Client()
+
+        try:
+            with (
+                patch("agents.models.get_llm_client", return_value=_Mod()),
+                patch("config.get_routing_model", return_value="fake"),
+                patch("agents.run_control.estimate_tokens", return_value=100),
+            ):
+                model_planner("k", "openai", rec["run_id"])("book a flight", "SNAPSHOT", "")
+            self.assertEqual(get_run(rec["run_id"])["tokens_used"], 200)
+        finally:
+            set_current_ids(run_id="")
 
     def test_a_cabin_named_only_in_the_page_text_still_picks_the_flight(self):
         from agents.browser_use.sandbox import page_planner

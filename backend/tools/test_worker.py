@@ -77,7 +77,9 @@ def _suite_from_files(loader: unittest.TestLoader, start_path: str, pattern: str
     suite = unittest.TestSuite()
     if not os.path.isdir(start_path):
         return suite
-    for dirpath, dirnames, filenames in os.walk(start_path):
+    from tools.workspace_io import walk_tree
+
+    for dirpath, dirnames, filenames in walk_tree(start_path):
         dirnames[:] = [name for name in dirnames if name != "__pycache__" and not name.startswith(".")]
         for name in filenames:
             if not fnmatch.fnmatch(name, pattern):
@@ -99,13 +101,8 @@ def _suite_from_files(loader: unittest.TestLoader, start_path: str, pattern: str
 
 
 def _load_suite(loader: unittest.TestLoader, root_abs: str, start_dir: str, pattern: str) -> unittest.TestSuite:
+    """Load tests by walking the tree. ``TestLoader.discover`` uses ``os.walk``, which enters a Windows junction."""
     start_path = root_abs if start_dir in ("", ".") else os.path.join(root_abs, start_dir)
-    packaged = start_dir in ("", ".") or os.path.isfile(os.path.join(start_path, "__init__.py"))
-    if packaged:
-        try:
-            return loader.discover(start_dir or ".", pattern=pattern, top_level_dir=root_abs)
-        except ImportError:
-            pass
     return _suite_from_files(loader, start_path, pattern)
 
 

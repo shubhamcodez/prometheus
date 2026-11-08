@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { mermaidFlowSvg } from './mermaidFlow'
 import { ChatGlyph } from './icons'
+import { PreviewTab, parsePreviewTab, setPreviewTab } from './previewTabLifecycle'
 
 function unwrapFence(raw) {
   const text = String(raw ?? '')
@@ -37,7 +38,8 @@ export function isPreviewLanguage(lang) {
 }
 
 function LivePreview({ language, children, className, onOpenCanvas }) {
-  const [tab, setTab] = useState('preview')
+  const [tab, setTabState] = useState(() => parsePreviewTab(PreviewTab.PREVIEW))
+  const setTab = (next) => setTabState((cur) => setPreviewTab(cur, next))
   const source = unwrapFence(children)
   const doc = useMemo(() => srcDocFor(language, source), [language, source])
   const kind = (language || 'html').toLowerCase()
@@ -54,17 +56,17 @@ function LivePreview({ language, children, className, onOpenCanvas }) {
         <div className="live-preview-tabs" role="group" aria-label={`${label} preview view`}>
           <button
             type="button"
-            className={tab === 'preview' ? 'is-active' : ''}
-            aria-pressed={tab === 'preview'}
-            onClick={() => setTab('preview')}
+            className={tab === PreviewTab.PREVIEW ? 'is-active' : ''}
+            aria-pressed={tab === PreviewTab.PREVIEW}
+            onClick={() => setTab(PreviewTab.PREVIEW)}
           >
             Preview
           </button>
           <button
             type="button"
-            className={tab === 'source' ? 'is-active' : ''}
-            aria-pressed={tab === 'source'}
-            onClick={() => setTab('source')}
+            className={tab === PreviewTab.SOURCE ? 'is-active' : ''}
+            aria-pressed={tab === PreviewTab.SOURCE}
+            onClick={() => setTab(PreviewTab.SOURCE)}
           >
             Source
           </button>
@@ -79,7 +81,7 @@ function LivePreview({ language, children, className, onOpenCanvas }) {
           ) : null}
         </div>
       </div>
-      {tab === 'source' ? (
+      {tab === PreviewTab.SOURCE ? (
         <pre className="live-preview-source">
           <code>{source}</code>
         </pre>

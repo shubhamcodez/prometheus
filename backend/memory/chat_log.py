@@ -112,21 +112,40 @@ def _chat_path(chat_id: str) -> Path:
 
 def _is_placeholder_title(title: str) -> bool:
     """`create_new_chat` stores "New chat" before any user line. That is not a chosen title."""
-    return (title or "").strip() in ("", "New chat")
+    from agents.lifecycles.chat_title import chat_title_is_placeholder
+
+    return chat_title_is_placeholder(title)
+
+
+def _placeholder_label() -> str:
+    from agents.lifecycles.chat_title import PLACEHOLDER_TITLE
+
+    return PLACEHOLDER_TITLE
+
+
+def _display_title(title: object) -> str:
+    """Title shown in lists and meta. Only a missing title is replaced with the placeholder label."""
+    if _is_placeholder_title(title) and not title:
+        return _placeholder_label()
+    if isinstance(title, str):
+        return title
+    return str(title or _placeholder_label())
 
 
 def _title_from_messages(messages: list[dict]) -> str:
+    """First user line that is not blank and not a slash command."""
     for m in messages:
         if m.get("role") != "user":
             continue
-        t = (m.get("content") or "").strip()
-        if not t:
+        text = m.get("content") or ""
+        if not str(text).strip():
             continue
-        first = t.splitlines()[0].strip()
-        if any(first.startswith(p) for p in _TITLE_SKIP_PREFIXES):
-            continue
-        return first[:CHAT_TITLE_MAX_LEN] + ("…" if len(first) > CHAT_TITLE_MAX_LEN else "")
-    return "New chat"
+        for raw in str(text).splitlines():
+            line = raw.strip()
+            if not line or any(line.startswith(prefix) for prefix in _TITLE_SKIP_PREFIXES):
+                continue
+            return line[:CHAT_TITLE_MAX_LEN] + ("…" if len(line) > CHAT_TITLE_MAX_LEN else "")
+    return _placeholder_label()
 
 
 def _empty_chat(path: Path) -> dict:
@@ -165,7 +184,10 @@ def _normalize_chat(path: Path, data: dict) -> dict:
     data.setdefault("agent_session_ids", [])
     if not isinstance(data.get("messages"), list):
         data["messages"] = []
-    if not data.get("title") and data.get("messages"):
+    stored = data.get("title")
+    # A blank header is the placeholder phase and can take a title from messages.
+    # A stored "New chat" waits for append, which rewrites the JSONL header.
+    if data.get("messages") and stored in (None, "") and _is_placeholder_title(stored):
         data["title"] = _title_from_messages(data["messages"])
     return data
 
@@ -224,10 +246,13 @@ def _header_view(data: dict) -> dict:
     title = data.get("title") or ""
     messages = data.get("messages") if isinstance(data.get("messages"), list) else []
     ids = data.get("agent_session_ids")
+    # Blank headers still need message text so a list can name them.
+    # The stored placeholder label is already the title that list shows.
+    keep_bodies = _is_placeholder_title(title) and title == ""
     return {
         "id": data.get("id"),
         "title": title,
-        "messages": [] if title else list(messages),
+        "messages": list(messages) if keep_bodies else [],
         "parent_id": data.get("parent_id") or "",
         "branch_label": data.get("branch_label") or "",
         "fork_from_index": data.get("fork_from_index"),
@@ -358,27 +383,55 @@ _ENCRYPT_CACHE: tuple[str, int, int, bool] | None = None
 _ENCRYPT_FLAG_MAX = 64
 
 
+def _write_durable_text(path: Path, text: str) -> None:
+    """Same durability as a chat rewrite: flush and fsync before replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        _fsync_handle(handle)
+    tmp.replace(path)
+
+
 def set_chat_encryption(enabled: bool) -> dict:
-    """Turn chat encryption on or off and rewrite the files already on disk."""
+    """Turn chat encryption on or off and rewrite the files already on disk.
+
+    ``_chats_encrypted`` trusts ``chat-encryption.txt`` after the process env is
+    gone. A flag that does not reach disk while a chat body was already sealed
+    makes the next append write plaintext onto that sealed file. The flag is
+    fsynced before the bodies are sealed. Turning encryption off rewrites the
+    bodies as plaintext first, while the env forces that write, and only then
+    removes the flag.
+    """
     global _ENCRYPT_CACHE
     flag = _encryption_flag_path()
-    flag.parent.mkdir(parents=True, exist_ok=True)
-    if enabled:
-        os.environ["PROMETHEUS_ENCRYPT_CHATS"] = "1"
-        flag.write_text("1\n", encoding="utf-8")
-    else:
-        os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
-        flag.unlink(missing_ok=True)
-    _ENCRYPT_CACHE = None
     root = _chats_root()
     rewritten = 0
-    if root.is_dir():
+
+    def _rewrite() -> None:
+        nonlocal rewritten
+        if not root.is_dir():
+            return
         for path in root.glob(f"*.{CHAT_EXT}"):
             if path.stem.lower() in RESERVED_CHAT_STEMS:
                 continue
             data = _load(path)
             _save(path, data)
             rewritten += 1
+
+    if enabled:
+        os.environ["PROMETHEUS_ENCRYPT_CHATS"] = "1"
+        _write_durable_text(flag, "1\n")
+        _ENCRYPT_CACHE = None
+        _rewrite()
+    else:
+        os.environ["PROMETHEUS_ENCRYPT_CHATS"] = "0"
+        _ENCRYPT_CACHE = None
+        _rewrite()
+        flag.unlink(missing_ok=True)
+        os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+        _ENCRYPT_CACHE = None
     return {"ok": True, "enabled": enabled, "rewritten": rewritten}
 
 
@@ -622,12 +675,10 @@ def append_chat_log(
         messages = data.setdefault("messages", [])
         messages.append(message)
         _bump_dialogue_total(path, messages, message)
-        first_user = False
+        # A slash line is not a title. The placeholder stays until a later user line names the chat.
         if role == "user" and _is_placeholder_title(title_before):
-            first_user = sum(1 for item in messages if (item or {}).get("role") == "user") == 1
-        if first_user and _is_placeholder_title(title_before):
             generated = _title_from_messages(data["messages"])
-            if generated and generated != title_before:
+            if generated and not _is_placeholder_title(generated):
                 data["title"] = generated
         path_key = str(path)
         # A placeholder title is a header change once the first user line names the chat,
@@ -695,7 +746,7 @@ def _chat_list_entry(path: Path) -> Optional[dict]:
         title = data.get("title") or _title_from_messages(data.get("messages", []))
         return {
             "id": path.stem,
-            "title": title or "New chat",
+            "title": _display_title(title),
             "parent_id": data.get("parent_id") or "",
             "branch_label": data.get("branch_label") or "",
             "fork_from_index": data.get("fork_from_index"),
@@ -732,7 +783,7 @@ def create_new_chat() -> str:
         root.mkdir(parents=True, exist_ok=True)
         chat_id = _new_chat_id(root)
         path = root / f"{chat_id}.{CHAT_EXT}"
-        data = {"id": chat_id, "title": "New chat", "messages": [], "agent_session_ids": []}
+        data = {"id": chat_id, "title": _placeholder_label(), "messages": [], "agent_session_ids": []}
         _save(path, data)
         _current_path = path
         return chat_id
@@ -1245,7 +1296,7 @@ def rename_chat(chat_id: str, title: str = "") -> dict:
         else:
             data["title"] = _title_from_messages(data.get("messages") or [])
         _save(path, data)
-        return {"ok": True, "id": chat_id, "title": data.get("title") or "New chat"}
+        return {"ok": True, "id": chat_id, "title": _display_title(data.get("title"))}
 
 
 def export_chat_markdown(chat_id: str) -> dict:
@@ -2021,7 +2072,7 @@ def get_chat_meta(chat_id: str) -> dict:
     return {
         "ok": True,
         "id": data.get("id") or chat_id,
-        "title": data.get("title") or "New chat",
+        "title": _display_title(data.get("title")),
         "parent_id": data.get("parent_id") or "",
         "branch_label": data.get("branch_label") or "",
         "fork_from_index": data.get("fork_from_index"),

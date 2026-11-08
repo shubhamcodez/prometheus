@@ -185,6 +185,14 @@ def _propose_workspace_file_fences(
     ctx = (project_context or "").strip()
     if len(ctx) < _MIN_CTX_FOR_WORKSPACE_PROPOSE:
         return ""
+    if run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            if stop_reason(run_id):
+                return ""
+        except Exception:
+            pass
     mod = get_llm_client(provider)
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")
@@ -501,14 +509,29 @@ def run_coding_agent(
         runs: list[dict] = []
         repairs: list[str] = []
         if targets and not (edited and not edited.get("ok")):
+            if run_id:
+                try:
+                    from agents.run_control import stop_reason
+
+                    halt = stop_reason(run_id)
+                except Exception:
+                    halt = None
+                if halt:
+                    return halt, {}
             for rel in targets:
                 if fixing:
-                    outcome = iterate_script(Path(root), rel)
+                    outcome = iterate_script(Path(root), rel, run_id=run_id)
                     runs.extend(outcome.get("runs") or [])
                     repairs.extend(outcome.get("repairs") or [])
                 else:
                     runs.append(
-                        run_tree_file(Path(root), rel, timeout_sec=45, suffixes=AGENT_SCRIPT_SUFFIXES)
+                        run_tree_file(
+                            Path(root),
+                            rel,
+                            timeout_sec=45,
+                            suffixes=AGENT_SCRIPT_SUFFIXES,
+                            run_id=run_id,
+                        )
                     )
         run_names = {Path(rel).name.casefold() for rel in targets}
         if edited and edited.get("ok") and edited.get("wrote"):
@@ -585,10 +608,16 @@ def run_coding_agent(
                     "result": ran,
                     "runs": [terminal_record(item) for item in runs],
                 }
-    snippet_run = _inline_snippet_run(user_goal)
+    from agents.lifecycles.coding import CodingRoute, classify_coding_route
+
     # Route on the user's own words. The harness prefix says "edit the one the user asked to
     # change" and lists grep hits, which made every request look like a repo edit (QA-23).
-    if not snippet_run and _use_swe_loop(user_goal, root, ctx_full):
+    coding_route = classify_coding_route(
+        snippet=_inline_snippet_run(user_goal),
+        swe=_use_swe_loop(user_goal, root, ctx_full),
+        workspace_propose=len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(user_goal),
+    )
+    if coding_route == CodingRoute.SWE:
         from agents.swe_loop import run_swe_loop
 
         with harness_write_scope(may_write):
@@ -605,7 +634,7 @@ def run_coding_agent(
             )
             return retarget_note + (reply or ""), tool_used
 
-    if not snippet_run and len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(user_goal):
+    if coding_route == CodingRoute.WORKSPACE_PROPOSE:
         plan = (
             "Plan:\n"
             "  1. Use the repository snapshot (from the user's currently open folder) to find paths and current file bodies.\n"
@@ -683,6 +712,24 @@ def run_coding_agent(
         resp = client.chat.completions.create(**create_kw)
         return (resp.choices[0].message.content or "").strip()
 
+    def _stopped() -> Optional[str]:
+        rid = run_id
+        if not rid:
+            try:
+                from agents.run_control import current_run_id
+
+                rid = current_run_id()
+            except Exception:
+                rid = None
+        if not rid:
+            return None
+        try:
+            from agents.run_control import stop_reason
+
+            return stop_reason(rid)
+        except Exception:
+            return None
+
     raw = call_llm()
     if run_id:
         try:
@@ -695,6 +742,9 @@ def run_coding_agent(
             pass
     parsed = _parse_code_from_llm(raw)
     if not parsed:
+        halt = _stopped()
+        if halt:
+            return halt, {}
         raw_retry = call_llm(
             [
                 {"role": "assistant", "content": (raw or "")[:1500]},
@@ -751,15 +801,9 @@ def run_coding_agent(
             screenshot_base64=None,
         )
 
-    if run_id:
-        try:
-            from agents.run_control import stop_reason
-
-            halt = stop_reason(run_id)
-            if halt:
-                return halt, {}
-        except Exception:
-            pass
+    halt = _stopped()
+    if halt:
+        return halt, {}
 
     import shutil
     import tempfile
@@ -770,6 +814,10 @@ def run_coding_agent(
     office_dir = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
     result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id, office_dest=office_dir)
     if not result.get("ok"):
+        halt = _stopped()
+        if halt:
+            shutil.rmtree(office_dir, ignore_errors=True)
+            return halt, {}
         fix_msg = (
             "Your previous code failed in the sandbox. Fix it.\n\n"
             f"Language was: {language}\n"
@@ -795,6 +843,10 @@ def run_coding_agent(
                 pass
         parsed2 = _parse_code_from_llm(raw2)
         if parsed2:
+            halt = _stopped()
+            if halt:
+                shutil.rmtree(office_dir, ignore_errors=True)
+                return halt, {}
             language, code = parsed2
             for child in office_dir.iterdir():
                 if child.is_file():
@@ -809,6 +861,10 @@ def run_coding_agent(
 
     stdout = (result.get("stdout") or "").strip()
     stderr = (result.get("stderr") or "").strip()
+    office_failed = any(
+        isinstance(item, dict) and item.get("ok") is False
+        for item in (result.get("office_checks") or [])
+    )
     if result.get("ok"):
         body = "**Sandbox output:**\n\n" + stdout_to_markdown_body(stdout)
         if stderr:
@@ -830,12 +886,16 @@ def run_coding_agent(
             done_idx = 3 if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE else 2
             on_step(
                 done_idx,
-                "Sandbox run succeeded."
-                + (" Proposed project file updates were added—check the file review panel." if extra else ""),
-                "done",
+                (
+                    "Sandbox ran, but the office check failed."
+                    if office_failed
+                    else "Sandbox run succeeded."
+                    + (" Proposed project file updates were added—check the file review panel." if extra else "")
+                ),
+                "done" if not office_failed else "error",
                 _preview[:300] + ("…" if len(_preview) > 300 else ""),
                 _preview[:1200] + ("…" if len(_preview) > 1200 else ""),
-                True,
+                not office_failed,
                 screenshot_base64=None,
             )
     else:
@@ -857,12 +917,20 @@ def run_coding_agent(
             done_idx = 3 if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE else 2
             on_step(
                 done_idx,
-                f"Sandbox failed: {err}"
-                + (" — file-change proposals were still generated from the snapshot when possible." if extra else ""),
-                "done",
+                (
+                    "Sandbox ran, but the office check failed."
+                    if office_failed
+                    else f"Sandbox failed: {err}"
+                    + (
+                        " — file-change proposals were still generated from the snapshot when possible."
+                        if extra
+                        else ""
+                    )
+                ),
+                "error" if office_failed else "done",
                 err,
                 None,
-                True,
+                not office_failed,
                 screenshot_base64=None,
             )
 

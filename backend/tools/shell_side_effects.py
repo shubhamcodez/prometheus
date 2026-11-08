@@ -325,6 +325,10 @@ def restore_shell_files_payload(payload: dict[str, Any]) -> dict[str, Any]:
                     continue
             except OSError:
                 continue
+        from tools.product_asks import resolved_decisions_reason
+
+        if resolved_decisions_reason(label, target):
+            continue
         try:
             if not existed:
                 if target.is_file():

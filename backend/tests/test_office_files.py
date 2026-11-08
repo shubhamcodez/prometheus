@@ -600,6 +600,65 @@ class OfficeSandboxTests(unittest.TestCase):
             self.assertFalse(bad.get("ok"), bad)
             self.assertFalse((bad.get("office_check") or {}).get("ok", True))
 
+    def test_soffice_does_not_start_when_the_run_is_stopped(self):
+        from tools.office_check import _soffice_output
+
+        with (
+            patch("tools.office_check.soffice_executable", return_value="soffice"),
+            patch("agents.run_control.current_run_id", return_value="office-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("tools.win_subprocess.run_hidden", side_effect=AssertionError("soffice started after stop")),
+        ):
+            with _soffice_output(Path("brief.docx"), "pdf") as produced:
+                self.assertIsNone(produced)
+
+    def test_a_failed_office_check_does_not_mark_the_sandbox_done(self):
+        from agents.coding_agent import run_coding_agent
+
+        steps: list[tuple] = []
+
+        def on_step(*args, **kwargs):
+            steps.append((args, kwargs))
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": '{"language":"python","code":"print(1)"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        failed = {
+            "ok": False,
+            "error": "office file check failed",
+            "stdout": "saved",
+            "stderr": "",
+            "office_checks": [{"ok": False, "name": "bad.docx", "errors": ["not a document"]}],
+        }
+        with (
+            patch("agents.coding_agent.get_llm_client", return_value=Mod()),
+            patch("agents.coding_agent._use_swe_loop", return_value=False),
+            patch("tools.code_exec.run_sandboxed_code", return_value=failed),
+            patch("config.get_llm_api_key", return_value="k"),
+        ):
+            reply, _tool = run_coding_agent("plot one number", on_step=on_step, api_key="k")
+        self.assertIn("not done", reply.lower())
+        finals = [args for args, _kwargs in steps if args and args[2] in {"done", "error"}]
+        self.assertTrue(finals, steps)
+        self.assertEqual(finals[-1][2], "error")
+        self.assertFalse(finals[-1][5])
+
 
 if __name__ == "__main__":
     unittest.main()

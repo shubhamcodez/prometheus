@@ -63,6 +63,11 @@ class LspClient:
         self._id = 0
         self._pending: dict[int, dict[str, Any]] = {}
         self.diagnostics: dict[str, list[dict[str, Any]]] = {}
+        from agents.run_control import active_stop_reason
+
+        halt = active_stop_reason()
+        if halt:
+            raise RuntimeError(halt)
         from tools.win_subprocess import popen_hidden
 
         self.proc = popen_hidden(

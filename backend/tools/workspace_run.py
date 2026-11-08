@@ -199,6 +199,7 @@ def run_tree_file(
     *,
     suffixes: frozenset[str] | None = None,
     python: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Run one script with cwd at root. suffixes limits the coding agent to Python and JavaScript."""
     from tools.workspace_io import resolve_under_root
@@ -243,6 +244,7 @@ def run_tree_file(
         cwd=base,
         env=_child_env(),
         timeout_sec=t,
+        run_id=run_id,
     )
     if spawned.get("timed_out"):
         return {

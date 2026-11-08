@@ -11,48 +11,10 @@ from tools.runner import run_tools_for_turn
 _STEP_BUCKET = 80
 
 
-def _approval_pending(reply_l: str, tool_used: Any) -> bool:
-    """True when the specialist stopped for HITL, including a nested tool result."""
-    if any(
-        phrase in reply_l
-        for phrase in (
-            "awaiting user confirmation",
-            "awaiting approval",
-            "paused for confirmation",
-        )
-    ):
-        return True
-    if not isinstance(tool_used, dict):
-        return False
-    if tool_used.get("pending_approval"):
-        return True
-    result = tool_used.get("result")
-    if isinstance(result, dict):
-        return bool(result.get("pending_approval") or result.get("ask"))
-    if isinstance(result, str):
-        compact = "".join(result.split()).lower()
-        return '"pending_approval":true' in compact
-    return False
-
-
-def classify_specialist_outcome(agent: str, reply: str, tool_used: Any) -> str:
-    """blocked while an approval is open; error on a failed step; otherwise complete.
-
-    An approval payload has ok:false. That must not win over the pending flag,
-    or resume treats the step as a failure and drops the wait.
-    """
-    reply_l = (reply or "").lower()
-    if _approval_pending(reply_l, tool_used):
-        return "blocked"
-    tool_ok = True
-    if isinstance(tool_used, dict):
-        result = tool_used.get("result")
-        if isinstance(result, dict) and result.get("ok") is False:
-            tool_ok = False
-        elif isinstance(result, str) and '"ok":false' in "".join(result.lower().split()):
-            tool_ok = False
-    failed = (not tool_ok) or ("is not armed" in reply_l) or reply_l.startswith(f"**{agent}** failed:")
-    return "error" if failed else "complete"
+from agents.lifecycles.specialist import (
+    SpecialistOutcome,
+    classify_specialist_outcome,
+)
 
 
 # Read-only specialists Ask/Plan may still run (yfinance quotes). Writes stay blocked.
@@ -222,11 +184,12 @@ async def _supervisor_node(state: RouterState) -> RouterState:
     resume_agents = None
     resume_task = None
     if resume_id:
-        from agents.tasks import get_task, remaining_plan
+        from agents.tasks import get_task, resume_agents_for
 
-        resume_task = get_task(resume_id)
-        if resume_task:
-            resume_agents = remaining_plan(resume_task)
+        found = get_task(resume_id)
+        resume_agents = resume_agents_for(found)
+        if resume_agents is not None:
+            resume_task = found
     decision = apply_supervisor_gates(
         decision,
         tools=list(tools) if tools is not None else None,
@@ -265,9 +228,11 @@ async def _supervisor_node(state: RouterState) -> RouterState:
         try:
             from agents.run_control import get_run, start_run
 
+            from agents.lifecycles.run import RunStatus, parse_run_status
+
             rid = ast.get("run_id")
             rec = get_run(rid) if rid else None
-            if rec and rec.get("status") == "cancelled":
+            if rec and parse_run_status(rec.get("status")) == RunStatus.CANCELLED:
                 pass
             else:
                 start_run(
@@ -324,6 +289,22 @@ async def _chat_node(state: RouterState) -> RouterState:
             if clock_tool:
                 out["tool_used"] = clock_tool
             return out
+
+    run_id = state.get("run_id") or (state.get("agent_state") or {}).get("run_id")
+
+    def _chat_halt() -> Optional[str]:
+        if not run_id:
+            return None
+        try:
+            from agents.run_control import stop_reason
+
+            return stop_reason(run_id)
+        except Exception:
+            return None
+
+    halt = _chat_halt()
+    if halt:
+        return {"reply": halt, "route": "chat"}
 
     api_key = state["api_key"]
     provider = state.get("provider") or "openai"
@@ -450,16 +431,32 @@ async def _chat_node(state: RouterState) -> RouterState:
             system_content = ((system_content or "") + "\n\n" + opened).strip()
     except Exception:
         pass
+    halt = _chat_halt()
+    if halt:
+        out: RouterState = {"reply": halt, "route": "chat"}
+        if tool_used:
+            out["tool_used"] = tool_used
+        return out
+    asked = pack.user_message or message or "Hello."
     with span("llm", provider=provider, route="chat") as sp:
         reply = await asyncio.to_thread(
             client.chat,
             api_key,
-            pack.user_message or message or "Hello.",
+            asked,
             paths if paths else None,
             pack.history or None,
             system_content,
         )
         sp.set(**{k: pack.stats.get(k) for k in ("system_tokens", "stable_tokens", "dynamic_tokens")})
+    if run_id:
+        try:
+            from agents.run_control import charge_model_call
+
+            billed = charge_model_call(run_id, (asked or "")[:4000], reply or "")
+            if billed:
+                reply = billed
+        except Exception:
+            pass
     out: RouterState = {"reply": reply, "route": "chat"}
     if tool_used:
         out["tool_used"] = tool_used
@@ -641,10 +638,16 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
             tu = None
             ast = record_error(ast, str(e))
         step_status = classify_specialist_outcome(str(agent), reply or "", tu)
-        if step_status == "blocked":
-            finish_child(run_id, child_id, "blocked")
+        if step_status == SpecialistOutcome.BLOCKED:
+            finish_child(run_id, child_id, SpecialistOutcome.BLOCKED.value)
         else:
-            finish_child(run_id, child_id, "error" if step_status == "error" else "complete")
+            finish_child(
+                run_id,
+                child_id,
+                SpecialistOutcome.ERROR.value
+                if step_status == SpecialistOutcome.ERROR
+                else SpecialistOutcome.COMPLETE.value,
+            )
 
         ast = record_action_signature(ast, f"{agent}|{idx}|{base_goal[:80]}")
         plan_index = item.get("index")
@@ -653,14 +656,14 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
         ast = mark_plan_step(
             ast,
             plan_index,
-            step_status,
+            step_status.value,
             finding=(reply or "")[:400],
         )
         try:
             from memory.thread_context import desktop_unfinished
             from .agent_state import record_thread_turn
 
-            unfinished = step_status != "complete"
+            unfinished = step_status != SpecialistOutcome.COMPLETE
             if tool == "desktop":
                 unfinished = unfinished or desktop_unfinished(reply or "")
             ast = record_thread_turn(
@@ -694,7 +697,7 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
         sections.append(f"### {title}\n\n{reply}")
         _remember_prior_snippet(prev_snippets, title, reply or "")
         last_route = route_by_agent.get(str(agent), last_route)
-        if step_status == "blocked":
+        if step_status == SpecialistOutcome.BLOCKED:
             break
 
     if not sections:
@@ -749,15 +752,15 @@ def _route_after_start(state: RouterState) -> Literal["chat", "supervisor"]:
 
 
 def _route_after_supervisor(state: RouterState) -> Literal["chat", "run_agent_plan", "scheduled"]:
+    from agents.lifecycles.supervisor import SupervisorRoute, classify_supervisor_decision
+
     decision = state.get("supervisor_decision") or {}
-    if decision.get("scheduled"):
+    route = classify_supervisor_decision(decision)
+    if route == SupervisorRoute.SCHEDULED:
         return "scheduled"
-    if not decision.get("run_agent"):
-        return "chat"
-    agents = decision.get("agents") or []
-    if not agents:
-        return "chat"
-    return "run_agent_plan"
+    if route == SupervisorRoute.PLAN:
+        return "run_agent_plan"
+    return "chat"
 
 
 def create_router_graph():

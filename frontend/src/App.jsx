@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo, forwardRef, useImperativeHandle, useId } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo, forwardRef, useImperativeHandle, useId } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { Prec } from '@codemirror/state'
 import { keymap } from '@codemirror/view'
@@ -157,6 +157,29 @@ import {
   providerFallbackName,
   providerVendor,
 } from './modelSetup'
+import {
+  classifySetupSurface,
+  setupSurfaceBlocksSend,
+  setupSurfaceShowsBanner,
+  setupSurfaceShowsHome,
+  setupSurfaceShowsPrompt,
+} from './setupLifecycle'
+import {
+  GoogleAuthStatus,
+  classifyGmailProbe,
+  classifyGoogleAuth,
+  googleAuthCanSignIn,
+  googleAuthChip,
+  googleAuthChipClass,
+  googleAuthDescription,
+  GmailProbe,
+} from './googleAuthLifecycle'
+import {
+  ShellSessionPhase,
+  classifyShellSession,
+  shellSessionAcceptsInput,
+  shellSessionBusyLabel,
+} from './shellSessionLifecycle'
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
@@ -208,6 +231,18 @@ import {
   refreshTabFromWorkspaceRead,
 } from './codingEditorState'
 import {
+  CodingPreviewView,
+  classifyCodingPreviewView,
+  codingPreviewShowsEditor,
+  codingPreviewShowsImage,
+} from './codingPreviewLifecycle'
+import {
+  EditorAction,
+  classifyEditorAction,
+  editorActionBlocksRun,
+  editorActionBlocksSave,
+} from './editorActionLifecycle'
+import {
   preferBackendWorkspaceWrite,
   ensureWorkspaceLinked,
   workspaceWriteErrorMessage,
@@ -216,9 +251,42 @@ import {
 import { stripPrometheusFileFencesForDisplay, hiddenDiffLabel } from './workspaceFileEdits'
 import { choiceLines } from './choiceLines'
 import { planProgressLine } from './planProgress'
+import { SweTodoStatus, sweTodoIsActive, sweTodoIsDone } from './sweTodoLifecycle'
 import { outlineEntries, transcriptWindow } from './chatOutline'
 import { composeTalk, speechTranscript } from './voiceInput'
+import { DictationPhase, dictationIsListening, setDictationPhase } from './dictationLifecycle'
 import { createVoiceSession } from './voiceSession'
+import {
+  VOICE_PHASE_LABEL,
+  VoicePhase,
+  setVoicePhase as transitionVoicePhase,
+  voiceIsLive,
+} from './voiceLifecycle'
+import {
+  ComposerPrimary,
+  SendPipeline,
+  classifyComposerPrimary,
+  classifySendPipeline,
+  composerPrimaryClass,
+} from './composerLifecycle'
+import { StreamPhase, acceptTerminalRuns, isTerminalStreamPhase, parseStreamPhase, setStreamPhase, streamPhaseAccepts } from './streamLifecycle'
+import { localFallbackAllowed } from './workspaceReviewLifecycle'
+import { IntroducePhase, classifyIntroduce } from './introduceLifecycle'
+import { isOpenTaskStatus } from './taskLifecycle'
+import {
+  LocalModelJobStatus,
+  applyLocalModelJob,
+  localModelJobIsBusy,
+  localModelJobIsTerminal,
+  parseLocalModelJobStatus,
+} from './localModelJobLifecycle'
+import { ShellPanel, parseShellPanel, setShellPanel, shellPanelPath } from './shellPanelLifecycle'
+import {
+  CodingMode,
+  codingModeEnabled as isCodingModeOn,
+  parseCodingMode,
+  setCodingMode as transitionCodingMode,
+} from './codingModeLifecycle'
 import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import DebugTerminal from './DebugTerminal'
 import { readDeviceCoordinates } from './deviceLocation'
@@ -614,13 +682,6 @@ function VoiceBars({ phase }) {
       <span />
     </span>
   )
-}
-
-const VOICE_PHASE_LABEL = {
-  connecting: 'Connecting…',
-  listening: 'Listening…',
-  thinking: 'Thinking…',
-  speaking: 'Speaking…',
 }
 
 const GLOBE_MENU_ICON = (
@@ -1029,16 +1090,16 @@ function formatBytes(value) {
 }
 
 function DownloadProgress({ job, onCancel }) {
-  const status = job?.status
-  const busy = status === 'downloading' || status === 'loading' || status === 'removing'
+  const status = parseLocalModelJobStatus(job?.status)
+  const busy = localModelJobIsBusy(status)
   if (!busy) return null
-  const loading = status === 'loading'
-  const removing = status === 'removing'
+  const loading = status === LocalModelJobStatus.LOADING
+  const removing = status === LocalModelJobStatus.REMOVING
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
   const received = formatBytes(job.received)
   const total = formatBytes(job.total)
   const amount = !removing && received && total ? `${received} of ${total}` : ''
-  const known = status === 'downloading' && Number(job.total) > 0
+  const known = status === LocalModelJobStatus.DOWNLOADING && Number(job.total) > 0
   const canceling = /cancel/i.test(job.message || '')
   const fallbackLabel = removing
     ? 'Removing model…'
@@ -1064,7 +1125,7 @@ function DownloadProgress({ job, onCancel }) {
       </div>
       <div className="download-progress__foot">
         {amount ? <p className="download-progress__meta">{amount}</p> : <span />}
-        {typeof onCancel === 'function' && status === 'downloading' ? (
+        {typeof onCancel === 'function' && status === LocalModelJobStatus.DOWNLOADING ? (
           <button
             type="button"
             className="ui-btn ui-btn--ghost download-progress__cancel"
@@ -1236,6 +1297,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
   const scrollCleanupRef = useRef(null)
   const saveHotkeyRef = useRef(() => {})
   const runHotkeyRef = useRef(() => {})
+  const editorInflightRef = useRef(null)
   const lineGutterRef = useRef(null)
 
   const lineCount = useMemo(() => Math.max(1, draft.split('\n').length), [draft])
@@ -1259,23 +1321,21 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
 
   const externalDraft = typeof preview?.draft === 'string' ? preview.draft : null
 
+  const previewView = classifyCodingPreviewView(preview)
+
   useEffect(() => {
-    if (!preview) {
-      setDraft('')
-      return
-    }
-    if (preview.kind === 'image' || preview.loading || preview.error) {
+    if (!codingPreviewShowsEditor(previewView)) {
       setDraft('')
       return
     }
     setDraft(externalDraft ?? preview.body ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resync when fields change, not preview reference identity
   }, [
     preview?.relPath,
     preview?.loading,
     preview?.error,
     preview?.body,
     preview?.kind,
+    previewView,
     externalDraft,
   ])
 
@@ -1288,16 +1348,25 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
   )
 
   const title = preview?.title ?? ''
-  const loading = !!preview?.loading
   const error = preview?.error ?? null
   const source = preview?.source ?? null
   const body = preview?.body ?? ''
-  const isImage = preview?.kind === 'image'
-  const dirty = !!preview && !loading && !error && !isImage && draft !== body
-  const showEditor = !!preview && !loading && !error && !isImage
+  const isImage = codingPreviewShowsImage(previewView)
+  const showEditor = codingPreviewShowsEditor(previewView)
+  const dirty = showEditor && draft !== body
+  const editorAction = classifyEditorAction({ saving, running })
 
-  const handleSave = useCallback(async () => {
-    if (!onSave || !preview?.relPath || saving || !dirty) return { ok: true, skipped: true }
+  const handleSave = useCallback(async (opts) => {
+    const nested = opts?.nested === true
+    const held =
+      editorInflightRef.current != null ||
+      editorActionBlocksSave(classifyEditorAction({ saving, running }))
+    if (!nested && (!onSave || !preview?.relPath || held || !dirty)) {
+      return { ok: true, skipped: true }
+    }
+    if (!onSave || !preview?.relPath || !dirty) return { ok: true, skipped: true }
+    const owned = nested ? null : {}
+    if (owned) editorInflightRef.current = owned
     setSaving(true)
     setSaveError(null)
     setSaveFlash(null)
@@ -1317,35 +1386,41 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
       setSaveError(msg)
       return { ok: false, error: msg }
     } finally {
-      setSaving(false)
+      const stillOurs = owned != null && editorInflightRef.current === owned
+      if (stillOurs) editorInflightRef.current = null
+      if (nested || stillOurs) setSaving(false)
     }
-  }, [onSave, preview?.relPath, saving, dirty, draft])
+  }, [onSave, preview?.relPath, saving, running, dirty, draft])
 
   const runtimeLabel = runnableRuntimeForPath(preview?.relPath)
   const canRun = !!onRun && !!preview?.relPath && !!runtimeLabel && showEditor
 
   const handleRun = useCallback(async () => {
-    if (!onRun || !preview?.relPath || running || saving) return
+    if (!onRun || !preview?.relPath || editorActionBlocksRun(classifyEditorAction({ saving, running })) || editorInflightRef.current) {
+      return
+    }
     if (!runnableRuntimeForPath(preview.relPath)) {
       setSaveError('No Run command for this file type.')
       return
     }
-    if (dirty) {
-      if (!onSave) {
-        setSaveError('Save the file first, then Run.')
-        return
-      }
-      const saved = await handleSave()
-      if (!saved?.ok) return
-      if (saved.cacheOnly) {
-        setSaveError('This file is only in the browser cache. Link the folder so Run can execute it on disk.')
-        return
-      }
-    }
-    setRunning(true)
+    const owned = {}
+    editorInflightRef.current = owned
     setSaveError(null)
     setSaveFlash(null)
     try {
+      if (dirty) {
+        if (!onSave) {
+          setSaveError('Save the file first, then Run.')
+          return
+        }
+        const saved = await handleSave({ nested: true })
+        if (!saved?.ok || saved.skipped) return
+        if (saved.cacheOnly) {
+          setSaveError('This file is only in the browser cache. Link the folder so Run can execute it on disk.')
+          return
+        }
+      }
+      setRunning(true)
       const r = await onRun(preview.relPath)
       if (!r?.ok) {
         setSaveError(r?.error || 'Run failed.')
@@ -1356,26 +1431,26 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
     } catch (e) {
       setSaveError(e?.message || 'Run failed.')
     } finally {
-      setRunning(false)
+      if (editorInflightRef.current === owned) {
+        editorInflightRef.current = null
+        setRunning(false)
+      }
     }
   }, [onRun, preview?.relPath, running, saving, dirty, onSave, handleSave])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     saveHotkeyRef.current = () => {
       void handleSave()
     }
-  }, [handleSave])
-
-  useEffect(() => {
     runHotkeyRef.current = () => {
       void handleRun()
     }
-  }, [handleRun])
+  }, [handleSave, handleRun])
 
   useEffect(() => {
     if (!canRun) return undefined
     const onKey = (e) => {
-      if (e.key !== 'F5') return
+      if (e.key !== 'F5' || e.defaultPrevented) return
       e.preventDefault()
       runHotkeyRef.current()
     }
@@ -1476,10 +1551,10 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
                 type="button"
                 className={`ui-btn ui-btn--sm${dirty ? ' ui-btn--primary' : ''} chat-file-preview__save`}
                 onClick={() => handleSave()}
-                disabled={!dirty || saving || running}
+                disabled={!dirty || editorActionBlocksSave(editorAction)}
                 title="Save (Ctrl+S)"
               >
-                {saving ? 'Saving…' : 'Save'}
+                {editorAction === EditorAction.SAVING ? 'Saving…' : 'Save'}
               </button>
             ) : null}
             {canRun ? (
@@ -1487,11 +1562,11 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
                 type="button"
                 className="ui-btn ui-btn--sm chat-file-preview__run"
                 onClick={() => handleRun()}
-                disabled={saving || running}
+                disabled={editorActionBlocksRun(editorAction)}
                 title={`Run ${runtimeLabel} File (F5)`}
               >
                 <Icon name="play" weight="fill" />
-                {running ? 'Running…' : 'Run'}
+                {editorAction === EditorAction.RUNNING ? 'Running…' : 'Run'}
               </button>
             ) : null}
           </div>
@@ -1543,13 +1618,13 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
           </span>
         </p>
       ) : null}
-      {loading ? (
+      {previewView === CodingPreviewView.LOADING ? (
         <div className="chat-file-preview__state chat-file-preview__loading" role="status">
           <span className="chat-file-preview__spinner" aria-hidden />
           <span>Loading file…</span>
         </div>
       ) : null}
-      {error ? (
+      {previewView === CodingPreviewView.ERROR ? (
         <div className="chat-file-preview__state chat-file-preview__error" role="alert">
           <Icon name="warning" className="chat-file-preview__state-icon" />
           <span className="chat-file-preview__state-title">Couldn’t open this file</span>
@@ -1588,7 +1663,7 @@ function ChatFilePreview({ preview, onClose, onSave, onRun, onDraftChange, color
           </div>
         </div>
       ) : null}
-      {isImage && !loading && !error && preview.imageUrl ? (
+      {isImage && preview.imageUrl ? (
         <div className="chat-file-preview__body chat-file-preview__body--media">
           <img src={preview.imageUrl} alt={fileName} className="chat-file-preview__image" />
         </div>
@@ -1601,9 +1676,7 @@ const CODING_MODE_KEY = 'prometheus-coding-mode-enabled'
 
 function readStoredCodingMode() {
   try {
-    const v = localStorage.getItem(CODING_MODE_KEY)
-    if (v === '0') return false
-    if (v === '1') return true
+    return isCodingModeOn(parseCodingMode(localStorage.getItem(CODING_MODE_KEY), CodingMode.OFF))
   } catch {
     /* ignore */
   }
@@ -1611,15 +1684,17 @@ function readStoredCodingMode() {
 }
 
 function readInitialPanel() {
-  if (typeof window === 'undefined') return 'chats'
+  if (typeof window === 'undefined') return ShellPanel.CHATS
   const params = new URLSearchParams(window.location.search)
-  if (params.get('google_connected') === '1' || params.get('google_auth_error')) return 'settings'
+  if (params.get('google_connected') === '1' || params.get('google_auth_error')) {
+    return ShellPanel.SETTINGS
+  }
   const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
-  if (path === '/settings' || path.endsWith('/settings')) return 'settings'
-  if (path === '/activity' || path.endsWith('/activity')) return 'activity'
-  if (path === '/usage' || path.endsWith('/usage')) return 'usage'
-  if (path === '/plugins' || path.endsWith('/plugins')) return 'plugins'
-  return 'chats'
+  if (path === '/settings' || path.endsWith('/settings')) return ShellPanel.SETTINGS
+  if (path === '/activity' || path.endsWith('/activity')) return ShellPanel.ACTIVITY
+  if (path === '/usage' || path.endsWith('/usage')) return ShellPanel.USAGE
+  if (path === '/plugins' || path.endsWith('/plugins')) return ShellPanel.PLUGINS
+  return ShellPanel.CHATS
 }
 
 const TERMINAL_EXPANDED_KEY = 'prometheus-terminal-expanded'
@@ -1800,7 +1875,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
 
   const run = useCallback(async () => {
     const c = cmd.trim()
-    if (!c || busy) return
+    if (!c || !shellSessionAcceptsInput(classifyShellSession({ id: sessionRef.current, busy }))) return
     setCmd('')
     // QA-32: a ConPTY shell echoes the typed line itself, so only echo locally for pipe shells.
     const echo = { kind: 'in', text: c }
@@ -1832,6 +1907,8 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
   const shellSummary = [shellLabel === 'powershell' || shellLabel === 'pwsh' ? 'PowerShell' : shellLabel === 'bash' ? 'Bash' : shellLabel, backendLabel]
     .filter(Boolean)
     .join(' · ') || 'Server shell'
+  const shellPhase = classifyShellSession({ id: sessionRef.current, busy })
+  const shellBusy = shellPhase === ShellSessionPhase.BUSY
 
   if (!expanded) {
     return (
@@ -1841,14 +1918,15 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
           className="chat-terminal__bar"
           onClick={() => setExpandedPersist(true)}
           aria-expanded="false"
+          aria-busy={shellBusy}
         >
           <span className="chat-terminal__chev" aria-hidden>
             <Icon name="chevronUp" />
           </span>
           <span className="chat-terminal__label">Terminal</span>
-          {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
+          {shellBusy ? <span className="chat-terminal__busy" aria-hidden /> : null}
           <span className="chat-terminal__hint">
-            {busy ? 'Running…' : `${shellSummary} · Run (F5) or expand`}
+            {shellSessionBusyLabel(shellPhase, `${shellSummary} · Run (F5) or expand`)}
           </span>
         </button>
       </div>
@@ -1870,7 +1948,7 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
         </button>
         <span className="chat-terminal__title">Terminal</span>
         <span className="chat-terminal__meta">{shellSummary}</span>
-        {busy ? <span className="chat-terminal__busy" aria-hidden /> : null}
+        {shellBusy ? <span className="chat-terminal__busy" aria-hidden /> : null}
         <button
           type="button"
           className="ui-btn ui-btn--ghost ui-btn--sm chat-terminal__clear"
@@ -1933,11 +2011,12 @@ const ChatTerminalPanel = forwardRef(function ChatTerminalPanel(_props, ref) {
               run()
             }
           }}
-          placeholder={busy ? 'Running…' : 'Command (Enter)'}
-          disabled={busy}
+          placeholder={shellSessionBusyLabel(shellPhase, 'Command (Enter)')}
+          disabled={!shellSessionAcceptsInput(shellPhase)}
           spellCheck={false}
           autoComplete="off"
           aria-label="Terminal command"
+          aria-busy={shellBusy}
         />
       </div>
     </div>
@@ -2048,7 +2127,10 @@ function App() {
   const [prefersDark, setPrefersDark] = useState(systemPrefersDark)
   const activeThemeId = resolveThemeId(themeChoice, prefersDark)
   const colorScheme = themeScheme(activeThemeId)
-  const [panel, setPanel] = useState(readInitialPanel)
+  const [panel, setPanelState] = useState(() => parseShellPanel(readInitialPanel()))
+  const setPanel = useCallback((next) => {
+    setPanelState((cur) => setShellPanel(cur, next))
+  }, [])
   const [chats, setChats] = useState([])
   const [currentChatId, setCurrentChatIdState] = useState(null)
   const [chatMeta, setChatMeta] = useState(null)
@@ -2083,6 +2165,9 @@ function App() {
   const [googleAuth, setGoogleAuth] = useState({
     configured: false,
     connected: false,
+    pending: false,
+    status: '',
+    error: '',
     user: null,
   })
   const [gmailStatus, setGmailStatus] = useState(null)
@@ -2095,6 +2180,7 @@ function App() {
   const [planStepsOpen, setPlanStepsOpen] = useState(false)
   /** Screenshots arrive on WebSocket; SSE step may arrive first or second — stash by step id */
   const screenshotPendingRef = useRef({})
+  const streamPhaseRef = useRef(StreamPhase.CONTEXT)
   const wsRef = useRef(null)
   const streamPrometheusStripRef = useRef('')
   const messagesEndRef = useRef(null)
@@ -2117,7 +2203,19 @@ function App() {
   const voicePrefixRef = useRef('')
   const [listening, setListening] = useState(false)
   const voiceRef = useRef(null)
-  const [voicePhase, setVoicePhase] = useState('')
+  const [voicePhase, setVoicePhaseState] = useState(VoicePhase.IDLE)
+  const setVoicePhase = useCallback((next) => {
+    setVoicePhaseState((cur) => transitionVoicePhase(cur, next))
+  }, [])
+  const applyDictation = useCallback((next) => {
+    setListening((current) =>
+      dictationIsListening(
+        setDictationPhase(current ? DictationPhase.LISTENING : DictationPhase.IDLE, next, {
+          voiceLive: voiceIsLive(voicePhase),
+        }),
+      ),
+    )
+  }, [voicePhase])
   const [, setVoiceSessionId] = useState('')
   const mentionUiRef = useRef(null)
   const [fileMention, setFileMention] = useState(null)
@@ -2156,7 +2254,10 @@ function App() {
     }
   })
   const [projectImportBusy, setProjectImportBusy] = useState(false)
-  const [codingModeEnabled, setCodingModeEnabled] = useState(readStoredCodingMode)
+  const [codingModeEnabled, setCodingModeEnabledState] = useState(readStoredCodingMode)
+  const setCodingModeEnabled = useCallback((next) => {
+    setCodingModeEnabledState((cur) => isCodingModeOn(transitionCodingMode(cur, next)))
+  }, [])
   const [openTabs, setOpenTabs] = useState([])
   const openTabsRef = useRef([])
   openTabsRef.current = openTabs
@@ -2491,7 +2592,6 @@ function App() {
     if (!files.length) return null
     return { ...pendingWorkspaceEdits, files }
   }, [pendingWorkspaceEdits, workspaceReviewHiddenPaths])
-
   useEffect(() => {
     const n = visibleWorkspaceEditsSession?.files?.length ?? 0
     if (n === 0) return
@@ -2805,6 +2905,9 @@ function App() {
       setGoogleAuth({
         configured: !!status?.configured,
         connected,
+        pending: !!status?.pending,
+        status: status?.status || '',
+        error: status?.error || '',
         user: status?.user || null,
       })
       if (connected) {
@@ -2826,14 +2929,22 @@ function App() {
         setGmailStatus(null)
       }
     } catch {
-      setGoogleAuth({ configured: false, connected: false, user: null })
+      setGoogleAuth({
+        configured: false,
+        connected: false,
+        pending: false,
+        status: '',
+        error: '',
+        user: null,
+      })
       setGmailStatus(null)
     }
   }, [])
 
   const refreshRuntime = useCallback(async () => {
-    try {
-      const rt = await getRuntimeSettings()
+    const [rtRes, wsRes] = await Promise.allSettled([getRuntimeSettings(), getWorkspaceStatus()])
+    if (rtRes.status === 'fulfilled') {
+      const rt = rtRes.value
       if (rt?.provider) setModelProvider(rt.provider)
       if (rt && Object.prototype.hasOwnProperty.call(rt, 'local_model_id')) {
         setLocalModelId(rt.local_model_id || '')
@@ -2856,11 +2967,10 @@ function App() {
       setDebugEnabledState(!!rt?.debug_enabled)
       setPackagedApp(!!rt?.packaged)
       setSetupKnown(true)
-    } catch {
-      /* ignore */
     }
+    if (wsRes.status !== 'fulfilled') return
     try {
-      const ws = await getWorkspaceStatus()
+      const ws = wsRes.value
       setWorkspaceDiskPath(ws?.linked ? ws.path || '' : '')
       if (ws?.linked && !workspaceClearedRef.current) {
         const listed = await listWorkspaceFiles()
@@ -2923,16 +3033,14 @@ function App() {
   }, [])
 
   const refreshMemoryExtras = useCallback(async () => {
-    try {
-      const data = await listFacts()
-      setFacts(Array.isArray(data?.facts) ? data.facts : [])
-    } catch {
+    const [factsRes, identityRes] = await Promise.allSettled([listFacts(), getIdentity()])
+    if (factsRes.status === 'fulfilled') {
+      setFacts(Array.isArray(factsRes.value?.facts) ? factsRes.value.facts : [])
+    } else {
       setFacts([])
     }
-    try {
-      setIdentity(await getIdentity())
-    } catch {
-      /* ignore */
+    if (identityRes.status === 'fulfilled') {
+      setIdentity(identityRes.value)
     }
   }, [])
 
@@ -2954,13 +3062,16 @@ function App() {
   }, [currentChatId])
 
   const refreshSettings = useCallback(async () => {
-    await refreshStoragePath()
-    await refreshModelSetting()
-    await refreshGoogleAuth()
-    await refreshRuntime()
-    await refreshLocalModels()
-    await refreshControlPlane()
-    await refreshMemoryExtras()
+    // Independent Settings fetches — fan out instead of waiting one-by-one.
+    await Promise.allSettled([
+      refreshStoragePath(),
+      refreshModelSetting(),
+      refreshGoogleAuth(),
+      refreshRuntime(),
+      refreshLocalModels(),
+      refreshControlPlane(),
+      refreshMemoryExtras(),
+    ])
   }, [refreshStoragePath, refreshModelSetting, refreshGoogleAuth, refreshRuntime, refreshLocalModels, refreshControlPlane, refreshMemoryExtras])
 
   useEffect(() => {
@@ -2976,6 +3087,8 @@ function App() {
     sendGenRef.current += 1
     sendingRef.current = false
     sendingChatIdRef.current = null
+    streamPhaseRef.current = StreamPhase.DONE
+    screenshotPendingRef.current = {}
     setSendingChatId(null)
     setSending(false)
     setLiveReply(null)
@@ -3046,25 +3159,33 @@ function App() {
       await setCurrentChat(chatId)
       setCurrentChatIdState(chatId)
       setTranscriptFrom(null)
-      const msgs = await readChatLog(chatId)
-      setMessages(msgs || [])
+      const [msgsRes, ratedRes, metaRes] = await Promise.allSettled([
+        readChatLog(chatId),
+        listChatReactions(chatId),
+        getChatMeta(chatId),
+      ])
+      if (msgsRes.status === 'fulfilled') {
+        setMessages(msgsRes.value || [])
+      } else {
+        setMessages([])
+      }
       if (sendingRef.current && sendingChatIdRef.current === chatId) {
         const partial = streamPrometheusStripRef.current
         setLiveReply(partial ? stripPrometheusFileFencesForDisplay(partial) : '')
       } else {
         setLiveReply(null)
       }
-      try {
-        const rated = await listChatReactions(chatId)
+      if (ratedRes.status === 'fulfilled') {
+        const rated = ratedRes.value
         setMessageVotes(rated?.votes && typeof rated.votes === 'object' ? rated.votes : {})
-      } catch {
+      } else {
         setMessageVotes({})
       }
-      try {
-        const meta = await getChatMeta(chatId)
+      if (metaRes.status === 'fulfilled') {
+        const meta = metaRes.value
         setChatMeta(meta)
         setLivePlan(Array.isArray(meta?.plan) && meta.plan.length ? meta.plan : [])
-      } catch {
+      } else {
         setChatMeta(null)
         setLivePlan([])
       }
@@ -3224,16 +3345,13 @@ function App() {
   }, [sending, refreshControlPlane, refreshChatList])
 
   useEffect(() => {
-    if (panel === 'settings') refreshSettings()
+    if (panel === ShellPanel.SETTINGS) refreshSettings()
   }, [panel, refreshSettings])
 
   useEffect(() => {
-    const busy =
-      localJob?.status === 'downloading' ||
-      localJob?.status === 'loading' ||
-      localJob?.status === 'removing'
+    const busy = localModelJobIsBusy(localJob?.status)
     const watchLocal = modelProvider === 'local'
-    if (panel !== 'settings' && !busy && !watchLocal) return undefined
+    if (panel !== ShellPanel.SETTINGS && !busy && !watchLocal) return undefined
     let cancelled = false
     const pull = async () => {
       try {
@@ -3241,18 +3359,36 @@ function App() {
         if (cancelled) return
         // Don't resurrect a finished remove as a download bar from a stale poll.
         setLocalJob((prev) => {
-          if (prev?.status === 'removing' && (job?.status === 'idle' || job?.status === 'ready')) {
-            return { ...job, status: 'idle', message: '', received: 0, total: 0, progress: 0 }
+          const prevStatus = parseLocalModelJobStatus(prev?.status)
+          const nextStatus = parseLocalModelJobStatus(job?.status)
+          if (
+            prevStatus === LocalModelJobStatus.REMOVING &&
+            (nextStatus === LocalModelJobStatus.IDLE || nextStatus === LocalModelJobStatus.READY)
+          ) {
+            return applyLocalModelJob(job, LocalModelJobStatus.IDLE, {
+              message: '',
+              received: 0,
+              total: 0,
+              progress: 0,
+            })
           }
-          if (prev?.status === 'idle' && job?.status === 'ready' && !job?.model_id) {
-            return { ...job, status: 'idle', message: '', received: 0, total: 0 }
+          if (
+            prevStatus === LocalModelJobStatus.IDLE &&
+            nextStatus === LocalModelJobStatus.READY &&
+            !job?.model_id
+          ) {
+            return applyLocalModelJob(job, LocalModelJobStatus.IDLE, {
+              message: '',
+              received: 0,
+              total: 0,
+            })
           }
-          return job
+          return job ? { ...job, status: nextStatus } : job
         })
         if (job?.runtime) {
           setLocalModelsInfo((prev) => (prev ? { ...prev, runtime: job.runtime, job } : prev))
         }
-        if (job?.status === 'ready' || job?.status === 'error' || job?.status === 'cancelled') {
+        if (localModelJobIsTerminal(job?.status)) {
           refreshLocalModels()
           refreshModelSetting()
         }
@@ -3277,32 +3413,49 @@ function App() {
       if (runtimeReady || entry?.loaded) localWarmKeyRef.current = localModelId
       return undefined
     }
-    if (localJob?.status === 'downloading' || localJob?.status === 'loading') return undefined
-    if (localJob?.status === 'error' && localJob?.model_id === localModelId) return undefined
+    if (
+      parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.DOWNLOADING ||
+      parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.LOADING
+    ) {
+      return undefined
+    }
+    if (
+      parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.ERROR &&
+      localJob?.model_id === localModelId
+    ) {
+      return undefined
+    }
     if (localWarmKeyRef.current === `try:${localModelId}`) return undefined
     localWarmKeyRef.current = `try:${localModelId}`
     let cancelled = false
     ;(async () => {
-      setLocalJob({
-        status: 'loading',
-        progress: 0,
-        model_id: localModelId,
-        message: 'Loading model weights into memory…',
-      })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.LOADING, {
+          progress: 0,
+          model_id: localModelId,
+          message: 'Loading model weights into memory…',
+        }),
+      )
       try {
         await loadLocalModel(localModelId)
         if (cancelled) return
         localWarmKeyRef.current = localModelId
-        setLocalJob({ status: 'ready', model_id: localModelId, message: 'Model ready' })
+        setLocalJob((prev) =>
+          applyLocalModelJob(prev, LocalModelJobStatus.READY, {
+            model_id: localModelId,
+            message: 'Model ready',
+          }),
+        )
         refreshLocalModels()
       } catch (err) {
         if (cancelled) return
-        setLocalJob({
-          status: 'error',
-          model_id: localModelId,
-          error: err?.message || 'Could not load model.',
-          message: err?.message || 'Could not load model.',
-        })
+        setLocalJob((prev) =>
+          applyLocalModelJob(prev, LocalModelJobStatus.ERROR, {
+            model_id: localModelId,
+            error: err?.message || 'Could not load model.',
+            message: err?.message || 'Could not load model.',
+          }),
+        )
       }
     })()
     return () => {
@@ -3474,6 +3627,12 @@ function App() {
             await noteSaved('disk')
             return { ok: true }
           }
+          if (!localFallbackAllowed(disk)) {
+            return {
+              ok: false,
+              error: disk?.error || 'That write is blocked.',
+            }
+          }
           if (preferBackendWorkspaceWrite(workspaceDiskPath) && isDesktopShell()) {
             return {
               ok: false,
@@ -3494,6 +3653,12 @@ function App() {
           if (disk?.ok) {
             await noteSaved('disk')
             return { ok: true }
+          }
+          if (!localFallbackAllowed(disk)) {
+            return {
+              ok: false,
+              error: disk?.error || 'That write is blocked.',
+            }
           }
         } catch {
           /* fall through */
@@ -3685,7 +3850,7 @@ function App() {
   const openProjectFile = useCallback(
     async (relPath) => {
       if (!codingModeEnabled || !workspaceLocalLabel?.trim() || !relPath) return
-      setPanel('chats')
+      setPanel(ShellPanel.CHATS)
       const title = `${workspaceLocalLabel}/${relPath.replace(/\\/g, '/')}`
       const isImage = isProjectImagePath(relPath)
       setFilePreview({
@@ -3812,7 +3977,7 @@ function App() {
     const connected = params.get('google_connected')
     const err = params.get('google_auth_error')
     if (connected === '1' || err) {
-      setPanel('settings')
+      setPanel(ShellPanel.SETTINGS)
       if (connected === '1') refreshGoogleAuth()
       if (err) setAppNotice(`Google sign-in failed: ${err}`)
       params.delete('google_connected')
@@ -3836,7 +4001,7 @@ function App() {
       current.endsWith('/usage') ||
       current.endsWith('/plugins')
     if (!known) return
-    const desired = panel === 'chats' ? '/' : `/${panel}`
+    const desired = shellPanelPath(panel)
     if (current === desired) return
     const params = new URLSearchParams(window.location.search)
     const q = params.toString()
@@ -3887,14 +4052,17 @@ function App() {
           try {
             const p = JSON.parse(e.data)
             if (p.screenshot == null || p.screenshot === '') return
+            if (isTerminalStreamPhase(streamPhaseRef.current)) return
             if (p.chat_id && currentChatIdRef.current && p.chat_id !== currentChatIdRef.current) return
             if (p.run_id && lastRunIdRef.current && p.run_id !== lastRunIdRef.current) return
             const step = p.step
             if (!lastRunIdRef.current && p.screenshot) {
+              if (isTerminalStreamPhase(streamPhaseRef.current)) return
               rememberPendingShot(screenshotPendingRef.current, step, p.screenshot)
               return
             }
             setStreamTimeline((prev) => {
+              if (isTerminalStreamPhase(streamPhaseRef.current)) return prev
               const i = prev.findIndex((x) => x.kind === 'step' && x.step === step)
               if (i >= 0) return attachTimelineShot(prev, i, p.screenshot)
               rememberPendingShot(screenshotPendingRef.current, step, p.screenshot)
@@ -3997,7 +4165,13 @@ function App() {
       const entry = (localModelsInfo?.catalog || []).find((m) => m.id === mid)
       if (entry && !entry.installed) {
         await downloadLocalModel(mid)
-        setLocalJob({ status: 'downloading', progress: 1, model_id: mid, message: 'Starting download…' })
+        setLocalJob((prev) =>
+          applyLocalModelJob(prev, LocalModelJobStatus.DOWNLOADING, {
+            progress: 1,
+            model_id: mid,
+            message: 'Starting download…',
+          }),
+        )
         setLocalModelId(mid)
         setModelProvider('local')
         localWarmKeyRef.current = ''
@@ -4010,23 +4184,30 @@ function App() {
       localWarmKeyRef.current = ''
       if (entry && entry.installed && !entry.loaded) {
         localWarmKeyRef.current = `try:${mid}`
-        setLocalJob({
-          status: 'loading',
-          progress: 0,
-          model_id: mid,
-          message: 'Loading model weights into memory…',
-        })
+        setLocalJob((prev) =>
+          applyLocalModelJob(prev, LocalModelJobStatus.LOADING, {
+            progress: 0,
+            model_id: mid,
+            message: 'Loading model weights into memory…',
+          }),
+        )
         try {
           await loadLocalModel(mid)
           localWarmKeyRef.current = mid
-          setLocalJob({ status: 'ready', model_id: mid, message: 'Model ready' })
+          setLocalJob((prev) =>
+            applyLocalModelJob(prev, LocalModelJobStatus.READY, {
+              model_id: mid,
+              message: 'Model ready',
+            }),
+          )
         } catch (loadErr) {
-          setLocalJob({
-            status: 'error',
-            model_id: mid,
-            error: loadErr?.message || 'Could not load model.',
-            message: loadErr?.message || 'Could not load model.',
-          })
+          setLocalJob((prev) =>
+            applyLocalModelJob(prev, LocalModelJobStatus.ERROR, {
+              model_id: mid,
+              error: loadErr?.message || 'Could not load model.',
+              message: loadErr?.message || 'Could not load model.',
+            }),
+          )
           throw loadErr
         }
       }
@@ -4055,7 +4236,12 @@ function App() {
       setLocalModelId('external')
       if (data?.endpoint?.raw != null) setLocalEndpointDraft(data.endpoint.raw)
       if (data?.endpoint?.model) setLocalEndpointModelDraft(data.endpoint.model)
-      setLocalJob({ status: 'ready', model_id: 'external', message: 'Local server ready' })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.READY, {
+          model_id: 'external',
+          message: 'Local server ready',
+        }),
+      )
       await refreshLocalModels()
       setAppNotice('Connected to local inference server.')
     } catch (err) {
@@ -4130,12 +4316,13 @@ function App() {
       started = true
       setLocalModelId(mid)
       setModelProvider('local')
-      setLocalJob({
-        status: 'downloading',
-        progress: 1,
-        model_id: mid,
-        message: 'Starting download…',
-      })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.DOWNLOADING, {
+          progress: 1,
+          model_id: mid,
+          message: 'Starting download…',
+        }),
+      )
       setSetupPromptDismissed(true)
       await setModelSetting('local', mid)
     } catch (err) {
@@ -4151,12 +4338,13 @@ function App() {
     if (!mid) return
     try {
       await downloadLocalModel(mid)
-      setLocalJob({
-        status: 'downloading',
-        progress: 1,
-        model_id: mid,
-        message: 'Starting download…',
-      })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.DOWNLOADING, {
+          progress: 1,
+          model_id: mid,
+          message: 'Starting download…',
+        }),
+      )
       setLocalModelId(mid)
       setModelProvider('local')
     } catch (err) {
@@ -4187,27 +4375,37 @@ function App() {
       setLocalModelId('')
       setModelProvider('openai')
     }
-    setLocalJob({
-      status: 'removing',
-      progress: 0,
-      received: 0,
-      total: 0,
-      model_id: mid,
-      message: `Removing ${label}…`,
-    })
+    setLocalJob((prev) =>
+      applyLocalModelJob(prev, LocalModelJobStatus.REMOVING, {
+        progress: 0,
+        received: 0,
+        total: 0,
+        model_id: mid,
+        message: `Removing ${label}…`,
+      }),
+    )
     try {
       const data = await deleteLocalModel(mid)
       if (data?.catalog) setLocalModelsInfo(data)
       else await refreshLocalModels()
-      setLocalJob({ status: 'idle', progress: 0, received: 0, total: 0, model_id: '', message: '' })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.IDLE, {
+          progress: 0,
+          received: 0,
+          total: 0,
+          model_id: '',
+          message: '',
+        }),
+      )
       await refreshModelSetting()
     } catch (err) {
-      setLocalJob({
-        status: 'error',
-        model_id: mid,
-        error: err?.message || 'Could not delete that model.',
-        message: err?.message || 'Could not delete that model.',
-      })
+      setLocalJob((prev) =>
+        applyLocalModelJob(prev, LocalModelJobStatus.ERROR, {
+          model_id: mid,
+          error: err?.message || 'Could not delete that model.',
+          message: err?.message || 'Could not delete that model.',
+        }),
+      )
       setAppNotice(err?.message || 'Could not delete that model.')
     }
   }
@@ -4639,14 +4837,16 @@ function App() {
       localEndpointActive ||
       localModelsInfo?.loaded_model_id === localModelId ||
       (localModelsInfo?.runtime?.ready && localModelsInfo?.loaded_model_id === localModelId) ||
-      (localJob?.status === 'ready' && localJob?.model_id === localModelId)
+      (parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.READY &&
+        localJob?.model_id === localModelId)
     )
   )
   const localModelLoading = !!(
     localSelected &&
     localInstalled &&
     !localRuntimeReady &&
-    (localJob?.status === 'loading' || localModelsInfo?.runtime?.status === 'loading')
+    (parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.LOADING ||
+      parseLocalModelJobStatus(localModelsInfo?.runtime?.status) === LocalModelJobStatus.LOADING)
   )
   // Cloud: keys. Local: downloaded is enough to chat (server may still be loading).
   const modelReady = cloudReady || localInstalled || (localSelected && !localModelsInfo)
@@ -4654,6 +4854,14 @@ function App() {
   const setupMessage = localSelected && localModelsInfo && !localInstalled
     ? 'That model is not on this computer yet. Open Settings and download it, or connect a localhost server.'
     : 'Add an API key in Settings, download a local model, or connect a localhost server.'
+  const showSetupPrompt =
+    !setupPromptDismissed &&
+    needsModelSetup(setupKnown ? keysStatus : null, localModelsInfo, localJob)
+  const setupSurface = classifySetupSurface({
+    setupKnown,
+    modelReady,
+    showPrompt: showSetupPrompt,
+  })
 
   const titlebarModelOptions = (() => {
     const opts = cloudProviders.map((row) => ({
@@ -4750,7 +4958,8 @@ function App() {
         /* ignore */
       }
     }
-    const setupBlocked = setupKnown && !modelReady && !/^\/(help|doctor|introduce)\b/i.test(raw || '')
+    const setupBlocked =
+      setupSurfaceBlocksSend(setupSurface) && !/^\/(help|doctor|introduce)\b/i.test(raw || '')
     const explicitWs = (opts.webSearchQuery || '').trim()
     const extraWs =
       explicitWs || (webSearchMode && raw ? raw : '')
@@ -4758,6 +4967,7 @@ function App() {
     const cSnap = workspaceSnapshot.trim()
     const projectContextActive = codingModeEnabled && cSnap.length > 0
     const paintTerminalRuns = (raw) => {
+      if (!acceptTerminalRuns(streamPhaseRef.current, false)) return
       for (const rec of recordsFromTerminalPayload(raw)) {
         terminalRef.current?.prepareRun?.(rec.display || 'Run')
         terminalRef.current?.finishRun?.(rec)
@@ -5068,7 +5278,7 @@ function App() {
       await beginIntroduceWizard()
       return
     }
-    if (introduceWizardRef.current && filesToSend.length > 0 && !/^\/introduce\/?\s*$/i.test(raw)) {
+    if (classifyIntroduce(introduceWizardRef.current) === IntroducePhase.ASKING && filesToSend.length > 0 && !/^\/introduce\/?\s*$/i.test(raw)) {
       const warn =
         '**Attachments are not used during `/introduce`.** Remove files from the composer, then answer the last question (or send `/introduce` to start over).'
       appendMessage(warn, false)
@@ -5080,7 +5290,7 @@ function App() {
       refreshChatList()
       return
     }
-    if (introduceWizardRef.current && filesToSend.length === 0 && raw) {
+    if (classifyIntroduce(introduceWizardRef.current) === IntroducePhase.ASKING && filesToSend.length === 0 && raw) {
       setInput('')
       setFileMention(null)
       setAttachments([])
@@ -5143,6 +5353,8 @@ function App() {
         : `Project: ${label}`
     }
     const viewMatchesSend = () => currentChatIdRef.current === chatId
+    let streamPhase = StreamPhase.CONTEXT
+    streamPhaseRef.current = StreamPhase.CONTEXT
     // Show the user line in the open transcript when this turn belongs to it.
     if (!opts.chatId || opts.chatId === currentChatIdRef.current) {
       appendMessage(displayText, true, fileNames)
@@ -5217,7 +5429,7 @@ function App() {
           if (n === 0) {
             return {
               kind: 'step',
-              phase: 'plan',
+              phase: StreamPhase.PLAN,
               message: label || 'Forming a plan',
               label: label || 'Forming a plan',
               detail: clipProgressDetail(d.detail || desc || thought),
@@ -5231,7 +5443,7 @@ function App() {
           const detail = clipProgressDetail(d.detail || desc || thought)
           return {
             kind: 'step',
-            phase: 'run',
+            phase: StreamPhase.RUN,
             message,
             label: message,
             detail,
@@ -5270,9 +5482,16 @@ function App() {
               }
             },
             onStatus: (d) => {
-              if (d.phase === 'done') return
-              setStreamTimeline((prev) =>
-                appendTimeline(prev, {
+              if (!streamPhaseAccepts(streamPhase) || !streamPhaseAccepts(streamPhaseRef.current)) return
+              const phase = parseStreamPhase(d.phase)
+              const next = setStreamPhase(streamPhase, phase)
+              if (next === streamPhase && phase !== streamPhase) return
+              streamPhase = next
+              streamPhaseRef.current = next
+              d = { ...d, phase: next }
+              setStreamTimeline((prev) => {
+                if (!streamPhaseAccepts(streamPhaseRef.current) && phase !== StreamPhase.DONE) return prev
+                return appendTimeline(prev, {
                   kind: 'status',
                   phase: d.phase,
                   message: d.message || d.phase,
@@ -5281,10 +5500,11 @@ function App() {
                     d.reasoning ||
                     (d.goal && d.phase === 'supervisor_done' ? `Goal: ${d.goal}` : '') ||
                     '',
-                }),
-              )
+                })
+              })
             },
             onAgentStep: (d) => {
+              if (isTerminalStreamPhase(streamPhase) || isTerminalStreamPhase(streamPhaseRef.current)) return
               const termRows = recordsFromTerminalPayload(d.result)
               if (termRows.length) {
                 terminalSteps += termRows.length
@@ -5307,7 +5527,10 @@ function App() {
                 delete screenshotPendingRef.current[d.step]
               }
               const screenshot = d.screenshot || pending || row.screenshot || null
-              setStreamTimeline((prev) => appendTimeline(prev, { ...row, screenshot }))
+              setStreamTimeline((prev) => {
+                if (isTerminalStreamPhase(streamPhaseRef.current)) return prev
+                return appendTimeline(prev, { ...row, screenshot })
+              })
             },
         })
         if (ac.signal.aborted) {
@@ -5315,7 +5538,10 @@ function App() {
         }
         reply = streamResult?.reply ?? streamResult ?? ''
         if (streamResult?.run_id) lastRunIdRef.current = streamResult.run_id
-        if (terminalSteps === 0 && Array.isArray(streamResult?.tool_used?.runs)) {
+        if (
+          acceptTerminalRuns(streamPhaseRef.current, terminalSteps > 0) &&
+          Array.isArray(streamResult?.tool_used?.runs)
+        ) {
           paintTerminalRuns({ terminal: true, runs: streamResult.tool_used.runs })
         }
         await appendChatLog('assistant', reply || '', chatId)
@@ -5369,6 +5595,8 @@ function App() {
           }
         }
       }
+      streamPhaseRef.current = StreamPhase.DONE
+      screenshotPendingRef.current = {}
       if (viewMatchesSend()) {
         setLiveReply(null)
         setStreamTimeline([])
@@ -5378,6 +5606,9 @@ function App() {
       }
     } catch (err) {
       const superseded = myGen !== sendGenRef.current
+      if (!superseded) {
+        streamPhaseRef.current = StreamPhase.DONE
+      }
       if (!superseded && viewMatchesSend()) {
         setLiveReply(null)
         setStreamTimeline([])
@@ -5467,7 +5698,18 @@ function App() {
     setWorkspaceReviewHiddenPaths(new Set())
   }, [])
 
-  const voiceLive = voicePhase === 'connecting' || voicePhase === 'listening' || voicePhase === 'thinking' || voicePhase === 'speaking'
+  const voiceLive = voiceIsLive(voicePhase)
+  const composerPrimary = classifyComposerPrimary({
+    streamActive: streamActiveHere,
+    inputText: input,
+    voiceLive,
+  })
+  const composerPrimaryMod = composerPrimaryClass(composerPrimary)
+  const sendPipeline = classifySendPipeline({
+    sending: streamActiveHere,
+    hasLiveReply: Boolean(liveReply),
+    queued: (messageQueue || []).length > 0,
+  })
 
   const startVoice = async () => {
     if (voiceRef.current) return
@@ -5482,12 +5724,12 @@ function App() {
     } catch {
       /* ignore */
     }
-    setListening(false)
+    applyDictation(DictationPhase.IDLE)
     const session = createVoiceSession({
       chatId: currentChatIdRef.current || '',
       customAgentId: '',
       webSearch: webSearchMode,
-      onPhase: (phase) => setVoicePhase(phase || ''),
+      onPhase: (phase) => setVoicePhase(phase || VoicePhase.IDLE),
       onSession: (id) => setVoiceSessionId(id || ''),
       onChatId: (id) => {
         if (!id) return
@@ -5505,7 +5747,7 @@ function App() {
       },
       onClose: () => {
         if (voiceRef.current === session) voiceRef.current = null
-        setVoicePhase('')
+        setVoicePhase(VoicePhase.IDLE)
       },
       onPersisted: () => {
         refreshChatList().catch(() => {})
@@ -5519,7 +5761,7 @@ function App() {
       setAppNotice(err?.message || 'Could not open the microphone. Check the browser permission and try again.')
       return
     }
-    setVoicePhase('connecting')
+    setVoicePhase(VoicePhase.CONNECTING)
     setVoiceSessionId(session.sessionId)
     session.start()
   }
@@ -5538,16 +5780,16 @@ function App() {
   }
 
   const onPrimaryAction = () => {
-    if (streamActiveHere) {
+    if (composerPrimary === ComposerPrimary.STREAM_STOP) {
       stopEverything().catch(() => {})
       return
     }
-    if (input.trim()) {
+    if (composerPrimary === ComposerPrimary.SEND_TEXT) {
       sendComposerText()
       return
     }
-    if (voiceRef.current) {
-      voiceRef.current.stop('client')
+    if (composerPrimary === ComposerPrimary.VOICE_HANGUP) {
+      voiceRef.current?.stop('client')
       return
     }
     startVoice()
@@ -5747,7 +5989,7 @@ function App() {
   const showRunStrip =
     (activeRuns || []).length > 0 ||
     (controlTasks || []).some((t) =>
-      ['pending', 'active', 'blocked', 'waiting_approval', 'paused', 'error'].includes(t.status),
+      isOpenTaskStatus(t.status),
     )
   const runControlBlock =
     showRunStrip || pendingApprovals.length > 0 ? (
@@ -5759,7 +6001,7 @@ function App() {
             runs={activeRuns}
             finishedCosts={finishedCosts}
             onResumeTask={async (t) => {
-              setPanel('chats')
+              setPanel(ShellPanel.CHATS)
               const target = resumeChatId(t, currentChatIdRef.current)
               if (target && target !== currentChatIdRef.current) await selectChat(target)
               handleSend({
@@ -5885,19 +6127,26 @@ function App() {
             <span className="swe-todo-strip__meter" aria-hidden="true">
               <span
                 style={{
-                  width: `${Math.round((livePlan.filter((item) => item?.status === 'done').length / livePlan.length) * 100)}%`,
+                  width: `${Math.round((livePlan.filter((item) => sweTodoIsDone(item?.status)).length / livePlan.length) * 100)}%`,
                 }}
               />
             </span>
             {planStepsOpen ? (
               <ol className="swe-todo-strip__steps">
                 {livePlan.map((item) => (
-                  <li key={item.id || item.text} className={`swe-todo-strip__item is-${item.status || 'pending'}`}>
+                  <li
+                    key={item.id || item.text}
+                    className={`swe-todo-strip__item is-${item.status || SweTodoStatus.PENDING}`}
+                  >
                     <span className="swe-todo-strip__mark" aria-hidden="true">
-                      {item.status === 'done' ? <ChatGlyph name="check" /> : null}
+                      {sweTodoIsDone(item.status) ? <ChatGlyph name="check" /> : null}
                     </span>
                     <span className="sr-only">
-                      {item.status === 'done' ? 'Done: ' : item.status === 'active' ? 'In progress: ' : 'To do: '}
+                      {sweTodoIsDone(item.status)
+                        ? 'Done: '
+                        : sweTodoIsActive(item.status)
+                          ? 'In progress: '
+                          : 'To do: '}
                     </span>
                     <span>{item.text || item.id}</span>
                   </li>
@@ -6403,7 +6652,7 @@ function App() {
         <div ref={messagesEndRef} />
       </div>
       {runControlBlock}
-      {setupKnown && !modelReady && !chatWelcomeOpen ? (
+      {setupSurfaceShowsBanner(setupSurface, { welcomeOpen: chatWelcomeOpen }) ? (
         <div className="chat-banners chat-banners--setup">
           <div className="chat-banner chat-banner--setup chat-setup" role="status">
             <span className="chat-banner__icon" aria-hidden="true">
@@ -6416,7 +6665,7 @@ function App() {
               <span className="chat-banner__detail">{setupMessage}</span>
             </span>
             <span className="chat-banner__actions">
-              <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setPanel('settings')}>
+              <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setPanel(ShellPanel.SETTINGS)}>
                 Open Settings
               </button>
             </span>
@@ -6442,7 +6691,15 @@ function App() {
           </div>
         ) : null}
         {messageQueue.length > 0 ? (
-          <div className="message-queue" role="group" aria-label="Queued follow-ups">
+          <div
+            className="message-queue"
+            role="group"
+            aria-label="Queued follow-ups"
+            data-send-pipeline={sendPipeline}
+            aria-busy={
+              sendPipeline === SendPipeline.SENDING || sendPipeline === SendPipeline.STREAMING
+            }
+          >
             <div className="message-queue__head">
               <Icon name="queue" className="message-queue__icon" />
               <span className="message-queue__label">
@@ -6710,7 +6967,7 @@ function App() {
               <ComposerPluginsMenu
                 webOn={webSearchMode}
                 onToggleWeb={toggleWebSearchMode}
-                onOpenPlugins={() => setPanel('plugins')}
+                onOpenPlugins={() => setPanel(ShellPanel.PLUGINS)}
                 onNotice={setComposerNotice}
               />
               <input type="file" ref={fileInputRef} style={{ display: 'none' }} multiple onChange={onFileChange} />
@@ -6745,27 +7002,27 @@ function App() {
                   }
                   rec.onerror = () => {
                     voiceHeldRef.current = false
-                    setListening(false)
+                    applyDictation(DictationPhase.IDLE)
                   }
                   rec.onend = () => {
                     if (!voiceHeldRef.current) {
-                      setListening(false)
+                      applyDictation(DictationPhase.IDLE)
                       return
                     }
                     try {
                       rec.start()
                     } catch {
                       voiceHeldRef.current = false
-                      setListening(false)
+                      applyDictation(DictationPhase.IDLE)
                     }
                   }
                   voiceRecRef.current = rec
-                  setListening(true)
+                  applyDictation(DictationPhase.LISTENING)
                   try {
                     rec.start()
                   } catch {
                     voiceHeldRef.current = false
-                    setListening(false)
+                    applyDictation(DictationPhase.IDLE)
                   }
                 }}
                 onPointerUp={() => {
@@ -6775,7 +7032,7 @@ function App() {
                   } catch {
                     /* ignore */
                   }
-                  setListening(false)
+                  applyDictation(DictationPhase.IDLE)
                 }}
                 onPointerCancel={() => {
                   voiceHeldRef.current = false
@@ -6784,7 +7041,7 @@ function App() {
                   } catch {
                     /* ignore */
                   }
-                  setListening(false)
+                  applyDictation(DictationPhase.IDLE)
                 }}
               >
                 {MIC_ICON}
@@ -6795,35 +7052,35 @@ function App() {
               <button
                 type="button"
                 id="chat-send"
-                className={`chat-primary-btn${streamActiveHere ? ' chat-primary-btn--stop' : ''}${voiceLive && !input.trim() && !streamActiveHere ? ' chat-primary-btn--live' : ''}${!streamActiveHere && !input.trim() && !voiceLive ? ' chat-primary-btn--idle' : ''}`}
+                className={`chat-primary-btn${composerPrimaryMod ? ` ${composerPrimaryMod}` : ''}`}
                 aria-label={
-                  streamActiveHere
+                  composerPrimary === ComposerPrimary.STREAM_STOP
                     ? 'Stop'
-                    : input.trim()
+                    : composerPrimary === ComposerPrimary.SEND_TEXT
                       ? 'Send'
-                      : voiceLive
+                      : composerPrimary === ComposerPrimary.VOICE_HANGUP
                         ? 'End voice'
                         : 'Start voice'
                 }
                 title={
-                  streamActiveHere
+                  composerPrimary === ComposerPrimary.STREAM_STOP
                     ? 'Stop'
-                    : input.trim()
+                    : composerPrimary === ComposerPrimary.SEND_TEXT
                       ? voiceLive
                         ? 'Send this into the voice session'
                         : 'Send'
-                      : voiceLive
+                      : composerPrimary === ComposerPrimary.VOICE_HANGUP
                         ? 'End voice'
                         : 'Start voice. Use headphones so the microphone does not hear the reply.'
                 }
-                aria-pressed={voiceLive && !input.trim() && !streamActiveHere ? true : undefined}
+                aria-pressed={composerPrimary === ComposerPrimary.VOICE_HANGUP ? true : undefined}
                 onClick={onPrimaryAction}
               >
-                {streamActiveHere ? (
+                {composerPrimary === ComposerPrimary.STREAM_STOP ? (
                   STOP_SQUARE_ICON
-                ) : input.trim() ? (
+                ) : composerPrimary === ComposerPrimary.SEND_TEXT ? (
                   SEND_ARROW_ICON
-                ) : voiceLive ? (
+                ) : composerPrimary === ComposerPrimary.VOICE_HANGUP ? (
                   <VoiceBars phase={voicePhase} />
                 ) : (
                   WAVEFORM_ICON
@@ -6861,7 +7118,7 @@ function App() {
         <ChatHomeCards
           starters={codingModeEnabled ? CODING_STARTERS : CHAT_STARTERS}
           setup={
-            setupKnown && !modelReady
+            setupSurfaceShowsHome(setupSurface, { welcomeOpen: chatWelcomeOpen })
               ? {
                   title:
                     localSelected && !localInstalled
@@ -6871,7 +7128,7 @@ function App() {
                 }
               : null
           }
-          onOpenSettings={() => setPanel('settings')}
+          onOpenSettings={() => setPanel(ShellPanel.SETTINGS)}
           onPick={(prompt) => {
             setInput(prompt)
             requestAnimationFrame(() => {
@@ -6932,10 +7189,10 @@ function App() {
         .filter(Boolean)
         .join(' ')
     : ''
-  const showSetupPrompt =
-    !setupPromptDismissed &&
-    needsModelSetup(setupKnown ? keysStatus : null, localModelsInfo, localJob)
-
+  const googleStatus = classifyGoogleAuth(googleAuth)
+  const googleChip = googleAuthChip(googleStatus)
+  const gmailProbe =
+    googleStatus === GoogleAuthStatus.CONNECTED ? classifyGmailProbe(gmailStatus) : GmailProbe.HIDDEN
   return (
     <div className={`app${debugEnabled ? ' app--debug' : ''}`}>
       <Sidebar
@@ -6945,7 +7202,7 @@ function App() {
         liveChatIds={new Set([...activeRuns.map((r) => r.chat_id), sendingChatId || ''].filter(Boolean))}
         onSelectChat={(chatId) => {
           if (chatId !== currentChatId) selectChat(chatId)
-          setPanel('chats')
+          setPanel(ShellPanel.CHATS)
         }}
         onDeleteChat={requestDeleteChat}
         onNewChat={() => {
@@ -6956,7 +7213,7 @@ function App() {
               // while the old run is being stopped lands in the new chat.
               setMessages([])
               setRunModeState('ask')
-              setPanel('chats')
+              setPanel(ShellPanel.CHATS)
               const modeP = setRunMode('ask').catch(() => {})
               await stopEverything()
               const chatId = await createNewChat()
@@ -7003,20 +7260,20 @@ function App() {
         bookmarks={bookmarks}
         onOpenBookmark={(b) => {
           if (b.chat_id && b.chat_id !== currentChatId) selectChat(b.chat_id)
-          setPanel('chats')
+          setPanel(ShellPanel.CHATS)
         }}
         codingMode={codingModeEnabled}
         projectLabel={workspaceSnapshot.trim() || workspaceDiskPath ? workspaceDisplayLabel() || 'Project linked' : ''}
         onToggleCoding={() => {
-          if (!codingModeEnabled) setPanel('chats')
+          if (!codingModeEnabled) setPanel(ShellPanel.CHATS)
           setCodingModeEnabled(!codingModeEnabled)
         }}
         runningCount={activeRuns.length}
         waitingCount={pendingApprovals.length}
-        onOpenActivity={() => setPanel('activity')}
-        onOpenUsage={() => setPanel('usage')}
-        onOpenPlugins={() => setPanel('plugins')}
-        onOpenSettings={() => setPanel('settings')}
+        onOpenActivity={() => setPanel(ShellPanel.ACTIVITY)}
+        onOpenUsage={() => setPanel(ShellPanel.USAGE)}
+        onOpenPlugins={() => setPanel(ShellPanel.PLUGINS)}
+        onOpenSettings={() => setPanel(ShellPanel.SETTINGS)}
         userName={nameFromFacts(facts)}
         userDetail="Chats stay on this PC"
       />
@@ -7064,7 +7321,7 @@ function App() {
           modelOptions={titlebarModelOptions}
           onSelectModel={applyModelChoice}
           onOpenModelSettings={() => {
-            setPanel('settings')
+            setPanel(ShellPanel.SETTINGS)
             window.setTimeout(() => document.getElementById('settings-model')?.scrollIntoView({ block: 'start' }), 60)
           }}
           codingMode={codingModeEnabled}
@@ -7076,19 +7333,16 @@ function App() {
         />
         <DownloadProgress
           job={
-            localJob?.status === 'loading' ||
-            localJob?.status === 'downloading' ||
-            localJob?.status === 'removing'
+            localModelJobIsBusy(localJob?.status)
               ? localJob
               : localModelLoading
-                ? {
-                    status: 'loading',
+                ? applyLocalModelJob(null, LocalModelJobStatus.LOADING, {
                     progress: 0,
                     received: 0,
                     total: 0,
                     model_id: localModelId,
                     message: 'Loading model weights into memory…',
-                  }
+                  })
                 : null
           }
           onCancel={cancelLocalDownload}
@@ -7122,7 +7376,7 @@ function App() {
         </div>
       ) : null}
       <div
-        className={`app-body${codingModeEnabled && panel === 'chats' ? ' app-body--coding-chats' : ''}${agentEditorId ? ' app-body--agent-edit' : ''}`}
+        className={`app-body${codingModeEnabled && panel === ShellPanel.CHATS ? ' app-body--coding-chats' : ''}${agentEditorId ? ' app-body--agent-edit' : ''}`}
       >
         {codingModeEnabled ? (
         <>
@@ -7276,7 +7530,7 @@ function App() {
         />
         </>
         ) : null}
-        {codingModeEnabled && panel === 'chats' ? (
+        {codingModeEnabled && panel === ShellPanel.CHATS ? (
           <div className="main-column main-column--coding-ide">
             <div className="coding-workbench">
               <CodingIdeHost
@@ -7425,7 +7679,7 @@ function App() {
           </div>
         ) : (
           <div className="main-column">
-        {panel === 'chats' ? (
+        {panel === ShellPanel.CHATS ? (
         <div className={`chat-container${filePreview ? ' chat-container--file-preview-open' : ''}`}>
           <ChatFilePreview
             preview={filePreview}
@@ -7447,7 +7701,7 @@ function App() {
           ) : null}
         </div>
         ) : null}
-        {panel === 'activity' ? (
+        {panel === ShellPanel.ACTIVITY ? (
           <div className="main-panel main-panel--activity">
             <div className="main-panel-inner activity-list">
               <div className="activity-page">
@@ -7478,7 +7732,7 @@ function App() {
                           When Prometheus works on a task, you can steer it, stop it, and approve its steps here.
                         </p>
                       </div>
-                      <button type="button" className="ui-btn ui-btn--sm activity-empty__action" onClick={() => setPanel('chats')}>
+                      <button type="button" className="ui-btn ui-btn--sm activity-empty__action" onClick={() => setPanel(ShellPanel.CHATS)}>
                         Go to chats
                       </button>
                     </div>
@@ -7568,7 +7822,7 @@ function App() {
                               className="activity-pin__open"
                               onClick={() => {
                                 if (b.chat_id) selectChat(b.chat_id)
-                                setPanel('chats')
+                                setPanel(ShellPanel.CHATS)
                               }}
                             >
                               <span className="activity-pin__icon" aria-hidden="true">
@@ -7602,21 +7856,21 @@ function App() {
             </div>
           </div>
         ) : null}
-        {panel === 'usage' ? (
+        {panel === ShellPanel.USAGE ? (
           <div className="main-panel main-panel--usage">
             <div className="main-panel-inner">
               <UsagePage />
             </div>
           </div>
         ) : null}
-        {panel === 'plugins' ? (
+        {panel === ShellPanel.PLUGINS ? (
           <div className="main-panel main-panel--plugins">
             <div className="main-panel-inner">
               <PluginsPage />
             </div>
           </div>
         ) : null}
-        {panel === 'settings' ? (
+        {panel === ShellPanel.SETTINGS ? (
           <div className="main-panel main-panel--settings">
             <div className="main-panel-inner settings-panel">
               <div className="settings-page">
@@ -8004,9 +8258,7 @@ function App() {
                                 (m) => m.id === localModelsInfo.suggested_model_id,
                               )
                               const busy =
-                                localJob?.status === 'downloading' ||
-                                localJob?.status === 'loading' ||
-                                localJob?.status === 'removing'
+                                localModelJobIsBusy(localJob?.status)
                               if (suggested?.installed) {
                                 return (
                                   <span className="ui-chip ui-chip--success">
@@ -8039,12 +8291,12 @@ function App() {
                             </p>
                           </div>
                           <DownloadProgress job={localJob} onCancel={cancelLocalDownload} />
-                          {localJob?.status === 'error' ? (
+                          {parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.ERROR ? (
                             <p className="settings-inline-error" role="alert">
                               {localJob.error || localJob.message}
                             </p>
                           ) : null}
-                          {localJob?.status === 'cancelled' ? (
+                          {parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.CANCELLED ? (
                             <p className="settings-row__desc" role="status">
                               Download canceled.
                             </p>
@@ -8056,11 +8308,9 @@ function App() {
                                 <ul className="settings-model-list">
                                   {group.items.map((m) => {
                                     const busy =
-                                      localJob?.status === 'downloading' ||
-                                      localJob?.status === 'loading' ||
-                                      localJob?.status === 'removing'
+                                      localModelJobIsBusy(localJob?.status)
                                     const thisJob = busy && localJob?.model_id === m.id
-                                    const thisRemoving = localJob?.status === 'removing' && localJob?.model_id === m.id
+                                    const thisRemoving = parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.REMOVING && localJob?.model_id === m.id
                                     return (
                                       <li
                                         key={m.id}
@@ -8093,7 +8343,7 @@ function App() {
                                         <div className="settings-model-item__actions">
                                           {thisRemoving ? (
                                             <span className="ui-chip">Removing…</span>
-                                          ) : thisJob && localJob?.status === 'downloading' ? (
+                                          ) : thisJob && parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.DOWNLOADING ? (
                                             <button
                                               type="button"
                                               className="ui-btn ui-btn--ghost"
@@ -8373,9 +8623,7 @@ function App() {
                     <div className="settings-card__head">
                       <h2 id="settings-google-title" className="settings-label">Google Calendar & Gmail</h2>
                       <p className="settings-description">
-                        {googleAuth.configured
-                          ? 'Connect an account to look at your calendar and mail. Sending and deleting still ask you first.'
-                          : 'Calendar and Gmail are not connected on this computer yet.'}
+                        {googleAuthDescription(googleStatus, googleAuth.error)}
                       </p>
                     </div>
                     <div className="settings-account">
@@ -8383,46 +8631,44 @@ function App() {
                         <Icon name="calendar" />
                       </span>
                       <div className="settings-account__body">
-                        {googleAuth.connected ? (
-                          <>
-                            <div className="settings-auth-row">
-                              <span className="settings-auth-user">
-                                {googleAuth.user?.email || googleAuth.user?.name || 'Google account'}
-                              </span>
-                              <span className="ui-chip ui-chip--success settings-auth-pill">Connected</span>
-                            </div>
-                            {gmailStatus?.ok ? (
-                              <div className="settings-gmail-line">
-                                Gmail · {gmailStatus.emailAddress || 'linked'}
-                                {gmailStatus.messagesTotal != null ? ` · ${gmailStatus.messagesTotal} messages` : ''}
-                              </div>
-                            ) : gmailStatus && !gmailStatus.ok ? (
-                              <div className="settings-gmail-line settings-gmail-line--warn">{gmailStatus.error}</div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <>
-                            <div className="settings-auth-row">
-                              <span className="settings-auth-user">Google account</span>
-                              <span className="ui-chip settings-auth-pill settings-auth-pill--idle">
-                                {googleAuth.configured ? 'Not connected' : 'Unavailable'}
-                              </span>
-                            </div>
-                            <div className="settings-gmail-line">
-                              {googleAuth.configured
-                                ? 'Sign in to let Prometheus read your calendar and mail.'
-                                : 'Google sign-in is not set up on this computer yet.'}
-                            </div>
-                          </>
-                        )}
+                        <div className="settings-auth-row">
+                          <span className="settings-auth-user">
+                            {googleStatus === GoogleAuthStatus.CONNECTED
+                              ? googleAuth.user?.email || googleAuth.user?.name || 'Google account'
+                              : 'Google account'}
+                          </span>
+                          <span className={googleAuthChipClass(googleStatus)}>{googleChip.label}</span>
+                        </div>
+                        {gmailProbe === GmailProbe.OK ? (
+                          <div className="settings-gmail-line">
+                            Gmail · {gmailStatus.emailAddress || 'linked'}
+                            {gmailStatus.messagesTotal != null ? ` · ${gmailStatus.messagesTotal} messages` : ''}
+                          </div>
+                        ) : gmailProbe === GmailProbe.UNAVAILABLE ? (
+                          <div className="settings-gmail-line settings-gmail-line--warn">{gmailStatus.error}</div>
+                        ) : googleStatus === GoogleAuthStatus.PENDING ? (
+                          <div className="settings-gmail-line">Finish sign-in in the browser window.</div>
+                        ) : googleStatus === GoogleAuthStatus.DISCONNECTED ? (
+                          <div className="settings-gmail-line">
+                            Sign in to let Prometheus read your calendar and mail.
+                          </div>
+                        ) : googleStatus === GoogleAuthStatus.NOT_CONFIGURED ? (
+                          <div className="settings-gmail-line">
+                            Google sign-in is not set up on this computer yet.
+                          </div>
+                        ) : null}
                       </div>
                       <div className="settings-auth-actions">
-                        {!googleAuth.connected ? (
+                        {googleStatus !== GoogleAuthStatus.CONNECTED ? (
                           <button
                             type="button"
-                            className={`ui-btn${googleAuth.configured ? ' ui-btn--primary' : ''}`}
-                            disabled={!googleAuth.configured || googleAuthBusy}
-                            title={!googleAuth.configured ? 'Google sign-in is not set up on this computer yet' : undefined}
+                            className={`ui-btn${googleAuthCanSignIn(googleStatus) ? ' ui-btn--primary' : ''}`}
+                            disabled={!googleAuthCanSignIn(googleStatus) || googleAuthBusy}
+                            title={
+                              googleStatus === GoogleAuthStatus.NOT_CONFIGURED
+                                ? 'Google sign-in is not set up on this computer yet'
+                                : undefined
+                            }
                             onClick={async () => {
                               setGoogleAuthBusy(true)
                               try {
@@ -9096,7 +9342,7 @@ function App() {
         }}
       />
       <SetupPrompt
-        open={showSetupPrompt}
+        open={setupSurfaceShowsPrompt(setupSurface)}
         suggestedName={suggestedModel?.name || localModelsInfo?.suggested_name || ''}
         suggestedDetail={suggestedDetail}
         busy={setupPromptBusy}

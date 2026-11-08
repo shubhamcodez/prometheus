@@ -83,7 +83,11 @@ def run_computer_use_loop(
                 return halt
         except Exception:
             pass
-    mem = WorkingMemory(phase="plan")
+    from agents.lifecycles.desktop import DesktopPhase
+
+    mem = WorkingMemory()
+    mem.set_phase(DesktopPhase.OBSERVE)
+    mem.set_phase(DesktopPhase.PLAN)
     plan = get_plan(goal, "desktop", api_key, provider) or [goal]
     if run_id:
         try:
@@ -125,6 +129,7 @@ def run_computer_use_loop(
             trace.append("Time budget reached.")
             break
 
+        mem.set_phase(DesktopPhase.OBSERVE)
         shot = capture_screen()
         zoom_origin = (0, 0)
         zoom_note = ""
@@ -142,6 +147,7 @@ def run_computer_use_loop(
             vis_png, vw, vh, sx, sy, screen_hash = vision_from_shot(shot, max_side=1280)
         vis_b64 = base64.b64encode(vis_png).decode("ascii")
         mem.remember_hash(screen_hash)
+        mem.set_phase(DesktopPhase.PLAN, detail=f"{plan_index + 1}/{len(plan)}")
         current = plan[plan_index] if 0 <= plan_index < len(plan) else goal
         time_note = ""
         if remaining is not None:
@@ -152,6 +158,16 @@ def run_computer_use_loop(
             f"Current plan step ({plan_index + 1}/{len(plan)}): {current}\n"
             f'"done" only if the OVERALL goal is complete.{time_note}{zoom_note}'
         )
+        if run_id:
+            try:
+                from agents.run_control import stop_reason
+
+                halt = stop_reason(run_id)
+                if halt:
+                    trace.append(halt)
+                    break
+            except Exception:
+                pass
         action = None
         if looks_like_live_game(goal):
             action = maybe_live_game_action(
@@ -165,7 +181,18 @@ def run_computer_use_loop(
                 sy=sy,
                 goal=goal,
                 mem=mem,
+                run_id=run_id,
             )
+        if run_id:
+            try:
+                from agents.run_control import stop_reason
+
+                halt = stop_reason(run_id)
+                if halt:
+                    trace.append(halt)
+                    break
+            except Exception:
+                pass
         if not action:
             action = ask_desktop_action(
                 api_key,
@@ -246,12 +273,14 @@ def run_computer_use_loop(
                     break
 
         before = screen_hash
+        mem.set_phase(DesktopPhase.ACT)
         result = execute_action(action)
         last_result = result
         if result:
             trace.append(desktop_trace_result(result))
         mem.remember_action(act, result)
 
+        mem.set_phase(DesktopPhase.VERIFY)
         after_h, _after_shot, preview = after_action_hash(settle_sec=0.28)
         if expects_visual_change(act) and before == after_h:
             mem.stuck += 1
@@ -268,7 +297,6 @@ def run_computer_use_loop(
                 and not looks_like_live_game(goal)
             ):
                 plan_index = min(plan_index + 1, len(plan) - 1)
-                mem.phase = f"plan {plan_index + 1}/{len(plan)}"
 
         if on_step:
             on_step(
@@ -281,6 +309,9 @@ def run_computer_use_loop(
                 screenshot_base64=preview or vis_b64,
             )
 
-    if not achieved:
+    if achieved:
+        mem.set_phase(DesktopPhase.DONE)
+    else:
+        mem.set_phase(DesktopPhase.ERROR)
         trace.append(f"Stopped after {len(trace)} events (goal not marked done).")
     return f"Desktop task (goal: {goal}).\n\nAgent thought process:\n\n" + "\n\n".join(trace)

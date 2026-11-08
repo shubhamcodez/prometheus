@@ -14,6 +14,10 @@ _GITHUB = re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")
 _AWS = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _QUERY_SECRET = re.compile(r"(?i)([?&](?:token|access_token|api_key|key|secret|password)=)[^&\s]+")
 _URL_USERINFO = re.compile(r"(https?://)(?:[^/\s:@]*):[^/\s@]+@")
+_SECRET_KEY = re.compile(
+    r"(?i)(?:^|[_.\-])(?:api[_-]?key|client[_-]?secret|secret|password|authorization|bearer|"
+    r"access[_-]?token|refresh[_-]?token|id[_-]?token|token)$"
+)
 _REDACT_LOOKAHEAD = 256
 
 
@@ -47,11 +51,23 @@ def redact_text(text: str, *, emails: bool = False, max_len: int = 4000) -> str:
     return raw
 
 
+def _secret_key(key) -> bool:
+    return isinstance(key, str) and _SECRET_KEY.search(key) is not None
+
+
 def redact_value(value):
     if isinstance(value, str):
         return redact_text(value, max_len=2000)
     if isinstance(value, dict):
-        return {k: redact_value(v) for k, v in value.items()}
+        redacted = {}
+        for key, item in value.items():
+            if _secret_key(key) and item not in (None, ""):
+                redacted[key] = "***"
+            else:
+                redacted[key] = redact_value(item)
+        return redacted
     if isinstance(value, list):
-        return [redact_value(v) for v in value[:40]]
+        return [redact_value(item) for item in value[:40]]
+    if isinstance(value, tuple):
+        return tuple(redact_value(item) for item in value[:40])
     return value

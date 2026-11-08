@@ -70,14 +70,16 @@ def _geocode(location: str) -> Optional[tuple[float, float, str]]:
             data = _read_json(resp)
     except Exception:
         return None
+    if not isinstance(data, dict) or data.get("error"):
+        return None
     results = data.get("results") or []
     if not results:
         return None
     r = results[0]
     lat = r.get("latitude")
     lon = r.get("longitude")
-    name = r.get("name") or location
-    if lat is None or lon is None:
+    name = str(r.get("name") or "").strip() or location
+    if lat is None or lon is None or not str(name).strip():
         return None
     found = (float(lat), float(lon), str(name))
     _GEO_CACHE.put(key, found)
@@ -103,13 +105,30 @@ def _reverse_geocode(lat: float, lon: float) -> Optional[str]:
             data = _read_json(resp)
     except Exception:
         return None
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or data.get("error"):
         return None
     name = str(data.get("city") or data.get("locality") or "").strip()
     if not name or len(name) > 80:
         return None
     _GEO_CACHE.put(key, name)
     return name
+
+
+def _forecast_has_observation(payload: object) -> bool:
+    """An empty object or a blank current block is not a forecast worth keeping."""
+    if not isinstance(payload, dict) or payload.get("error"):
+        return False
+    current = payload.get("current")
+    if not isinstance(current, dict):
+        return False
+    for key in ("temperature_2m", "relative_humidity_2m", "weather_code", "wind_speed_10m"):
+        value = current.get(key)
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        return True
+    return False
 
 
 def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> Optional[dict]:
@@ -131,9 +150,10 @@ def _fetch_weather_json(lat: float, lon: float, *, fahrenheit: bool = False) -> 
             payload = _read_json(resp)
     except Exception:
         return None
-    if isinstance(payload, dict):
+    if _forecast_has_observation(payload):
         _FORECAST_CACHE.put(key, payload)
-    return payload
+        return payload
+    return None
 
 
 def _conditions(name: str, data: Optional[dict], *, fahrenheit: bool) -> dict:

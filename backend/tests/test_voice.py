@@ -201,6 +201,7 @@ class VoiceLogTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             with patch("config.is_packaged", return_value=True):
                 self.assertFalse(voice_log_enabled())
+                self.assertEqual(accept_voice_log("abc12345", [{"kind": "start"}]), 404)
             with patch("config.is_packaged", return_value=False):
                 self.assertTrue(voice_log_enabled())
         with patch.dict(os.environ, {"VOICE_LOG": "1"}):

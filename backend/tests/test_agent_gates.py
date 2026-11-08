@@ -309,6 +309,34 @@ class DesktopGateTests(unittest.TestCase):
                 resolve_approval(approval_id, True)
         loop.assert_called_once()
 
+    def test_approval_resolve_rechecks_the_current_mode(self):
+        from agents.desktop_agent import run_desktop_agent
+        from agents.hitl import resolve_approval
+
+        with tempfile.TemporaryDirectory() as td:
+            holds = _pending(td)
+            mode = {"value": "draft"}
+
+            def current_mode():
+                return mode["value"]
+
+            with (
+                holds[0],
+                holds[1],
+                holds[2],
+                patch("agents.execution_policy.get_run_mode", side_effect=current_mode),
+                patch("agents.hitl.get_autonomy_level", return_value="low_risk_auto"),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
+                patch("agents.desktop_agent.run_computer_use_loop", return_value="done") as loop,
+            ):
+                reply = run_desktop_agent("click the start button", api_key="k", chat_id=None)
+                approval_id = reply.split("Approval ", 1)[1].rstrip(".")
+                mode["value"] = "ask"
+                resolved = resolve_approval(approval_id, True)
+        loop.assert_not_called()
+        self.assertFalse(resolved.get("ok"))
+        self.assertTrue(resolved.get("blocked"))
+
     def test_pointer_action_is_blocked_in_architect_mode(self):
         from agents.computer_use.actions import execute_action
 
@@ -340,6 +368,32 @@ class DesktopGateTests(unittest.TestCase):
             actions.pyautogui = previous
             actions.HAS_PYAUTOGUI = previous_flag
         self.assertIn("not armed", (out or "").lower())
+        self.assertEqual(clicks, [])
+
+    def test_low_risk_auto_still_refuses_a_click_without_approval(self):
+        import agents.computer_use.actions as actions
+
+        clicks = []
+
+        class _Mouse:
+            def click(self, x, y):
+                clicks.append((x, y))
+
+        previous = actions.pyautogui
+        previous_flag = actions.HAS_PYAUTOGUI
+        actions.pyautogui = _Mouse()
+        actions.HAS_PYAUTOGUI = True
+        try:
+            with (
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.hitl.is_desktop_armed", return_value=True),
+                patch("agents.hitl.get_autonomy_level", return_value="low_risk_auto"),
+            ):
+                out = actions.execute_action({"action": "click", "x": 12, "y": 34})
+        finally:
+            actions.pyautogui = previous
+            actions.HAS_PYAUTOGUI = previous_flag
+        self.assertIn("confirmation", (out or "").lower())
         self.assertEqual(clicks, [])
 
 
@@ -470,6 +524,42 @@ class ApprovalPathTests(unittest.TestCase):
                     self.assertIn("Ask", held.get("error") or "")
                     self.assertEqual(ran, [])
                     self.assertEqual(hitl._PENDING[waiting["id"]]["status"], "pending")
+        finally:
+            hitl._LOADED = saved_loaded
+            hitl._PENDING.clear()
+            hitl._PENDING.update(saved_pending)
+
+    def test_a_second_resolve_does_not_run_the_stored_action(self):
+        from agents import hitl
+
+        saved_loaded = hitl._LOADED
+        saved_pending = dict(hitl._PENDING)
+        hitl._LOADED = False
+        hitl._PENDING.clear()
+        calls = {"n": 0}
+
+        def execute():
+            calls["n"] += 1
+            return "ran"
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                with patch("agents.hitl.data_root", return_value=Path(td)):
+                    pending = hitl.enqueue_approval(
+                        kind="note",
+                        summary="keep this",
+                        args={"text": "hi"},
+                        chat_id=None,
+                        execute=execute,
+                    )
+                    first = hitl.resolve_approval(pending["id"], True)
+                    second = hitl.resolve_approval(pending["id"], True)
+            self.assertTrue(first.get("ok"), first)
+            self.assertEqual(first.get("result"), "ran")
+            self.assertEqual(calls["n"], 1)
+            self.assertFalse(second.get("ok"))
+            self.assertEqual(second.get("error"), "already_resolved")
+            self.assertEqual(calls["n"], 1)
         finally:
             hitl._LOADED = saved_loaded
             hitl._PENDING.clear()

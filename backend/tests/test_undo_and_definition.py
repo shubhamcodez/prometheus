@@ -36,6 +36,7 @@ class UndoPromptTests(unittest.TestCase):
                 patch("memory.chat_log.chats_dir", return_value=chats),
                 patch("agents.run_control.chats_dir", return_value=chats),
                 patch("tools.workspace_io.get_workspace_root", return_value=str(ws)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
             ):
                 chat_log._CHATS_ROOT = None
                 chat_log._CHATS_ROOT_KEY = None

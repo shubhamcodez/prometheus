@@ -245,6 +245,24 @@ def run_google_workspace_agent(
     )
     user_content = f"**User goal:** {goal}\n\n**Tool results (JSON):**\n```json\n{payload}\n```"
 
+    summary_run = run_id
+    if not summary_run:
+        try:
+            from agents.run_control import current_run_id
+
+            summary_run = current_run_id()
+        except Exception:
+            summary_run = None
+    if summary_run:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(summary_run)
+            if halt:
+                return halt, {"name": "google_workspace", "input": goal[:500], "result": halt}
+        except Exception:
+            pass
+
     create_kw2: dict = {
         "model": model,
         "messages": [

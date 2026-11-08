@@ -9,30 +9,18 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from custom_agents.scope_lifecycle import (
+    ScopePhase,
+    advance_scope,
+    phase_from_scope,
+    scope_key,
+    scope_question,
+)
+
 _ENOUGH = re.compile(
-    r"(?i)\b(?:that(?:'s| is) enough|scope is clear|stop asking|go ahead and start)\b"
+    r"(?i)^\s*(?:please\s+)?(?:that(?:'s| is) enough|scope is clear|stop asking|go ahead and start)\s*[.!]?\s*$"
 )
 _ASK = re.compile(r"(?is)^(?:please\s+)?(?:ask|tell|have)\s+(.+)$")
-
-_QUESTIONS = (
-    ("outcome", "What should I produce when this job is done?"),
-    ("boundary", "What should I never do without asking you first?"),
-    ("cadence", "Should any of this happen on a schedule, or only when you ask?"),
-)
-
-
-def _next_key(scope: dict) -> str:
-    for key, _question in _QUESTIONS:
-        if not str(scope.get(key) or "").strip():
-            return key
-    return ""
-
-
-def _question(key: str) -> str:
-    for item, text in _QUESTIONS:
-        if item == key:
-            return text
-    return ""
 
 
 def scope_turn(agent: dict, message: str) -> Optional[str]:
@@ -42,22 +30,24 @@ def scope_turn(agent: dict, message: str) -> Optional[str]:
     from custom_agents.store import set_scope
 
     scope = dict(agent.get("scope") or {})
+    phase = phase_from_scope(scope, ready=False)
     text = (message or "").strip()
     if not text:
-        key = _next_key(scope) or "outcome"
-        return _question(key)
+        return scope_question(phase) or scope_question(ScopePhase.NEED_OUTCOME)
     if _ENOUGH.search(text):
+        phase = advance_scope(phase, skip_to_ready=True)
         set_scope(agent["id"], ready=True, scope=scope)
         agent["scope_ready"] = True
         agent["scope"] = scope
         return _ready_text(agent, scope)
-    key = _next_key(scope)
+    key = scope_key(phase)
     if key:
         scope[key] = text[:500]
-    if _next_key(scope):
+    phase = advance_scope(phase, filled_key=key, scope=scope)
+    if phase != ScopePhase.READY:
         set_scope(agent["id"], ready=False, scope=scope)
         agent["scope"] = scope
-        return _question(_next_key(scope))
+        return scope_question(phase)
     set_scope(agent["id"], ready=True, scope=scope)
     agent["scope_ready"] = True
     agent["scope"] = scope
@@ -125,8 +115,26 @@ def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> 
             append_chat_log("user", incoming, chat_id=chat_id)
         except Exception:
             pass
+    rid = None
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = current_run_id()
+        if rid and stop_reason(rid):
+            return stop_reason(rid)
+    except Exception:
+        rid = None
     client = get_llm_client(provider)
     reply = client.chat(api_key, incoming, system_content=prompt).strip() or "No report."
+    if rid:
+        try:
+            from agents.run_control import charge_model_call
+
+            halt = charge_model_call(rid, incoming[:4000], reply)
+            if halt:
+                return halt
+        except Exception:
+            pass
     if chat_id:
         try:
             append_chat_log("assistant", reply, chat_id=chat_id)

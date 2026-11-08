@@ -55,7 +55,9 @@ class SandboxSession:
     """A tiny site the agent can book against. Refs are rebuilt on every snapshot."""
 
     def __init__(self) -> None:
-        self.page = "directory"
+        from agents.lifecycles.sandbox_page import SandboxPage
+
+        self.page = SandboxPage.DIRECTORY.value
         self.version = 1
         self.form = {"from": "", "to": "", "date": "", "return": "", "cabin": "", "name": "", "email": "", "phone": ""}
         self.query: dict[str, str] | None = None
@@ -66,6 +68,15 @@ class SandboxSession:
         self.passenger_note = ""
         self.search_note = ""
 
+    def _set_page(self, name: str) -> str:
+        from agents.lifecycles.sandbox_page import SandboxPage, set_sandbox_page
+
+        text = str(name or "").strip().lower()
+        if text not in {p.value for p in SandboxPage}:
+            return self.page
+        self.page = set_sandbox_page(self.page, text).value
+        return self.page
+
     def snapshot(self) -> PageSnapshot:
         texts = [note for note in (self.search_note, self.passenger_note) if note]
         return PageSnapshot(
@@ -73,14 +84,16 @@ class SandboxSession:
         )
 
     def goto(self, url: str) -> str:
+        from agents.lifecycles.sandbox_page import SandboxPage
+
         name = (url or "").strip().lower()
         if "://" in name:
             name = name.split("://", 1)[1]
-        name = name.strip("/") or "directory"
-        known = {"directory", "search", "results", "passenger", "done", "help", "docs"}
+        name = name.strip("/") or SandboxPage.DIRECTORY.value
+        known = {p.value for p in SandboxPage}
         if name not in known:
             return f"Unknown sandbox page: {name}"
-        self.page = name
+        self._set_page(name)
         self.version += 1
         return f"Opened sandbox://{name}"
 
@@ -127,7 +140,7 @@ class SandboxSession:
                 "return": self.form["return"],
                 "cabin": self.form["cabin"],
             }
-            self.page = "results"
+            self._set_page("results")
             self.version += 1
             return f"Showing flights {self.query['from']} → {self.query['to']} {self.query['cabin']}"
         if el.role == "checkbox" and "fare rules" in name.lower():
@@ -141,7 +154,7 @@ class SandboxSession:
             clock = re.search(r"\b\d{1,2}:\d{2}\b", name)
             self.booked = flight_id
             self.depart = clock.group(0) if clock else ""
-            self.page = "passenger"
+            self._set_page("passenger")
             self.version += 1
             chosen = f"{flight_id} {self.depart}".strip()
             return f"Selected {chosen}"
@@ -162,7 +175,7 @@ class SandboxSession:
                 self.version += 1
                 return self.passenger_note or "Name and email are required"
             self.confirmation = self.booked
-            self.page = "done"
+            self._set_page("done")
             self.version += 1
             return f"Booked {self._ticket_line()}"
         return f"Nothing to activate: {name}"

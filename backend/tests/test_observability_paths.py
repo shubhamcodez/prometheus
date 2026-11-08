@@ -70,6 +70,31 @@ class ObservabilityPathTests(unittest.TestCase):
         self.assertIn("password=***", query)
         self.assertNotIn("hunter2", query)
 
+    def test_a_nested_secret_is_redacted(self):
+        from observability.redact import redact_value
+
+        redacted = redact_value(
+            {
+                "note": "ok",
+                "password": "hunter2hunter",
+                "meta": {
+                    "api_key": "abcdefghijklmnop",
+                    "token_input": 12,
+                    "headers": {"Authorization": "rawtokenvaluehere"},
+                },
+                "stdout": "api_key=supersecretvalue",
+                "pair": ("api_key=supersecretvalue",),
+            }
+        )
+        text = str(redacted)
+        self.assertNotIn("hunter2hunter", text)
+        self.assertNotIn("abcdefghijklmnop", text)
+        self.assertNotIn("rawtokenvaluehere", text)
+        self.assertNotIn("supersecretvalue", text)
+        self.assertEqual(redacted["meta"]["token_input"], 12)
+        self.assertEqual(redacted["password"], "***")
+        self.assertIn("api_key=***", redacted["stdout"])
+
     def test_a_long_trace_line_is_not_parsed(self):
         from observability.config import read_jsonl_records
 
@@ -232,6 +257,23 @@ class ObservabilityPathTests(unittest.TestCase):
         self.assertNotIn("abcdefghijklmnop", text)
         self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", text)
         self.assertIn("***", text)
+
+    def test_a_redact_failure_does_not_store_the_raw_turn(self):
+        from observability.trace import trace_log
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("redact failed")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with (
+                patch("observability.config._root", return_value=root),
+                patch("observability.redact.redact_text", side_effect=boom),
+            ):
+                trace_log("openai", "chat", "SECRET-TAIL in the message", "reply", success=True)
+            path = root / "traces" / "trace.jsonl"
+            text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        self.assertNotIn("SECRET-TAIL", text)
 
 
 if __name__ == "__main__":

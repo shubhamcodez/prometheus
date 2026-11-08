@@ -6,15 +6,25 @@ import {
   updateControlLabel,
   updateProgressText,
 } from './appUpdate'
+import {
+  AppUpdatePhase,
+  appUpdateIsBusy,
+  parseAppUpdatePhase,
+  setAppUpdatePhase,
+} from './appUpdateLifecycle'
 
 const listeners = new Set()
-let snapshot = { phase: 'idle', version: '', percent: null, checkDone: false }
+let snapshot = { phase: AppUpdatePhase.IDLE, version: '', percent: null, checkDone: false }
 let checkTask = null
 let updateResource = null
 let notified = false
 
 function emit(patch) {
-  snapshot = { ...snapshot, ...patch }
+  const next = { ...snapshot, ...patch }
+  if ('phase' in patch) {
+    next.phase = setAppUpdatePhase(snapshot.phase, patch.phase)
+  }
+  snapshot = next
   for (const listener of listeners) listener(snapshot)
 }
 
@@ -47,11 +57,11 @@ async function closeUpdate(update) {
 async function ensureCheck() {
   if (snapshot.checkDone) return
   if (!isDesktopShell()) {
-    emit({ phase: 'idle', checkDone: true, version: '', percent: null })
+    emit({ phase: AppUpdatePhase.IDLE, checkDone: true, version: '', percent: null })
     return
   }
   if (!checkTask) {
-    emit({ phase: 'checking' })
+    emit({ phase: AppUpdatePhase.CHECKING })
     checkTask = (async () => {
       let update = null
       try {
@@ -61,11 +71,21 @@ async function ensureCheck() {
         if (!offer.offer) {
           await closeUpdate(update)
           updateResource = null
-          emit({ phase: offer.phase, checkDone: true, version: '', percent: null })
+          emit({
+            phase: parseAppUpdatePhase(offer.phase),
+            checkDone: true,
+            version: '',
+            percent: null,
+          })
           return
         }
         updateResource = update
-        emit({ phase: 'available', checkDone: true, version: offer.version, percent: null })
+        emit({
+          phase: AppUpdatePhase.AVAILABLE,
+          checkDone: true,
+          version: offer.version,
+          percent: null,
+        })
         if (!notified) {
           notified = true
           await sendDesktopNotice(offer.notice)
@@ -74,7 +94,7 @@ async function ensureCheck() {
         await closeUpdate(update)
         updateResource = null
         checkTask = null
-        emit({ phase: 'idle', checkDone: false, version: '', percent: null })
+        emit({ phase: AppUpdatePhase.IDLE, checkDone: false, version: '', percent: null })
       }
     })()
   }
@@ -83,27 +103,30 @@ async function ensureCheck() {
 
 async function installUpdate() {
   const update = updateResource
-  if (!update || snapshot.phase === 'downloading' || snapshot.phase === 'installing') return
-  emit({ phase: 'downloading', percent: 0 })
+  if (!update || appUpdateIsBusy(snapshot.phase)) return
+  emit({ phase: AppUpdatePhase.DOWNLOADING, percent: 0 })
   let progress = { downloaded: 0, total: 0, percent: 0 }
   try {
     await update.downloadAndInstall((event) => {
       progress = nextDownloadProgress(progress, event)
-      if (event?.event === 'Finished') emit({ phase: 'installing', percent: 100 })
-      else emit({ phase: 'downloading', percent: progress.percent })
+      if (event?.event === 'Finished') emit({ phase: AppUpdatePhase.INSTALLING, percent: 100 })
+      else emit({ phase: AppUpdatePhase.DOWNLOADING, percent: progress.percent })
     }, { restartAfterInstall: true })
     const { relaunch } = await import('@tauri-apps/plugin-process')
     await relaunch()
   } catch {
-    emit({ phase: updateResource ? 'available' : 'idle', percent: null })
+    emit({
+      phase: updateResource ? AppUpdatePhase.AVAILABLE : AppUpdatePhase.IDLE,
+      percent: null,
+    })
   }
 }
 
 export async function activateAppUpdate() {
   try {
-    if (snapshot.phase === 'downloading' || snapshot.phase === 'installing') return
+    if (appUpdateIsBusy(snapshot.phase)) return
     if (!snapshot.checkDone) await ensureCheck()
-    if (snapshot.phase !== 'available' || !updateResource) return
+    if (parseAppUpdatePhase(snapshot.phase) !== AppUpdatePhase.AVAILABLE || !updateResource) return
     await installUpdate()
   } catch {
     /* Stay quiet. The icon remains available for another try. */
@@ -128,12 +151,13 @@ export function useAppUpdate() {
     }, 0)
     return () => window.clearTimeout(timer)
   }, [])
+  const phase = parseAppUpdatePhase(state.phase)
   return {
-    phase: state.phase,
-    label: updateControlLabel(state.phase, state.version, state.percent),
-    percentLabel: updateProgressText(state.phase, state.percent),
-    available: state.phase === 'available',
-    busy: state.phase === 'downloading' || state.phase === 'installing',
+    phase,
+    label: updateControlLabel(phase, state.version, state.percent),
+    percentLabel: updateProgressText(phase, state.percent),
+    available: phase === AppUpdatePhase.AVAILABLE,
+    busy: appUpdateIsBusy(phase),
     activate: activateAppUpdate,
   }
 }

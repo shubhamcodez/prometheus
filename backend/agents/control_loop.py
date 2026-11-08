@@ -4,6 +4,13 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from observability.guards import should_force_replan, should_stop_streak
+from agents.lifecycles.control import (
+    FailureClass,
+    ReplanReason,
+    StopReason,
+    parse_failure_class,
+)
+from agents.lifecycles.task import PlanStepStatus
 
 
 def plan_unchanged(state: dict[str, Any]) -> bool:
@@ -11,7 +18,15 @@ def plan_unchanged(state: dict[str, Any]) -> bool:
     plan = state.get("plan") or []
     if not plan:
         return False
-    finished = any((s.get("status") or "pending") in ("complete", "error", "blocked") for s in plan)
+    finished = any(
+        (s.get("status") or PlanStepStatus.PENDING.value)
+        in (
+            PlanStepStatus.COMPLETE.value,
+            PlanStepStatus.ERROR.value,
+            PlanStepStatus.BLOCKED.value,
+        )
+        for s in plan
+    )
     if finished:
         return False
     return len(state.get("action_signatures") or []) >= 6
@@ -19,17 +34,17 @@ def plan_unchanged(state: dict[str, Any]) -> bool:
 
 def should_replan(state: dict[str, Any], last_error: Optional[str] = None) -> tuple[bool, str]:
     if last_error:
-        return True, "tool_or_agent_error"
+        return True, ReplanReason.TOOL_OR_AGENT_ERROR.value
     if should_force_replan(state.get("action_signatures") or []):
-        return True, "repeated_action_signatures"
+        return True, ReplanReason.REPEATED_ACTION_SIGNATURES.value
     if plan_unchanged(state):
-        return True, "plan_stalled"
+        return True, ReplanReason.PLAN_STALLED.value
     budget = state.get("budget") or {}
     used = int(budget.get("steps_used") or 0)
     max_steps = int(budget.get("max_steps") or 20)
     if used >= max_steps:
-        return False, "budget_exhausted"
-    return False, ""
+        return False, StopReason.BUDGET_EXHAUSTED.value
+    return False, ReplanReason.NONE.value
 
 
 def should_stop(state: dict[str, Any]) -> tuple[bool, str]:
@@ -38,10 +53,10 @@ def should_stop(state: dict[str, Any]) -> tuple[bool, str]:
 
         rid = state.get("run_id")
         if is_cancelled(rid):
-            return True, "user_stop"
+            return True, StopReason.USER_STOP.value
         ok, _ = spend_ok(rid)
         if not ok:
-            return True, "spend_cap"
+            return True, StopReason.SPEND_CAP.value
     except Exception:
         # Keep cancel/spend visible; do not silently disable them.
         raise
@@ -49,14 +64,14 @@ def should_stop(state: dict[str, Any]) -> tuple[bool, str]:
     used = int(budget.get("steps_used") or 0)
     max_steps = int(budget.get("max_steps") or 20)
     if used >= max_steps:
-        return True, "budget_exhausted"
+        return True, StopReason.BUDGET_EXHAUSTED.value
     sigs = state.get("action_signatures") or []
     if len(sigs) >= 3 and should_stop_streak(sigs[-1], "", [{"action": s} for s in sigs], streak_limit=3):
-        return True, "no_progress"
+        return True, StopReason.NO_PROGRESS.value
     replans = int(budget.get("replans") or 0)
     if replans >= 2:
-        return True, "replan_limit"
-    return False, ""
+        return True, StopReason.REPLAN_LIMIT.value
+    return False, StopReason.NONE.value
 
 
 def verify_success_criteria(state: dict[str, Any], reply: str) -> dict[str, Any]:
@@ -92,14 +107,18 @@ def classify_failure(first_error: Optional[str], verify: Optional[dict[str, Any]
     if first_error:
         low = first_error.lower()
         if "approval" in low or "armed" in low:
-            return "permission"
+            return FailureClass.PERMISSION.value
         if "token" in low or "oauth" in low:
-            return "permission"
+            return FailureClass.PERMISSION.value
         if "argument" in low or "requires" in low:
-            return "tool_arguments"
-        return "tool_execution"
+            return FailureClass.TOOL_ARGUMENTS.value
+        return FailureClass.TOOL_EXECUTION.value
     if verify and not verify.get("ok"):
-        return "verification"
-    if stop_reason in ("budget_exhausted", "no_progress", "replan_limit"):
-        return "termination"
-    return "reasoning"
+        return FailureClass.VERIFICATION.value
+    if stop_reason in (
+        StopReason.BUDGET_EXHAUSTED.value,
+        StopReason.NO_PROGRESS.value,
+        StopReason.REPLAN_LIMIT.value,
+    ):
+        return FailureClass.TERMINATION.value
+    return parse_failure_class(FailureClass.REASONING).value

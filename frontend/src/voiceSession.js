@@ -4,6 +4,13 @@
  */
 import { authHeaders, getApiBase } from './api'
 import { beginTurnSave, createVoiceLogger, finishTurnSave, newVoiceSessionId, releaseTurnSave } from './voiceLog'
+import { VoicePhase, setVoicePhase, voiceSocketMayAttach } from './voiceLifecycle'
+import {
+  VoiceReady,
+  classifyVoiceReady,
+  setVoiceReady,
+  voiceCanFlushAudio,
+} from './voiceReadiness'
 
 const TARGET_RATE = 24000
 const LEAD_SEC = 0.15
@@ -141,7 +148,8 @@ export function createVoiceSession({
   let stream = null
   let ws = null
   let closed = false
-  let phase = ''
+  let phase = VoicePhase.IDLE
+  let ready = VoiceReady.CLOSED
   let captureRate = TARGET_RATE
   let captureFrames = 0
   let preopen = []
@@ -173,14 +181,25 @@ export function createVoiceSession({
   const boundChatId = { current: chatId || '' }
 
   function setPhase(next) {
-    if (phase === next) return
-    phase = next
-    logger.log('phase', { phase: next })
+    const resolved = setVoicePhase(phase, next)
+    if (resolved === phase) return
+    phase = resolved
+    logger.log('phase', { phase: resolved })
     try {
-      onPhase?.(next)
+      onPhase?.(resolved)
     } catch {
       /* ignore */
     }
+  }
+
+  function syncReady() {
+    const next = classifyVoiceReady({ closed, socketOpen, sessionReady })
+    ready = setVoiceReady(ready, next)
+    return ready
+  }
+
+  function canFlush() {
+    return voiceCanFlushAudio(syncReady())
   }
 
   function fail(where, err) {
@@ -331,7 +350,7 @@ export function createVoiceSession({
   function onFunction(event) {
     fnNeedContinue = true
     fnWait += 1
-    setPhase('thinking')
+    setPhase(VoicePhase.THINKING)
     let args = {}
     try {
       args = JSON.parse(event.arguments || '{}')
@@ -381,7 +400,7 @@ export function createVoiceSession({
         since_speech_stopped_ms: speechStoppedAt ? now - speechStoppedAt : null,
         play_state: ctx?.state || '',
       })
-      setPhase('speaking')
+      setPhase(VoicePhase.SPEAKING)
     }
     playFloat(samples)
   }
@@ -410,12 +429,12 @@ export function createVoiceSession({
     }
     if (type === 'input_audio_buffer.speech_started') {
       clearPlayback('speech_started')
-      setPhase('listening')
+      setPhase(VoicePhase.LISTENING)
       return
     }
     if (type === 'input_audio_buffer.speech_stopped') {
       speechStoppedAt = Date.now()
-      setPhase('thinking')
+      setPhase(VoicePhase.THINKING)
       return
     }
     if (type === 'input_audio_buffer.committed') {
@@ -441,7 +460,7 @@ export function createVoiceSession({
       assistantClosed = false
       assistantItem = { id: responseId, text: '' }
       onAssistantText?.(responseId, '')
-      setPhase('thinking')
+      setPhase(VoicePhase.THINKING)
       return
     }
     if (type === 'response.output_audio_transcript.delta') {
@@ -471,14 +490,14 @@ export function createVoiceSession({
       assistantClosed = true
       scheduleFlush()
       if (fnNeedContinue) {
-        setPhase('thinking')
+        setPhase(VoicePhase.THINKING)
         maybeContinue()
       } else if (!playbackPending()) {
-        setPhase('listening')
+        setPhase(VoicePhase.LISTENING)
       } else {
         const wait = Math.max(40, (playNext - (ctx?.currentTime || 0)) * 1000 + 20)
         setTimeout(() => {
-          if (!closed && phase === 'speaking') setPhase('listening')
+          if (!closed && phase === VoicePhase.SPEAKING) setPhase(VoicePhase.LISTENING)
         }, wait)
       }
       return
@@ -511,9 +530,10 @@ export function createVoiceSession({
   function markReady() {
     if (sessionReady || closed) return
     sessionReady = true
+    syncReady()
     seedHistory()
     flushPreopen()
-    setPhase('listening')
+    setPhase(VoicePhase.LISTENING)
     if (pendingText) {
       const text = pendingText
       pendingText = ''
@@ -522,10 +542,10 @@ export function createVoiceSession({
   }
 
   function flushPreopen() {
-    if (!preopen.length) return
+    if (!preopen.length || !canFlush()) return
     const chunks = preopen
     preopen = []
-    logger.log('audio.flush', { chunks: chunks.length })
+    logger.log('audio.flush', { chunks: chunks.length, ready })
     for (const audio of chunks) {
       send({ type: 'input_audio_buffer.append', audio })
     }
@@ -542,7 +562,7 @@ export function createVoiceSession({
     audioIn.bytes += atRate.length * 2
     audioIn.rmsMax = Math.max(audioIn.rmsMax, level)
     audioIn.rmsSum += level
-    if (!socketOpen || !sessionReady) {
+    if (!canFlush()) {
       preopen.push(audio)
       if (preopen.length > PREOPEN_CAP) preopen.shift()
       return
@@ -603,7 +623,7 @@ export function createVoiceSession({
       },
     })
     send({ type: 'response.create' })
-    setPhase('thinking')
+    setPhase(VoicePhase.THINKING)
   }
 
   async function attachMic(media) {
@@ -658,9 +678,32 @@ export function createVoiceSession({
       return ctx
     },
     async start() {
+      const openedChatId = boundChatId.current
+      const releasePendingMic = (pending) => {
+        pending
+          .then((media) => {
+            try {
+              media.getTracks().forEach((track) => track.stop())
+            } catch {
+              /* ignore */
+            }
+          })
+          .catch(() => {})
+      }
+      const releaseLiveMic = () => {
+        try {
+          stream?.getTracks?.().forEach((track) => track.stop())
+        } catch {
+          /* ignore */
+        }
+      }
       onSession?.(sessionId)
       logger.log('start', { url: 'wss://api.x.ai/v1/realtime?model=grok-voice-latest', target_rate: TARGET_RATE })
-      setPhase('connecting')
+      closed = false
+      socketOpen = false
+      sessionReady = false
+      ready = setVoiceReady(VoiceReady.CLOSED, VoiceReady.OPENING)
+      setPhase(VoicePhase.CONNECTING)
       this.beginAudio()
       micStarted = Date.now()
       const micPromise = navigator.mediaDevices.getUserMedia({
@@ -688,12 +731,24 @@ export function createVoiceSession({
         this.stop('error')
         return
       }
+      if (!voiceSocketMayAttach(openedChatId, boundChatId.current, closed)) {
+        releasePendingMic(micPromise)
+        if (!closed) this.stop('chat-change')
+        return
+      }
+      let ownedChatId = openedChatId
       if (brief?.chat_id) {
+        ownedChatId = brief.chat_id
         boundChatId.current = brief.chat_id
         onChatId?.(brief.chat_id)
       }
       try {
         const media = await micPromise
+        if (!voiceSocketMayAttach(ownedChatId, boundChatId.current, closed)) {
+          media.getTracks().forEach((track) => track.stop())
+          if (!closed) this.stop('chat-change')
+          return
+        }
         await attachMic(media)
       } catch (err) {
         logger.error('mic', err, { ms: Date.now() - micStarted })
@@ -701,14 +756,24 @@ export function createVoiceSession({
         this.stop('error')
         return
       }
-      if (closed) return
+      if (!voiceSocketMayAttach(ownedChatId, boundChatId.current, closed)) {
+        releaseLiveMic()
+        if (!closed) this.stop('chat-change')
+        return
+      }
       const url = brief.url || 'wss://api.x.ai/v1/realtime?model=grok-voice-latest'
       logger.log('ws.connecting', { url })
       const openedAt = Date.now()
       ws = new WebSocket(url, [`xai-client-secret.${brief.token}`])
       ws.addEventListener('open', () => {
+        if (!voiceSocketMayAttach(ownedChatId, boundChatId.current, closed)) {
+          releaseLiveMic()
+          if (!closed) this.stop('chat-change')
+          return
+        }
         socketOpen = true
-        logger.log('ws.open', { ms: Date.now() - openedAt })
+        syncReady()
+        logger.log('ws.open', { ms: Date.now() - openedAt, ready })
         configure(brief)
         setTimeout(() => {
           if (!sessionReady && !closed) {
@@ -739,11 +804,13 @@ export function createVoiceSession({
       })
       ws.addEventListener('close', (ev) => {
         socketOpen = false
+        syncReady()
         logger.log('ws.close', {
           code: ev.code,
           reason: ev.reason || '',
           wasClean: ev.wasClean,
           by: closed ? 'client' : 'server',
+          ready,
         })
         if (!closed) {
           fail('ws', new Error(ev.reason || `Voice connection closed (${ev.code})`))
@@ -766,7 +833,8 @@ export function createVoiceSession({
     stop(by = 'client') {
       if (closed) return
       closed = true
-      logger.log('stop', { by, phase })
+      syncReady()
+      logger.log('stop', { by, phase, ready })
       if (flushTimer) {
         clearTimeout(flushTimer)
         flushTimer = 0
@@ -796,7 +864,7 @@ export function createVoiceSession({
         /* ignore */
       }
       logger.close()
-      setPhase('')
+      setPhase(VoicePhase.IDLE)
       try {
         onClose?.()
       } catch {

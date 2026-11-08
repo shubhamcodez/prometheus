@@ -18,14 +18,32 @@ from typing import Any
 
 def plan_progress_line(plan: list[Any]) -> str:
     """Quiet strip text: step 2/3 · tests passed."""
+    from agents.lifecycles.swe import SweTodoStatus, parse_swe_todo_status
+
     items = [it for it in (plan or []) if isinstance(it, dict)]
     total = len(items)
     if not total:
         return ""
-    current = next((it for it in items if str(it.get("status") or "") == "active"), None)
-    done = sum(1 for it in items if str(it.get("status") or "") == "done")
+    current = next(
+        (
+            it
+            for it in items
+            if parse_swe_todo_status(it.get("status")) == SweTodoStatus.ACTIVE
+        ),
+        None,
+    )
+    done = sum(
+        1 for it in items if parse_swe_todo_status(it.get("status")) == SweTodoStatus.DONE
+    )
     if current is None and done < total:
-        current = next((it for it in items if str(it.get("status") or "") != "done"), None)
+        current = next(
+            (
+                it
+                for it in items
+                if parse_swe_todo_status(it.get("status")) != SweTodoStatus.DONE
+            ),
+            None,
+        )
     if current is None:
         return f"step {total}/{total} · done"
     index = items.index(current) + 1
@@ -59,13 +77,62 @@ def plan_file_name(root: Path | str | None) -> str:
     return name
 
 
+def _decision_filename(name: str) -> str:
+    """Win32 drops trailing dots and spaces, so ``DECISIONS.md.`` is ``DECISIONS.md``."""
+    stripped = (name or "").rstrip(" .")
+    return stripped or (name or "")
+
+
 def decisions_rewrite_reason(path: str) -> str | None:
-    """DECISIONS.md can only grow. A full write or a patch would rewrite earlier lines."""
+    """DECISIONS.md can only grow. A full write or a patch would rewrite earlier lines.
+
+    The file name is compared without case, after a trailing slash and ``.`` / ``..``
+    are folded. Trailing dots and spaces on the final component are stripped, because
+    Windows stores ``decisions.md``, ``DECISIONS.md/``, ``DECISIONS.md.``, and
+    ``notes/../DECISIONS.md`` as the same file.
+    """
     rel = (path or "").replace("\\", "/").strip()
     while rel.startswith("./"):
         rel = rel[2:]
-    if rel == "DECISIONS.md" or rel.endswith("/DECISIONS.md"):
+    parts = [part for part in rel.split("/") if part not in ("", ".")]
+    stack: list[str] = []
+    for part in parts:
+        if part == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(part)
+    name = _decision_filename(stack[-1]) if stack else ""
+    if name.lower() == "decisions.md":
         return "DECISIONS.md is append-only. Use record_decision to add a line."
+    return None
+
+
+def resolved_decisions_reason(
+    path: str,
+    resolved: Path | None = None,
+    root: Path | None = None,
+) -> str | None:
+    """The string spelling, the path after ``resolve()``, or a hard link to the log."""
+    reason = decisions_rewrite_reason(path)
+    if reason:
+        return reason
+    if resolved is None:
+        return None
+    try:
+        reason = decisions_rewrite_reason(resolved.name)
+    except OSError:
+        reason = None
+    if reason:
+        return reason
+    if root is None:
+        return None
+    decision = Path(root) / "DECISIONS.md"
+    try:
+        if decision.exists() and resolved.exists() and decision.samefile(resolved):
+            return decisions_rewrite_reason("DECISIONS.md")
+    except OSError:
+        return None
     return None
 
 
@@ -292,13 +359,15 @@ def _park_dir() -> Path:
     return path
 
 
-def park_prompt(chat_id: str, prompt: str, *, delay_sec: int = 3600, reason: str = "token budget", task_id: str = "") -> dict[str, Any]:
+def park_prompt(chat_id: str, prompt: str, *, delay_sec: int = 3600, reason: str = "", task_id: str = "") -> dict[str, Any]:
+    from tools.park_lifecycle import park_reason_for_store
+
     rec = {
         "id": "park_" + secrets.token_hex(4),
         "chat_id": chat_id,
         "prompt": (prompt or "")[:2000],
         "resume_at": time.time() + max(1, int(delay_sec)),
-        "reason": reason or "token budget",
+        "reason": park_reason_for_store(reason),
     }
     if task_id:
         rec["task_id"] = task_id
@@ -319,7 +388,9 @@ def queue_remote_message(message: str, chat_id: str = "") -> dict[str, Any]:
             cid = get_current_chat_id() or ""
         except Exception:
             cid = ""
-    return park_prompt(cid, text, delay_sec=1, reason="phone")
+    from tools.park_lifecycle import ParkWake
+
+    return park_prompt(cid, text, delay_sec=1, reason=ParkWake.PHONE.value)
 
 
 def _html_escape(text: str) -> str:
@@ -433,11 +504,21 @@ def submit_a2a_task(message: str, chat_id: str = "") -> dict[str, Any]:
             cid = get_current_chat_id() or ""
         except Exception:
             cid = ""
+    from agents.lifecycles.product import A2aTaskState, set_a2a_state
+
     task_id = "task_" + secrets.token_hex(6)
-    rec = {"id": task_id, "chat_id": cid, "message": text[:2000], "state": "submitted", "reply": ""}
+    rec = {
+        "id": task_id,
+        "chat_id": cid,
+        "message": text[:2000],
+        "state": set_a2a_state(None, A2aTaskState.SUBMITTED).value,
+        "reply": "",
+    }
     (_a2a_dir() / f"{task_id}.json").write_text(json.dumps(rec), encoding="utf-8")
-    park_prompt(cid, text, delay_sec=1, reason="a2a", task_id=task_id)
-    return {"ok": True, "id": task_id, "state": "submitted"}
+    from tools.park_lifecycle import ParkWake
+
+    park_prompt(cid, text, delay_sec=1, reason=ParkWake.A2A.value, task_id=task_id)
+    return {"ok": True, "id": task_id, "state": A2aTaskState.SUBMITTED.value}
 
 
 _A2A_MAX = 64_000
@@ -485,7 +566,9 @@ def _a2a_text(message: Any) -> str:
 
 def a2a_task_view(rec: dict[str, Any]) -> dict[str, Any]:
     """Task object another agent can read: id, state, and the reply when it exists."""
-    state = str(rec.get("state") or "submitted")
+    from agents.lifecycles.product import parse_a2a_state
+
+    state = parse_a2a_state(rec.get("state")).value
     view: dict[str, Any] = {
         "id": rec.get("id"),
         "contextId": rec.get("chat_id") or "",
@@ -527,16 +610,18 @@ def handle_a2a_rpc(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def complete_a2a_task(task_id: str, reply: str) -> dict[str, Any]:
+    from agents.lifecycles.product import A2aTaskState, set_a2a_state
+
     rec = get_a2a_task(task_id)
     if not rec.get("ok"):
         return rec
-    rec["state"] = "completed"
+    rec["state"] = set_a2a_state(rec.get("state"), A2aTaskState.COMPLETED).value
     rec["reply"] = (reply or "")[:4000]
     path = _a2a_file(task_id)
     if path is None:
         return {"ok": False, "error": "unknown task"}
     path.write_text(json.dumps({k: v for k, v in rec.items() if k != "ok"}), encoding="utf-8")
-    return {"ok": True, "id": task_id, "state": "completed"}
+    return {"ok": True, "id": task_id, "state": A2aTaskState.COMPLETED.value}
 
 
 _PARK_MAX = 64_000
@@ -634,7 +719,9 @@ def accept_webhook(token: str, note: str = "") -> dict[str, Any]:
     prompt = str(rec.get("prompt") or "webhook")
     if note.strip():
         prompt = f"{prompt}\n\nEvent: {note.strip()[:500]}"
-    parked = park_prompt(str(rec.get("chat_id") or ""), prompt, delay_sec=1, reason="webhook")
+    from tools.park_lifecycle import ParkWake
+
+    parked = park_prompt(str(rec.get("chat_id") or ""), prompt, delay_sec=1, reason=ParkWake.WEBHOOK.value)
     return {"ok": True, "chat_id": rec.get("chat_id") or "", "parked": parked.get("id")}
 
 
@@ -677,11 +764,19 @@ def enqueue_issues(items: list[str]) -> dict[str, Any]:
         except OSError:
             pass
         return {"ok": False, "error": "The issue queue could not be read."}
+    from agents.lifecycles.product import IssueQueueStatus, set_issue_status
+
     added = []
     for item in items:
         text = " ".join(str(item).split())
         if text:
-            added.append({"id": "q_" + secrets.token_hex(3), "text": text[:300], "status": "queued"})
+            added.append(
+                {
+                    "id": "q_" + secrets.token_hex(3),
+                    "text": text[:300],
+                    "status": set_issue_status(None, IssueQueueStatus.QUEUED).value,
+                }
+            )
     current.extend(added)
     path.write_text(json.dumps(current, indent=2), encoding="utf-8")
     return {"ok": True, "added": len(added), "queued": len(current)}
@@ -694,21 +789,34 @@ def list_issue_queue() -> list[dict[str, Any]]:
 
 def start_next_issue(chat_id: str = "") -> dict[str, Any]:
     """Mark the next queued issue started and park it for the scheduler."""
+    from agents.lifecycles.product import IssueQueueStatus, parse_issue_status, set_issue_status
+
     path = _queue_path()
     items = _read_issue_queue(path)
     if items is None:
         return {"ok": False, "error": "The issue queue could not be read."}
-    chosen = next((item for item in items if item.get("status") == "queued"), None)
+    chosen = next(
+        (
+            item
+            for item in items
+            if parse_issue_status(item.get("status")) == IssueQueueStatus.QUEUED
+        ),
+        None,
+    )
     if not chosen:
         return {"ok": False, "error": "nothing queued"}
-    chosen["status"] = "started"
+    chosen["status"] = set_issue_status(chosen.get("status"), IssueQueueStatus.STARTED).value
     path.write_text(json.dumps(items, indent=2), encoding="utf-8")
-    parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1, reason="issue")
+    from tools.park_lifecycle import ParkWake
+
+    parked = park_prompt(chat_id, f"Fix: {chosen.get('text')}", delay_sec=1, reason=ParkWake.ISSUE.value)
     return {"ok": True, "item": chosen, "parked": parked.get("id")}
 
 
 def finish_started_issue(prompt: str, chat_id: str = "") -> dict[str, Any]:
     """Mark the finished issue done and park the next queued one."""
+    from agents.lifecycles.product import IssueQueueStatus, parse_issue_status, set_issue_status
+
     text = " ".join((prompt or "").split())
     if text.lower().startswith("fix:"):
         text = text.split(":", 1)[1].strip()
@@ -718,8 +826,11 @@ def finish_started_issue(prompt: str, chat_id: str = "") -> dict[str, Any]:
         return {"ok": False, "error": "The issue queue could not be read."}
     matched = False
     for item in items:
-        if item.get("status") == "started" and item.get("text") == text:
-            item["status"] = "done"
+        if (
+            parse_issue_status(item.get("status")) == IssueQueueStatus.STARTED
+            and item.get("text") == text
+        ):
+            item["status"] = set_issue_status(item.get("status"), IssueQueueStatus.DONE).value
             matched = True
             break
     if not matched:

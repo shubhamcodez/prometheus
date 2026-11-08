@@ -317,13 +317,17 @@ def fan_worktrees(root: Path | str, count: int, rel_paths: list[str]) -> list[st
     """Copy the named files into isolated temp directories, one per slot."""
     import tempfile
 
-    base = Path(root)
+    base = Path(root).resolve()
     made: list[str] = []
     slots = max(1, min(8, int(count)))
     for i in range(slots):
         dest = Path(tempfile.mkdtemp(prefix=f"prometheus-wt-{i}-"))
         for rel in rel_paths:
-            src = base / rel
+            try:
+                src = (base / rel).resolve()
+                src.relative_to(base)
+            except (OSError, ValueError):
+                continue
             if not src.is_file():
                 continue
             target = dest / rel
@@ -395,14 +399,19 @@ def fan_git_worktrees(root: Path | str, count: int) -> list[str]:
     """Add detached git worktrees when this folder is a repository."""
     import subprocess
 
+    from agents.run_control import active_stop_reason
     from tools.win_subprocess import popen_hidden
 
+    if active_stop_reason():
+        return []
     base = Path(root)
     slots = max(1, min(8, int(count)))
     if not (base / ".git").exists() or shutil.which("git") is None:
         return fan_worktrees(base, slots, [p.name for p in base.glob("*") if p.is_file()][:20])
     made: list[str] = []
     for i in range(slots):
+        if active_stop_reason():
+            break
         dest = base.parent / f"{base.name}-wt-{i}"
         if dest.exists():
             made.append(str(dest))
@@ -435,6 +444,7 @@ _WATCH_SKIP = {".git", "node_modules", "dist", ".prometheus", "__pycache__"}
 def _workspace_snapshot(base: Path) -> dict[str, str]:
     """Relative path to mtime and size. Denied files are not read or reported."""
     from tools.agentignore import path_denied, rules_for
+    from tools.workspace_io import linked_dir
 
     ignore_rules = rules_for(base)
     current: dict[str, str] = {}
@@ -450,7 +460,7 @@ def _workspace_snapshot(base: Path) -> dict[str, str]:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name not in _WATCH_SKIP:
+                    if entry.name not in _WATCH_SKIP and not linked_dir(entry.path):
                         stack.append(Path(entry.path))
                     continue
                 if not entry.is_file(follow_symlinks=False):
@@ -890,8 +900,12 @@ def export_handoff(root: Path | str, rel_paths: list[str]) -> dict[str, Any]:
 
 def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
     """Write a cloud agent's returned files. Denied paths are skipped."""
+    from agents.execution_policy import deny_if_blocked
     from tools.agentignore import deny_reason, rules_for
 
+    blocked = deny_if_blocked("workspace_write")
+    if blocked:
+        return blocked
     base = Path(root)
     ignore_rules = rules_for(base)
     written: list[str] = []
@@ -907,7 +921,14 @@ def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             skipped.append(rel_s)
             continue
-        if rel_s == "DECISIONS.md" or rel_s.endswith("/DECISIONS.md"):
+        from tools.product_asks import decisions_rewrite_reason, resolved_decisions_reason
+
+        if resolved_decisions_reason(rel_s, target, base):
+            # The canonical spelling may append a new line. A hard link or
+            # short name is a second directory entry, so it is not a way in.
+            if decisions_rewrite_reason(rel_s) is None:
+                skipped.append(rel_s)
+                continue
             existing = _decisions_text(target) if target.is_file() else ""
             extra = [line for line in str(text).splitlines() if line and line not in existing]
             if not extra:
@@ -1000,8 +1021,12 @@ def _collect_git(proc, err_limit: int):
 def _git(root: Path, *args: str):
     import subprocess
 
+    from agents.run_control import active_stop_reason
     from tools.win_subprocess import popen_hidden
 
+    halt = active_stop_reason()
+    if halt:
+        return subprocess.CompletedProcess(["git", *args], 1, "", halt)
     env = os.environ.copy()
     env.setdefault("GIT_AUTHOR_NAME", "Prometheus")
     env.setdefault("GIT_AUTHOR_EMAIL", "prometheus@localhost")
@@ -1141,11 +1166,13 @@ def wake_ai_comments(root: Path | str, chat_id: str = "") -> list[dict[str, Any]
     if base not in _AI_READY:
         _AI_READY.add(base)
         return []
+    from tools.park_lifecycle import ParkWake
+
     for row in fresh:
         park_prompt(
             chat_id,
             f"{row['kind']} {row['path']}:{row['line']} {row['text']}",
             delay_sec=1,
-            reason="ai",
+            reason=ParkWake.AI.value,
         )
     return fresh

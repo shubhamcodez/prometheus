@@ -95,6 +95,10 @@ def install_missing(root: Path | str) -> list[dict[str, Any]]:
     flag = (os.environ.get("PROMETHEUS_LSP_INSTALL") or "1").strip().lower()
     if flag in ("0", "false", "no", "off"):
         return servers
+    from agents.run_control import active_stop_reason
+
+    if active_stop_reason():
+        return servers
     from tools.win_subprocess import run_hidden
 
     for row in servers:
@@ -103,6 +107,12 @@ def install_missing(root: Path | str) -> list[dict[str, Any]]:
         if not shutil.which(row["install"][0]):
             row["install_error"] = f"{row['install'][0]} is not on PATH"
             continue
+        # The entry check is before this loop. A stop during an earlier install
+        # must not start the next one. No current run still installs.
+        halt = active_stop_reason()
+        if halt:
+            row["install_error"] = halt
+            break
         try:
             proc = run_hidden(row["install"], capture_output=True, text=True, timeout=180)
             row["install_code"] = proc.returncode

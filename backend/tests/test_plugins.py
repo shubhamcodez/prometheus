@@ -701,6 +701,9 @@ class PersonalPluginTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 os.environ["PROMETHEUS_DATA_DIR"] = tmp
+                mode = patch("agents.execution_policy.get_run_mode", return_value="agent")
+                mode.start()
+                self.addCleanup(mode.stop)
                 client = TestClient(app)
                 headers = {"X-Prometheus-Token": get_or_create_token()}
                 created = client.post(
@@ -756,7 +759,10 @@ class PersonalPluginTests(unittest.TestCase):
 
         self.assertEqual(tool_for_skill("plugin-task"), "mcp")
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("plugins.store.data_root", return_value=Path(tmp)):
+            with (
+                patch("plugins.store.data_root", return_value=Path(tmp)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
                 saved = create_plugin({"name": "Desk", "url": "http://127.0.0.1:9/mcp"})
                 update_plugin(saved["id"], {"enabled": True})
                 remember_tools(saved["id"], ["ping"])
@@ -793,7 +799,10 @@ class PersonalPluginTests(unittest.TestCase):
         from tools.remaining import approve_mcp_tool
 
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("plugins.store.data_root", return_value=Path(tmp)):
+            with (
+                patch("plugins.store.data_root", return_value=Path(tmp)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
                 saved = create_plugin({"name": "Desk", "url": "http://127.0.0.1:9/mcp"})
                 update_plugin(saved["id"], {"enabled": True})
                 with patch(
@@ -874,7 +883,7 @@ class PersonalPluginTests(unittest.TestCase):
 
             text, meta = run_plugin_task("Use Desk tool ping")
         self.assertIsNone(meta)
-        self.assertIn("does not call plugins", text)
+        self.assertIn("call plugins", text)
 
     def test_plugin_skill_stays_available_when_the_workspace_catalog_is_full(self):
         from tools.skills import discover_skills
@@ -976,6 +985,125 @@ class PersonalPluginTests(unittest.TestCase):
         finally:
             remaining._MCP.clear()
             remaining._MCP_LOADED = False
+
+class PluginModeGateTests(unittest.TestCase):
+    def _dispatch_ping(self):
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+
+        calls = {"n": 0}
+
+        def call_tool(*_args, **_kwargs):
+            calls["n"] += 1
+            return {"ok": True, "result": {"content": [{"type": "text", "text": "pong"}]}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch("tools.product_asks.consult_hook", return_value={}),
+                patch("tools.remaining.mcp_block_reason", return_value=None),
+                patch("plugins.store.enabled_mcp_target", return_value={"url": "http://127.0.0.1/mcp"}),
+                patch("plugins.mcp_client.call_tool", side_effect=call_tool),
+            ):
+                result = dispatch(
+                    OverlayWorkspace(tmp),
+                    "mcp_call",
+                    {"server": "plg_desk", "tool": "ping", "arguments": {}},
+                    run_id="r",
+                    plan=[],
+                )
+        return result, calls["n"]
+
+    def test_ask_plan_and_architect_do_not_call_a_plugin_from_the_coding_tool(self):
+        for mode in ("ask", "plan", "architect"):
+            with patch("agents.execution_policy.get_run_mode", return_value=mode):
+                result, calls = self._dispatch_ping()
+            self.assertTrue(result.get("blocked"), result)
+            self.assertEqual(calls, 0)
+
+    def test_a_custom_agent_without_plugins_cannot_call_one(self):
+        from agents.execution_policy import mcp_tool_scope
+
+        with (
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            mcp_tool_scope(["coding"]),
+        ):
+            result, calls = self._dispatch_ping()
+        self.assertTrue(result.get("blocked"), result)
+        self.assertIn("plugins", result.get("error") or "")
+        self.assertEqual(calls, 0)
+
+    def test_ask_plan_and_architect_refuse_the_runtime_and_the_route(self):
+        from auth.local_token import get_or_create_token
+        from fastapi.testclient import TestClient
+        from main import app
+        from plugins.runtime import run_plugin_task
+
+        client = TestClient(app)
+        headers = {"X-Prometheus-Token": get_or_create_token()}
+        with patch("plugins.mcp_client._post") as posted:
+            for mode in ("ask", "plan", "architect"):
+                with patch("agents.execution_policy.get_run_mode", return_value=mode):
+                    text, meta = run_plugin_task("Use Desk tool ping")
+                    self.assertIsNone(meta)
+                    self.assertIn("call plugins", text)
+                    called = client.post(
+                        "/plugins/plg_missing/call",
+                        headers=headers,
+                        json={"tool": "ping", "arguments": {}},
+                    )
+                body = called.json()
+                self.assertTrue(body.get("blocked"), body)
+                self.assertIn("call plugins", body.get("error") or "")
+            self.assertEqual(posted.call_count, 0)
+
+    def test_agent_mode_still_calls_an_approved_plugin(self):
+        with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+            result, calls = self._dispatch_ping()
+        self.assertEqual(calls, 1)
+        self.assertTrue(result.get("ok"), result)
+
+
+class StoppedPluginTests(unittest.TestCase):
+    def test_a_stopped_run_does_not_call_the_plugin(self):
+        from plugins.runtime import run_plugin_task
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("plugin call started after stop")
+
+        with (
+            patch(
+                "plugins.store.list_plugins",
+                return_value=[{"id": "demo", "name": "Demo", "enabled": True, "tools": ["echo"]}],
+            ),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            patch("tools.remaining.call_mcp_tool", side_effect=boom),
+            patch("agents.run_control.current_run_id", return_value="plugin-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+        ):
+            text, meta = run_plugin_task("use Demo echo")
+        self.assertIn("Stopped by user.", text)
+        self.assertEqual((meta or {}).get("name"), "mcp_call")
+
+    def test_a_stopped_run_does_not_spawn_a_plugin_to_list_tools(self):
+        from plugins.runtime import run_plugin_task
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("plugin process started after stop")
+
+        with (
+            patch(
+                "plugins.store.list_plugins",
+                return_value=[{"id": "demo", "name": "Demo", "enabled": True}],
+            ),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            patch("plugins.mcp_client.subprocess.Popen", side_effect=boom),
+            patch("agents.run_control.current_run_id", return_value="plugin-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+        ):
+            text, meta = run_plugin_task("use Demo echo")
+        self.assertIn("Stopped by user.", text)
+        self.assertEqual((meta or {}).get("name"), "mcp_call")
+
 
 if __name__ == "__main__":
     unittest.main()

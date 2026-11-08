@@ -110,6 +110,126 @@ class RemainingTests(unittest.TestCase):
         self.assertEqual(len(made), 1)
         self.assertTrue(made[0].endswith("repo-wt-0"))
 
+    def test_stopped_run_does_not_start_worktree_or_handoff_git(self):
+        from tools.remaining import _git as handoff_git
+        from tools.remaining import fan_git_worktrees
+        from tools.worktrees import _git as worktree_git
+        from tools.worktrees import _git_bytes
+
+        started = {"n": 0}
+
+        def popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise AssertionError("git started after stop")
+
+        def run(*_args, **_kwargs):
+            started["n"] += 1
+            raise AssertionError("git started after stop")
+
+        stops = {"n": 0}
+
+        def stop():
+            stops["n"] += 1
+            # The first look is the entry check. Later looks are the next worktree slot.
+            return "Stopped by user." if stops["n"] > 1 else None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            (root / ".git").mkdir()
+            with (
+                patch("agents.run_control.current_run_id", return_value="git-stop"),
+                patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+                patch("tools.worktrees.subprocess.run", side_effect=run),
+            ):
+                code, text = worktree_git(["status"], root)
+                byte_code, _out, err = _git_bytes(["diff"], root)
+                proc = handoff_git(root, "status")
+            with (
+                patch("agents.run_control.active_stop_reason", side_effect=stop),
+                patch("tools.remaining.shutil.which", return_value="git"),
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+            ):
+                made = fan_git_worktrees(root, 2)
+        self.assertEqual(started["n"], 0)
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped by user.", text)
+        self.assertEqual(byte_code, 1)
+        self.assertIn("Stopped by user.", err)
+        self.assertIn("Stopped by user.", proc.stderr or "")
+        self.assertEqual(made, [])
+
+    def test_stopped_run_does_not_spawn_gh_and_a_quiet_fetch_still_starts(self):
+        from tools.github_issues import fetch_issue
+
+        started = {"n": 0}
+
+        def popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise AssertionError("gh started after stop")
+
+        with (
+            patch("agents.run_control.current_run_id", return_value="gh-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("tools.github_issues.shutil.which", return_value="gh"),
+            patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+        ):
+            stopped = fetch_issue("owner/repo#424242")
+        self.assertEqual(started["n"], 0)
+        self.assertFalse(stopped.get("ok"))
+        self.assertIn("Stopped by user.", stopped.get("error") or "")
+
+        class Proc:
+            returncode = 1
+            args = ["gh"]
+
+            def __init__(self):
+                self.stdout = __import__("io").StringIO("")
+                self.stderr = __import__("io").StringIO("nope")
+
+            def wait(self, timeout=None):
+                return 1
+
+            def kill(self):
+                return None
+
+        with (
+            patch("agents.run_control.current_run_id", return_value=None),
+            patch("tools.github_issues.shutil.which", return_value="gh"),
+            patch("tools.win_subprocess.popen_hidden", return_value=Proc()),
+        ):
+            quiet = fetch_issue("owner/repo#424243")
+        self.assertFalse(quiet.get("ok"))
+        self.assertNotIn("Stopped", quiet.get("error") or "")
+
+    def test_worktree_git_still_starts_when_there_is_no_run(self):
+        from tools.worktrees import _git as worktree_git
+
+        started = {"n": 0}
+
+        class Proc:
+            returncode = 0
+            stdout = "ok\n"
+            stderr = ""
+
+        def run(*_args, **_kwargs):
+            started["n"] += 1
+            return Proc()
+
+        def stop(rid):
+            return "Stopped by user." if rid else None
+
+        with (
+            patch("agents.run_control.current_run_id", return_value=None),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("tools.worktrees.subprocess.run", side_effect=run),
+        ):
+            code, text = worktree_git(["status"], Path("."))
+        self.assertEqual(started["n"], 1)
+        self.assertEqual(code, 0)
+        self.assertIn("ok", text)
+
     def test_fanout_copies_files_and_watch_sees_a_change(self):
         from tools import remaining
         from tools.remaining import drain_events, fan_worktrees, watch_workspace

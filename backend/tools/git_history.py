@@ -63,6 +63,11 @@ def _run(root: str | Path, args: list[str], timeout_sec: float = 8.0) -> dict[st
     if not cwd.is_dir():
         return {"ok": False, "error": "workspace is not a directory"}
     cmd = ["git", "-c", "safe.directory=*", *args]
+    from agents.run_control import active_stop_reason
+
+    halt = active_stop_reason()
+    if halt:
+        return {"ok": False, "error": halt}
     try:
         from tools.win_subprocess import popen_hidden
 

@@ -1,3 +1,5 @@
+import { LocalModelJobStatus } from './localModelJobLifecycle'
+
 /** Compact context-window label. 1050000 → "1.05M", 500000 → "500k", 4096 → "4k". */
 
 export function formatContextTokens(tokens) {
@@ -142,7 +144,13 @@ export function needsModelSetup(keys, models, job) {
   if (models.loaded_model_id) return false
   if (models.endpoint?.base_url || models.endpoint?.ready || models.endpoint?.raw) return false
   const status = job?.status || models.job?.status
-  if (status === 'downloading' || status === 'loading' || status === 'ready') return false
+  if (
+    status === LocalModelJobStatus.DOWNLOADING ||
+    status === LocalModelJobStatus.LOADING ||
+    status === LocalModelJobStatus.READY
+  ) {
+    return false
+  }
   const catalog = Array.isArray(models.catalog) ? models.catalog : []
   if (catalog.some((row) => row && (row.installed || row.loaded))) return false
   return true

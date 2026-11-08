@@ -37,6 +37,28 @@ class AgentDialogueTests(unittest.TestCase):
             self.assertIn("ready", third.lower())
             self.assertTrue(get_agent(agent["id"])["scope_ready"])
 
+    def test_a_boundary_sentence_is_not_treated_as_skip(self):
+        from custom_agents.dialogue import agent_preamble, scope_turn
+        from custom_agents.store import create_agent, get_agent
+
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", return_value="c1"),
+            patch("memory.chat_log.rename_chat"),
+        ):
+            agent = create_agent(name="Inbox")
+            self.assertIn("never do without asking", agent_preamble(agent, "Sort my mail"))
+            agent = get_agent(agent["id"])
+            boundary = scope_turn(agent, "Never stop asking before you send mail")
+            self.assertIn("schedule", boundary.lower())
+            self.assertFalse(get_agent(agent["id"])["scope_ready"])
+            agent = get_agent(agent["id"])
+            ready = scope_turn(agent, "stop asking")
+            self.assertIn("ready", ready.lower())
+            self.assertTrue(get_agent(agent["id"])["scope_ready"])
+
     def test_ask_peer_returns_the_report(self):
         from custom_agents.dialogue import agent_preamble
 
@@ -128,6 +150,44 @@ class AgentDialogueTests(unittest.TestCase):
         self.assertEqual(third["name"], "Renamed Inbox")
         self.assertIsNone(missing)
         self.assertEqual(reads["n"], 2)
+
+
+class RoutineScopeTests(unittest.TestCase):
+    def test_a_routine_does_not_run_before_scope_is_ready(self):
+        import asyncio
+
+        from custom_agents.scheduler import execute_routine
+        from custom_agents.store import create_agent, upsert_routine
+
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        calls = {"n": 0}
+
+        def graph():
+            calls["n"] += 1
+            raise AssertionError("the router should not run")
+
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", return_value="c1"),
+            patch("memory.chat_log.rename_chat"),
+            patch("agents.router.create_router_graph", side_effect=graph),
+        ):
+            agent = create_agent(name="Inbox", brief="Sort mail")
+            self.assertFalse(agent["scope_ready"])
+            saved = upsert_routine(
+                agent["id"],
+                {
+                    "name": "Morning",
+                    "prompt": "Sort the inbox",
+                    "enabled": True,
+                    "schedule": {"kind": "once", "at": "2020-01-01T00:00:00+00:00"},
+                },
+            )
+            routine_id = saved["routines"][0]["id"]
+            out = asyncio.run(execute_routine(agent["id"], routine_id))
+        self.assertEqual(calls["n"], 0)
+        self.assertEqual(out["status"], "skipped")
 
 
 if __name__ == "__main__":

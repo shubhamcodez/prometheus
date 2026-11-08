@@ -325,7 +325,14 @@ def poll_watches(*, fetch=_gh_run_list, park=None) -> dict[str, Any]:
         next_row = decision["watch"]
         if decision.get("notify") and decision.get("run"):
             prompt = _format_ci_prompt(next_row, decision["run"])
-            parked = park(str(next_row.get("chat_id") or ""), prompt, delay_sec=1, reason="ci")
+            from tools.park_lifecycle import ParkWake
+
+            parked = park(
+                str(next_row.get("chat_id") or ""),
+                prompt,
+                delay_sec=1,
+                reason=ParkWake.CI.value,
+            )
             woke += 1
             events.append(
                 {

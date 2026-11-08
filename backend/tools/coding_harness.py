@@ -379,7 +379,7 @@ def _repair_name_error(root: Path, stderr: str) -> str:
     return f"Replaced `{bad}` with `{good}` in `{rel}`."
 
 
-def iterate_script(root: Path, rel: str, *, max_tries: int = 3) -> dict[str, Any]:
+def iterate_script(root: Path, rel: str, *, max_tries: int = 3, run_id: str | None = None) -> dict[str, Any]:
     """Run a project script. On a single close NameError, patch that name and run again."""
     from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
 
@@ -387,7 +387,13 @@ def iterate_script(root: Path, rel: str, *, max_tries: int = 3) -> dict[str, Any
     runs: list[dict[str, Any]] = []
     repairs: list[str] = []
     for _ in range(max(1, max_tries)):
-        result = run_tree_file(base, rel, timeout_sec=45, suffixes=AGENT_SCRIPT_SUFFIXES)
+        result = run_tree_file(
+            base,
+            rel,
+            timeout_sec=45,
+            suffixes=AGENT_SCRIPT_SUFFIXES,
+            run_id=run_id,
+        )
         runs.append(result)
         if result.get("ok"):
             break
@@ -781,6 +787,12 @@ def direct_edit(
             errors.append(f"{rel}: {exc}")
             continue
         if write:
+            from tools.product_asks import resolved_decisions_reason
+
+            reason = resolved_decisions_reason(rel, target, base)
+            if reason:
+                errors.append(f"{rel}: {reason}")
+                continue
             try:
                 target.write_bytes(updated)
             except OSError as exc:
@@ -870,7 +882,9 @@ def _apply_spec(target: Path, spec: dict[str, str], data: Optional[bytes] = None
 
 def _walk(root: Path) -> list[str]:
     out: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    from tools.workspace_io import walk_tree
+
+    for dirpath, dirnames, filenames in walk_tree(root):
         dirnames[:] = [name for name in dirnames if name not in _SKIP_DIRS and not name.startswith(".")]
         for name in filenames:
             if name.startswith("."):

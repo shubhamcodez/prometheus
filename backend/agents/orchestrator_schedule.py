@@ -840,6 +840,8 @@ def _turn_context(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def remember_offer(message: str, **ctx: Any) -> None:
+    from agents.lifecycles.schedule import OfferPhase, set_offer_phase
+
     chat_id = str(ctx.get("chat_id") or "")
     if not chat_id:
         return
@@ -851,6 +853,7 @@ def remember_offer(message: str, **ctx: Any) -> None:
         "custom_agent_tools": list(ctx["custom_agent_tools"]) if isinstance(ctx.get("custom_agent_tools"), list) else None,
         "google_session_id": str(ctx.get("google_session_id") or "")[:120],
         "offered_at": datetime.now(timezone.utc).isoformat(),
+        "phase": set_offer_phase(OfferPhase.NONE, OfferPhase.OFFERED).value,
     }
     with _LOCK:
         data = _read_offers()
@@ -858,13 +861,23 @@ def remember_offer(message: str, **ctx: Any) -> None:
         _write_offers(data)
 
 
-def clear_offer(chat_id: str) -> None:
+def clear_offer(chat_id: str, *, outcome: str = "declined") -> None:
+    """Drop the standing-check offer. ``outcome`` is accepted|declined|expired."""
+    from agents.lifecycles.schedule import OfferPhase, parse_offer_phase, set_offer_phase
+
     if not chat_id:
         return
     with _LOCK:
         data = _read_offers()
-        if chat_id not in data:
+        row = data.get(chat_id)
+        if not isinstance(row, dict):
             return
+        # Transition is recorded for callers/tests; the row is then removed.
+        set_offer_phase(
+            parse_offer_phase(row.get("phase"), default=OfferPhase.OFFERED),
+            outcome,
+            strict=False,
+        )
         data.pop(chat_id, None)
         _write_offers(data)
 
@@ -927,7 +940,7 @@ def _accept_offer(message: str, offer: dict[str, Any]) -> Optional[dict[str, Any
         google_session_id=str(offer.get("google_session_id") or ""),
     )
     if saved:
-        clear_offer(str(offer.get("chat_id") or ""))
+        clear_offer(str(offer.get("chat_id") or ""), outcome="accepted")
         return saved
     return {
         "id": None,
@@ -955,7 +968,7 @@ def schedule_from_turn(state: dict[str, Any]) -> Optional[dict[str, Any]]:
     try:
         offer = get_offer(chat_id)
         if offer and _NO.match(re.sub(r"\s+", " ", message.strip())):
-            clear_offer(chat_id)
+            clear_offer(chat_id, outcome="declined")
             return {
                 "id": None,
                 "reply": "Okay. I won’t schedule that.",
@@ -968,10 +981,10 @@ def schedule_from_turn(state: dict[str, Any]) -> Optional[dict[str, Any]]:
                 return accepted
         saved = defer_message(message, **ctx)
         if saved:
-            clear_offer(chat_id)
+            clear_offer(chat_id, outcome="accepted")
             return saved
         if offer:
-            clear_offer(chat_id)
+            clear_offer(chat_id, outcome="declined")
         return None
     except Exception:
         _LOG.warning("orchestrator defer failed", exc_info=True)
@@ -1057,13 +1070,15 @@ def _next_from_record(row: dict[str, Any], *, after: datetime) -> datetime:
 
 
 def _advance(schedule_id: str, status: str, error: str) -> None:
+    from agents.lifecycles.schedule import set_fire_status
+
     with _LOCK:
         items = _load()
         for row in items:
             if row.get("id") != schedule_id:
                 continue
             row["fires"] = int(row.get("fires") or 0) + 1
-            row["last_status"] = status
+            row["last_status"] = set_fire_status(row.get("last_status") or "ok", status).value
             row["last_error"] = (error or "")[:240]
             row["last_run_at"] = datetime.now(timezone.utc).isoformat()
             if not row.get("enabled", True) or str(row.get("kind") or "once") == "once":
@@ -1103,7 +1118,12 @@ async def run_due(*, limit: int = 2) -> int:
                     if end is not None:
                         row["next_run_at"] = end.astimezone(timezone.utc).isoformat()
                         row["when_label"] = _label(end)
-                        row["last_status"] = "quiet_hours"
+                        from agents.lifecycles.schedule import ScheduleFireStatus, set_fire_status
+
+                        row["last_status"] = set_fire_status(
+                            row.get("last_status") or ScheduleFireStatus.OK,
+                            ScheduleFireStatus.QUIET_HOURS,
+                        ).value
                         row["held_for_quiet_hours"] = True
                         changed = True
                     continue
@@ -1144,6 +1164,8 @@ async def _fire_one(row: dict[str, Any]) -> None:
             from custom_agents.store import get_agent
 
             agent = get_agent(agent_id) or {}
+            if agent and not agent.get("scope_ready", True):
+                return
             tools = row.get("custom_agent_tools")
             if not isinstance(tools, list):
                 tools = list(agent.get("tools") or [])
@@ -1159,7 +1181,9 @@ async def _fire_one(row: dict[str, Any]) -> None:
                 state["custom_agent_system"] = build_agent_system_prompt(agent, task)
         except Exception:
             _LOG.warning("scheduled custom-agent context failed", exc_info=True)
-    status = "ok"
+    from agents.lifecycles.schedule import ScheduleFireStatus
+
+    status = ScheduleFireStatus.OK
     error = ""
     reply = ""
     try:
@@ -1167,7 +1191,7 @@ async def _fire_one(row: dict[str, Any]) -> None:
         result = await graph.ainvoke(state)
         reply = ((result or {}).get("reply") or "").strip() or "No response."
     except Exception as exc:
-        status = "error"
+        status = ScheduleFireStatus.ERROR
         error = str(exc)
         reply = f"Scheduled run failed: {error}"
     if chat_id:
@@ -1177,6 +1201,6 @@ async def _fire_one(row: dict[str, Any]) -> None:
         except Exception:
             _LOG.warning("scheduled chat append failed", exc_info=True)
     try:
-        _advance(str(row.get("id") or ""), status, error)
+        _advance(str(row.get("id") or ""), status.value, error)
     except Exception:
         _LOG.warning("scheduled advance failed", exc_info=True)

@@ -775,21 +775,25 @@ _AUTONOMY_LEVELS = ("recommend", "draft", "low_risk_auto", "gated", "limited_aut
 
 
 def get_autonomy_level() -> str:
-    v = str(_merged_config().get("autonomy") or "gated").strip().lower()
-    if v not in _AUTONOMY_LEVELS:
+    from agents.lifecycles.mode import AutonomyLevel, parse_autonomy
+
+    v = str(_merged_config().get("autonomy") or AutonomyLevel.GATED.value).strip().lower()
+    parsed = parse_autonomy(v, default=AutonomyLevel.GATED)
+    if v and v not in _AUTONOMY_LEVELS:
         _LOG.warning("Invalid autonomy %r; falling back to gated", v)
-        return "gated"
-    return v
+    return parsed.value
 
 
 def set_autonomy_level(level: str) -> None:
+    from agents.lifecycles.mode import parse_autonomy
+
     v = (level or "").strip().lower()
     if v not in _AUTONOMY_LEVELS:
         raise ValueError(f"autonomy must be one of {_AUTONOMY_LEVELS}")
     raw = _load_settings_for_update()
     if raw is None:
         return
-    raw["autonomy"] = v
+    raw["autonomy"] = parse_autonomy(v).value
     _write_merged_yaml(raw)
 
 
@@ -900,23 +904,28 @@ def get_editor_model() -> str:
 
 
 def get_run_mode() -> str:
-    v = str(_merged_config().get("run_mode") or "ask").strip().lower()
-    if v not in _RUN_MODES:
+    from agents.lifecycles.mode import RunMode, parse_run_mode
+
+    v = str(_merged_config().get("run_mode") or RunMode.ASK.value).strip().lower()
+    parsed = parse_run_mode(v, default=RunMode.ASK)
+    if v and v not in _RUN_MODES:
         _LOG.warning("Invalid run_mode %r; falling back to ask", v)
-        return "ask"
-    return v
+    return parsed.value
 
 
 def set_run_mode(mode: str) -> str:
+    from agents.lifecycles.mode import parse_run_mode
+
     v = (mode or "").strip().lower()
     if v not in _RUN_MODES:
         raise ValueError(f"run_mode must be one of {_RUN_MODES}")
     raw = _load_raw_for_write()
     if raw is None:
         raise ValueError("The settings file could not be read.")
-    raw["run_mode"] = v
+    parsed = parse_run_mode(v).value
+    raw["run_mode"] = parsed
     _write_merged_yaml(raw)
-    return v
+    return parsed
 
 
 def get_spend_limits() -> dict[str, int]:

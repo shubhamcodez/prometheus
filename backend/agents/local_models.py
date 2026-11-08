@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents.hardware import hardware_snapshot
+from agents.lifecycles.model_job import LocalModelJobStatus
 from agents.local_endpoint import EXTERNAL_MODEL_ID, normalize_endpoint, probe_endpoint
 from config import data_root
 
@@ -191,7 +192,7 @@ _RUNTIME: dict[str, Any] = {
     "remote_model": "",
 }
 _JOB: dict[str, Any] = {
-    "status": "idle",
+    "status": LocalModelJobStatus.IDLE.value,
     "progress": 0,
     "message": "",
     "model_id": "",
@@ -313,13 +314,16 @@ def runtime_status() -> dict[str, Any]:
 
 
 def _runtime_status() -> dict[str, Any]:
+    from agents.lifecycles.model_job import RuntimeHealth, classify_runtime_health
+
     backend = _RUNTIME.get("backend")
     if backend == "accel_server":
         from agents.accel_servers import server_process_alive
 
         alive = server_process_alive()
+        status = classify_runtime_health(ready=alive, process_alive=alive)
         return {
-            "status": "ready" if alive else "idle",
+            "status": status.value,
             "ready": alive,
             "detail": "ok" if alive else "stopped",
             "process_alive": alive,
@@ -334,11 +338,13 @@ def _runtime_status() -> dict[str, Any]:
         base = ""
         if isinstance(llm, dict):
             base = str(llm.get("base_url") or "")
+        ready = bool(base)
+        status = classify_runtime_health(ready=ready, process_alive=ready)
         return {
-            "status": "ready" if base else "idle",
-            "ready": bool(base),
+            "status": status.value,
+            "ready": ready,
             "detail": base or "idle",
-            "process_alive": bool(base),
+            "process_alive": ready,
             "runtime": "openai_compat",
             "model_id": mid,
             "backend": backend,
@@ -351,7 +357,7 @@ def _runtime_status() -> dict[str, Any]:
             probe = probe_health()
         except Exception as e:
             probe = {
-                "status": "idle",
+                "status": RuntimeHealth.IDLE.value,
                 "ready": False,
                 "detail": str(e),
                 "process_alive": False,
@@ -368,7 +374,7 @@ def _runtime_status() -> dict[str, Any]:
             probe = probe_health()
         except Exception as e:
             probe = {
-                "status": "idle",
+                "status": RuntimeHealth.IDLE.value,
                 "ready": False,
                 "detail": str(e),
                 "process_alive": False,
@@ -380,7 +386,7 @@ def _runtime_status() -> dict[str, Any]:
         return probe
     if _RUNTIME.get("llm") is not None and mid:
         return {
-            "status": "ready",
+            "status": RuntimeHealth.READY.value,
             "ready": True,
             "detail": "ok",
             "process_alive": True,
@@ -389,7 +395,7 @@ def _runtime_status() -> dict[str, Any]:
             "backend": backend,
         }
     return {
-        "status": "idle",
+        "status": RuntimeHealth.IDLE.value,
         "ready": False,
         "detail": "idle",
         "process_alive": False,
@@ -438,11 +444,20 @@ def job_status() -> dict[str, Any]:
     out["runtime"] = runtime
     # Surface in-flight weight loads even when chat kicked them off (not Settings).
     # Never override an explicit remove / download / error with a health flicker.
+    from agents.lifecycles.model_job import LocalModelJobStatus, parse_model_job_status
+
+    cur = parse_model_job_status(out.get("status"))
     if (
-        out.get("status") not in ("downloading", "error", "removing", "idle")
-        and runtime.get("status") == "loading"
+        cur
+        not in (
+            LocalModelJobStatus.DOWNLOADING,
+            LocalModelJobStatus.ERROR,
+            LocalModelJobStatus.REMOVING,
+            LocalModelJobStatus.IDLE,
+        )
+        and runtime.get("status") == LocalModelJobStatus.LOADING.value
     ):
-        out["status"] = "loading"
+        out["status"] = LocalModelJobStatus.LOADING.value
         if not out.get("message"):
             out["message"] = "Loading model weights into memory…"
         if runtime.get("model_id") and not out.get("model_id"):
@@ -451,7 +466,13 @@ def job_status() -> dict[str, Any]:
 
 
 def _set_job(**kwargs: Any) -> None:
+    from agents.lifecycles.model_job import set_model_job_status
+
     with _LOCK:
+        if "status" in kwargs:
+            kwargs["status"] = set_model_job_status(
+                _JOB.get("status"), kwargs.get("status"), strict=False
+            ).value
         _JOB.update(kwargs)
 
 
@@ -767,7 +788,7 @@ def _download_geniex(entry: dict[str, Any]) -> str:
 def _finish_download_job(entry: dict[str, Any]) -> None:
     if _cancel_requested():
         _set_job(
-            status="cancelled",
+            status=LocalModelJobStatus.CANCELLED.value,
             progress=100,
             message=f"Downloaded {entry['name']} (load skipped)",
             model_id=entry["id"],
@@ -778,7 +799,7 @@ def _finish_download_job(entry: dict[str, Any]) -> None:
     load_model(entry["id"])
     logging.getLogger("prometheus.models").info("download ready %s", entry["name"])
     _set_job(
-        status="ready",
+        status=LocalModelJobStatus.READY.value,
         progress=100,
         message=f"Ready: {entry['name']}",
         model_id=entry["id"],
@@ -801,21 +822,22 @@ def download_model(model_id: str) -> dict[str, Any]:
     entry = catalog_entry(model_id)
     if not entry:
         raise ValueError(f"Unknown model: {model_id}")
+    from agents.lifecycles.model_job import LocalModelJobStatus, parse_model_job_status
+
     with _LOCK:
-        if _JOB.get("status") in ("downloading", "loading"):
+        cur = parse_model_job_status(_JOB.get("status"))
+        if cur in (LocalModelJobStatus.DOWNLOADING, LocalModelJobStatus.LOADING):
             raise RuntimeError("A download or load is already running.")
-        _JOB.update(
-            {
-                "status": "downloading",
-                "progress": 0,
-                "received": 0,
-                "total": 0,
-                "message": f"Starting {entry['name']}",
-                "model_id": entry["id"],
-                "error": "",
-                "cancel_requested": False,
-            }
-        )
+    _set_job(
+        status=LocalModelJobStatus.DOWNLOADING.value,
+        progress=0,
+        received=0,
+        total=0,
+        message=f"Starting {entry['name']}",
+        model_id=entry["id"],
+        error="",
+        cancel_requested=False,
+    )
     t = threading.Thread(target=_download_worker, args=(entry,), daemon=True)
     t.start()
     return job_status()
@@ -823,9 +845,11 @@ def download_model(model_id: str) -> dict[str, Any]:
 
 def cancel_download() -> dict[str, Any]:
     """Ask the in-flight download/load worker to stop."""
+    from agents.lifecycles.model_job import LocalModelJobStatus, parse_model_job_status
+
     with _LOCK:
-        status = _JOB.get("status")
-        if status not in ("downloading", "loading"):
+        status = parse_model_job_status(_JOB.get("status"))
+        if status not in (LocalModelJobStatus.DOWNLOADING, LocalModelJobStatus.LOADING):
             out = dict(_JOB)
             out.pop("cancel_requested", None)
             return {**out, "ok": False, "error": "Nothing to cancel."}
@@ -870,11 +894,17 @@ def delete_model(model_id: str) -> dict[str, Any]:
     rec = installed_record(mid)
     if not rec:
         raise FileNotFoundError(f"{entry['name']} is not downloaded.")
+    from agents.lifecycles.model_job import LocalModelJobStatus, parse_model_job_status
+
     with _LOCK:
-        if _JOB.get("status") in ("downloading", "loading") and _JOB.get("model_id") == mid:
+        cur = parse_model_job_status(_JOB.get("status"))
+        if (
+            cur in (LocalModelJobStatus.DOWNLOADING, LocalModelJobStatus.LOADING)
+            and _JOB.get("model_id") == mid
+        ):
             raise RuntimeError("Cancel the download first, or wait for it to finish.")
     _set_job(
-        status="removing",
+        status=LocalModelJobStatus.REMOVING.value,
         progress=0,
         received=0,
         total=0,
@@ -919,7 +949,7 @@ def delete_model(model_id: str) -> dict[str, Any]:
                 "deleted index for %s but file still present: %s", mid, path
             )
     _set_job(
-        status="idle",
+        status=LocalModelJobStatus.IDLE.value,
         progress=0,
         received=0,
         total=0,
@@ -954,7 +984,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
             "downloaded_at": time.time(),
         }
         _write_index(idx)
-        _set_job(status="loading", progress=100, message="Download finished — preparing the model")
+        _set_job(status=LocalModelJobStatus.LOADING.value, progress=100, message="Download finished — preparing the model")
         if _cancel_requested():
             raise DownloadCancelled("Download canceled.")
         if kind == "geniex":
@@ -982,7 +1012,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
             _set_job(message=f"Runtime download skipped: {e}")
         if _cancel_requested():
             _set_job(
-                status="cancelled",
+                status=LocalModelJobStatus.CANCELLED.value,
                 progress=100,
                 message=f"Downloaded {entry['name']} (load skipped)",
                 model_id=entry["id"],
@@ -993,7 +1023,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
         load_model(entry["id"])
         logging.getLogger("prometheus.models").info("download ready %s", entry["name"])
         _set_job(
-            status="ready",
+            status=LocalModelJobStatus.READY.value,
             progress=100,
             message=f"Ready: {entry['name']}",
             model_id=entry["id"],
@@ -1003,7 +1033,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
     except DownloadCancelled:
         logging.getLogger("prometheus.models").info("download canceled %s", entry.get("id"))
         _set_job(
-            status="cancelled",
+            status=LocalModelJobStatus.CANCELLED.value,
             message="Download canceled.",
             error="",
             cancel_requested=False,
@@ -1011,7 +1041,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
     except Exception as e:
         logging.getLogger("prometheus.models").exception("model download failed")
         detail = f"{type(e).__name__}: {e}"
-        _set_job(status="error", message=detail, error=detail, cancel_requested=False)
+        _set_job(status=LocalModelJobStatus.ERROR.value, message=detail, error=detail, cancel_requested=False)
 
 
 def _n_gpu_layers() -> int:
@@ -1219,7 +1249,7 @@ def load_model(model_id: str) -> dict[str, Any]:
     path = rec["path"]
     kind = rec.get("kind") or "gguf"
     _set_job(
-        status="loading",
+        status=LocalModelJobStatus.LOADING.value,
         progress=0,
         received=0,
         total=0,
@@ -1261,7 +1291,7 @@ def load_model(model_id: str) -> dict[str, Any]:
             _close_old(old)
     except Exception as e:
         _set_job(
-            status="error",
+            status=LocalModelJobStatus.ERROR.value,
             message=str(e),
             error=str(e),
             model_id=entry["id"],
@@ -1275,7 +1305,7 @@ def load_model(model_id: str) -> dict[str, Any]:
     except Exception:
         pass
     _set_job(
-        status="ready",
+        status=LocalModelJobStatus.READY.value,
         progress=100,
         message=f"Ready: {entry['name']}",
         model_id=entry["id"],
@@ -1343,7 +1373,7 @@ def connect_endpoint(raw: str, *, model: str | None = None) -> dict[str, Any]:
     except Exception:
         pass
     _set_job(
-        status="ready",
+        status=LocalModelJobStatus.READY.value,
         progress=100,
         message=f"Ready: local server ({base})",
         model_id=EXTERNAL_MODEL_ID,
@@ -1573,7 +1603,7 @@ def generate_chat(
             # First token can race the load; wait rather than surfacing a raw 503.
             mid = loaded_model_id() or ""
             _set_job(
-                status="loading",
+                status=LocalModelJobStatus.LOADING.value,
                 message="Loading model weights into memory…",
                 model_id=mid,
                 error="",
@@ -1587,7 +1617,7 @@ def generate_chat(
                     tail = (last_server_error_tail(400) or "").strip()
                     hint = f" Detail: {tail}" if tail else ""
                     _set_job(
-                        status="error",
+                        status=LocalModelJobStatus.ERROR.value,
                         message="Local model failed to become ready",
                         error="load timeout",
                         model_id=mid,
@@ -1599,7 +1629,7 @@ def generate_chat(
                         f"{hint}"
                     )
             _set_job(
-                status="ready",
+                status=LocalModelJobStatus.READY.value,
                 progress=100,
                 message="Model ready",
                 model_id=loaded_model_id() or mid,

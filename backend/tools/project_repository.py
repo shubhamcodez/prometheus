@@ -219,6 +219,7 @@ def build_repository_snapshot(path_str: str) -> str:
     from tools.agentignore import path_denied, rules_for
 
     ignore_rules = rules_for(root)
+    from tools.workspace_io import linked_dir
 
     subdirs: list[tuple[str, str]] = []  # (sort_key, line)
     files_meta: list[tuple[str, str, Path]] = []  # (sort_key, index_line, rel Path)
@@ -248,6 +249,8 @@ def build_repository_snapshot(path_str: str) -> str:
                     if ent.is_symlink():
                         continue
                     is_dir = ent.is_dir(follow_symlinks=False)
+                    if is_dir and linked_dir(ent.path):
+                        continue
                 except OSError:
                     continue
                 if is_dir:

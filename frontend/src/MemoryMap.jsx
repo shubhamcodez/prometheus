@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getMemoryMap } from './api'
 import { Icon } from './icons'
+import { MemoryMapView, classifyMemoryMapView } from './memoryMapLifecycle'
 
 const KIND_COLOR = {
   episodic: 'var(--chart-1)',
@@ -112,28 +113,29 @@ export function MemoryMap({ chats = [] }) {
     )
   }
 
-  if (error) {
+  const view = classifyMemoryMapView({ error, data, pointCount: points.length })
+  if (view === MemoryMapView.ERROR) {
     return (
       <div className="memory-map">
-        <MapMessage tone="error" title="Couldn't load the memory map">
+        <MapMessage tone={MemoryMapView.ERROR} title="Couldn't load the memory map">
           {error}
         </MapMessage>
       </div>
     )
   }
 
-  if (!data) {
+  if (view === MemoryMapView.LOADING) {
     return (
       <div className="memory-map">
-        <MapMessage tone="loading" title="Loading memories…" />
+        <MapMessage tone={MemoryMapView.LOADING} title="Loading memories…" />
       </div>
     )
   }
 
-  if (points.length === 0) {
+  if (view === MemoryMapView.EMPTY) {
     return (
       <div className="memory-map">
-        <MapMessage tone="empty" title="No memories to map yet">
+        <MapMessage tone={MemoryMapView.EMPTY} title="No memories to map yet">
           Chats and saved facts show up here once they are stored with an embedding.
           {unprojected
             ? ` ${unprojected} item${unprojected === 1 ? ' is' : 's are'} still waiting for one.`

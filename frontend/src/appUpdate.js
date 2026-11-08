@@ -1,3 +1,5 @@
+import { AppUpdatePhase } from './appUpdateLifecycle.js'
+
 /** QSI Labs production origin. The updater manifest URL is defined only here. */
 export const UPDATE_SITE_ORIGIN = 'https://www.quantitativesuperintelligencelabs.com'
 
@@ -62,13 +64,13 @@ export function updateNotification(version) {
 
 /** A failed check stays quiet and can be tried again. A finished check with nothing to install stays quiet. */
 export function offerFromCheck(update, error) {
-  if (error) return { phase: 'idle', notify: false, offer: false, completed: false }
+  if (error) return { phase: AppUpdatePhase.IDLE, notify: false, offer: false, completed: false }
   if (!shouldOfferUpdate(update)) {
-    return { phase: 'current', notify: false, offer: false, completed: true }
+    return { phase: AppUpdatePhase.CURRENT, notify: false, offer: false, completed: true }
   }
   const version = String(update.version).trim()
   return {
-    phase: 'available',
+    phase: AppUpdatePhase.AVAILABLE,
     notify: true,
     offer: true,
     completed: true,
@@ -96,18 +98,18 @@ export function nextDownloadProgress(state, event) {
 }
 
 export function updateProgressText(phase, percent) {
-  if (phase !== 'downloading' && phase !== 'installing') return ''
+  if (phase !== AppUpdatePhase.DOWNLOADING && phase !== AppUpdatePhase.INSTALLING) return ''
   if (percent == null) return '…'
   return `${percent}%`
 }
 
 export function updateControlLabel(phase, version, percent) {
-  if (phase === 'downloading') {
+  if (phase === AppUpdatePhase.DOWNLOADING) {
     return percent == null ? 'Downloading update' : `Downloading update, ${percent}%`
   }
-  if (phase === 'installing') return 'Installing update'
-  if (phase === 'available') return version ? `Install update ${version}` : 'Install update'
-  if (phase === 'checking') return 'Checking for updates'
-  if (phase === 'current') return 'Up to date'
+  if (phase === AppUpdatePhase.INSTALLING) return 'Installing update'
+  if (phase === AppUpdatePhase.AVAILABLE) return version ? `Install update ${version}` : 'Install update'
+  if (phase === AppUpdatePhase.CHECKING) return 'Checking for updates'
+  if (phase === AppUpdatePhase.CURRENT) return 'Up to date'
   return 'Check for updates'
 }

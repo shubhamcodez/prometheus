@@ -46,7 +46,8 @@ class CloseoutTests(unittest.TestCase):
             (root / ".env").unlink()
             packed["files"]["app.py"] = "print(2)\n"
             packed["files"][".env"] = "KEY=secret\n"
-            result = apply_handoff(root, packed["files"])
+            with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+                result = apply_handoff(root, packed["files"])
             self.assertEqual((root / "app.py").read_text(encoding="utf-8"), "print(2)\n")
             self.assertIn(".env", result["skipped"])
             self.assertFalse((root / ".env").exists())
@@ -1176,6 +1177,313 @@ class CloseoutTests(unittest.TestCase):
         self.assertTrue(due)
         self.assertIn("Resume the task", due[0]["prompt"])
 
+    def test_finance_cancel_stops_before_the_analysis_call(self):
+        from agents.finance_agent import run_finance_agent
+        from agents.run_control import start_run
+
+        created = {"n": 0}
+        fetched = {"n": 0}
+        stops = {"n": 0}
+
+        def fetch(*_args, **_kwargs):
+            fetched["n"] += 1
+            return {"tickers": [{"symbol": "AAPL"}]}
+
+        def stop(_run_id):
+            stops["n"] += 1
+            if stops["n"] >= 4:
+                return "Stopped."
+            return None
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                created["n"] += 1
+                message = type("M", (), {"content": '{"tickers":["AAPL"]}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        rec = start_run(chat_id="finance-cancel")
+        with (
+            patch("agents.finance_agent.get_llm_client", return_value=Mod()),
+            patch("agents.finance_agent.fetch_finance_bundle", side_effect=fetch),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+        ):
+            reply, tool = run_finance_agent("how is AAPL doing", api_key="k", run_id=rec["run_id"])
+        self.assertEqual(created["n"], 1)
+        self.assertEqual(fetched["n"], 1)
+        self.assertEqual(reply, "Stopped.")
+        self.assertEqual(tool, {})
+
+    def test_google_summary_does_not_run_after_stop(self):
+        from agents.google_workspace_agent import run_google_workspace_agent
+        from agents.run_control import start_run
+
+        created = {"n": 0}
+        stopped = {"on": False}
+
+        def stop(_run_id):
+            return "Stopped." if stopped["on"] else None
+
+        def run_op(_token, _op, _args):
+            stopped["on"] = True
+            return {"ok": True, "events": []}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                created["n"] += 1
+                message = type("M", (), {"content": '{"operations":[{"op":"calendar_list"}],"plan_summary":"list"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        rec = start_run(chat_id="google-cancel")
+        with (
+            patch("agents.google_workspace_agent.get_llm_client", return_value=Mod()),
+            patch("agents.google_workspace_agent.get_valid_access_token_for_session", return_value=("tok", "")),
+            patch("agents.google_workspace_agent.run_google_op", side_effect=run_op),
+            patch("agents.google_workspace_agent.with_decisions", side_effect=lambda text: text),
+            patch("agents.hitl.maybe_gate_google", side_effect=lambda op, args, **kwargs: kwargs["execute"]()),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+        ):
+            reply, tool = run_google_workspace_agent("list my calendars", "sid", api_key="k", run_id=rec["run_id"])
+        self.assertEqual(created["n"], 1)
+        self.assertEqual(reply, "Stopped.")
+        self.assertEqual(tool.get("result"), "Stopped.")
+
+    def test_coding_sandbox_does_not_retry_after_stop(self):
+        from agents.coding_agent import run_coding_agent
+        from agents.run_control import start_run
+
+        created = {"n": 0}
+        sandboxes = {"n": 0}
+        stopped = {"on": False}
+
+        def stop(_run_id):
+            return "Stopped." if stopped["on"] else None
+
+        def sandboxed(*_args, **_kwargs):
+            sandboxes["n"] += 1
+            stopped["on"] = True
+            return {"ok": False, "error": "boom", "stdout": "", "stderr": "", "traceback": ""}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                created["n"] += 1
+                message = type("M", (), {"content": '{"language":"python","code":"print(1)"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        rec = start_run(chat_id="coding-cancel")
+        with (
+            patch("agents.coding_agent.get_llm_client", return_value=Mod()),
+            patch("agents.coding_agent._use_swe_loop", return_value=False),
+            patch("tools.code_exec.run_sandboxed_code", side_effect=sandboxed),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+        ):
+            reply, tool = run_coding_agent("plot a histogram of 1 2 3", api_key="k", run_id=rec["run_id"])
+        self.assertEqual(created["n"], 1)
+        self.assertEqual(sandboxes["n"], 1)
+        self.assertEqual(reply, "Stopped.")
+        self.assertEqual(tool, {})
+
+    def test_a_stopped_loop_does_not_run_workspace_tests(self):
+        from tools.session_loops import _fire
+
+        calls = {"stop": 0, "tests": 0}
+
+        def stop(_run_id):
+            calls["stop"] += 1
+            return "Stopped." if calls["stop"] >= 3 else None
+
+        def tests(*_args, **_kwargs):
+            calls["tests"] += 1
+            raise AssertionError("workspace tests started after stop")
+
+        class Client:
+            def chat(self, *_args, **_kwargs):
+                return "the build is green"
+
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+            patch("memory.chat_log.append_chat_log"),
+            patch("tools.diagnostics.run_python_tests", side_effect=tests),
+            patch("config.get_workspace_root", return_value="D:/workspace"),
+        ):
+            _fire({"prompt": "run pytest and report", "chat_id": "loop-stop", "interval_sec": 60})
+        self.assertEqual(calls["tests"], 0)
+        self.assertGreaterEqual(calls["stop"], 3)
+
+    def test_desktop_vision_does_not_start_after_stop(self):
+        from agents.computer_use.loop import run_computer_use_loop
+
+        calls = {"stop": 0, "vision": 0}
+
+        def stop(_run_id):
+            calls["stop"] += 1
+            return "Stopped." if calls["stop"] >= 4 else None
+
+        def vision(*_args, **_kwargs):
+            calls["vision"] += 1
+            raise AssertionError("vision started after stop")
+
+        class Shot:
+            width = 10
+            height = 10
+
+            def to_mouse(self, x, y):
+                return int(x), int(y)
+
+        with (
+            patch("agents.planning.get_plan", return_value=["look"]),
+            patch("agents.computer_use.loop.capture_screen", return_value=Shot()),
+            patch("agents.computer_use.loop.vision_from_shot", return_value=(b"png", 10, 10, 1, 1, "h")),
+            patch("agents.computer_use.loop.ask_desktop_action", side_effect=vision),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+        ):
+            text = run_computer_use_loop("look at the screen", api_key="k", run_id="desktop-stop", max_steps=2)
+        self.assertEqual(calls["vision"], 0)
+        self.assertIn("Stopped.", text)
+
+    def test_desktop_vision_does_not_follow_a_stopped_live_game(self):
+        from agents.computer_use.loop import run_computer_use_loop
+
+        started = {"live": False}
+
+        def live(*_args, **_kwargs):
+            started["live"] = True
+            return None
+
+        def stop(_run_id):
+            return "Stopped." if started["live"] else None
+
+        class Shot:
+            width = 10
+            height = 10
+
+            def to_mouse(self, x, y):
+                return int(x), int(y)
+
+        with (
+            patch("agents.planning.get_plan", return_value=["play"]),
+            patch("agents.computer_use.loop.capture_screen", return_value=Shot()),
+            patch("agents.computer_use.loop.vision_from_shot", return_value=(b"png", 10, 10, 1, 1, "h")),
+            patch("agents.computer_use.loop.maybe_live_game_action", side_effect=live),
+            patch("agents.computer_use.loop.ask_desktop_action", side_effect=AssertionError("vision after stop")),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+        ):
+            text = run_computer_use_loop(
+                "play a game on chess.com",
+                api_key="k",
+                run_id="desktop-live-stop",
+                max_steps=1,
+            )
+        self.assertTrue(started["live"])
+        self.assertIn("Stopped.", text)
+
+    def test_shell_agent_stops_before_the_command(self):
+        from agents.shell_agent import run_shell_agent
+
+        calls = {"llm": 0, "command": 0}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                calls["llm"] += 1
+                message = type("M", (), {"content": '{"done": false, "thought": "list", "command": "Get-ChildItem"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        def stop(_run_id):
+            return "Stopped by user." if calls["llm"] else None
+
+        def command(*_args, **_kwargs):
+            calls["command"] += 1
+            raise AssertionError("command ran after stop")
+
+        with (
+            patch("agents.shell_agent.get_llm_client", return_value=Mod()),
+            patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.assert_allowed", return_value=None),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("agents.shell_agent.run_shell_command", side_effect=command),
+            patch("tools.shell_runner.run_shell_command", side_effect=command),
+        ):
+            reply, _tool = run_shell_agent("list the files", api_key="k", run_id="shell-before-command")
+        self.assertEqual(calls["llm"], 1)
+        self.assertEqual(calls["command"], 0)
+        self.assertIn("Stopped by user.", reply)
+
+    def test_a_stopped_shell_command_does_not_spawn(self):
+        from tools.shell_runner import run_shell_command
+
+        with patch("tools.shell_runner.is_shell_enabled", return_value=True), patch(
+            "agents.run_control.stop_reason", return_value="Stopped by user."
+        ), patch("tools.code_exec.spawn_limited", side_effect=AssertionError("shell spawned after stop")):
+            result = run_shell_command("echo hi", run_id="shell-stop")
+        self.assertFalse(result.get("ok"))
+        self.assertIn("Stopped by user.", result.get("error") or "")
+
     def test_shell_loop_parks_when_the_model_call_crosses_the_budget(self):
         from agents.run_control import start_run
         from agents.shell_agent import run_shell_agent
@@ -1208,6 +1516,7 @@ class CloseoutTests(unittest.TestCase):
                 patch("agents.run_control.estimate_tokens", return_value=10**9),
                 patch("agents.shell_agent.get_llm_client", return_value=Mod()),
                 patch("agents.shell_agent.is_shell_enabled", return_value=True),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
             ):
                 (root / "parked").mkdir()
                 reply, _tool = run_shell_agent("list the files", api_key="k", run_id=rec["run_id"])
@@ -1599,6 +1908,36 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(loaded["messages"][0]["content"], "secret plan")
         os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
 
+    def test_encryption_flag_is_fsynced_before_chat_bodies(self):
+        import memory.chat_log as chat_log
+
+        with tempfile.TemporaryDirectory() as td:
+            chats = Path(td)
+            flag = chats / "chat-encryption.txt"
+            seen: list[str] = []
+            real = chat_log._fsync_handle
+
+            def spy(handle):
+                seen.append(str(getattr(handle, "name", "")))
+                return real(handle)
+
+            with (
+                patch("memory.chat_log.chats_dir", return_value=chats),
+                patch("memory.chat_log._encryption_flag_path", return_value=flag),
+                patch("memory.chat_log._fsync_handle", side_effect=spy),
+            ):
+                chat_log._CHATS_ROOT = None
+                chat_log._CHATS_ROOT_KEY = None
+                os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+                chat_log.append_chat_log("user", "secret plan", "encflag")
+                seen.clear()
+                chat_log.set_chat_encryption(True)
+                self.assertEqual(flag.read_text(encoding="utf-8"), "1\n")
+                flag_at = next(i for i, name in enumerate(seen) if "chat-encryption" in name)
+                body_at = next(i for i, name in enumerate(seen) if "encflag" in name)
+                self.assertLess(flag_at, body_at)
+        os.environ.pop("PROMETHEUS_ENCRYPT_CHATS", None)
+
     def test_encryption_stays_on_after_the_environment_is_cleared(self):
         import memory.chat_log as chat_log
 
@@ -1803,6 +2142,7 @@ class CloseoutTests(unittest.TestCase):
             seen["goal"] = goal
             seen["root"] = workspace_root
             seen["apply"] = kwargs.get("apply_writes")
+            seen["run"] = kwargs.get("control_run_id")
             return "edited the copy", {}
 
         with tempfile.TemporaryDirectory() as td:
@@ -1832,6 +2172,7 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(seen["goal"], "fix the parser")
         self.assertEqual(seen["root"], due[0]["prompt"].split("Task:", 1)[0].split(":", 1)[1].strip())
         self.assertTrue(seen["apply"])
+        self.assertEqual(seen["run"], "r1")
 
     def test_fan_run_shows_the_task_on_its_pane(self):
         from agents.run_control import list_active
@@ -2150,19 +2491,20 @@ class CloseoutTests(unittest.TestCase):
     def test_shell_session_keeps_state_across_lines(self):
         from tools.shell_runner import start_shell_session, stop_shell_session, write_shell_session
 
-        started = start_shell_session()
-        if not started.get("ok"):
-            self.skipTest(started.get("error") or "shell off")
-        try:
-            if started.get("shell") == "powershell":
-                write_shell_session(started["id"], "$env:PROMETHEUS_TERM='kept'")
-                second = write_shell_session(started["id"], "Write-Output $env:PROMETHEUS_TERM")
-            else:
-                write_shell_session(started["id"], "export PROMETHEUS_TERM=kept")
-                second = write_shell_session(started["id"], "printf '%s\\n' \"$PROMETHEUS_TERM\"")
-            self.assertIn("kept", second.get("output") or "")
-        finally:
-            stop_shell_session(started["id"])
+        with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+            started = start_shell_session()
+            if not started.get("ok"):
+                self.skipTest(started.get("error") or "shell off")
+            try:
+                if started.get("shell") == "powershell":
+                    write_shell_session(started["id"], "$env:PROMETHEUS_TERM='kept'")
+                    second = write_shell_session(started["id"], "Write-Output $env:PROMETHEUS_TERM")
+                else:
+                    write_shell_session(started["id"], "export PROMETHEUS_TERM=kept")
+                    second = write_shell_session(started["id"], "printf '%s\\n' \"$PROMETHEUS_TERM\"")
+                self.assertIn("kept", second.get("output") or "")
+            finally:
+                stop_shell_session(started["id"])
 
     def test_review_command_posts_to_the_named_host(self):
         from tools.slash_runtime import run_slash
@@ -2219,6 +2561,582 @@ class CloseoutTests(unittest.TestCase):
         rec = get_run(seen.get("id"))
         self.assertIsNotNone(rec)
         self.assertEqual(rec.get("status"), "cancelled")
+
+
+class StoppedWorkTests(unittest.TestCase):
+    def test_a_fan_child_is_not_complete_when_the_run_is_not_done(self):
+        from tools.session_loops import _fire
+
+        seen: dict = {}
+
+        def finish_child(_rid, _child, status):
+            seen["status"] = status
+
+        def fake_loop(*_args, **_kwargs):
+            return "**Office check:** failed. The run is not done.", {}
+
+        with tempfile.TemporaryDirectory() as td:
+            with (
+                patch("agents.swe_loop.run_swe_loop", side_effect=fake_loop),
+                patch("memory.chat_log.append_chat_log"),
+                patch("tools.session_loops.in_quiet_hours", return_value=False),
+                patch("agents.run_control.start_run", return_value={"run_id": "fan-office"}),
+                patch("agents.run_control.stop_reason", return_value=None),
+                patch("agents.run_control.finish_run"),
+                patch("agents.run_control.register_child", return_value="child-1"),
+                patch("agents.run_control.set_live_status"),
+                patch("agents.run_control.finish_child", side_effect=finish_child),
+            ):
+                _fire(
+                    {
+                        "prompt": f"Isolated worktree: {td}\nTask: make a deck",
+                        "chat_id": "fan-office",
+                        "reason": "fan",
+                        "interval_sec": 0,
+                    }
+                )
+        self.assertEqual(seen.get("status"), "error")
+
+    def test_a_skill_with_no_tool_stops_and_bills(self):
+        from agents.skill_subagent import _follow_skill_text
+
+        calls = {"n": 0}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                calls["n"] += 1
+                raise AssertionError("model started after stop")
+
+        with (
+            patch("agents.models.get_llm_client", return_value=Mod()),
+            patch("config.get_routing_model", return_value="fake"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+        ):
+            text = _follow_skill_text("do the skill", "k", "openai", "skill-stop")
+        self.assertEqual(calls["n"], 0)
+        self.assertIn("Stopped by user.", text)
+
+        billed = {}
+
+        class Live:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": "done"})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        def charge(run_id, prompt, reply):
+            billed["run"] = run_id
+            billed["reply"] = reply
+            return None
+
+        with (
+            patch("agents.models.get_llm_client", return_value=Live()),
+            patch("config.get_routing_model", return_value="fake"),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.charge_model_call", side_effect=charge),
+        ):
+            text = _follow_skill_text("do the skill", "k", "openai", "skill-bill")
+        self.assertEqual(text, "done")
+        self.assertEqual(billed.get("run"), "skill-bill")
+        self.assertEqual(billed.get("reply"), "done")
+
+    def test_a_loop_redact_failure_does_not_store_the_raw_reply(self):
+        from tools.session_loops import _fire
+
+        stored: dict = {}
+
+        def remember(role, content, chat_id=""):
+            stored["content"] = content
+
+        class Client:
+            def chat(self, *_args, **_kwargs):
+                return "SECRET-TAIL in the loop reply"
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("redact failed")
+
+        with (
+            patch("tools.session_loops.in_quiet_hours", return_value=False),
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("config.get_llm_api_key", return_value="key"),
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.estimate_tokens", return_value=1),
+            patch("agents.run_control.charge_model_call", return_value=None),
+            patch("memory.chat_log.append_chat_log", side_effect=remember),
+            patch("observability.redact.redact_text", side_effect=boom),
+        ):
+            _fire({"prompt": "status", "chat_id": "loop-redact", "interval_sec": 60})
+        self.assertNotIn("SECRET-TAIL", stored.get("content") or "")
+
+    def test_a_stopped_run_does_not_start_the_language_server(self):
+        from pathlib import Path
+
+        from tools.lsp_client import LspClient
+        from tools.lsp_detect import install_missing
+
+        started = {"lsp": 0, "install": 0}
+
+        def lsp_popen(*_args, **_kwargs):
+            started["lsp"] += 1
+            raise AssertionError("language server started after stop")
+
+        def install(*_args, **_kwargs):
+            started["install"] += 1
+            raise AssertionError("language server install started after stop")
+
+        with (
+            patch("agents.run_control.current_run_id", return_value="lsp-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("tools.win_subprocess.popen_hidden", side_effect=lsp_popen),
+            patch("tools.win_subprocess.run_hidden", side_effect=install),
+            patch(
+                "tools.lsp_detect.detect_servers",
+                return_value=[
+                    {
+                        "installed": False,
+                        "install": ["npm", "install", "missing-ls"],
+                        "binary": "missing-ls",
+                        "language": "javascript",
+                    }
+                ],
+            ),
+            patch("tools.lsp_detect.shutil.which", return_value="npm"),
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                LspClient(["pylsp"], Path("."))
+            listed = install_missing(Path("."))
+        self.assertIn("Stopped by user.", str(raised.exception))
+        self.assertEqual(started, {"lsp": 0, "install": 0})
+        self.assertFalse(listed[0]["installed"])
+
+    def test_language_server_still_starts_when_there_is_no_run(self):
+        from pathlib import Path
+
+        from tools.lsp_client import LspClient
+
+        started = {"n": 0}
+
+        def lsp_popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise OSError("spawned")
+
+        def stop(rid):
+            return "Stopped by user." if rid else None
+
+        with (
+            patch("agents.run_control.current_run_id", return_value=None),
+            patch("agents.run_control.stop_reason", side_effect=stop),
+            patch("tools.win_subprocess.popen_hidden", side_effect=lsp_popen),
+        ):
+            with self.assertRaises(OSError):
+                LspClient(["pylsp"], Path("."))
+        self.assertEqual(started["n"], 1)
+
+    def test_feedback_review_on_a_run_stops_and_bills(self):
+        from observability.feedback_assess import run_feedback_assessment
+
+        calls = {"n": 0}
+
+        def chat(*_args, **_kwargs):
+            calls["n"] += 1
+            raise AssertionError("review model started after stop")
+
+        window = {
+            "empty": False,
+            "last_role": "user",
+            "last_content": "that answer was wrong",
+            "dialogue": [{"role": "assistant", "content": "old"}],
+            "trigger_user": "what time is it",
+            "bad_assistant": "noon",
+            "tools": [],
+        }
+        with (
+            patch("observability.feedback_assess.feedback_window", return_value=window),
+            patch("observability.feedback_assess.is_feedback_complaint", return_value=True),
+            patch("observability.feedback_assess.get_llm_provider", return_value="openai"),
+            patch("agents.run_control.current_run_id", return_value="review-stop"),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("observability.feedback_assess.get_llm_client", side_effect=chat),
+            patch("observability.feedback_assess._try_single_turn_reply", side_effect=chat),
+        ):
+            out = run_feedback_assessment("chat-1", "openai")
+        self.assertEqual(calls["n"], 0)
+        self.assertIn("Stopped by user.", out.get("error") or "")
+
+        billed = {}
+
+        def live_chat(*_args, **_kwargs):
+            calls["n"] += 1
+            return "reviewed"
+
+        def charge(run_id, prompt, reply):
+            billed["run"] = run_id
+            billed["reply"] = reply
+            return None
+
+        calls["n"] = 0
+        with (
+            patch("observability.feedback_assess.feedback_window", return_value=window),
+            patch("observability.feedback_assess.is_feedback_complaint", return_value=True),
+            patch("observability.feedback_assess.get_llm_provider", return_value="openai"),
+            patch("observability.feedback_assess.get_openai_api_key", return_value="k"),
+            patch("observability.feedback_assess.get_xai_api_key", return_value="k"),
+            patch("agents.run_control.current_run_id", return_value="review-bill"),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.charge_model_call", side_effect=charge),
+            patch("observability.feedback_assess._try_single_turn_reply", return_value="alt"),
+            patch("observability.feedback_assess.get_llm_client", return_value=type("C", (), {"chat": staticmethod(live_chat)})()),
+        ):
+            out = run_feedback_assessment("chat-1", "openai")
+        self.assertTrue(out.get("ok"), out)
+        self.assertEqual(billed.get("run"), "review-bill")
+        self.assertEqual(calls["n"], 1)
+
+    def test_a_stopped_run_does_not_launch_ripgrep_git_or_the_index(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        from tools.code_index import _rg_refs, build_index
+        from tools.file_grep import grep_files
+        from tools.git_history import _run
+        from tools.remaining import fan_git_worktrees
+
+        started = {"n": 0}
+
+        def popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise OSError("spawned")
+
+        def run(*args, **_kwargs):
+            started["n"] += 1
+            return subprocess.CompletedProcess(args[0] if args else [], 1, "", "")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "note.py").write_text("def needle():\n    return 1\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_run_id", return_value="idx-stop"),
+                patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+                patch("tools.code_index.subprocess.run", side_effect=run),
+                patch("tools.file_grep.rg_path", return_value="rg"),
+                patch("tools.git_history.git_available", return_value=True),
+            ):
+                found = grep_files(root, "needle")
+                logged = _run(root, ["status"])
+                indexed = build_index(root)
+                refs = _rg_refs(root, "needle", word=False, regex=False, cap=5)
+                trees = fan_git_worktrees(root, 1)
+        self.assertEqual(started["n"], 0)
+        self.assertIn("Stopped by user.", found.get("error") or "")
+        self.assertIn("Stopped by user.", logged.get("error") or "")
+        self.assertEqual(refs, [])
+        self.assertEqual(trees, [])
+        self.assertTrue(indexed.get("stats", {}).get("stopped"))
+
+    def test_ripgrep_still_starts_when_there_is_no_run(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        from tools.code_index import build_index
+        from tools.file_grep import grep_files
+        from tools.git_history import _run
+
+        started = {"n": 0}
+
+        def popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise OSError("spawned")
+
+        def run(*args, **_kwargs):
+            started["n"] += 1
+            return subprocess.CompletedProcess(args[0] if args else [], 1, "", "")
+
+        def stop(rid):
+            return "Stopped by user." if rid else None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "note.py").write_text("def needle():\n    return 1\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_run_id", return_value=None),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+                patch("tools.code_index.subprocess.run", side_effect=run),
+                patch("tools.file_grep.rg_path", return_value="rg"),
+                patch("tools.git_history.git_available", return_value=True),
+            ):
+                grep_files(root, "needle")
+                _run(root, ["status"])
+                build_index(root)
+        self.assertGreaterEqual(started["n"], 3)
+
+    def test_a_stopped_swe_run_does_not_launch_before_the_loop(self):
+        import tempfile
+        from pathlib import Path
+
+        from agents.run_control import cancel_run, start_run
+        from agents.swe_loop import run_swe_loop
+
+        started = {"n": 0}
+
+        def popen(*_args, **_kwargs):
+            started["n"] += 1
+            raise AssertionError("process started after stop")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pkg.py").write_text("def needle():\n    return 1\n", encoding="utf-8")
+            rec = start_run(chat_id="swe-stop", task_id="")
+            cancel_run(rec["run_id"])
+            with (
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen),
+                patch("tools.code_index.subprocess.run", side_effect=popen),
+            ):
+                reply, meta = run_swe_loop(
+                    "where is needle",
+                    str(root),
+                    api_key="k",
+                    control_run_id=rec["run_id"],
+                )
+        self.assertEqual(started["n"], 0)
+        self.assertIn("Stopped by user.", reply)
+        self.assertEqual(meta.get("result"), "cancelled")
+
+    def test_clip_drops_the_payload_when_redact_throws(self):
+        from agents.swe_loop import _clip
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("redact failed")
+
+        with patch("observability.redact.redact_text", side_effect=boom):
+            text = _clip({"body": "SECRET-TAIL"})
+        self.assertEqual(text, "")
+        self.assertNotIn("SECRET-TAIL", text)
+
+    def test_chat_node_stops_before_the_model_and_bills_when_it_runs(self):
+        import asyncio
+
+        from agents.router import _chat_node
+
+        calls = {"n": 0}
+
+        class Client:
+            def chat(self, *_args, **_kwargs):
+                calls["n"] += 1
+                raise AssertionError("chat started after stop")
+
+        async def stopped():
+            return await _chat_node(
+                {
+                    "message": "hello",
+                    "api_key": "k",
+                    "provider": "openai",
+                    "run_id": "chat-stop",
+                    "chat_id": "",
+                }
+            )
+
+        with (
+            patch("agents.models.get_llm_client", return_value=Client()),
+            patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+            patch("agents.host_queries.run_host_query", return_value=None),
+        ):
+            out = asyncio.run(stopped())
+        self.assertEqual(calls["n"], 0)
+        self.assertIn("Stopped by user.", out.get("reply") or "")
+
+        billed = {}
+
+        class Live:
+            def chat(self, *_args, **_kwargs):
+                calls["n"] += 1
+                return "done"
+
+        class Pack:
+            system = "sys"
+            user_message = "hello"
+            history = None
+            stats = {}
+
+        def charge(run_id, prompt, reply):
+            billed["run"] = run_id
+            billed["reply"] = reply
+            return None
+
+        calls["n"] = 0
+
+        async def live():
+            return await _chat_node(
+                {
+                    "message": "hello",
+                    "api_key": "k",
+                    "provider": "openai",
+                    "run_id": "chat-bill",
+                    "chat_id": "",
+                }
+            )
+
+        with (
+            patch("agents.models.get_llm_client", return_value=Live()),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.charge_model_call", side_effect=charge),
+            patch("agents.host_queries.run_host_query", return_value=None),
+            patch("agents.router.run_tools_for_turn", return_value=("", None)),
+            patch("memory.get_memory_store", return_value=[]),
+            patch("memory.prompt_assembly.assemble_turn_context", return_value=Pack()),
+            patch("tools.web_search.resolve_web_search_query", return_value=""),
+            patch("tools.project_rules.load_project_rules", return_value=""),
+        ):
+            out = asyncio.run(live())
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(out.get("reply"), "done")
+        self.assertEqual(billed.get("run"), "chat-bill")
+        self.assertEqual(billed.get("reply"), "done")
+
+    def test_an_explicit_remember_uses_the_fact_slot(self):
+        from custom_agents.runtime import store_remembered_note
+
+        seen = {}
+
+        def add_fact(text, key="", source="user", confidence=0.8, embedding=None):
+            seen["text"] = text
+            seen["key"] = key
+            seen["source"] = source
+            return {"id": "fact_name"}
+
+        with patch("memory.facts.add_fact", side_effect=add_fact):
+            store_remembered_note("my name is Ada")
+            store_remembered_note("my name is Grace")
+        self.assertEqual(seen["key"], "name")
+        self.assertEqual(seen["text"], "my name is Grace")
+        self.assertEqual(seen["source"], "remember")
+
+    def test_a_stopped_run_does_not_ask_poetry_for_the_interpreter(self):
+        import tempfile
+        from pathlib import Path
+
+        from tools.diagnostics import _POETRY_CACHE, project_python
+
+        _POETRY_CACHE.clear()
+        started = {"n": 0}
+
+        def run(*_args, **_kwargs):
+            started["n"] += 1
+            raise AssertionError("poetry started after stop")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pyproject.toml").write_text("[tool.poetry]\nname = 'x'\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_run_id", return_value="poetry-stop"),
+                patch("agents.run_control.stop_reason", return_value="Stopped by user."),
+                patch("tools.diagnostics.subprocess.run", side_effect=run),
+                patch("tools.diagnostics.shutil.which", return_value="poetry"),
+            ):
+                found = project_python(root)
+        self.assertEqual(started["n"], 0)
+        self.assertTrue(found)
+
+    def test_poetry_still_starts_when_there_is_no_run(self):
+        import tempfile
+        from pathlib import Path
+
+        from tools.diagnostics import _POETRY_CACHE, project_python
+
+        _POETRY_CACHE.clear()
+        started = {"n": 0}
+
+        class Proc:
+            returncode = 1
+            stdout = ""
+
+        def run(*_args, **_kwargs):
+            started["n"] += 1
+            return Proc()
+
+        def stop(rid):
+            return "Stopped by user." if rid else None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pyproject.toml").write_text("[tool.poetry]\nname = 'x'\n", encoding="utf-8")
+            with (
+                patch("agents.run_control.current_run_id", return_value=None),
+                patch("agents.run_control.stop_reason", side_effect=stop),
+                patch("tools.diagnostics.subprocess.run", side_effect=run),
+                patch("tools.diagnostics.shutil.which", return_value="poetry"),
+            ):
+                project_python(root)
+        self.assertEqual(started["n"], 1)
+
+    def test_a_saved_fact_and_a_spoken_one_use_the_slot(self):
+        import asyncio
+
+        from main import api_add_fact
+        from tools.voice_session import remember_spoken
+
+        seen: dict = {}
+
+        def add_fact(text, key="", source="user", confidence=0.8, embedding=None):
+            seen["text"] = text
+            seen["key"] = key
+            seen["source"] = source
+            return {"id": "fact_slot", "key": key, "text": text}
+
+        class Body:
+            text = "my name is Ada"
+            key = ""
+
+        with patch("memory.facts.add_fact", side_effect=add_fact):
+            out = asyncio.run(api_add_fact(Body()))
+        self.assertEqual(seen["key"], "name")
+        self.assertTrue(out.get("ok"))
+
+        seen.clear()
+
+        class Kept:
+            text = "my timezone is UTC"
+            key = "custom"
+
+        with patch("memory.facts.add_fact", side_effect=add_fact):
+            asyncio.run(api_add_fact(Kept()))
+        self.assertEqual(seen["key"], "custom")
+
+        seen.clear()
+        with patch("memory.facts.add_fact", side_effect=add_fact):
+            remember_spoken("my editor is neovim")
+        self.assertEqual(seen["key"], "editor")
+        self.assertEqual(seen["source"], "voice")
 
 
 if __name__ == "__main__":

@@ -52,6 +52,26 @@ def write_artifact(
     text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
     if len(text) > 2_000_000:
         return {"ok": False, "error": "artifact exceeds 2MB limit", "name": safe}
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    from tools.product_asks import resolved_decisions_reason
+
+    decision_root = None
+    try:
+        from config import get_workspace_root
+
+        raw_root = get_workspace_root()
+        if raw_root:
+            decision_root = Path(raw_root)
+    except Exception:
+        decision_root = None
+    # update_plan stores the plan under whatever name the repo chose. A hard
+    # link at that artifact path still points at DECISIONS.md.
+    reason = resolved_decisions_reason(safe, resolved, decision_root)
+    if reason:
+        return {"ok": False, "error": reason, "name": safe}
     path.write_text(text, encoding="utf-8")
     return {
         "ok": True,

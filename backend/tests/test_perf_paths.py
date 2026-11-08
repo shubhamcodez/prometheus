@@ -1666,6 +1666,361 @@ class ToolCacheTests(unittest.TestCase):
         _GEO_CACHE.clear()
         _FORECAST_CACHE.clear()
 
+    def test_a_weather_error_body_is_not_cached(self):
+        from tools.weather import _FORECAST_CACHE, _fetch_weather_json
+
+        _FORECAST_CACHE.clear()
+        calls = {"n": 0}
+
+        def fake_open(url, timeout=0):
+            calls["n"] += 1
+
+            class Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n=-1):
+                    return b'{"error":true,"reason":"no data"}'
+
+            return Resp()
+
+        with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
+            first = _fetch_weather_json(1.0, 2.0)
+            second = _fetch_weather_json(1.0, 2.0)
+        self.assertEqual(first, {"error": True, "reason": "no data"})
+        self.assertEqual(second, first)
+        self.assertEqual(calls["n"], 2)
+        _FORECAST_CACHE.clear()
+
+    def test_an_empty_forecast_is_not_cached(self):
+        from tools.weather import (
+            _FORECAST_CACHE,
+            _GEO_CACHE,
+            _fetch_weather_json,
+            _geocode,
+            _reverse_geocode,
+        )
+
+        _FORECAST_CACHE.clear()
+        _GEO_CACHE.clear()
+        for payload in (b"{}", b'{"current":{}}', b'{"current":{"temperature_2m":"   "}}', b'{"title":"   "}'):
+            calls = {"n": 0}
+
+            def fake_open(url, timeout=0):
+                calls["n"] += 1
+
+                class Resp:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return False
+
+                    def read(self, n=-1):
+                        return payload
+
+                return Resp()
+
+            with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
+                first = _fetch_weather_json(1.0, 2.0)
+                second = _fetch_weather_json(1.0, 2.0)
+            self.assertIsNone(first, payload)
+            self.assertIsNone(second, payload)
+            self.assertEqual(calls["n"], 2, payload)
+            self.assertEqual(len(_FORECAST_CACHE._data), 0, payload)
+        calls = {"n": 0}
+        geo_bodies = (
+            b"{}",
+            b"{}",
+            b'{"results":[{"latitude":1,"longitude":2,"name":"   "}]}',
+        )
+
+        def fake_geo(url, timeout=0):
+            calls["n"] += 1
+
+            class Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n=-1):
+                    return geo_bodies[min(calls["n"] - 1, len(geo_bodies) - 1)]
+
+            return Resp()
+
+        with patch("tools.weather.urllib.request.urlopen", side_effect=fake_geo):
+            self.assertIsNone(_geocode("Paris"))
+            self.assertIsNone(_geocode("Paris"))
+            named = _geocode("Paris")
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(named, (1.0, 2.0, "Paris"))
+        with patch("tools.weather.urllib.request.urlopen", side_effect=AssertionError("cached geocode")):
+            self.assertEqual(_geocode("Paris"), (1.0, 2.0, "Paris"))
+        rev_calls = {"n": 0}
+
+        def fake_rev(url, timeout=0):
+            rev_calls["n"] += 1
+
+            class Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n=-1):
+                    return b"{}" if rev_calls["n"] == 1 else b'{"city":"   ","locality":"  "}'
+
+            return Resp()
+
+        with patch("tools.weather.urllib.request.urlopen", side_effect=fake_rev):
+            self.assertIsNone(_reverse_geocode(47.6, -122.3))
+            self.assertIsNone(_reverse_geocode(47.6, -122.3))
+        self.assertEqual(rev_calls["n"], 2)
+        _FORECAST_CACHE.clear()
+        _GEO_CACHE.clear()
+
+    def test_a_geocode_error_body_is_not_cached(self):
+        from tools.weather import _GEO_CACHE, _geocode
+
+        _GEO_CACHE.clear()
+        calls = {"n": 0}
+
+        def fake_open(url, timeout=0):
+            calls["n"] += 1
+
+            class Resp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n=-1):
+                    return b'{"error":true,"reason":"no place","results":[{"latitude":1,"longitude":2,"name":"Nowhere"}]}'
+
+            return Resp()
+
+        with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
+            self.assertIsNone(_geocode("Nowhere"))
+            self.assertIsNone(_geocode("Nowhere"))
+        self.assertEqual(calls["n"], 2)
+        _GEO_CACHE.clear()
+
+    def test_a_search_error_object_is_not_cached(self):
+        from tools.web_search import _SEARCH_CACHE, search_web
+
+        _SEARCH_CACHE.clear()
+        calls = {"n": 0}
+
+        def hits(_query, _n):
+            calls["n"] += 1
+            return [{"error": "rate limited"}]
+
+        with patch("tools.web_search._fetch_hits", side_effect=hits):
+            first = search_web("prometheus audit")
+            second = search_web("prometheus audit")
+        self.assertIn("rate limited", first)
+        self.assertEqual(second, first)
+        self.assertEqual(calls["n"], 2)
+        _SEARCH_CACHE.clear()
+
+    def test_an_empty_search_hit_is_not_cached(self):
+        from tools.web_search import _SEARCH_CACHE, search_web
+
+        _SEARCH_CACHE.clear()
+        for hits in (
+            [{}],
+            [{"title": "   ", "href": "  ", "body": "   "}],
+            [{"title": "", "url": "", "body": "snippet only"}],
+        ):
+            calls = {"n": 0}
+
+            def fetch(_query, _n, rows=hits):
+                calls["n"] += 1
+                return rows
+
+            with patch("tools.web_search._fetch_hits", side_effect=fetch):
+                first = search_web("empty hits")
+                second = search_web("empty hits")
+            self.assertIn("No web results", first, hits)
+            self.assertEqual(second, first)
+            self.assertEqual(calls["n"], 2, hits)
+            self.assertEqual(len(_SEARCH_CACHE._data), 0, hits)
+        _SEARCH_CACHE.clear()
+
+    def test_a_github_error_object_is_not_cached(self):
+        from tools.github_issues import _ISSUE_CACHE, fetch_issue
+
+        _ISSUE_CACHE.clear()
+        calls = {"n": 0}
+
+        class Text:
+            def __init__(self, text: str) -> None:
+                self.text = text
+                self.i = 0
+
+            def read(self, n: int = 8192) -> str:
+                if self.i >= len(self.text):
+                    return ""
+                part = self.text[self.i : self.i + n]
+                self.i += len(part)
+                return part
+
+            def close(self) -> None:
+                return None
+
+        class Proc:
+            returncode = 0
+
+            def __init__(self) -> None:
+                self.stdout = Text('{"message":"Not Found","status":"404"}')
+                self.stderr = Text("")
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self) -> None:
+                return None
+
+        def popen_hidden(*_args, **_kwargs):
+            calls["n"] += 1
+            return Proc()
+
+        with (
+            patch("tools.github_issues.shutil.which", return_value="gh"),
+            patch("tools.win_subprocess.popen_hidden", side_effect=popen_hidden),
+        ):
+            first = fetch_issue("owner/repo#9")
+            second = fetch_issue("owner/repo#9")
+        self.assertFalse(first["ok"])
+        self.assertFalse(second["ok"])
+        self.assertEqual(calls["n"], 2)
+        _ISSUE_CACHE.clear()
+
+    def test_an_empty_issue_document_is_not_cached(self):
+        from tools.github_issues import _ISSUE_CACHE, fetch_issue
+
+        class Text:
+            def __init__(self, text: str) -> None:
+                self.text = text
+                self.i = 0
+
+            def read(self, n: int = 8192) -> str:
+                if self.i >= len(self.text):
+                    return ""
+                part = self.text[self.i : self.i + n]
+                self.i += len(part)
+                return part
+
+            def close(self) -> None:
+                return None
+
+        class Proc:
+            returncode = 0
+
+            def __init__(self, text: str) -> None:
+                self.stdout = Text(text)
+                self.stderr = Text("")
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self) -> None:
+                return None
+
+        for payload in ("{}", '{"title":"   ","body":"nope"}', '{"errors":[{"message":"no"}],"title":"Bug"}'):
+            calls = {"n": 0}
+
+            def popen_hidden(*_args, **_kwargs):
+                calls["n"] += 1
+                return Proc(payload)
+
+            _ISSUE_CACHE.clear()
+            with (
+                patch("tools.github_issues.shutil.which", return_value="gh"),
+                patch("tools.win_subprocess.popen_hidden", side_effect=popen_hidden),
+            ):
+                first = fetch_issue("owner/repo#77")
+                second = fetch_issue("owner/repo#77")
+            self.assertFalse(first["ok"], payload)
+            self.assertFalse(second["ok"], payload)
+            self.assertEqual(calls["n"], 2, payload)
+            self.assertEqual(len(_ISSUE_CACHE._data), 0, payload)
+        _ISSUE_CACHE.clear()
+
+    def test_a_page_error_document_is_not_cached(self):
+        from tools.web_research import research
+
+        calls = {"n": 0}
+        cache: dict = {}
+
+        def fetch(_url: str) -> str:
+            calls["n"] += 1
+            return '{"error": true, "message": "nope"}'
+
+        first = research(
+            "audit",
+            ["https://example.com/a"],
+            fetch=fetch,
+            cache=cache,
+            max_age_sec=3600,
+            now=1,
+        )
+        after = calls["n"]
+        second = research(
+            "audit",
+            ["https://example.com/a"],
+            fetch=fetch,
+            cache=cache,
+            max_age_sec=3600,
+            now=2,
+        )
+        self.assertEqual(first, [])
+        self.assertEqual(second, [])
+        self.assertEqual(cache, {})
+        self.assertGreater(after, 0)
+        self.assertEqual(calls["n"], after * 2)
+
+    def test_an_empty_page_is_not_cached(self):
+        from tools.web_research import research
+
+        for body in ("{}", "   ", '{"title":"   ","body":"nope"}', '{"title":""}'):
+            calls = {"n": 0}
+            cache: dict = {}
+
+            def fetch(_url: str, page=body) -> str:
+                calls["n"] += 1
+                return page
+
+            first = research(
+                "audit",
+                ["https://example.com/a"],
+                fetch=fetch,
+                cache=cache,
+                max_age_sec=3600,
+                now=1,
+            )
+            after = calls["n"]
+            second = research(
+                "audit",
+                ["https://example.com/a"],
+                fetch=fetch,
+                cache=cache,
+                max_age_sec=3600,
+                now=2,
+            )
+            self.assertEqual(first, [], body)
+            self.assertEqual(second, [], body)
+            self.assertEqual(cache, {}, body)
+            self.assertGreater(after, 0, body)
+            self.assertEqual(calls["n"], after * 2, body)
+
     def test_a_huge_weather_body_is_not_parsed(self):
         from tools.weather import _FORECAST_CACHE, _GEO_CACHE, weather_lookup
 
@@ -1694,6 +2049,50 @@ class ToolCacheTests(unittest.TestCase):
         self.assertEqual(seen["n"], 41)
         self.assertNotIn("SECRET-TAIL", str(result))
         self.assertIn("Could not find", result["result"])
+        _GEO_CACHE.clear()
+        _FORECAST_CACHE.clear()
+
+    def test_an_empty_forecast_is_not_cached(self):
+        from tools.weather import _FORECAST_CACHE, _GEO_CACHE, weather_lookup
+
+        bodies = (
+            b"{}",
+            b'{"current":{}}',
+            b'{"current":{"temperature_2m":null,"relative_humidity_2m":null,"weather_code":null,"wind_speed_10m":null}}',
+            b'{"error":true,"reason":"no data"}',
+        )
+        for body in bodies:
+            _GEO_CACHE.clear()
+            _FORECAST_CACHE.clear()
+            calls = {"n": 0}
+
+            def fake_open(url, timeout=0, page=body):
+                calls["n"] += 1
+
+                class Resp:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return False
+
+                    def read(self, n=-1):
+                        if "geocoding" in url:
+                            return b'{"results":[{"latitude":48.8,"longitude":2.3,"name":"Paris"}]}'
+                        return page
+
+                return Resp()
+
+            with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
+                first = weather_lookup("Paris")
+                after = calls["n"]
+                second = weather_lookup("Paris")
+            self.assertFalse(first["brief"]["ok"], body)
+            self.assertIn("unavailable", first["result"])
+            self.assertNotIn("clear", first["result"])
+            self.assertEqual(second["result"], first["result"])
+            self.assertGreater(after, 0)
+            self.assertEqual(calls["n"], after + 1, body)
         _GEO_CACHE.clear()
         _FORECAST_CACHE.clear()
 
@@ -4418,10 +4817,13 @@ class IdentityPromptTests(unittest.TestCase):
                     patch.object(Path, "open", wrapped),
                 ):
                     loaded = identity.read_identity()
+                    shown = identity.format_identity_for_prompt()
                     identity.write_identity(soul="Ada")
                 after = soul.read_bytes()
             self.assertNotIn("SECRET-TAIL", loaded["soul"])
             self.assertNotIn("KEEP", loaded["soul"])
+            self.assertNotIn("SECRET-TAIL", shown)
+            self.assertNotIn("KEEP", shown)
             self.assertEqual(reads, [])
             self.assertEqual(after, before)
         finally:

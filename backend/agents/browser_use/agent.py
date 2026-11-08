@@ -79,7 +79,7 @@ def run_browser_agent(
             current = session or open_session(goal, start_url)
         except RuntimeError as exc:
             return str(exc)
-        chosen = planner or model_planner(api_key or "", provider)
+        chosen = planner or model_planner(api_key or "", provider, run_id)
         try:
             return run_browser_loop(
                 goal,
@@ -87,6 +87,7 @@ def run_browser_agent(
                 planner=chosen,
                 max_steps=max_steps,
                 on_step=on_step,
+                run_id=run_id,
             )
         finally:
             if own_session:

@@ -449,9 +449,24 @@ _COLLECT = """
 """
 
 
+def _refuse_stopped_browser() -> None:
+    """A stopped run must not start Chromium. No current run still may."""
+    try:
+        from agents.run_control import current_run_id, stop_reason
+
+        rid = current_run_id()
+        if rid and stop_reason(rid):
+            raise RuntimeError(stop_reason(rid))
+    except RuntimeError:
+        raise
+    except Exception:
+        return
+
+
 def open_shared_browser(*, headless: bool = True, prefer_chromium: bool = True) -> None:
     """Start one browser process for many ``PlaywrightSession`` instances."""
     global _SHARED_PW, _SHARED_BROWSER, _SHARED_HEADLESS
+    _refuse_stopped_browser()
     if _SHARED_BROWSER is not None:
         if _SHARED_HEADLESS is not None and _SHARED_HEADLESS != headless:
             raise RuntimeError("shared browser already open with a different headless setting")
@@ -496,6 +511,7 @@ def close_shared_browser() -> None:
 
 class PlaywrightSession:
     def __init__(self, headless: bool = True) -> None:
+        _refuse_stopped_browser()
         owns = _SHARED_BROWSER is None
         if owns:
             try:
@@ -821,12 +837,12 @@ class PlaywrightSession:
 
     def _save_download(self, download) -> str:
         """Write a browser download only inside a read_write grant."""
-        from tools.folder_grants import fresh_save_path, list_grants
+        from tools.folder_grants import active_grants, fresh_save_path
 
         name = Path(download.suggested_filename or "").name
         if not name or name in {".", ".."}:
             name = "download"
-        grants = [grant for grant in list_grants() if grant.get("mode") == "read_write"]
+        grants = [grant for grant in active_grants() if grant.get("mode") == "read_write"]
         if not grants:
             try:
                 download.delete()

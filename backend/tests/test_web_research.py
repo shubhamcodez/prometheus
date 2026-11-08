@@ -3402,6 +3402,34 @@ class WebResearchComparisonTests(unittest.TestCase):
         self.assertNotIn("https://shop.example/p0", cache)
         self.assertIn(f"https://shop.example/p{last}", cache)
 
+    def test_an_error_document_is_not_cached_and_a_titled_page_is(self):
+        from tools.web_research import research
+
+        pages = {
+            "https://shop.example/err": '{"error": {"message": "missing"}}',
+            "https://shop.example/note": '{"message": "missing"}',
+            "https://shop.example/fares": '{"error": "stale", "title": "Fares", "results": [{"name": "PB-1003"}]}',
+        }
+
+        def fetch(url: str) -> str:
+            if url.endswith("/robots.txt"):
+                return ""
+            return pages.get(url, "")
+
+        cache: dict = {}
+        rows = research(
+            "PB-1003",
+            list(pages),
+            fetch=fetch,
+            cache=cache,
+            max_age_sec=100,
+            now=50,
+        )
+        self.assertNotIn("https://shop.example/err", cache)
+        self.assertNotIn("https://shop.example/note", cache)
+        self.assertIn("https://shop.example/fares", cache)
+        self.assertTrue(any("PB-1003" in str(row) or "Fares" in str(row) for row in rows))
+
     def test_a_linked_pdf_is_cited_as_text(self):
         try:
             import pymupdf

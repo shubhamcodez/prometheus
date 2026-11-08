@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,7 +34,8 @@ class ProductAskTests(unittest.TestCase):
                 run_id="r",
                 plan=[],
             )
-            apply_handoff(root, {"DECISIONS.md": "- 2000-01-01 keep the first line\n- 2000-01-02 add a second\n"})
+            with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+                apply_handoff(root, {"DECISIONS.md": "- 2000-01-01 keep the first line\n- 2000-01-02 add a second\n"})
             text = (root / "DECISIONS.md").read_text(encoding="utf-8")
             overlay = ws.raw_text("DECISIONS.md")
         self.assertFalse(written.get("ok"))
@@ -43,6 +45,89 @@ class ProductAskTests(unittest.TestCase):
         self.assertIn("add a second", text)
         self.assertNotIn("replaced", overlay)
         self.assertNotIn("gone", text)
+
+    def test_absolute_write_cannot_replace_decisions(self):
+        from tools.workspace_io import write_file, write_file_raw
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / "DECISIONS.md"
+            target.write_text("keep the first line\n", encoding="utf-8")
+            absolute = str(target)
+            with (
+                patch("tools.workspace_io._root", return_value=root),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
+                written = write_file(absolute, "gone\n")
+                raw = write_file_raw(absolute, "gone\n")
+                self.assertFalse(written.get("ok"))
+                self.assertIn("append-only", written.get("error") or "")
+                self.assertFalse(raw.get("ok"))
+                self.assertIn("append-only", raw.get("error") or "")
+                self.assertEqual(target.read_text(encoding="utf-8"), "keep the first line\n")
+                folded = write_file(str(root / "decisions.md"), "gone\n")
+                self.assertFalse(folded.get("ok"), folded)
+                self.assertEqual(target.read_text(encoding="utf-8"), "keep the first line\n")
+
+    def test_handoff_cannot_replace_decisions_by_another_spelling(self):
+        from tools.remaining import apply_handoff
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / "DECISIONS.md"
+            target.write_text("keep the first line\n", encoding="utf-8")
+            with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+                result = apply_handoff(root, {"decisions.md": "gone\n"})
+            body = target.read_text(encoding="utf-8")
+        self.assertIn("decisions.md", result.get("written") or [])
+        self.assertIn("keep the first line", body)
+        self.assertNotIn("gone", body.split("keep the first line")[0])
+
+    def test_folded_decision_paths_do_not_replace_the_log(self):
+        import json
+
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.workspace_io import write_file, write_file_raw
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            target = root / "DECISIONS.md"
+            target.write_text("keep the first line\n", encoding="utf-8")
+            folded = (
+                "DECISIONS.md/",
+                "DECISIONS.md/.",
+                "notes/../DECISIONS.md",
+                "decisions.md/../DECISIONS.md",
+            )
+            with (
+                patch("tools.workspace_io._root", return_value=root),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
+                for path in folded:
+                    written = write_file(path, "gone\n")
+                    raw = write_file_raw(path, "gone\n")
+                    self.assertFalse(written.get("ok"), (path, written))
+                    self.assertFalse(raw.get("ok"), (path, raw))
+                    self.assertIn("append-only", (written.get("error") or "") + (raw.get("error") or ""))
+            self.assertEqual(target.read_text(encoding="utf-8"), "keep the first line\n")
+            notebook = {
+                "nbformat": 4,
+                "nbformat_minor": 5,
+                "cells": [{"cell_type": "markdown", "source": "keep the first line\n"}],
+            }
+            target.write_text(json.dumps(notebook), encoding="utf-8")
+            edited = dispatch(
+                OverlayWorkspace(str(root)),
+                "edit_notebook",
+                {"path": "DECISIONS.md/", "index": 0, "source": "gone"},
+                run_id="r",
+                plan=[],
+                allow_writes=True,
+            )
+            self.assertFalse(edited.get("ok"), edited)
+            self.assertIn("append-only", edited.get("error") or "")
+            self.assertIn("keep the first line", target.read_text(encoding="utf-8"))
 
     def test_a_long_decisions_file_is_scanned_from_the_end(self):
         from tools.remaining import apply_handoff
@@ -80,13 +165,28 @@ class ProductAskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "DECISIONS.md").write_bytes(b"SECRET-TAIL\n" + b"A" * 100 + b"\nKEEP\n")
-            with patch("tools.remaining._DECISIONS_SCAN", 30), patch.object(Path, "open", wrapped):
+            with (
+                patch("tools.remaining._DECISIONS_SCAN", 30),
+                patch.object(Path, "open", wrapped),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
                 result = apply_handoff(root, {"DECISIONS.md": "KEEP\nNEW-LINE\n"})
             body = (root / "DECISIONS.md").read_bytes()
         self.assertIn("DECISIONS.md", result["written"])
         self.assertIn(b"NEW-LINE", body)
         self.assertEqual(body.count(b"KEEP"), 1)
         self.assertLessEqual(seen["n"], 30)
+
+    def test_ask_mode_does_not_apply_a_handoff(self):
+        from tools.remaining import apply_handoff
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app.py").write_text("print(1)\n", encoding="utf-8")
+            with patch("agents.execution_policy.get_run_mode", return_value="ask"):
+                result = apply_handoff(root, {"app.py": "print(2)\n"})
+            self.assertTrue(result.get("blocked"))
+            self.assertEqual((root / "app.py").read_text(encoding="utf-8"), "print(1)\n")
 
     def test_decision_appends_and_plan_name_is_per_repo(self):
         from tools.product_asks import append_decision, load_decisions, plan_file_name
@@ -529,6 +629,206 @@ class ProductAskTests(unittest.TestCase):
         self.assertTrue(out.get("renamed"))
         self.assertEqual(loaded.get("title"), "Greeting rename")
         self.assertEqual(get_run(rec["run_id"]).get("live_status"), "tests running")
+
+
+class DecisionAliasTests(unittest.TestCase):
+    """Windows stores several spellings as the one append-only log."""
+
+    def _short_name(self, path: Path) -> str:
+        if __import__("os").name != "nt":
+            return ""
+        import ctypes
+        from ctypes import wintypes
+
+        get_short = ctypes.windll.kernel32.GetShortPathNameW
+        get_short.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        get_short.restype = wintypes.DWORD
+        buf = ctypes.create_unicode_buffer(32768)
+        n = get_short(str(path), buf, len(buf))
+        if not n:
+            return ""
+        return Path(buf.value).name
+
+    def test_aliases_do_not_replace_or_unlink_the_log(self):
+        from agents.run_control import record_checkpoint, restore_checkpoint, undo_files_since
+        from agents.swe_tools import dispatch
+        from tools.coding_harness import direct_edit
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.product_asks import decisions_rewrite_reason
+        from tools.artifact_store import write_artifact
+        from tools.coding_scope import restore_outside_file
+        from tools.product_wave2 import edit_notebook_cell
+        from tools.remaining import apply_handoff
+        from tools.shell_side_effects import restore_shell_files_payload
+        from tools.workspace_io import write_file, write_file_raw
+
+        spellings = (
+            "decisions.md",
+            "Decisions.md",
+            "foo/../DECISIONS.md",
+            "DECISIONS.md/",
+            "DECISIONS.md/.",
+            "DECISIONS.md.",
+            "DECISIONS.md ",
+            "notes/../DECISIONS.md.",
+        )
+        for spelling in spellings:
+            self.assertIsNotNone(decisions_rewrite_reason(spelling), spelling)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            chats = root / "chats"
+            chats.mkdir()
+            target = root / "DECISIONS.md"
+            notebook = {
+                "nbformat": 4,
+                "nbformat_minor": 5,
+                "cells": [{"cell_type": "markdown", "metadata": {}, "source": ["keep the first line\n"]}],
+            }
+            target.write_text(json.dumps(notebook), encoding="utf-8")
+            original = target.read_text(encoding="utf-8")
+            short = self._short_name(target)
+            aliases = [
+                "decisions.md",
+                "Decisions.md",
+                "DECISIONS.md.",
+                "DECISIONS.md/",
+                "notes/../DECISIONS.md",
+                "DECISIONS.md::$DATA",
+            ]
+            if short and short.casefold() != "decisions.md":
+                aliases.append(short)
+            with (
+                patch("tools.workspace_io._root", return_value=root),
+                patch("tools.workspace_io.get_workspace_root", return_value=str(root)),
+                patch("config.get_workspace_root", return_value=str(root)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("agents.execution_policy.deny_if_blocked", return_value=None),
+                patch("memory.chat_log.chats_dir", return_value=chats),
+                patch("agents.run_control.chats_dir", return_value=chats),
+            ):
+                for alias in aliases:
+                    written = write_file(alias, "gone\n")
+                    raw = write_file_raw(alias, "gone\n")
+                    self.assertFalse(written.get("ok"), (alias, written))
+                    self.assertFalse(raw.get("ok"), (alias, raw))
+                    self.assertIn("append-only", (written.get("error") or "") + (raw.get("error") or ""))
+                    self.assertEqual(target.read_text(encoding="utf-8"), original, alias)
+                link = root / "alias.md"
+                try:
+                    os.link(target, link)
+                except OSError:
+                    link = None
+                if link is not None:
+                    linked_edit = edit_notebook_cell(link, 0, "gone")
+                    self.assertFalse(linked_edit.get("ok"), linked_edit)
+                    linked_write = write_file("alias.md", "gone\n")
+                    self.assertFalse(linked_write.get("ok"), linked_write)
+                    self.assertEqual(target.read_text(encoding="utf-8"), original)
+                edited = edit_notebook_cell(root / "DECISIONS.md.", 0, "gone")
+                self.assertFalse(edited.get("ok"), edited)
+                dispatched = dispatch(
+                    OverlayWorkspace(str(root)),
+                    "edit_notebook",
+                    {"path": "Decisions.md", "index": 0, "source": "gone"},
+                    run_id="r",
+                    plan=[],
+                    allow_writes=True,
+                )
+                self.assertFalse(dispatched.get("ok"), dispatched)
+                if short:
+                    short_edit = dispatch(
+                        OverlayWorkspace(str(root)),
+                        "edit_notebook",
+                        {"path": short, "index": 0, "source": "gone"},
+                        run_id="r",
+                        plan=[],
+                        allow_writes=True,
+                    )
+                    self.assertFalse(short_edit.get("ok"), short_edit)
+                direct = direct_edit("replace `keep the first line` with `gone` in DECISIONS.md", root)
+                self.assertFalse(direct.get("ok"), direct)
+                self.assertIn("append-only", direct.get("error") or "")
+                ws = OverlayWorkspace(str(root))
+                ws.files["DECISIONS.md"] = "gone\n"
+                ws.files["DECISIONS.md."] = "gone\n"
+                ws.deleted.add("Decisions.md")
+                if short:
+                    ws.files[short] = "gone\n"
+                    ws.deleted.add(short)
+                self.assertEqual(ws.apply_to_root(), [])
+                blocked_write = ws.write("DECISIONS.md.", "gone\n")
+                self.assertFalse(blocked_write.get("ok"), blocked_write)
+                rec = record_checkpoint(
+                    "run-decisions",
+                    kind="overlay_turn",
+                    summary="wipe the log",
+                    payload={
+                        "DECISIONS.md": {"before": "", "after": "gone\n"},
+                        "DECISIONS.md.": {"before": "", "after": "gone\n", "deleted": True},
+                        **({short: {"before": "", "after": "gone\n"}} if short else {}),
+                    },
+                )
+                self.assertTrue(rec and rec.get("id"))
+                restored = restore_checkpoint(rec["id"])
+                self.assertTrue(restored.get("ok"), restored)
+                self.assertNotIn("DECISIONS.md", restored.get("restored") or [])
+                undo = undo_files_since(0, apply=True)
+                self.assertTrue(undo.get("ok"), undo)
+                self.assertNotIn("DECISIONS.md", undo.get("restored") or [])
+                shell = restore_shell_files_payload(
+                    {"files": {"DECISIONS.md": {"before": None, "existed": False}, "DECISIONS.md.": {"before": "gone\n", "existed": True}}}
+                )
+                self.assertNotIn("DECISIONS.md", shell.get("restored") or [])
+                if link is not None:
+                    prom = root / ".prometheus"
+                    prom.mkdir(exist_ok=True)
+                    (prom / "plan-name").write_text("alias.md\n", encoding="utf-8")
+                    with (
+                        patch("tools.artifact_store.write_artifact", return_value={"ok": True}),
+                        patch("memory.chat_log.set_chat_plan"),
+                    ):
+                        planned = dispatch(
+                            OverlayWorkspace(str(root)),
+                            "update_plan",
+                            {"items": [{"id": "1", "status": "pending", "text": "WIPED the log"}]},
+                            run_id="r",
+                            plan=[],
+                            allow_writes=True,
+                        )
+                    self.assertTrue(planned.get("ok"), planned)
+                    outside = Path(tempfile.mkdtemp())
+                    self.addCleanup(lambda path=outside: __import__("shutil").rmtree(path, ignore_errors=True))
+                    outside_link = outside / "alias.md"
+                    os.link(target, outside_link)
+                    outside_write = write_file_raw(str(outside_link), "WIPED-OUT\n")
+                    self.assertFalse(outside_write.get("ok"), outside_write)
+                    self.assertIn("append-only", outside_write.get("error") or "")
+                    restored_outside = restore_outside_file(str(outside_link), "WIPED-RESTORE\n")
+                    self.assertFalse(restored_outside.get("ok"), restored_outside)
+                    self.assertIn("append-only", restored_outside.get("error") or "")
+                    art = root / "prometheus-artifacts"
+                    art.mkdir()
+                    os.link(target, art / "alias.md")
+                    with patch("tools.artifact_store.data_root", return_value=root):
+                        saved = write_artifact("alias.md", "WIPED-ART\n", kind="plan")
+                    self.assertFalse(saved.get("ok"), saved)
+                    self.assertIn("append-only", saved.get("error") or "")
+                self.assertEqual(target.read_text(encoding="utf-8"), original)
+                handed_files = {"DECISIONS.md.": "gone\n", "Decisions.md": "gone\n"}
+                if link is not None:
+                    handed_files["alias.md"] = "WIPED\n"
+                handed = apply_handoff(root, handed_files)
+                self.assertTrue(handed.get("ok"), handed)
+                body = target.read_text(encoding="utf-8")
+                self.assertTrue(body.startswith(original[:40]), body[:80])
+                self.assertIn("keep the first line", body)
+                self.assertFalse(body.startswith("gone"))
+                if link is not None:
+                    self.assertNotIn("WIPED", body)
+                    self.assertNotIn("alias.md", handed.get("written") or [])
+                    self.assertIn("alias.md", handed.get("skipped") or [])
+            self.assertTrue(target.is_file())
 
 
 if __name__ == "__main__":

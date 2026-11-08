@@ -4,16 +4,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from agents.lifecycles.desktop import DesktopPhase, format_desktop_phase, set_desktop_phase
+
 
 @dataclass
 class WorkingMemory:
-    phase: str = "observe"
+    phase: str = DesktopPhase.OBSERVE.value
     landmarks: dict[str, Any] = field(default_factory=dict)
     last_actions: list[str] = field(default_factory=list)
     last_hashes: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     stuck: int = 0
     zoom_at: tuple[int, int] | None = None
+
+    def set_phase(self, next_phase: str, *, detail: str = "") -> str:
+        """Advance the loop phase through the desktop lifecycle machine."""
+        base = set_desktop_phase(self.phase, next_phase, strict=False)
+        self.phase = format_desktop_phase(base, detail=detail)
+        return self.phase
 
     def remember_action(self, act: str, result: str | None = None) -> None:
         line = act if not result else f"{act} → {result}"

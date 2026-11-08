@@ -364,7 +364,9 @@ class DemoEditTests(unittest.TestCase):
         original = source.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "rl-envs"
-            shutil.copytree(demo, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            from tools.workspace_io import copy_tree
+
+            copy_tree(demo, root, ignore_names=frozenset({"__pycache__"}))
             edited = direct_edit("set step_penalty to -0.01 in envs/gridworld.py", root)
             self.assertTrue(edited and edited.get("ok"), edited)
             self.assertIn("envs/gridworld.py", edited.get("paths") or [])
@@ -624,7 +626,9 @@ class DemoEditTests(unittest.TestCase):
         original = source.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "rl-envs"
-            shutil.copytree(demo, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            from tools.workspace_io import copy_tree
+
+            copy_tree(demo, root, ignore_names=frozenset({"__pycache__"}))
             plant(root)
             with patch("agents.execution_policy.get_run_mode", return_value="ask"):
                 reply, tool = run_coding_agent(
@@ -690,7 +694,9 @@ class DemoEditTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "rl-envs"
-            shutil.copytree(demo, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            from tools.workspace_io import copy_tree
+
+            copy_tree(demo, root, ignore_names=frozenset({"__pycache__"}))
             env = root / "envs" / "gridworld.py"
             broken = env.read_text(encoding="utf-8").replace(
                 "reward = 1.0 if done else self.step_penalty",
@@ -790,7 +796,9 @@ class DemoEditTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "rl-envs"
-            shutil.copytree(demo, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            from tools.workspace_io import copy_tree
+
+            copy_tree(demo, root, ignore_names=frozenset({"__pycache__"}))
             env = root / "envs" / "gridworld.py"
             broken = env.read_text(encoding="utf-8").replace("def step(self, action):", "def step(self, action)", 1)
             self.assertIn("def step(self, action)\n", broken)
@@ -849,7 +857,9 @@ class DemoEditTests(unittest.TestCase):
         original = source.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "rl-envs"
-            shutil.copytree(demo, root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            from tools.workspace_io import copy_tree
+
+            copy_tree(demo, root, ignore_names=frozenset({"__pycache__"}))
             check(root)
             self.assertEqual(source.read_text(encoding="utf-8"), original)
 

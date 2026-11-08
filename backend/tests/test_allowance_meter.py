@@ -27,6 +27,7 @@ class AllowanceMeterTests(unittest.TestCase):
         self.assertEqual(pub["warn_tokens"], 4000)
         self.assertEqual(pub["tokens_used"], 1500)
         self.assertLess(pub["tokens_used"], pub["warn_tokens"])
+        self.assertEqual(pub["spend_phase"], "ok")
         self.assertIn("usd", pub)
 
     def test_spend_ok_blocks_at_cap(self):

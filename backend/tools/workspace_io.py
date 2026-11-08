@@ -132,19 +132,67 @@ _SENSITIVE_DIR_NAMES = frozenset(
 )
 
 
+def _without_extended_prefix(path: Path) -> Path:
+    """`\\\\?\\C:\\` and `\\\\?\\UNC\\server\\share` are the same folders as the plain paths."""
+    text = str(path)
+    if text.startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + text[len("\\\\?\\UNC\\") :])
+    if text.startswith("\\\\?\\"):
+        return Path(text[len("\\\\?\\") :])
+    return path
+
+
+def _is_root_path(path: Path) -> bool:
+    """A drive, volume, or share root. The path is the whole namespace, not a folder inside it."""
+    try:
+        anchor = path.anchor
+    except (OSError, ValueError):
+        return False
+    if not anchor:
+        return False
+    try:
+        return path == Path(anchor)
+    except (OSError, ValueError):
+        return False
+
+
+def _same_folder(left: Path, right: Path) -> bool:
+    """True when both paths name one directory, including a UNC alias of a local path."""
+    if left == right:
+        return True
+    try:
+        return left.exists() and right.exists() and left.samefile(right)
+    except OSError:
+        return False
+
+
 def _is_sensitive_workspace(p: Path) -> str | None:
     try:
-        resolved = p.resolve()
+        raw = p.resolve()
     except OSError:
         return None
+    # Check the root before stripping `\\?\`. `\\?\Volume{guid}` with no trailing
+    # slash stays a volume root, and stripping that prefix leaves a relative path.
+    resolved = _without_extended_prefix(raw)
+    if _is_root_path(raw) or _is_root_path(resolved):
+        return "Refusing to link a drive root."
+    try:
+        anchor = Path(resolved.anchor) if resolved.anchor else None
+    except (OSError, ValueError):
+        anchor = None
+    if anchor is not None and _same_folder(resolved, anchor):
+        return "Refusing to link a drive root."
     parts = {part.lower() for part in resolved.parts}
     if parts & _SENSITIVE_DIR_NAMES and len(resolved.parts) <= 3:
         return f"Refusing to link a system path: {resolved}"
-    home = Path.home().resolve()
-    if resolved == home:
+    try:
+        home = Path.home().resolve()
+    except OSError:
+        home = None
+    if home is not None and (
+        _same_folder(resolved, _without_extended_prefix(home)) or _same_folder(raw, home)
+    ):
         return "Refusing to link the entire home directory. Choose a project folder."
-    if resolved == resolved.anchor or str(resolved) in ("/", "C:\\", "C:/"):
-        return "Refusing to link a drive root."
     return None
 
 
@@ -182,8 +230,97 @@ def status() -> dict[str, Any]:
     }
 
 
+_REPARSE_DIR_TAGS = frozenset({0xA0000003, 0xA000000C})  # junction, symlink
+
+
+def linked_dir(path: str) -> bool:
+    """A symlink directory or a Windows junction. Walking it leaves this folder."""
+    try:
+        if os.path.islink(path):
+            return True
+    except OSError:
+        return True
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.windll.kernel32
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        kernel.GetFileInformationByHandleEx.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        invalid = ctypes.c_void_p(-1).value
+
+        class _TagInfo(ctypes.Structure):
+            _fields_ = [("FileAttributes", wintypes.DWORD), ("ReparseTag", wintypes.DWORD)]
+
+        handle = kernel.CreateFileW(
+            str(path),
+            0,
+            0x1 | 0x2 | 0x4,
+            None,
+            3,
+            0x02000000 | 0x00200000,
+            None,
+        )
+        if not handle or handle == invalid:
+            return False
+        info = _TagInfo()
+        ok = kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(info), ctypes.sizeof(info))
+        kernel.CloseHandle(handle)
+        return bool(ok) and info.ReparseTag in _REPARSE_DIR_TAGS
+    except Exception:
+        return False
+
+
+def skip_linked_names(directory: str, names: list[str]) -> set[str]:
+    """Directory names in ``names`` that are a symlink directory or a Windows junction."""
+    skipped: set[str] = set()
+    for name in names:
+        path = os.path.join(directory, name)
+        try:
+            if os.path.isdir(path) and linked_dir(path):
+                skipped.add(name)
+        except OSError:
+            skipped.add(name)
+    return skipped
+
+
+def copy_tree(src: str | Path, dest: str | Path, *, ignore_names: frozenset[str] = frozenset()) -> Path:
+    """Copy a directory. A symlink directory or junction is left behind, not entered."""
+    import shutil
+
+    src_path = Path(src)
+    dest_path = Path(dest)
+    if dest_path.exists():
+        shutil.rmtree(dest_path)
+    dest_path.mkdir(parents=True, exist_ok=True)
+
+    def _ignore(directory: str, names: list[str]) -> set[str]:
+        skipped = {name for name in names if name in ignore_names}
+        skipped.update(skip_linked_names(directory, names))
+        return skipped
+
+    shutil.copytree(src_path, dest_path, dirs_exist_ok=True, ignore=_ignore)
+    return dest_path
+
+
+def walk_tree(root: str | Path):
+    """os.walk that does not enter a symlink directory or a Windows junction."""
+    for dirpath, dirnames, filenames in os.walk(os.fspath(root), topdown=True):
+        dirnames[:] = [name for name in dirnames if not linked_dir(os.path.join(dirpath, name))]
+        yield dirpath, dirnames, filenames
+
+
 def _iter_files(root: Path, *, skip_hidden: bool):
-    """Depth-first scan. Yields (relative posix dir, file names). Skips symlink directories."""
+    """Depth-first scan. Yields (relative posix dir, file names). Skips linked directories."""
     root_s = os.path.normcase(str(root))
     stack = [str(root)]
     while stack:
@@ -202,7 +339,7 @@ def _iter_files(root: Path, *, skip_hidden: bool):
                 continue
             if is_dir:
                 try:
-                    if ent.is_symlink():
+                    if ent.is_symlink() or linked_dir(ent.path):
                         continue
                 except OSError:
                     continue
@@ -298,7 +435,7 @@ def tree_stamp(max_files: int = 8000) -> dict[str, Any]:
             except OSError:
                 continue
             if is_dir:
-                if name in _SKIP_DIR_NAMES:
+                if name in _SKIP_DIR_NAMES or linked_dir(ent.path):
                     continue
                 child_dirs.append(ent.path)
                 continue
@@ -415,13 +552,44 @@ def _relative_if_inside_workspace(path: str) -> Optional[str]:
     return text
 
 
+def _refuse_decisions_rewrite(rel_path: str, resolved: Path | None = None) -> dict[str, Any] | None:
+    """The decision log is append-only on every write, including an absolute path.
+
+    ``resolved`` is the path ``resolve()`` will write. A Windows short name such as
+    ``DECISI~1.MD`` is a different spelling of ``DECISIONS.md`` once the file exists.
+    """
+    from tools.product_asks import resolved_decisions_reason
+
+    root = None
+    if resolved is not None:
+        try:
+            root = _root()
+        except (OSError, ValueError):
+            root = None
+    reason = resolved_decisions_reason(rel_path, resolved, root)
+    if not reason:
+        return None
+    return {"ok": False, "error": reason, "path": rel_path}
+
+
 def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
     """Write without policy/checkpoint (used to restore a checkpoint)."""
     text = content if isinstance(content, str) else str(content or "")
     inside = _relative_if_inside_workspace(rel_path)
     if inside is not None:
         rel_path = inside
-    elif _is_absolute_request(rel_path):
+    refused = _refuse_decisions_rewrite(rel_path)
+    if refused:
+        return refused
+    if _is_absolute_request(rel_path):
+        try:
+            resolved_abs = Path(rel_path).expanduser().resolve()
+        except OSError:
+            resolved_abs = None
+        if resolved_abs is not None:
+            refused = _refuse_decisions_rewrite(rel_path, resolved_abs)
+            if refused:
+                return refused
         from tools.folder_grants import write_granted_file
 
         got = write_granted_file(rel_path, text)
@@ -445,6 +613,9 @@ def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
         target = resolve_under_root(rel_path)
     except ValueError as e:
         return {"ok": False, "error": str(e), "path": rel_path}
+    refused = _refuse_decisions_rewrite(rel_path, target)
+    if refused:
+        return refused
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -486,6 +657,9 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
     inside = _relative_if_inside_workspace(rel_path)
     if inside is not None:
         rel_path = inside
+    refused = _refuse_decisions_rewrite(rel_path)
+    if refused:
+        return refused
     from tools.coding_scope import explicit_outside_allowed, outside_write_reason, write_named_outside
 
     reason = outside_write_reason(rel_path)
@@ -518,6 +692,9 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
         target = resolve_under_root(rel_path)
     except ValueError as e:
         return {"ok": False, "error": str(e), "path": rel_path}
+    refused = _refuse_decisions_rewrite(rel_path, target)
+    if refused:
+        return refused
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:

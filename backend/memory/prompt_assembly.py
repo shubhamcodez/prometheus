@@ -154,18 +154,55 @@ def assemble_turn_context(
     other_tools, folder_read = _split_linked_folder(tool_system)
     tool_system = other_tools
 
-    try:
-        from harness.store import route_system
+    from parallel_work import call_concurrent
 
-        chat_harness = route_system(
-            "chat",
-            "You are Prometheus. Answer clearly and concisely.",
-            include_decisions=False,
-        )
-        if chat_harness:
-            stable.append(clip_to_tokens(chat_harness, 900))
-    except Exception:
-        pass
+    def _harness() -> str:
+        try:
+            from harness.store import route_system
+
+            return route_system(
+                "chat",
+                "You are Prometheus. Answer clearly and concisely.",
+                include_decisions=False,
+            ) or ""
+        except Exception:
+            return ""
+
+    def _identity() -> str:
+        try:
+            from memory.identity import format_identity_for_prompt
+
+            return format_identity_for_prompt() or ""
+        except Exception:
+            return ""
+
+    def _profile() -> str:
+        try:
+            from memory.user_profile_io import format_user_profile_for_prompt
+
+            return format_user_profile_for_prompt() or ""
+        except Exception:
+            return ""
+
+    def _core_facts() -> tuple[set[str], str]:
+        try:
+            from memory.facts import format_facts_for_prompt, stable_core_facts
+
+            core = stable_core_facts(limit=5)
+            ids = {str(item.get("id") or "") for item in core if item.get("id")}
+            return ids, format_facts_for_prompt(core) or ""
+        except Exception:
+            return set(), ""
+
+    # Independent disk / catalog reads — keep append order for the stable cache.
+    chat_harness, ident, profile, (core_ids, fact_block) = call_concurrent(
+        _harness,
+        _identity,
+        _profile,
+        _core_facts,
+    )
+    if chat_harness:
+        stable.append(clip_to_tokens(chat_harness, 900))
     stable.append(
         "When you offer a few explicit choices, end with a fenced block named choices, "
         "one option per line. Each line becomes a button that sends that line as the next message. "
@@ -183,94 +220,111 @@ def assemble_turn_context(
     if rules:
         stable.append("PROJECT RULES:\n" + clip_to_tokens(rules, 400))
 
-    try:
-        from memory.identity import format_identity_for_prompt
+    if ident:
+        stable.append("IDENTITY (authoritative):\n" + clip_to_tokens(ident, b["identity_tokens"]))
+    if profile:
+        stable.append(clip_to_tokens(profile, 280))
+    if fact_block:
+        stable.append(clip_to_tokens(fact_block, b["facts_tokens"]))
 
-        ident = format_identity_for_prompt()
-        if ident:
-            stable.append("IDENTITY (authoritative):\n" + clip_to_tokens(ident, b["identity_tokens"]))
-    except Exception:
-        pass
+    query_for_facts = user_message or task_spec_text or ""
 
-    try:
-        from memory.user_profile_io import format_user_profile_for_prompt
+    def _decisions() -> str:
+        try:
+            from tools.product_asks import agent_decisions_block
 
-        profile = format_user_profile_for_prompt()
-        if profile:
-            stable.append(clip_to_tokens(profile, 280))
-    except Exception:
-        pass
+            # Own block, after the stable prefix. The loader already kept the
+            # newest tail, so a second head-clip would drop the latest lines.
+            return agent_decisions_block() or ""
+        except Exception:
+            return ""
 
-    core_ids: set[str] = set()
-    try:
-        from memory.facts import format_facts_for_prompt, stable_core_facts
+    def _plan_note() -> str:
+        try:
+            from agents.execution_policy import plan_mode_system_note
 
-        core = stable_core_facts(limit=5)
-        core_ids = {str(item.get("id") or "") for item in core if item.get("id")}
-        fact_block = format_facts_for_prompt(core)
-        if fact_block:
-            stable.append(clip_to_tokens(fact_block, b["facts_tokens"]))
-    except Exception:
-        pass
+            return plan_mode_system_note() or ""
+        except Exception:
+            return ""
 
-    try:
-        from tools.product_asks import agent_decisions_block
+    def _gui() -> str:
+        try:
+            from agents.execution_policy import gui_policy_for_prompt
 
-        # Own block, after the stable prefix. The loader already kept the
-        # newest tail, so a second head-clip would drop the latest lines.
-        decisions = agent_decisions_block()
-        if decisions:
-            dynamic.append(decisions)
-    except Exception:
-        pass
+            return gui_policy_for_prompt() or ""
+        except Exception:
+            return ""
 
-    try:
-        from agents.execution_policy import plan_mode_system_note
+    def _clock() -> str:
+        try:
+            from agents.local_clock import clock_prompt_block
 
-        note = plan_mode_system_note()
-        if note:
-            dynamic.append(note)
-    except Exception:
-        pass
+            return clock_prompt_block() or ""
+        except Exception:
+            return ""
 
-    try:
-        from agents.execution_policy import gui_policy_for_prompt
+    def _rated() -> str:
+        try:
+            from memory.reactions import format_recent_for_prompt
 
-        dynamic.append(gui_policy_for_prompt())
-    except Exception:
-        pass
+            return format_recent_for_prompt() or ""
+        except Exception:
+            return ""
 
-    try:
-        from agents.local_clock import clock_prompt_block
+    def _turn_facts() -> str:
+        try:
+            from memory.facts import format_facts_for_prompt, retrieve_facts
 
-        dynamic.append(clock_prompt_block())
-    except Exception:
-        pass
+            # reinforce=False: prompt assembly must not flush strength.json before
+            # the first token. Episodic retrieval still reinforces hits it places.
+            queried = retrieve_facts(query_for_facts, limit=6, reinforce=False)
+            extra_facts = [item for item in queried if str(item.get("id") or "") not in core_ids]
+            return format_facts_for_prompt(
+                extra_facts,
+                heading="FACTS FOR THIS TURN (exact; prefer these over guesses):",
+            ) or ""
+        except Exception:
+            return ""
 
-    try:
-        from memory.reactions import format_recent_for_prompt
+    def _skills() -> str:
+        try:
+            from tools.skills import skills_for_prompt
 
-        rated = format_recent_for_prompt()
-        if rated:
-            dynamic.append(clip_to_tokens(rated, 220))
-    except Exception:
-        pass
+            return skills_for_prompt(query_for_facts) or ""
+        except Exception:
+            return ""
 
-    try:
-        from memory.facts import format_facts_for_prompt, retrieve_facts
+    def _plugins() -> str:
+        try:
+            from plugins.store import plugin_prompt
 
-        # reinforce=False: prompt assembly must not flush strength.json before
-        # the first token. Episodic retrieval still reinforces hits it places.
-        queried = retrieve_facts(user_message or task_spec_text or "", limit=6, reinforce=False)
-        extra = [item for item in queried if str(item.get("id") or "") not in core_ids]
-        extra_block = format_facts_for_prompt(
-            extra,
-            heading="FACTS FOR THIS TURN (exact; prefer these over guesses):",
-        )
-        if extra_block:
-            dynamic.append(clip_to_tokens(extra_block, 400))
-    except Exception:
-        pass
+            return plugin_prompt() or ""
+        except Exception:
+            return ""
+
+    decisions, note, gui, clock, rated, extra_block, skill_block, plugins = call_concurrent(
+        _decisions,
+        _plan_note,
+        _gui,
+        _clock,
+        _rated,
+        _turn_facts,
+        _skills,
+        _plugins,
+    )
+    if decisions:
+        dynamic.append(decisions)
+    if note:
+        dynamic.append(note)
+    # GUI + clock always contributed a block before (even when short).
+    if gui:
+        dynamic.append(gui)
+    if clock:
+        dynamic.append(clock)
+    if rated:
+        dynamic.append(clip_to_tokens(rated, 220))
+    if extra_block:
+        dynamic.append(clip_to_tokens(extra_block, 400))
 
     thread = (thread_context_text or "").strip()
     if thread:
@@ -298,23 +352,10 @@ def assemble_turn_context(
             ws_lines.append("Unresolved: " + "; ".join(working_state.unresolved_questions[-3:]))
         dynamic.append("\n".join(ws_lines))
 
-    try:
-        from tools.skills import skills_for_prompt
-
-        skill_block = skills_for_prompt(user_message or task_spec_text or "")
-        if skill_block:
-            dynamic.append(clip_to_tokens(skill_block, 900))
-    except Exception:
-        pass
-
-    try:
-        from plugins.store import plugin_prompt
-
-        plugins = plugin_prompt()
-        if plugins:
-            dynamic.append(clip_to_tokens(plugins, 400))
-    except Exception:
-        pass
+    if skill_block:
+        dynamic.append(clip_to_tokens(skill_block, 900))
+    if plugins:
+        dynamic.append(clip_to_tokens(plugins, 400))
 
     if memory_context and memory_context.strip():
         dynamic.append(clip_to_tokens(memory_context.strip(), b["memory_tokens"]))

@@ -132,6 +132,7 @@ class HostQueryTests(unittest.TestCase):
         with (
             patch("agents.shell_agent.get_llm_client", return_value=Mod()),
             patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
             patch("agents.shell_agent.run_shell_command", side_effect=run_command),
             patch("agents.hitl.maybe_gate_shell", side_effect=gate),
         ):
@@ -178,6 +179,7 @@ class ShellNarrationTests(unittest.TestCase):
         with (
             patch("agents.shell_agent.get_llm_client", return_value=client),
             patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
             patch("agents.shell_agent.run_shell_command", side_effect=boom),
         ):
             reply, _tool = run_shell_agent("list the files", api_key="k")
@@ -206,6 +208,7 @@ class ShellNarrationTests(unittest.TestCase):
 
         with (
             patch("agents.shell_agent.get_llm_client", side_effect=boom),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
             patch("tools.shell_runner.run_shell_command", side_effect=run_command),
         ):
             reply, tool = run_shell_agent("What date is today?", api_key="k")
@@ -214,6 +217,74 @@ class ShellNarrationTests(unittest.TestCase):
         self.assertEqual(tool["input"], "Get-Date" if os.name == "nt" else "date")
         self.assertEqual(tool["runs"][0]["display"], tool["input"])
         self.assertIn("Monday, November 2, 2026", tool["runs"][0]["stdout"])
+
+    def test_ask_mode_does_not_spawn_a_clock_command(self):
+        from agents.host_queries import run_host_query
+        from agents.local_clock import run_clock_shell
+        from tools.shell_runner import start_shell_session, write_shell_session
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("shell should not start")
+
+        from agents.hitl import maybe_gate_shell
+        from tools.shell_runner import write_shell_session_raw
+
+        for mode in ("ask", "plan", "architect"):
+            with (
+                patch("agents.execution_policy.get_run_mode", return_value=mode),
+                patch("tools.shell_runner.run_shell_command", side_effect=boom),
+                patch("tools.pty_host.open_pty_host", side_effect=boom),
+                patch("tools.win_subprocess.popen_hidden", side_effect=boom),
+            ):
+                self.assertIsNone(run_host_query("What date is today?"))
+                self.assertIsNone(run_host_query("what are my pc specs"))
+                reply, tool = run_clock_shell()
+                self.assertIn("shell", reply.lower(), mode)
+                self.assertEqual(tool["result"], "blocked")
+                started = start_shell_session()
+                self.assertFalse(started.get("ok"), mode)
+                self.assertTrue(started.get("blocked"))
+                refused = write_shell_session("missing", "Get-Date")
+                self.assertFalse(refused.get("ok"), mode)
+                self.assertTrue(refused.get("blocked"))
+                raw = write_shell_session_raw("missing", "Get-Date\n")
+                self.assertFalse(raw.get("ok"), mode)
+                self.assertTrue(raw.get("blocked"))
+                gated = maybe_gate_shell("Get-Date", execute=boom)
+                self.assertTrue(gated.get("blocked"), mode)
+
+    def test_ask_mode_does_not_start_shell_from_slash_or_a_script(self):
+        import tempfile
+        from pathlib import Path
+
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.slash_runtime import run_slash
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("shell should not start")
+
+        with (
+            patch("agents.execution_policy.get_run_mode", return_value="ask"),
+            patch("tools.pty_host.open_pty_host", side_effect=boom),
+            patch("tools.win_subprocess.popen_hidden", side_effect=boom),
+            patch("tools.code_exec.spawn_limited", side_effect=boom),
+        ):
+            out = run_slash("shell", "Get-Date", chat_id="c1")
+            self.assertFalse(out.get("ok"))
+            self.assertIn("shell", (out.get("markdown") or "").lower())
+            with tempfile.TemporaryDirectory() as td:
+                result = dispatch(
+                    OverlayWorkspace(td),
+                    "run_file",
+                    {"path": "tool.ps1"},
+                    run_id="r",
+                    plan=[],
+                    allow_writes=True,
+                )
+            self.assertFalse(result.get("ok"), result)
+            self.assertIn("Shell scripts", result.get("error") or "")
+            self.assertFalse(Path(td).joinpath("tool.ps1").exists())
 
     def test_prose_then_a_real_command_runs_that_command(self):
         from agents.shell_agent import run_shell_agent
@@ -254,6 +325,7 @@ class ShellNarrationTests(unittest.TestCase):
         with (
             patch("agents.shell_agent.get_llm_client", return_value=Mod()),
             patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
             patch("agents.shell_agent.run_shell_command", side_effect=run_command),
             patch("agents.hitl.maybe_gate_shell", side_effect=gate),
         ):
@@ -261,3 +333,18 @@ class ShellNarrationTests(unittest.TestCase):
         self.assertIn("Monday, November 2, 2026", reply)
         self.assertEqual(_tool["runs"][0]["display"], "Get-Date")
         self.assertEqual(scripts, [])
+
+    def test_ask_mode_does_not_start_the_shell_loop(self):
+        from agents.shell_agent import run_shell_agent
+
+        def boom(*_args, **_kwargs):
+            raise AssertionError("model should not be called")
+
+        with (
+            patch("agents.shell_agent.get_llm_client", side_effect=boom),
+            patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.get_run_mode", return_value="ask"),
+        ):
+            reply, tool = run_shell_agent("list the files", api_key="k")
+        self.assertIn("Ask mode", reply)
+        self.assertEqual(tool.get("result"), "blocked")

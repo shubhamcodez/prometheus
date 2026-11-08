@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDebugOutput, startShellSession, writeShellSession } from './api'
 import { Icon } from './icons'
+import {
+  classifyShellSession,
+  shellSessionAcceptsInput,
+  shellSessionBusyLabel,
+} from './shellSessionLifecycle'
 
 /** Bottom terminal shown while Settings → Debugging is on. */
 export default function DebugTerminal() {
@@ -48,7 +53,8 @@ export default function DebugTerminal() {
 
   const run = useCallback(async () => {
     const c = cmd.trim()
-    if (!c || busy) return
+    const phase = classifyShellSession({ id: sessionRef.current, busy })
+    if (!c || !shellSessionAcceptsInput(phase)) return
     setCmd('')
     setLines((prev) => [...prev, { kind: 'in', text: c }].slice(-400))
     setBusy(true)
@@ -72,6 +78,9 @@ export default function DebugTerminal() {
     }
   }, [busy, cmd])
 
+  const shellPhase = classifyShellSession({ id: sessionRef.current, busy })
+  const shellBusy = !shellSessionAcceptsInput(shellPhase)
+
   return (
     <section className="debug-terminal" aria-label="Debug terminal">
       <div className="debug-terminal__head">
@@ -79,7 +88,9 @@ export default function DebugTerminal() {
           <Icon name="terminal" />
           Terminal
         </span>
-        <span className="debug-terminal__meta">{busy ? 'Running…' : 'Backend output'}</span>
+        <span className="debug-terminal__meta">
+          {shellSessionBusyLabel(shellPhase, 'Backend output')}
+        </span>
         <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setLines([])}>
           Clear
         </button>
@@ -111,10 +122,11 @@ export default function DebugTerminal() {
           className="debug-terminal__input"
           value={cmd}
           onChange={(event) => setCmd(event.target.value)}
-          placeholder="Type a command"
+          placeholder={shellSessionBusyLabel(shellPhase, 'Type a command')}
           aria-label="Terminal command"
+          aria-busy={shellBusy}
           spellCheck={false}
-          disabled={busy}
+          disabled={shellBusy}
         />
       </form>
     </section>

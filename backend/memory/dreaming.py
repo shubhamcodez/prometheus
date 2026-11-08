@@ -19,7 +19,7 @@ from typing import Any
 logger = logging.getLogger("prometheus.memory.dreaming")
 
 _LOCK = threading.Lock()
-_RUNNING = False
+_JOB_PHASE = "idle"
 
 _MEMORY_MAX = 48_000
 _FACT_ADD_MAX = 12
@@ -51,10 +51,14 @@ def _revision_path() -> Path:
 
 def status() -> dict[str, Any]:
     """Last dream run plus the live settings."""
+    from agents.lifecycles.dream import DreamJobPhase, parse_dream_job, parse_dream_mode
     from config import get_dreaming_settings
 
     settings = get_dreaming_settings()
     state = _load_state()
+    job = parse_dream_job(_JOB_PHASE)
+    raw_mode = str(state.get("mode") or "").strip()
+    mode = parse_dream_mode(raw_mode).value if raw_mode else ""
     return {
         "enabled": bool(settings.get("enabled")),
         "hour_local": int(settings.get("hour_local") or 3),
@@ -63,13 +67,14 @@ def status() -> dict[str, Any]:
         "last_run_at": state.get("last_run_at"),
         "last_ok": state.get("last_ok"),
         "summary": state.get("summary") or "",
-        "mode": state.get("mode") or "",
+        "mode": mode,
         "chats_scanned": int(state.get("chats_scanned") or 0),
         "facts_added": int(state.get("facts_added") or 0),
         "facts_removed": int(state.get("facts_removed") or 0),
         "memory_rewritten": bool(state.get("memory_rewritten")),
         "error": state.get("error") or "",
-        "running": _RUNNING,
+        "running": job == DreamJobPhase.RUNNING,
+        "job": job.value,
     }
 
 
@@ -203,21 +208,22 @@ def maybe_run_dreaming(now: datetime | None = None) -> dict[str, Any] | None:
 
 def run_dream(*, force: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """Consolidate recent chats into MEMORY.md and the fact store."""
-    global _RUNNING
+    global _JOB_PHASE
+    from agents.lifecycles.dream import DreamJobPhase, parse_dream_job, set_dream_job
     from config import get_dreaming_settings
 
     settings = get_dreaming_settings()
     if not force and not settings.get("enabled"):
         return {"ok": False, "error": "Nightly dreaming is off. Memory stays on."}
     with _LOCK:
-        if _RUNNING:
+        if parse_dream_job(_JOB_PHASE) == DreamJobPhase.RUNNING:
             return {"ok": False, "error": "A dream pass is already running."}
-        _RUNNING = True
+        _JOB_PHASE = set_dream_job(_JOB_PHASE, DreamJobPhase.RUNNING).value
     try:
         result = _run_dream_inner(settings, now=now or datetime.now())
     finally:
         with _LOCK:
-            _RUNNING = False
+            _JOB_PHASE = set_dream_job(_JOB_PHASE, DreamJobPhase.IDLE).value
     return result
 
 
@@ -240,9 +246,11 @@ def _run_dream_inner(settings: dict[str, Any], *, now: datetime) -> dict[str, An
     facts_before = list_facts(limit=200)
 
     if not sessions:
+        from agents.lifecycles.dream import DreamRunMode
+
         out = {
             "ok": True,
-            "mode": "noop",
+            "mode": DreamRunMode.NOOP.value,
             "summary": "No recent chats to dream over.",
             "chats_scanned": 0,
             "facts_added": 0,
@@ -357,9 +365,11 @@ def propose_dream(
     facts: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Ask the configured model, or fall back to a no-LLM heuristic."""
+    from agents.lifecycles.dream import classify_dream_mode
+
     llm = _propose_with_llm(sessions=sessions, memory_md=memory_md, facts=facts)
     if llm is not None:
-        llm["mode"] = "llm"
+        llm["mode"] = classify_dream_mode(llm=True).value
         return llm
     return _propose_heuristic(sessions=sessions, memory_md=memory_md, facts=facts)
 
@@ -501,8 +511,10 @@ def _propose_heuristic(
     rewritten = memory_md
     if preference_lines:
         rewritten = _merge_preferences(memory_md, preference_lines)
+    from agents.lifecycles.dream import classify_dream_mode
+
     return {
-        "mode": "heuristic",
+        "mode": classify_dream_mode(heuristic=True).value,
         "memory_md": rewritten if rewritten != memory_md else "",
         "add_facts": adds,
         "remove_fact_ids": [],
@@ -578,6 +590,10 @@ def apply_dream(
         key = str(row.get("key") or "").strip()
         if not text:
             continue
+        if not key:
+            from memory.writeback import fact_key_for
+
+            key = fact_key_for(text)
         created = store.add_fact(text, key=key, source="dream", confidence=0.7)
         if created:
             added_texts.append(text)

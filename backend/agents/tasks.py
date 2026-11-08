@@ -10,6 +10,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 from config import chats_dir, data_root
+from agents.lifecycles.task import (
+    PlanStepStatus,
+    TaskStatus,
+    derive_task_status,
+    is_open_task,
+    set_task_status,
+    stored_task_status,
+    task_can_resume,
+)
 
 _LOCK = threading.Lock()
 _TASKS_MAX = 2_000_000
@@ -17,8 +26,14 @@ _CACHE: dict[str, Any] | None = None
 _CACHE_STAMP: tuple[str, int, int] | None = None
 _PATH: tuple[str, Path] | None = None
 
-_OPEN = frozenset({"pending", "active", "blocked", "waiting_approval", "paused"})
-_STATUSES = _OPEN | frozenset({"complete", "completed", "error", "cancelled", "canceled", "skipped"})
+_OPEN = frozenset(s.value for s in (
+    TaskStatus.PENDING,
+    TaskStatus.ACTIVE,
+    TaskStatus.BLOCKED,
+    TaskStatus.WAITING_APPROVAL,
+    TaskStatus.PAUSED,
+))
+_STATUSES = frozenset(s.value for s in TaskStatus)
 
 
 def _path(*, create: bool = False) -> Path:
@@ -161,7 +176,7 @@ def create_task(
         "title": (title or goal or "Untitled task")[:160],
         "goal": (goal or "")[:2000],
         "owner": (owner or "prometheus")[:80],
-        "status": "active",
+        "status": TaskStatus.ACTIVE.value,
         "next_action": (next_action or "")[:400],
         "artifact": "",
         "plan": list(plan or []),
@@ -236,9 +251,10 @@ def update_task(task_id: str, **fields: Any) -> Optional[dict[str, Any]]:
                     continue
                 if k == "status":
                     sv = str(v or "").strip().lower()
-                    if sv not in _STATUSES:
+                    current = stored_task_status(t.get("status"))
+                    if sv not in _STATUSES or current is None:
                         continue
-                    t[k] = sv
+                    t[k] = set_task_status(current, sv, strict=False).value
                 else:
                     t[k] = v
             t["updated_at"] = time.time()
@@ -258,7 +274,7 @@ def list_tasks(
     if chat_id:
         items = [t for t in items if t.get("chat_id") == chat_id]
     if open_only:
-        items = [t for t in items if t.get("status") in _OPEN]
+        items = [t for t in items if is_open_task(t.get("status"))]
     return items[: max(1, min(200, int(limit)))]
 
 
@@ -268,9 +284,9 @@ def pause_inflight() -> int:
     with _LOCK:
         data = _load()
         for t in data.get("tasks") or []:
-            if t.get("status") != "active":
+            if stored_task_status(t.get("status")) != TaskStatus.ACTIVE:
                 continue
-            t["status"] = "paused"
+            t["status"] = set_task_status(TaskStatus.ACTIVE, TaskStatus.PAUSED, strict=False).value
             t["next_action"] = t.get("next_action") or "Resume after restart"
             t["updated_at"] = time.time()
             n += 1
@@ -287,7 +303,8 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
     plan = list(state.get("plan") or [])
     next_action = ""
     for step in plan:
-        if step.get("status") in ("active", "pending"):
+        step_status = str(step.get("status") or "")
+        if step_status in (PlanStepStatus.ACTIVE, PlanStepStatus.PENDING):
             next_action = f"{step.get('agent') or 'prometheus'}: {step.get('goal') or ''}".strip()
             break
     findings = state.get("findings") or []
@@ -307,28 +324,27 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
                 break
         if not task:
             return None
-        if str(task.get("status") or "") in {"cancelled", "canceled"}:
+        current = stored_task_status(task.get("status"))
+        if current in {TaskStatus.CANCELLED, TaskStatus.CANCELED}:
+            return _public(task)
+        if current is None:
             return _public(task)
         artifact = findings[-1][:400] if findings else task.get("artifact") or ""
-        derived = status
-        if derived is None:
-            statuses = {s.get("status") for s in plan}
-            if state.get("errors") and "error" in statuses:
-                derived = "error"
-            elif any(s.get("status") == "active" for s in plan):
-                derived = "active"
-            elif any(s.get("status") == "blocked" for s in plan):
-                derived = "blocked"
-            elif plan and all(s.get("status") in ("complete", "skipped") for s in plan):
-                derived = "complete"
-            elif any(s.get("status") == "error" for s in plan):
-                derived = "error"
-            else:
-                derived = task.get("status") or "active"
-        if pending and derived in {"active", "blocked"}:
-            derived = "waiting_approval"
-        if derived and derived in _STATUSES:
-            task["status"] = derived
+        if status is None:
+            derived = derive_task_status(
+                plan,
+                errors=state.get("errors") or [],
+                pending_approval=pending,
+                current=current,
+            )
+        else:
+            explicit = stored_task_status(status)
+            if explicit is None:
+                return _public(task)
+            derived = explicit
+            if pending and derived in {TaskStatus.ACTIVE, TaskStatus.BLOCKED}:
+                derived = TaskStatus.WAITING_APPROVAL
+        task["status"] = set_task_status(current, derived, strict=False).value
         task["next_action"] = next_action[:400]
         task["artifact"] = artifact
         task["plan"] = plan
@@ -338,10 +354,23 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
         return _public(task)
 
 
+def resume_agents_for(task: Optional[dict[str, Any]]) -> Optional[list[dict[str, Any]]]:
+    """Leftover steps when this task may resume. None means do not replace the plan."""
+    if not isinstance(task, dict) or not task_can_resume(task.get("status")):
+        return None
+    return remaining_plan(task)
+
+
 def remaining_plan(task: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
+    open_steps = {
+        PlanStepStatus.PENDING,
+        PlanStepStatus.ACTIVE,
+        PlanStepStatus.ERROR,
+        PlanStepStatus.BLOCKED,
+    }
     for i, step in enumerate(task.get("plan") or []):
-        if step.get("status") in ("pending", "active", "error", "blocked"):
+        if str(step.get("status") or "") in open_steps:
             out.append(
                 {
                     "index": i,

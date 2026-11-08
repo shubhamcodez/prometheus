@@ -113,11 +113,22 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
     if not routine:
         raise LookupError("Routine not found")
     chat_id = _chat_for_routine(agent, routine)
+    if not agent.get("scope_ready", True):
+        from agents.lifecycles.schedule import ScheduleFireStatus
+
+        return {
+            "chat_id": chat_id,
+            "status": ScheduleFireStatus.SKIPPED.value,
+            "error": "scope",
+        }
     if routine.get("respect_quiet_hours", True) and in_quiet_hours():
-        routine["last_status"] = "quiet_hours"
+        from agents.lifecycles.schedule import ScheduleFireStatus
+        from custom_agents.routine_lifecycle import apply_routine_outcome
+
+        apply_routine_outcome(routine, ScheduleFireStatus.QUIET_HOURS)
         _hold_until_quiet_hours_end(routine)
         save_agent(agent)
-        return {"chat_id": chat_id, "status": "quiet_hours"}
+        return {"chat_id": chat_id, "status": ScheduleFireStatus.QUIET_HOURS.value}
 
     skill_body = ""
     skill_id = routine.get("skill_id") or ""
@@ -130,7 +141,10 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
     if skill_body:
         prompt = f"{prompt}\n\nFollow this skill:\n{skill_body}"
 
-    status = "ok"
+    from agents.lifecycles.schedule import ScheduleFireStatus
+    from custom_agents.routine_lifecycle import RoutineKind, apply_routine_outcome, parse_routine_kind
+
+    status = ScheduleFireStatus.OK
     error = ""
     reply = ""
     try:
@@ -156,7 +170,7 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
         )
         reply = ((result or {}).get("reply") or "").strip() or "No response."
     except Exception as exc:
-        status = "error"
+        status = ScheduleFireStatus.ERROR
         error = str(exc)
         reply = f"Routine failed: {error}"
 
@@ -166,19 +180,23 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
 
     fresh = get_agent(agent_id) or agent
     current = next((r for r in fresh.get("routines") or [] if r.get("id") == routine_id), routine)
-    current["last_status"] = status
+    apply_routine_outcome(current, status)
     current["last_error"] = error
     runs = list(current.get("runs") or [])
-    runs.insert(0, {"at": datetime.now(timezone.utc).isoformat(), "status": status, "error": error})
+    runs.insert(
+        0,
+        {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "status": status.value,
+            "error": error,
+        },
+    )
     current["runs"] = runs[:8]
-    kind = (current.get("schedule") or {}).get("kind")
-    if kind == "once":
-        current["enabled"] = False
-        current["next_run_at"] = ""
-    else:
+    kind = parse_routine_kind((current.get("schedule") or {}).get("kind"))
+    if kind != RoutineKind.ONCE and current.get("enabled", True):
         current["next_run_at"] = schedule_next(current)
     save_agent(fresh)
-    return {"chat_id": chat_id, "status": status, "error": error}
+    return {"chat_id": chat_id, "status": status.value, "error": error}
 
 
 async def tick() -> None:

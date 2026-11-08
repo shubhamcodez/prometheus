@@ -93,22 +93,26 @@ def switch_blocked_reason(chat_id: str = "", run_id: Optional[str] = None) -> Op
     switch models mid-tool — the next turn would race the in-flight mutation.
     """
     from agents import run_control
+    from agents.lifecycles.model_switch import ModelSwitchGate, classify_model_switch_gate
+    from agents.lifecycles.run import ChildRunStatus, parse_child_status
 
     active = run_control.list_active(chat_id or None)
     if run_id:
         active = [row for row in active if row.get("run_id") == run_id] or active
     for row in active:
-        status = str(row.get("status") or "")
-        if status != "running":
+        gate = classify_model_switch_gate(row)
+        if gate == ModelSwitchGate.ALLOWED:
             continue
         children = [
             c
             for c in (row.get("children") or [])
-            if str((c or {}).get("status") or "").lower() in {"", "running", "active"}
+            if parse_child_status((c or {}).get("status"), default=ChildRunStatus.COMPLETE)
+            in {ChildRunStatus.RUNNING, ChildRunStatus.ACTIVE}
+            or not str((c or {}).get("status") or "").strip()
         ]
         live = str(row.get("live_status") or "").strip().lower()
         toolish = live in _LIVE_TOOLISH or any(tag in live for tag in ("edit", "tool", "write", "patch"))
-        if children or toolish:
+        if gate == ModelSwitchGate.BLOCKED_LIVE_CHILD or children or toolish:
             return (
                 "A tool or edit is in flight for this chat. "
                 "Finish or stop the run before switching models."

@@ -109,6 +109,15 @@ class HarnessPromoteTests(unittest.TestCase):
             reasons = " ".join(str(row.get("reason")) for row in out["skipped"])
             self.assertIn("confounded", reasons)
             self.assertIn("task-specific", reasons)
+            (adopted / "leak.txt").write_text("nope\n", encoding="utf-8")
+            leaked = promote_rows(
+                shared,
+                adopted,
+                [{"component": "leak.txt", "verdict": "helped", "change": "reuse this note"}],
+            )
+            self.assertEqual(leaked["promoted"], [])
+            self.assertFalse((shared / "leak.txt").exists())
+            self.assertIn("not a shared harness file", " ".join(str(row.get("reason")) for row in leaked["skipped"]))
 
 
 class HarnessLoadTests(unittest.TestCase):

@@ -212,6 +212,16 @@ def run_finance_agent(
             screenshot_base64=None,
         )
 
+    if run_id:
+        try:
+            from agents.run_control import stop_reason
+
+            halt = stop_reason(run_id)
+            if halt:
+                return halt, {}
+        except Exception:
+            pass
+
     user_analysis = (
         f"**User question (restated):** {restated}\n\n"
         f"**Original message:** {goal}\n\n"

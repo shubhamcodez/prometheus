@@ -241,7 +241,7 @@ def stop_loops(chat_id: str, loop_id: str = "") -> int:
         return before - len(items)
 
 
-def _fire(item: dict[str, Any]) -> None:
+def _fire(item: dict[str, Any]) -> str | None:
     from agents.models import get_llm_client
     from config import get_llm_api_key, get_llm_provider
     from memory.chat_log import append_chat_log
@@ -259,8 +259,17 @@ def _fire(item: dict[str, Any]) -> None:
             pass
         return
     label = f"/loop {item.get('interval_sec')}s"
+    from tools.park_lifecycle import (
+        ParkDispatch,
+        ParkWake,
+        classify_park_dispatch,
+        park_wake_system,
+        parse_park_wake,
+    )
+
     reason = item.get("reason") or ""
-    direct = reason in {"phone", "a2a", "webhook", "token budget", "ai", "fan", "issue", "ci"}
+    dispatch = classify_park_dispatch(reason)
+    direct = dispatch != ParkDispatch.LOOP
     user_line = prompt if direct else f"{label} {prompt}"
     try:
         append_chat_log("user", user_line, chat_id)
@@ -278,7 +287,9 @@ def _fire(item: dict[str, Any]) -> None:
                 try:
                     from tools.product_asks import park_prompt
 
-                    parked = park_prompt(str(chat_id), prompt, delay_sec=3600)
+                    parked = park_prompt(
+                        str(chat_id), prompt, delay_sec=3600, reason=ParkWake.TOKEN_BUDGET.value
+                    )
                     append_chat_log(
                         "assistant",
                         f"**Loop** parked until the token window resets (`{parked.get('id')}`).",
@@ -289,7 +300,7 @@ def _fire(item: dict[str, Any]) -> None:
                     pass
             append_chat_log("assistant", f"**Loop** {halt}", chat_id)
             return
-        if reason == "fan":
+        if dispatch == ParkDispatch.FAN:
             from tools.remaining import parse_fan_prompt
 
             path, task = parse_fan_prompt(prompt)
@@ -308,14 +319,20 @@ def _fire(item: dict[str, Any]) -> None:
                     line = task or prompt
                     set_live_status(rid, line)
                     child_id = register_child(rid, name=str(path), agent=label, line=f"{line} · {path}")
-                    reply, _meta = run_swe_loop(task or prompt, path, apply_writes=True)
+                    reply, _meta = run_swe_loop(
+                        task or prompt, path, apply_writes=True, control_run_id=rid
+                    )
             except Exception as exc:
                 reply = f"Fan failed: {exc}"
             finally:
                 try:
+                    from agents.lifecycles.specialist import SpecialistOutcome, classify_specialist_outcome
                     from agents.run_control import finish_child
 
-                    finish_child(rid, child_id, "complete" if reply else "error")
+                    child_status = classify_specialist_outcome("swe", reply or "", None).value
+                    if child_status == SpecialistOutcome.COMPLETE.value and not str(reply or "").strip():
+                        child_status = SpecialistOutcome.ERROR.value
+                    finish_child(rid, child_id, child_status)
                 except Exception:
                     pass
                 finish_run(rid, "cancelled" if stop_reason(rid) else "complete")
@@ -325,21 +342,9 @@ def _fire(item: dict[str, Any]) -> None:
                 pass
             return
         client = get_llm_client(get_llm_provider())
-        direct_systems = {
-            "phone": "You are Prometheus. The user sent this from their phone to this session. Answer that message.",
-            "a2a": "You are Prometheus. Another agent sent this task. Do it and reply with the result.",
-            "webhook": "You are Prometheus. A webhook woke this session. Handle the event.",
-            "token budget": "You are Prometheus. The token window reset. Continue the same task from where it stopped.",
-            "ai": "You are Prometheus. A file comment woke you. AI! means edit that spot. AI? means answer the question.",
-            "issue": "You are Prometheus. This is the next issue in the queue. Fix that issue, then stop.",
-            "ci": (
-                "You are Prometheus. A watched GitHub Actions run failed. "
-                "Summarize the likely cause and a concrete fix. Do not push, merge, or delete branches."
-            ),
-        }
         if direct:
             ask = prompt
-            system = direct_systems[reason]
+            system = park_wake_system(reason)
         else:
             ask = f"Loop check-in (short status only; do not start an agent plan):\n{prompt}"
             system = "You are Prometheus doing a scheduled check-in. Reply in at most 6 lines."
@@ -360,6 +365,10 @@ def _fire(item: dict[str, Any]) -> None:
             finish_run(rid, "cancelled" if stop_reason(rid) else "complete")
         extra = ""
         low = (prompt or "").lower()
+        from agents.run_control import stop_reason as _loop_stop
+
+        if _loop_stop(rid):
+            low = ""
         if any(w in low for w in ("test", "pytest", "npm test", "cargo test", "go test", "run_tests")):
             try:
                 from config import get_workspace_root
@@ -381,7 +390,8 @@ def _fire(item: dict[str, Any]) -> None:
             reply = redact_text(reply or "", max_len=2000)
             extra = redact_text(extra, max_len=1400)
         except Exception:
-            pass
+            reply = ""
+            extra = ""
         append_chat_log(
             "assistant",
             (reply or "(no reply)") if direct else f"**Loop**\n\n{reply or '(no reply)'}{extra}",
@@ -395,7 +405,7 @@ def _fire(item: dict[str, Any]) -> None:
                 finish_started_issue(str(prompt), str(chat_id))
             except Exception:
                 pass
-        if reason == "a2a" and item.get("task_id"):
+        if parse_park_wake(reason) == ParkWake.A2A and item.get("task_id"):
             try:
                 from tools.product_asks import complete_a2a_task
 

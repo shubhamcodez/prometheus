@@ -83,10 +83,16 @@ def infer_thread_from_turns(recent_turns: Optional[list]) -> dict[str, Any]:
         if not is_agent_trace(content) and "Desktop task" not in content:
             continue
         goal = extract_desktop_goal(content) or ""
+        from agents.lifecycles.task import AgentThreadStatus
+
         return {
             "last_route": "desktop",
             "last_goal": goal,
-            "last_status": "unfinished" if desktop_unfinished(content) else "complete",
+            "last_status": (
+                AgentThreadStatus.UNFINISHED.value
+                if desktop_unfinished(content)
+                else AgentThreadStatus.COMPLETE.value
+            ),
             "last_summary": summarize_agent_trace(content),
         }
     return {}

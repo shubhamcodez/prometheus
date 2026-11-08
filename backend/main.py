@@ -64,7 +64,6 @@ from config import (
     is_desktop_armed,
     is_packaged,
     set_autonomy_level,
-    set_desktop_armed,
     set_composer_predictions,
     set_dreaming_settings,
     set_llm_provider,
@@ -416,6 +415,34 @@ def _sse_data(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
+def _sse_status(
+    phase: object,
+    message: str = "",
+    *,
+    track: dict | None = None,
+    **extra: object,
+) -> str:
+    """SSE status event with a named stream phase.
+
+    Pass a mutable ``track`` dict (with optional ``phase``) so successive
+    events advance through ``set_stream_phase``. Without ``track``, parse only.
+    """
+    from agents.lifecycles.stream import StreamPhase, parse_stream_phase, set_stream_phase
+
+    if track is None:
+        resolved = parse_stream_phase(phase)
+    else:
+        resolved = set_stream_phase(
+            track.get("phase", StreamPhase.CONTEXT),
+            phase,
+            strict=False,
+        )
+        track["phase"] = resolved
+    payload = {"type": "status", "phase": resolved.value, "message": message}
+    payload.update(extra)
+    return _sse_data(payload)
+
+
 def _strip_workspace_edits_from_reply(reply: str) -> tuple[str, list | None]:
     """Remove ```prometheus-file:...``` blocks from visible reply; return pending edits for UI."""
     clean, edits = extract_workspace_file_edits(reply or "")
@@ -658,9 +685,9 @@ def _custom_agent_for_turn(custom_agent_id: Optional[str], chat_id: Optional[str
         except Exception:
             pass
         try:
-            from memory.facts import add_fact
+            from custom_agents.runtime import store_remembered_note
 
-            add_fact(note, source="remember", confidence=0.9)
+            store_remembered_note(note)
         except Exception:
             pass
     return profile
@@ -876,7 +903,7 @@ async def chatbot_response(body: ChatbotResponseRequest):
     reply = ""
     tool_used = None
     t0 = time.perf_counter()
-    from agents.run_control import finish_run, start_run, set_current_ids
+    from agents.run_control import charge_model_call, finish_run, set_current_ids, start_run, stop_reason
 
     cr = start_run(chat_id="", task_id="")
     cr_id = cr.get("run_id")
@@ -887,22 +914,34 @@ async def chatbot_response(body: ChatbotResponseRequest):
         from observability.spans import span
 
         with span("turn", route="chat", provider=provider):
-            tool_sys, tool_used = await asyncio.to_thread(
-                run_tools_for_turn, msg, None, ws_q, None, provider, api_key
-            )
-            pack = assemble_turn_context(
-                user_message=msg,
-                tool_system=tool_sys or "",
-                untrusted_tools=bool(ws_q),
-            )
-            reply = await asyncio.to_thread(
-                client.chat,
-                api_key,
-                pack.user_message or msg,
-                paths if paths else None,
-                pack.history or None,
-                pack.system or None,
-            )
+            halt = stop_reason(cr_id)
+            if halt:
+                reply = halt
+            else:
+                tool_sys, tool_used = await asyncio.to_thread(
+                    run_tools_for_turn, msg, None, ws_q, None, provider, api_key
+                )
+                pack = assemble_turn_context(
+                    user_message=msg,
+                    tool_system=tool_sys or "",
+                    untrusted_tools=bool(ws_q),
+                )
+                halt = stop_reason(cr_id)
+                if halt:
+                    reply = halt
+                else:
+                    asked = pack.user_message or msg
+                    reply = await asyncio.to_thread(
+                        client.chat,
+                        api_key,
+                        asked,
+                        paths if paths else None,
+                        pack.history or None,
+                        pack.system or None,
+                    )
+                    billed = charge_model_call(cr_id, (asked or "")[:4000], reply or "")
+                    if billed:
+                        reply = billed
         trace_log(
             provider=provider,
             route="chat",
@@ -1153,16 +1192,15 @@ async def send_message(body: SendMessageRequest, request: Request):
             pass
         step_queue.put(_SENTINEL)
         await drain_task
-        rec_status = None
         try:
+            from agents.lifecycles.run import RunStatus, parse_run_status
             from agents.run_control import get_run
 
             rec = get_run(ns_run_id)
-            rec_status = rec.get("status") if rec else None
+            if rec and parse_run_status(rec.get("status")) == RunStatus.RUNNING:
+                finish_run(ns_run_id, "cancelled" if cancelled else "complete")
         except Exception:
             pass
-        if rec_status == "running":
-            finish_run(ns_run_id, "cancelled" if cancelled else "complete")
     out = {"reply": reply, "run_id": ns_run_id}
     if file_edits:
         out["file_edits"] = file_edits
@@ -1210,9 +1248,9 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         note = remember_note_from_message(message or "")
         if note:
             try:
-                from memory.facts import add_fact
+                from custom_agents.runtime import store_remembered_note
 
-                add_fact(note, source="remember", confidence=0.9)
+                store_remembered_note(note)
             except Exception:
                 pass
     from agents.run_control import finish_run, start_run
@@ -1237,8 +1275,19 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         loop = asyncio.get_running_loop()
         t0 = time.perf_counter()
 
+        pre_halt = None
+        if run_id_:
+            try:
+                from agents.run_control import stop_reason as _pre_stop
+
+                pre_halt = _pre_stop(run_id_)
+            except Exception:
+                pre_halt = None
+
         def producer():
             try:
+                if pre_halt:
+                    return
                 for c in client.chat_stream(
                     api_key_, msg_, paths_, history=history_, system_content=system_content_
                 ):
@@ -1248,42 +1297,45 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             finally:
                 chunk_queue.put(None)
 
-        asyncio.ensure_future(loop.run_in_executor(None, producer))
         full = []
-        from agents.run_control import add_tokens, estimate_tokens, is_cancelled
+        if pre_halt:
+            full.append(pre_halt)
+        else:
+            asyncio.ensure_future(loop.run_in_executor(None, producer))
+            from agents.run_control import add_tokens, estimate_tokens, is_cancelled
 
-        add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
-        emitted = 0
-        while True:
-            if run_id_ and is_cancelled(run_id_):
-                break
-            from agents.run_control import halt_if_over_budget
+            add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
+            emitted = 0
+            while True:
+                if run_id_ and is_cancelled(run_id_):
+                    break
+                from agents.run_control import halt_if_over_budget
 
-            capped = halt_if_over_budget(run_id_)
-            if capped:
-                yield _sse_data({"type": "usage", **capped})
-                break
-            chunk = await loop.run_in_executor(None, chunk_queue.get)
-            if chunk is None:
-                break
-            if isinstance(chunk, Exception):
-                if provider_ is not None and trace_user_message_ is not None:
-                    trace_log(
-                        provider=provider_,
-                        route="chat",
-                        message=trace_user_message_,
-                        reply="",
-                        success=False,
-                        error=str(chunk),
-                        duration_sec=time.perf_counter() - t0,
-                    )
-                raise chunk
-            full.append(chunk)
-            usage = add_tokens(run_id_, 0, estimate_tokens(chunk))
-            yield f"data: {json.dumps({'delta': chunk})}\n\n"
-            emitted += 1
-            if usage and emitted % 8 == 0:
-                yield _sse_data({"type": "usage", **usage})
+                capped = halt_if_over_budget(run_id_)
+                if capped:
+                    yield _sse_data({"type": "usage", **capped})
+                    break
+                chunk = await loop.run_in_executor(None, chunk_queue.get)
+                if chunk is None:
+                    break
+                if isinstance(chunk, Exception):
+                    if provider_ is not None and trace_user_message_ is not None:
+                        trace_log(
+                            provider=provider_,
+                            route="chat",
+                            message=trace_user_message_,
+                            reply="",
+                            success=False,
+                            error=str(chunk),
+                            duration_sec=time.perf_counter() - t0,
+                        )
+                    raise chunk
+                full.append(chunk)
+                usage = add_tokens(run_id_, 0, estimate_tokens(chunk))
+                yield f"data: {json.dumps({'delta': chunk})}\n\n"
+                emitted += 1
+                if usage and emitted % 8 == 0:
+                    yield _sse_data({"type": "usage", **usage})
         reply, file_edits = _strip_workspace_edits_from_reply("".join(full))
         cancelled = bool(run_id_ and is_cancelled(run_id_))
         if not cancelled:
@@ -1466,15 +1518,27 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         return pack.history or None, sys_final, tool_used
 
     async def event_stream():
+        from agents.lifecycles.stream import StreamPhase
+
+        stream_track = {"phase": StreamPhase.CONTEXT}
+
+        def status(phase: object, message: str = "", **extra: object) -> str:
+            return _sse_status(phase, message, track=stream_track, **extra)
+
+        def stream_halt() -> str | None:
+            try:
+                from agents.run_control import stop_reason
+
+                return stop_reason(stream_run_id)
+            except Exception:
+                return None
+
         yield _sse_data({"type": "run", "run_id": stream_run_id})
         if chat_id and message and is_feedback_complaint(message):
             t_fb = time.perf_counter()
-            yield _sse_data(
-                {
-                    "type": "status",
-                    "phase": "feedback_assess",
-                    "message": "Reviewing this thread and the alternate model…",
-                }
+            yield status(
+                "feedback_assess",
+                "Reviewing this thread and the alternate model…",
             )
             try:
                 result = await asyncio.to_thread(run_feedback_assessment, chat_id, provider)
@@ -1510,10 +1574,15 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
         # Attachments-only: go straight to chat stream
         if not message and has_attachments:
-            yield _sse_data({"type": "status", "phase": "context", "message": "Loading context and attachments…"})
+            held = stream_halt()
+            if held:
+                finish_run(stream_run_id, "cancelled")
+                yield _sse_data({"done": True, "reply": held, "cancelled": True, "run_id": stream_run_id})
+                return
+            yield status('context', 'Loading context and attachments…')
             msg = "Please summarize or answer based on the attached documents."
             hist, sys, tool_used = await asyncio.to_thread(_chat_history_and_system)
-            yield _sse_data({"type": "status", "phase": "stream", "message": "Streaming reply…"})
+            yield status('stream', 'Streaming reply…')
             async for line in _stream_chat_reply(
                 api_key,
                 msg,
@@ -1542,7 +1611,12 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             yield _sse_data({"done": True, "ok": False, "error": "empty message"})
             return
 
-        if not has_attachments and not (getattr(body, "resume_task_id", None) or "").strip():
+        scope_open = bool(custom_profile) and not custom_profile.get("scope_ready", True)
+        if (
+            not scope_open
+            and not has_attachments
+            and not (getattr(body, "resume_task_id", None) or "").strip()
+        ):
             from agents.orchestrator_schedule import schedule_from_turn
 
             try:
@@ -1571,14 +1645,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 schedule_post_turn_observability()
                 _schedule_turn_writeback(chat_id, message, reply)
                 finish_run(stream_run_id)
-                yield _sse_data(
-                    {
-                        "type": "status",
-                        "phase": "supervisor_done",
-                        "message": "Prometheus → scheduled" if deferred.get("id") else "No schedule saved",
-                        "agent": None,
-                        "agents": [],
-                    }
+                yield status(
+                    "supervisor_done",
+                    "Prometheus → scheduled" if deferred.get("id") else "No schedule saved",
+                    agent=None,
+                    agents=[],
                 )
                 yield _sse_data({"done": True, "reply": reply, "run_id": stream_run_id, "route": "scheduled"})
                 return
@@ -1602,7 +1673,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 yield _sse_data({"done": True, "reply": early, "run_id": stream_run_id, "route": "agent_dialogue"})
                 return
 
-        yield _sse_data({"type": "status", "phase": "supervisor", "message": "Running Prometheus…"})
+        yield status('supervisor', 'Running Prometheus…')
         recent_turns = []
         if chat_id:
             try:
@@ -1636,14 +1707,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             _schedule_turn_writeback(chat_id, message, clock_text)
             finish_run(stream_run_id)
             command = str((clock_tool or {}).get("input") or "date")
-            yield _sse_data(
-                {
-                    "type": "status",
-                    "phase": "supervisor_done",
-                    "message": "Prometheus → shell",
-                    "agent": "shell",
-                    "agents": [],
-                }
+            yield status(
+                "supervisor_done",
+                "Prometheus → shell",
+                agent="shell",
+                agents=[],
             )
             yield _sse_data(
                 {
@@ -1683,11 +1751,12 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         resume_agents = None
         resume_id = (getattr(body, "resume_task_id", None) or "").strip()
         if resume_id:
-            from agents.tasks import get_task, remaining_plan
+            from agents.tasks import get_task, resume_agents_for
 
             task = get_task(resume_id)
-            if task:
-                resume_agents = remaining_plan(task)
+            resumed = resume_agents_for(task)
+            if resumed is not None:
+                resume_agents = resumed
         decision = apply_supervisor_gates(
             decision,
             tools=list(custom_profile.get("tools") or []) if custom_profile else None,
@@ -1724,19 +1793,16 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 sup_msg = f"Prometheus → plan: {chain}"
             if ws_q:
                 sup_msg = f"{sup_msg} (+ web search)"
-            yield _sse_data(
-                {
-                    "type": "status",
-                    "phase": "supervisor_done",
-                    "message": sup_msg,
-                    "agent": agents_plan[0].get("agent") if agents_plan else None,
-                    "agents": [
-                        {"agent": x.get("agent"), "goal": (x.get("goal") or "")[:500]} for x in agents_plan
-                    ],
-                    "goal": goal[:500],
-                    "reasoning": (decision.get("reasoning") or "")[:400],
-                    "next_steps": (decision.get("next_steps") or "")[:800],
-                }
+            yield status(
+                "supervisor_done",
+                sup_msg,
+                agent=agents_plan[0].get("agent") if agents_plan else None,
+                agents=[
+                    {"agent": x.get("agent"), "goal": (x.get("goal") or "")[:500]} for x in agents_plan
+                ],
+                goal=goal[:500],
+                reasoning=(decision.get("reasoning") or "")[:400],
+                next_steps=(decision.get("next_steps") or "")[:800],
             )
         else:
             chat_msg = (
@@ -1744,20 +1810,22 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 if decision.get("web_search") or ws_q
                 else "Prometheus → chat (no agent run)"
             )
-            yield _sse_data(
-                {
-                    "type": "status",
-                    "phase": "supervisor_done",
-                    "message": chat_msg,
-                    "agent": None,
-                    "agents": [],
-                }
+            yield status(
+                "supervisor_done",
+                chat_msg,
+                agent=None,
+                agents=[],
             )
 
         if not is_task:
-            yield _sse_data({"type": "status", "phase": "context", "message": "Loading memory, tools, and history…"})
+            held = stream_halt()
+            if held:
+                finish_run(stream_run_id, "cancelled")
+                yield _sse_data({"done": True, "reply": held, "cancelled": True, "run_id": stream_run_id})
+                return
+            yield status('context', 'Loading memory, tools, and history…')
             hist, sys, tool_used = await asyncio.to_thread(_chat_history_and_system)
-            yield _sse_data({"type": "status", "phase": "stream", "message": "Streaming reply…"})
+            yield status('stream', 'Streaming reply…')
             async for line in _stream_chat_reply(
                 api_key,
                 message,
@@ -1787,14 +1855,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             start_msg = f"Starting {route_labels.get(ag0, ag0)} — plan & steps will stream here"
         else:
             start_msg = f"Starting multi-agent plan ({len(agents_plan)} specialists) — steps stream below"
-        yield _sse_data(
-            {
-                "type": "status",
-                "phase": "agent_start",
-                "message": start_msg,
-                "agent": ag0,
-                "agents": [x.get("agent") for x in agents_plan],
-            }
+        yield status(
+            "agent_start",
+            start_msg,
+            agent=ag0,
+            agents=[x.get("agent") for x in agents_plan],
         )
         step_queue: queue.Queue = queue.Queue()
 
@@ -2007,7 +2072,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             yield _sse_data({"done": True, "reply": reply or "Stopped.", "cancelled": True, "run_id": stream_run_id})
             return
 
-        yield _sse_data({"type": "status", "phase": "done", "message": "Agent finished"})
+        yield status('done', 'Agent finished')
         payload = {"done": True, "reply": reply}
         if file_edits:
             payload["file_edits"] = file_edits
@@ -2057,10 +2122,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             )
         finally:
             try:
+                from agents.lifecycles.run import RunStatus, parse_run_status
                 from agents.run_control import get_run
 
                 rec = get_run(stream_run_id)
-                if rec and rec.get("status") == "running":
+                if rec and parse_run_status(rec.get("status")) == RunStatus.RUNNING:
                     finish_run(stream_run_id, "cancelled")
             except Exception:
                 pass
@@ -2695,8 +2761,12 @@ async def api_plugin_tools(plugin_id: str):
 
 @app.post("/plugins/{plugin_id}/call")
 async def api_plugin_call(plugin_id: str, body: PluginCallRequest):
+    from agents.execution_policy import mcp_call_block
     from tools.remaining import call_mcp_tool
 
+    blocked = mcp_call_block()
+    if blocked:
+        return blocked
     return call_mcp_tool(".", plugin_id, body.tool, body.arguments)
 
 
@@ -3603,8 +3673,10 @@ async def api_predict_next(body: PredictNextRequest):
 
 @app.post("/settings/desktop-armed")
 async def api_set_desktop_armed(body: SetDesktopArmedRequest):
-    set_desktop_armed(bool(body.armed))
-    return {"desktop_armed": is_desktop_armed()}
+    from agents.hitl import arm_desktop
+
+    armed = arm_desktop(bool(body.armed))
+    return {"desktop_armed": armed}
 
 
 class SetChatEncryptionRequest(BaseModel):
@@ -3908,8 +3980,11 @@ async def api_list_facts():
 @app.post("/memory/facts")
 async def api_add_fact(body: FactRequest):
     from memory.facts import add_fact
+    from memory.writeback import fact_key_for
 
-    item = add_fact(body.text, key=body.key or "", source="user")
+    text = body.text or ""
+    key = (body.key or "").strip() or fact_key_for(text)
+    item = add_fact(text, key=key, source="user")
     return {"ok": bool(item), "fact": item}
 
 

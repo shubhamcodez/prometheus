@@ -298,6 +298,29 @@ def restore_outside_file(path: str, content: str) -> Optional[dict[str, Any]]:
     text = content if isinstance(content, str) else str(content or "")
     if len(text.encode("utf-8")) > _WRITE_MAX:
         return {"ok": False, "error": "File is larger than the write limit.", "path": raw}
+    from tools.product_asks import resolved_decisions_reason
+
+    decision_root = None
+    try:
+        from config import get_workspace_root
+
+        raw_root = get_workspace_root()
+        if raw_root:
+            decision_root = Path(raw_root)
+    except Exception:
+        decision_root = None
+    if decision_root is None:
+        try:
+            from tools.workspace_io import _root
+
+            decision_root = _root()
+        except (OSError, ValueError):
+            decision_root = None
+    # An absolute checkpoint path can be a hard link named something other
+    # than DECISIONS.md. Replacing it would wipe the append-only log.
+    reason = resolved_decisions_reason(raw, target, decision_root)
+    if reason:
+        return {"ok": False, "error": reason, "path": raw}
     try:
         target.write_text(text, encoding="utf-8")
     except OSError as exc:

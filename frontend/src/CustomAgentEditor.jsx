@@ -15,23 +15,19 @@ import {
   testCustomAgentRoutine,
   uploadCustomAgentKnowledge,
 } from './api'
+import {
+  CUSTOM_AGENT_EDITOR_TABS,
+  CustomAgentEditorTab,
+  CustomAgentLoadView,
+  classifyCustomAgentLoadView,
+  parseCustomAgentEditorTab,
+  scheduleFireLabel,
+  setCustomAgentEditorTab,
+} from './customAgentEditorLifecycle'
 
-const TABS = [
-  { id: 'profile', label: 'Profile' },
-  { id: 'memory', label: 'Memory' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'knowledge', label: 'Knowledge' },
-  { id: 'schedule', label: 'Routines' },
-]
+const TABS = CUSTOM_AGENT_EDITOR_TABS
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-const RUN_STATUS = {
-  ok: { label: 'Succeeded', tone: 'success' },
-  error: { label: 'Failed', tone: 'danger' },
-  quiet_hours: { label: 'Held for quiet hours', tone: 'warning' },
-}
 
 const EMPTY_SKILL = {
   name: '',
@@ -96,7 +92,7 @@ function describeSchedule(schedule) {
 }
 
 function runStatus(status) {
-  return RUN_STATUS[status] || { label: status ? String(status).replace(/_/g, ' ') : 'Not run yet', tone: 'neutral' }
+  return scheduleFireLabel(status)
 }
 
 function toolLabel(name) {
@@ -174,7 +170,8 @@ function EmptyState({ icon, title, children }) {
 }
 
 export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
-  const [tab, setTab] = useState('profile')
+  const [tab, setTabState] = useState(() => parseCustomAgentEditorTab(CustomAgentEditorTab.PROFILE))
+  const setTab = (next) => setTabState((cur) => setCustomAgentEditorTab(cur, next))
   const [agent, setAgent] = useState(null)
   const [toolsCatalog, setToolsCatalog] = useState({ tools: [], groups: [] })
   const [error, setError] = useState('')
@@ -278,6 +275,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
   const tabDomId = (id) => `${uid}-tab-${id}`
   const panelDomId = (id) => `${uid}-panel-${id}`
   const initial = (agent?.name || '').trim().charAt(0).toUpperCase()
+  const loadView = classifyCustomAgentLoadView({ agent, error })
 
   return (
     <>
@@ -285,18 +283,29 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
       <aside
         ref={drawerRef}
         className="agent-drawer"
-        aria-label={agent ? `${agent.name} settings` : 'Agent settings'}
+        aria-label={
+          loadView === CustomAgentLoadView.READY ? `${agent.name} settings` : 'Agent settings'
+        }
         tabIndex={-1}
         onKeyDown={onDrawerKeyDown}
       >
         <header className="agent-drawer__head">
-          <span className={`agent-avatar${agent ? '' : ' agent-avatar--loading'}`} aria-hidden="true">
-            {agent ? agent.emoji || initial || <IconSpark /> : null}
+          <span
+            className={`agent-avatar${loadView === CustomAgentLoadView.READY ? '' : ' agent-avatar--loading'}`}
+            aria-hidden="true"
+          >
+            {loadView === CustomAgentLoadView.READY ? agent.emoji || initial || <IconSpark /> : null}
           </span>
           <div className="agent-drawer__titles">
-            <h2 className="agent-drawer__name">{agent ? agent.name || 'Untitled agent' : 'Agent'}</h2>
+            <h2 className="agent-drawer__name">
+              {loadView === CustomAgentLoadView.READY ? agent.name || 'Untitled agent' : 'Agent'}
+            </h2>
             <p className="agent-drawer__sub">
-              {agent ? agent.title || 'Custom agent' : error ? 'Something went wrong' : 'Loading…'}
+              {loadView === CustomAgentLoadView.READY
+                ? agent.title || 'Custom agent'
+                : loadView === CustomAgentLoadView.ERROR
+                  ? 'Something went wrong'
+                  : 'Loading…'}
             </p>
           </div>
           <button
@@ -310,9 +319,9 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
           </button>
         </header>
 
-        {!agent ? (
+        {loadView !== CustomAgentLoadView.READY ? (
           <div className="agent-drawer__state">
-            {error ? (
+            {loadView === CustomAgentLoadView.ERROR ? (
               <>
                 <span className="agent-empty__icon agent-empty__icon--danger" aria-hidden="true">
                   <IconAlert />
@@ -369,7 +378,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
               id={panelDomId(tab)}
               aria-labelledby={tabDomId(tab)}
             >
-              {tab === 'profile' ? (
+              {tab === CustomAgentEditorTab.PROFILE ? (
                 <div className="agent-form">
                   <section className="agent-section" aria-labelledby={`${uid}-identity`}>
                     <h3 className="ui-label" id={`${uid}-identity`}>
@@ -522,7 +531,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                 </div>
               ) : null}
 
-              {tab === 'memory' ? (
+              {tab === CustomAgentEditorTab.MEMORY ? (
                 <div className="agent-form agent-form--tight">
                   <p className="agent-intro">
                     Long-term notes for this agent, kept in <code>MEMORY.md</code>. Saying <code>remember …</code> in
@@ -565,7 +574,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                 </div>
               ) : null}
 
-              {tab === 'skills' ? (
+              {tab === CustomAgentEditorTab.SKILLS ? (
                 <div className="agent-form">
                   <p className="agent-intro">
                     Each skill is a <code>SKILL.md</code> with a description (when to use it) and step-by-step
@@ -710,7 +719,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                 </div>
               ) : null}
 
-              {tab === 'tools' ? (
+              {tab === CustomAgentEditorTab.TOOLS ? (
                 <div className="agent-form">
                   <p className="agent-intro">
                     This agent can only use the tools turned on here. Leave desktop, shell, send, and delete off unless
@@ -763,7 +772,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                 </div>
               ) : null}
 
-              {tab === 'knowledge' ? (
+              {tab === CustomAgentEditorTab.KNOWLEDGE ? (
                 <div className="agent-form">
                   <p className="agent-intro">
                     Reference files this agent can read. Small text files are included in full; larger ones are
@@ -847,7 +856,7 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                 </div>
               ) : null}
 
-              {tab === 'schedule' ? (
+              {tab === CustomAgentEditorTab.SCHEDULE ? (
                 <div className="agent-form">
                   <p className="agent-intro">
                     A routine runs a prompt (and, if you like, a skill) on a schedule while Prometheus is running.

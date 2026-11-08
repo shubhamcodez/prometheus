@@ -240,11 +240,13 @@ def _find_server_exe(root: Path) -> Path | None:
         direct = root / n
         if direct.is_file():
             return direct
-    for p in root.rglob("llama-server.exe"):
-        return p
-    for p in root.rglob("llama-server"):
-        if p.is_file():
-            return p
+    from tools.workspace_io import walk_tree
+
+    for dirpath, _dirnames, filenames in walk_tree(root):
+        if "llama-server.exe" in filenames:
+            return Path(dirpath) / "llama-server.exe"
+        if "llama-server" in filenames:
+            return Path(dirpath) / "llama-server"
     return None
 
 
@@ -619,36 +621,34 @@ def _health_ready(base: str) -> tuple[bool, str]:
 
 
 def probe_health() -> dict[str, Any]:
-    """UI-facing server state: idle | loading | ready | dead."""
+    """UI-facing server state: idle | loading | ready."""
+    from agents.lifecycles.model_job import RuntimeHealth, classify_runtime_health
+
     base = f"http://127.0.0.1:{LLAMA_PORT}"
     alive = server_process_alive()
     ok, detail = _health_ready(base)
-    if ok:
+    loading = (not ok) and (
+        detail == "loading" or (alive and detail not in ("ok",)) or alive
+    )
+    status = classify_runtime_health(ready=ok, process_alive=alive, loading=loading)
+    if status == RuntimeHealth.READY:
         return {
-            "status": "ready",
+            "status": status.value,
             "ready": True,
             "detail": "ok",
             "process_alive": alive,
             "runtime": active_runtime_label(),
         }
-    if detail == "loading" or (alive and detail not in ("ok",)):
+    if status == RuntimeHealth.LOADING:
         return {
-            "status": "loading",
+            "status": status.value,
             "ready": False,
-            "detail": detail or "loading",
+            "detail": detail or ("starting" if alive else "loading"),
             "process_alive": alive,
             "runtime": active_runtime_label(),
         }
-    if alive:
-        return {
-            "status": "loading",
-            "ready": False,
-            "detail": detail or "starting",
-            "process_alive": True,
-            "runtime": active_runtime_label(),
-        }
     return {
-        "status": "idle",
+        "status": status.value,
         "ready": False,
         "detail": detail or "idle",
         "process_alive": False,

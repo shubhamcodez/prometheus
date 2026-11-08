@@ -30,6 +30,25 @@ def _click(x: float, y: float, thought: str, description: str, *, space: str = "
     }
 
 
+def _live_game_stopped(run_id: Optional[str]) -> bool:
+    rid = run_id
+    if not rid:
+        try:
+            from agents.run_control import current_run_id
+
+            rid = current_run_id()
+        except Exception:
+            rid = None
+    if not rid:
+        return False
+    try:
+        from agents.run_control import stop_reason
+
+        return bool(stop_reason(rid))
+    except Exception:
+        return False
+
+
 def maybe_live_game_action(
     *,
     api_key: str,
@@ -42,8 +61,11 @@ def maybe_live_game_action(
     sy: float,
     goal: str,
     mem: WorkingMemory,
+    run_id: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Return a grounded action, or None to fall back to the generic VLM."""
+    from agents.lifecycles.chess_move import set_pending_destination
+
     pending = mem.landmarks.get("pending_to")
     board_lm = mem.landmarks.get("board")
     if pending and board_lm:
@@ -57,18 +79,22 @@ def maybe_live_game_action(
                 bool(mem.landmarks.get("white_at_bottom", True)),
             )
         except Exception:
-            mem.landmarks.pop("pending_to", None)
+            set_pending_destination(mem.landmarks, None)
         else:
-            mem.landmarks.pop("pending_to", None)
+            set_pending_destination(mem.landmarks, None)
             return _click(x, y, f"Complete move to {pending}.", f"Click {pending}", space="screen")
 
+    if _live_game_stopped(run_id):
+        return None
     try:
         scene = ask_chess_scene(api_key, provider, vis_b64, vw, vh, goal)
     except Exception:
         return None
 
-    phase = str(scene.get("phase") or "other").lower()
-    if phase == "over":
+    from agents.lifecycles.chess import ChessPhase, parse_chess_phase
+
+    phase = parse_chess_phase(scene.get("phase"))
+    if phase == ChessPhase.OVER:
         result = scene.get("result") or "game over"
         return {
             "action": "done",
@@ -76,7 +102,7 @@ def maybe_live_game_action(
             "description": f"Game over: {result}",
         }
 
-    if phase != "ingame":
+    if phase != ChessPhase.INGAME:
         click = scene.get("click")
         if isinstance(click, dict) and click.get("x") is not None:
             return _click(
@@ -112,6 +138,8 @@ def maybe_live_game_action(
         crop = crop_image(shot, bx, by, bw, bh)
         labeled = draw_board_grid(crop, white_bottom)
         vis, *_rest = vision_from_image(labeled, max_side=768)
+        if _live_game_stopped(run_id):
+            return None
         read = ask_board_placement(
             api_key,
             provider,
@@ -135,10 +163,10 @@ def maybe_live_game_action(
         }
 
     src, dst = uci[:2], uci[2:4]
-    mem.landmarks["pending_to"] = dst
+    set_pending_destination(mem.landmarks, dst)
     try:
         x, y = square_center_screen(src, bx, by, bw, bh, white_bottom)
     except Exception:
-        mem.landmarks.pop("pending_to", None)
+        set_pending_destination(mem.landmarks, None)
         return None
     return _click(x, y, f"Play {uci}.", f"Click {src} then {dst}", space="screen")

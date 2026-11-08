@@ -175,6 +175,14 @@ def run_shell_agent(
             {"name": "shell", "input": goal[:500], "result": "disabled"},
         )
 
+    from agents.execution_policy import assert_allowed
+
+    blocked = assert_allowed("shell")
+    if blocked:
+        if on_step:
+            on_step(0, blocked, "permission", blocked, None, True, screenshot_base64=None)
+        return blocked, {"name": "shell", "input": goal[:500], "result": "blocked"}
+
     mod = get_llm_client(provider)
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")

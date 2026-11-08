@@ -21,21 +21,20 @@ from tools.overlay_workspace import OverlayWorkspace
 
 def _copy_fixture(src: Path) -> Path:
     dest = Path(tempfile.mkdtemp(prefix="prometheus-bench-"))
-    shutil.copytree(
-        src,
-        dest,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("gold", "__pycache__", ".git"),
-    )
-    return dest
+    from tools.workspace_io import copy_tree
+
+    return copy_tree(src, dest, ignore_names=frozenset({"gold", "__pycache__", ".git"}))
 
 
 def apply_gold(src: Path, dest: Path) -> None:
     gold = src / "gold"
     if not gold.is_dir():
         return
-    for path in gold.rglob("*"):
-        if path.is_file():
+    from tools.workspace_io import walk_tree
+
+    for dirpath, _dirnames, filenames in walk_tree(gold):
+        for name in filenames:
+            path = Path(dirpath) / name
             rel = path.relative_to(gold)
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)

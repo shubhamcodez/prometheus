@@ -535,16 +535,28 @@ def upsert_routine(agent_id: str, routine: dict[str, Any], routine_id: Optional[
             found = {"id": uuid.uuid4().hex[:10], "runs": []}
             routines.append(found)
         schedule = routine.get("schedule") if isinstance(routine.get("schedule"), dict) else {}
+        from custom_agents.routine_lifecycle import (
+            RoutineEnable,
+            RoutineKind,
+            parse_routine_kind,
+            set_routine_enable,
+        )
+
+        want_enabled = bool(routine.get("enabled", True))
+        enabled = (
+            set_routine_enable(found.get("enabled"), enabled=want_enabled) == RoutineEnable.ENABLED
+        )
+        kind = parse_routine_kind(schedule.get("kind"), default=RoutineKind.DAILY)
         found.update(
             {
                 "name": ((routine.get("name") or "Routine").strip() or "Routine")[:80],
                 "prompt": (routine.get("prompt") or "")[:_ROUTINE_PROMPT_MAX],
-                "enabled": bool(routine.get("enabled", True)),
+                "enabled": enabled,
                 "skill_id": routine.get("skill_id") or "",
                 "run_mode": routine.get("run_mode") or "isolated",
                 "respect_quiet_hours": routine.get("respect_quiet_hours", True) is not False,
                 "schedule": {
-                    "kind": schedule.get("kind") or "daily",
+                    "kind": kind.value,
                     "time": schedule.get("time") or "08:00",
                     "timezone": schedule.get("timezone") or "local",
                     "weekdays": list(schedule.get("weekdays") or [0, 1, 2, 3, 4]),

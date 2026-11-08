@@ -13,6 +13,7 @@ import {
   updateNotification,
   updateProgressText,
 } from './appUpdate.js'
+import { AppUpdatePhase, appUpdateIsBusy, setAppUpdatePhase } from './appUpdateLifecycle.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '../..')
@@ -92,6 +93,24 @@ test('a missing manifest, empty signature, older version, or network failure sta
   assert.equal(ready.version, '0.1.5')
   assert.deepEqual(updateNotification('0.1.5'), { title: 'Prometheus', body: 'A new update is available.' })
   assert.equal(updateNotification(''), null)
+})
+
+test('idle does not jump to installing', () => {
+  assert.equal(setAppUpdatePhase(AppUpdatePhase.IDLE, AppUpdatePhase.INSTALLING), AppUpdatePhase.IDLE)
+  assert.equal(setAppUpdatePhase(AppUpdatePhase.IDLE, AppUpdatePhase.DOWNLOADING), AppUpdatePhase.IDLE)
+  assert.equal(
+    setAppUpdatePhase(AppUpdatePhase.AVAILABLE, AppUpdatePhase.DOWNLOADING),
+    AppUpdatePhase.DOWNLOADING,
+  )
+  assert.equal(
+    setAppUpdatePhase(AppUpdatePhase.DOWNLOADING, AppUpdatePhase.INSTALLING),
+    AppUpdatePhase.INSTALLING,
+  )
+  assert.equal(appUpdateIsBusy(AppUpdatePhase.DOWNLOADING), true)
+  assert.equal(appUpdateIsBusy(AppUpdatePhase.INSTALLING), true)
+  assert.equal(appUpdateIsBusy(AppUpdatePhase.AVAILABLE), false)
+  assert.equal(appUpdateIsBusy(AppUpdatePhase.IDLE), false)
+  assert.equal(appUpdateIsBusy(AppUpdatePhase.CHECKING), false)
 })
 
 test('download progress accumulates chunks', () => {

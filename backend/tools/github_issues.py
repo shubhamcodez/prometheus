@@ -75,8 +75,12 @@ def fetch_issue(text: str, *, timeout_sec: float = 20.0) -> dict[str, Any]:
     if ref["repo"]:
         cmd.extend(["--repo", ref["repo"]])
     try:
+        from agents.run_control import active_stop_reason
         from tools.win_subprocess import popen_hidden
 
+        halt = active_stop_reason()
+        if halt:
+            return {"ok": False, "error": halt, "ref": ref}
         proc = popen_hidden(
             cmd,
             stdout=subprocess.PIPE,
@@ -118,13 +122,20 @@ def fetch_issue(text: str, *, timeout_sec: float = 20.0) -> dict[str, Any]:
         data = json.loads(stdout or "{}")
     except json.JSONDecodeError:
         return {"ok": False, "error": "gh returned non-JSON", "ref": ref}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "gh returned an error", "ref": ref}
+    message = str(data.get("message") or data.get("error") or "").strip()
+    title = str(data.get("title") or "").strip()
+    # A document with no title is not an issue. Caching it would skip the retry.
+    if data.get("errors") or not title:
+        return {"ok": False, "error": (message or "gh returned an error")[:500], "ref": ref}
     labels = [x.get("name") for x in (data.get("labels") or []) if isinstance(x, dict)]
     from observability.redact import redact_for_model
 
     result = {
         "ok": True,
         "ref": ref,
-        "title": redact_for_model(str(data.get("title") or ""), 300),
+        "title": redact_for_model(title, 300),
         "body": redact_for_model(str(data.get("body") or ""), 6000),
         "url": redact_for_model(str(data.get("url") or ""), 500),
         "state": data.get("state") or "",

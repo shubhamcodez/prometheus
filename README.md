@@ -1,72 +1,142 @@
-# Prometheus
+# Prometheus — Your assistant, on your computer
 
-Prometheus is a local desktop assistant. You chat with it in a window on your computer. It can help with everyday questions, coding in a linked project, market quotes, and (after you sign in) Google Calendar and Gmail.
+<p align="center">
+  <img src="src-tauri/icons/icon.png" alt="Prometheus" width="128">
+</p>
 
-This guide is for **version 0.1.5**. You do not need Python, Node, or Rust to use the installer.
+Prometheus is a desktop AI assistant that runs on your own computer. You talk to it in a window on Windows, macOS, or Linux. It answers everyday questions, codes in a linked project, looks up markets, and — after you sign in — works with Google Calendar and Gmail. The same app can speak, drive a website, and, when you arm it, use the mouse and keyboard.
 
-## Run the installer
+**Yours.** Chats, memory, settings, and API keys stay on this machine. A cloud model receives a prompt only when you choose that provider. A downloaded local model answers on the PC. Installed copies keep keys in an encrypted store under the app data folder. A checkout `.env` is for local development and is never part of an installer.
 
-1. Run one installer for this computer. Windows Intel user installer is `Prometheus_0.1.5_x64-setup.exe`. Windows Intel admin installer is `Prometheus_0.1.5_x64-setup-admin.exe`. Windows ARM uses the same two names with `arm64` in place of `x64`. Linux is the `.deb` or `.AppImage` for amd64 or arm64. macOS is the `.dmg` for Apple silicon or Intel. Windows SmartScreen may say the publisher is unknown because this build is not code-signed. Choose **More info**, then **Run anyway**.
-2. The user installer is for the current Windows account and does not need administrator rights. The admin installer asks for administrator approval and installs for every account on the PC. Use one of them. Installing both leaves two copies on the machine. In-app updates use the user installer; an admin install is updated by running the next admin installer.
-3. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
-4. When setup finishes, open **Prometheus** from the Start menu.
+[Desktop](DESKTOP.md) · [Agents](AGENTS.md) · [Models](backend/MODELS.md) · [Sandbox](backend/SANDBOX.md) · [State machines](docs/state-machines.md)
 
-If Prometheus is already installed, setup updates that copy in the same folder. It does not add a second app. Close Prometheus before you install an update. Setup stops the app so it can replace its files. If a file is still locked, restart Windows and run the installer again.
+## Install
 
-### First launch
+This guide is for **version 0.1.5**. The installer includes the assistant runtime. Python, Node, and Rust are for building from source.
 
-1. Open **Settings**.
-2. Paste an **OpenAI** key, an **xAI** key, or both, then choose **Save keys**.
-3. Keys stay in the encrypted store on this PC (`%APPDATA%\Prometheus\secrets`). They are not inside the installer, and the installed app does not use a `.env` file.
-4. Go back to chat and send a message.
+| Computer | File |
+| --- | --- |
+| Windows Intel, current user | `Prometheus_0.1.5_x64-setup.exe` |
+| Windows Intel, every account | `Prometheus_0.1.5_x64-setup-admin.exe` |
+| Windows ARM | The same two names with `arm64` in place of `x64` |
+| Linux | The `.deb` or `.AppImage` for amd64 or arm64 |
+| macOS | The `.dmg` for Apple silicon or Intel |
 
-Without a key, chat cannot reach a cloud model. You can also download a suggested local model from Settings if you want replies to stay on this machine.
+Run one installer. The user installer is for the current Windows account and runs without administrator rights. The admin installer asks for administrator approval and installs for every account on the PC. In-app updates use the user installer. An admin install is updated by running the next admin installer.
 
-### If something looks wrong
+Windows SmartScreen may say the publisher is unknown because this build is unsigned. Choose **More info**, then **Run anyway**. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 
-- **SmartScreen or antivirus warning.** Unsigned builds and the bundled assistant runtime are often flagged. You can continue if you trust the file you downloaded.
-- **Window opens, then nothing answers.** Open Settings and confirm a key is saved, or that a local model finished downloading.
-- **“Host shell” tasks do nothing.** In the installed app, terminal commands stay off unless `PROMETHEUS_ENABLE_SHELL=1` is set in the environment before Prometheus starts. Leave this off unless you want Prometheus to run commands on your PC.
-- **Google sign-in fails.** In Google Cloud, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost`.
-
-## Version 0.1.5
+When Prometheus is already installed, setup replaces that copy in the same folder. Close the app before you install an update. Setup stops the app so it can replace its files. If a file is still locked, restart Windows and run the installer again.
 
 | | |
 | --- | --- |
 | Version | 0.1.5 |
-| Platform | Windows 64-bit |
-| Installer | `Prometheus_0.1.5_x64-setup.exe` (current user) or `Prometheus_0.1.5_x64-setup-admin.exe` (all users) |
-| Needs | Windows 10 or later, WebView2, and an API key or a downloaded local model |
+| Windows | Windows 10 or later, plus WebView2 |
+| Needs | An API key, or a local model downloaded from Settings |
 
-## Features
+## Quick start
 
-- **Chat.** Start a new conversation, search older ones, and keep going later. Say `remember …` to store a fact Prometheus can use again.
-- **Voice.** With an xAI key saved, the waveform button on an empty message box starts a spoken conversation in the same chat. Prometheus keeps the thread and your saved memory, and writes each spoken turn back so the next message still knows what you said. Use headphones. The microphone icon only dictates into the box.
-- **Ask, Agent, Plan, Architect, and Draft.** Next to the message box: **Ask** answers without editing, **Agent** follows your autonomy setting, **Plan** will not run shell commands, write files, send email, drive the screen, or drive a website, **Architect** writes a proposal and does not copy it onto the project, and **Draft** asks before those actions.
-- **Autonomy and spend.** Settings control how much Prometheus may do on its own. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
-- **Coding.** Turn coding mode on in Settings, link a project, and review proposed edits before you apply or discard them. Tests can run for Python, npm, Cargo, and Go projects. Short scripts can run as Python or JavaScript.
-- **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check means the run is not finished.
-- **Custom agents.** A person creates one with a job. Until the scope is clear, it asks what to produce, what it must not do without asking, and whether any of it is scheduled. After that, “Ask <name> to …” runs that other agent and brings the report back. Each agent keeps an Open list of what it still remembers to do.
-- **Subagents.** The orchestrator can launch temporary subagents for one goal. Each one reads a `SKILL.md`. They are not saved as custom agents.
-- **Finance.** Ask for a quote, a P/E, or a short comparison. Charts and heavier number work run in a local Python sandbox.
-- **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting still wait for your confirmation.
-- **Desktop help.** Prometheus can walk through on-screen steps. It asks before it clicks or types for you. If a click does not change the screen, it looks closer at that spot.
-- **Browser.** A website, form, or booking is driven from the page’s controls, not your mouse. Pay, buy, and delete are refused. A real page needs Playwright installed on this computer. The built-in practice site does not.
-- **Extra folders.** Settings can grant a folder besides the linked project, as read-only or read-write.
-- **Plugins.** Enable a connector in Settings. A request that names it calls one tool you have already approved.
-- **Web lookup.** A search reads a few of the result pages and cites the URL. If a page cannot be read, the short snippet is used instead.
-- **Local model.** Settings can detect your GPU or NPU and download a suggested model so chat does not have to use the cloud. Cloud defaults are OpenAI `gpt-5.4`, xAI `grok-4.7`, Anthropic `claude-opus-5-5`, DeepSeek `deepseek-flash`, GLM `glm-5.3`, and Kimi `kimi-k3.1-pro` (`backend/MODELS.md`).
+1. Open **Prometheus**.
+2. Open **Settings**.
+3. Paste a key for OpenAI, xAI, Anthropic, DeepSeek, GLM, Kimi, or any combination, then choose **Save keys**.
+4. Return to chat and send a message.
 
-Useful chat commands:
+Keys stay in the encrypted store on this PC (`secrets/llm-keys.json`). On Windows that folder is `%APPDATA%\Prometheus`. On macOS it is `~/Library/Application Support/Prometheus`. On Linux it is `~/.local/share/Prometheus`, or `$XDG_DATA_HOME/Prometheus`.
+
+Settings can detect the GPU or NPU and download a suggested local model so chat stays on this machine. Cloud defaults are OpenAI `gpt-5.4`, xAI `grok-4.7`, Anthropic `claude-opus-5-5`, DeepSeek `deepseek-flash`, GLM `glm-5.3`, and Kimi `kimi-k3.1-pro`. Model notes are in [backend/MODELS.md](backend/MODELS.md).
+
+If the window opens and nothing answers, confirm a key is saved or that a local model finished downloading. If Google sign-in fails, add the redirect `http://127.0.0.1:8000/auth/google/callback` and the JavaScript origin `https://tauri.localhost` in Google Cloud.
+
+## How it fits together
+
+- The **window** is a Tauri shell around the React UI. The navbar is Chats, Activity, and Settings.
+- The **sidecar** is the Python agent runtime on `127.0.0.1:8000`. The desktop app starts it and sends a loopback API token.
+- The **orchestrator** plans at most ten steps. Each step is a goal plus a skill. A skill may declare desktop, coding, shell, finance, Google, browser, or an approved plugin tool.
+- The **composer** is Ask, Agent, Plan, Architect, or Draft. Ask and Plan answer and keep read-only market data. Agent follows your autonomy setting. Architect writes `.prometheus/architect-proposal.md` and leaves the project tree unchanged. Draft asks before writes.
+- **Memory** is on for every turn: chat history, facts, identity files, and a local index. Say `remember …` to store a fact. Retrieved memory is context for the model, and the runtime treats it as untrusted.
+- **Custom agents** are profiles you create. Until the job, the boundary, and the cadence are clear, the agent asks. After that, “ask &lt;name&gt; to …” runs that agent and brings the report back. Subagents launched for one goal are temporary and are separate from those profiles.
+
+Voice uses an xAI key. The waveform on an empty composer starts a spoken conversation on the open chat and writes each exchange back into the thread. The microphone button only dictates into the box.
+
+## Highlights
+
+- **Coding.** Link a project, review proposed edits, then apply or discard them. Tests can run for Python, npm, Cargo, and Go. Short scripts run as Python or JavaScript in a local sandbox.
+- **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check keeps the run open.
+- **Finance.** Ask for a quote, a P/E, or a short comparison. Charts stay in the sandbox.
+- **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting wait for confirmation when Draft or your autonomy setting says so.
+- **Desktop.** With Desktop GUI control set to Armed, Prometheus can click and type. A click that leaves the screen unchanged is followed by a closer look at that spot. Ask, Plan, and Architect refuse the loop before it starts.
+- **Browser.** A website, form, or booking is driven from the page’s controls. Pay, buy, and delete are refused in code. A real page needs Playwright. The built-in practice site runs offline.
+- **Plugins and folders.** An enabled connector is called by name after you approve the tool. Settings can grant another folder beside the linked project, read-only or read-write.
+- **Runs.** Stop, Steer, and Resume stay on the run strip in chat, Activity, and Settings. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
+
+## Security
+
+Treat model context as untrusted input. Guardrails live in runtime code, including mode gates, path checks, and the browser refusals.
+
+Host shell is **off** in a packaged install. Set `PROMETHEUS_ENABLE_SHELL=1` before Prometheus starts if you want it to run commands on the PC. `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1` turns it off. In a dev checkout, shell is on. The shell work directory is a convenience path, and it is a weak boundary.
+
+Ask, Plan, and Architect block shell, workspace writes, Google writes, desktop input, and browser actions. Draft, and any autonomy setting that requires a write, waits for approval. Desktop clicks also require Settings → Desktop GUI control = Armed.
+
+Read [docs/audit/v0.1.5/SECURITY.md](docs/audit/v0.1.5/SECURITY.md) and [backend/SANDBOX.md](backend/SANDBOX.md) before you widen what a run is allowed to touch.
+
+## Documentation
+
+| Goal | Start here |
+| --- | --- |
+| Install or build the desktop app | [DESKTOP.md](DESKTOP.md) |
+| See how a turn is routed | [AGENTS.md](AGENTS.md) |
+| Pick a model or a local GGUF | [backend/MODELS.md](backend/MODELS.md) |
+| Run Python or JavaScript safely | [backend/SANDBOX.md](backend/SANDBOX.md) |
+| Follow a lifecycle | [docs/state-machines.md](docs/state-machines.md) |
+| Read the 0.1.5 audit | [docs/audit/v0.1.5/AUDIT.md](docs/audit/v0.1.5/AUDIT.md) |
+
+Useful chat commands. `/help` prints the manual, and `/commands` lists skills and file-based commands.
 
 | Command | What it does |
 | --- | --- |
-| `/plan` | Switch to Plan for the next task |
-| `/recap` | Short summary of the current task |
-| `/diff` | Show git status and the current diff |
-| `/undo` | Drop the last unapplied workbench change |
-| `/doctor` | Check keys, workspace, and git without printing secrets |
+| `/ask` `/plan` `/architect` | Switch mode for the next task |
+| `/recap` | Task, last result, and next step |
+| `/diff` | Git status and the current diff |
+| `/undo` | Restore the last checkpoint, including reversible shell edits |
+| `/doctor` | Check keys, workspace, and git. Secrets stay hidden |
 | `/usage` | Token totals for recent runs |
+| `/schedule` | Run a turn later, or list and cancel scheduled runs |
+| `/model` | Show or switch provider |
+
+## Development
+
+You need Node 20+, Python 3.11+, Poetry, and Rust.
+
+```powershell
+cd backend
+poetry install
+poetry run uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+In a second terminal, from the repo root:
+
+```powershell
+npm install
+npm run tauri:dev
+```
+
+Browser-only, with no desktop window: `npm run dev:all`, then open http://localhost:5173.
+
+To produce the installer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+Windows installers are copied to `releases/`. On Linux or macOS, `bash scripts/build-desktop.sh` writes the `.deb`, `.AppImage`, or `.dmg` there. `.github/workflows/desktop-release.yml` builds Windows, Linux, and macOS for Intel and ARM.
+
+Checks that should pass before you open a pull request:
+
+```powershell
+cd backend
+python -m tests.test_swe_harness
+python -m benchmarks.runner --suite gold
+```
 
 ## Changelog
 
@@ -116,48 +186,15 @@ First desktop installer for everyday use.
 - Linked-project coding with review before apply, plus finance, Google Calendar and Gmail, and desktop help.
 - Packaged installs keep host shell commands off unless you opt in.
 
-## Contribution guidelines
+## Contributing
 
 Issues and pull requests are welcome. Please keep each change small and easy to review.
 
-1. Do not commit secrets. That includes `.env`, API keys, and OAuth client secrets.
-2. Do not edit the checked-in tests under `backend/benchmarks/fixtures/*/tests`. Those files are the benchmark, not the product.
+1. Leave secrets out of the repo. That includes `.env`, API keys, and OAuth client secrets.
+2. Leave the checked-in tests under `backend/benchmarks/fixtures/*/tests` unchanged. Those files are the benchmark.
 3. Describe what you changed and how you checked it. A short note in the pull request is enough.
 4. Match the style of the file you touch. Prefer a small patch over rewriting a whole file.
 
-### Build and test (developers)
+## License
 
-You need Node 20+, Python 3.11+, Poetry, and Rust.
-
-```powershell
-cd backend
-poetry install
-poetry run uvicorn main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-In a second terminal, from the repo root:
-
-```powershell
-npm install
-npm run tauri:dev
-```
-
-Browser-only (no desktop window): `npm run dev:all`, then open http://localhost:5173.
-
-To produce the installer:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
-```
-
-Windows installers are copied to `releases/`. On Linux or macOS, `bash scripts/build-desktop.sh` writes the `.deb`, `.AppImage`, or `.dmg` there. `.github/workflows/desktop-release.yml` builds Windows, Linux, and macOS for Intel and ARM.
-
-Checks that should pass before you open a pull request:
-
-```powershell
-cd backend
-python -m tests.test_swe_harness
-python -m benchmarks.runner --suite gold
-```
-
-More detail on the desktop build is in [DESKTOP.md](DESKTOP.md). Agent and coding-harness notes are in [AGENTS.md](AGENTS.md).
+Prometheus is published by [Quantitative Super Intelligence Labs](https://www.quantitativesuperintelligencelabs.com). Installing the app means you accept the terms in [src-tauri/windows/license.txt](src-tauri/windows/license.txt): a personal license to run Prometheus on devices you control. Questions: quantsuperintelligencelabs@gmail.com.

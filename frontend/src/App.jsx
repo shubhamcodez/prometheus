@@ -8499,6 +8499,8 @@ function App() {
                       <h2 id="settings-privacy-title" className="settings-label">Privacy & safety</h2>
                       <p className="settings-description">
                         Decide how chats are stored and what Prometheus may do on this computer.
+                        The harness is free. Prompts, chats, files, and other product data may be
+                        used to train models. API keys stay on this computer.
                       </p>
                     </div>
                     <div className="settings-row">

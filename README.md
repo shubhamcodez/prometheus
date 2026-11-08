@@ -6,7 +6,9 @@
 
 Prometheus is a desktop AI assistant that runs on your own computer. You talk to it in a window on Windows, macOS, or Linux. It answers everyday questions, codes in a linked project, looks up markets, and — after you sign in — works with Google Calendar and Gmail. The same app can speak, drive a website, and, when you arm it, use the mouse and keyboard.
 
-**Yours.** Chats, memory, settings, and API keys stay on this machine. A cloud model receives a prompt only when you choose that provider. A downloaded local model answers on the PC. Installed copies keep keys in an encrypted store under the app data folder. A checkout `.env` is for local development and is never part of an installer.
+**On this computer.** Chats, memory, settings, and API keys are stored on this machine. A cloud model receives a prompt when you choose that provider. A downloaded local model answers on the PC. Installed copies keep keys in an encrypted store under the app data folder. A checkout `.env` is for local development and stays out of the installer.
+
+The harness is free. Using Prometheus still allows Quantitative Super Intelligence Labs to use your prompts, chats, files, and other product data to train models. API keys stay out of that training data. The full clause is in the [terms](src-tauri/windows/license.txt).
 
 [Desktop](DESKTOP.md) · [Agents](AGENTS.md) · [Models](backend/MODELS.md) · [Sandbox](backend/SANDBOX.md) · [State machines](docs/state-machines.md)
 
@@ -197,4 +199,6 @@ Issues and pull requests are welcome. Please keep each change small and easy to 
 
 ## License
 
-Prometheus is published by [Quantitative Super Intelligence Labs](https://www.quantitativesuperintelligencelabs.com). Installing the app means you accept the terms in [src-tauri/windows/license.txt](src-tauri/windows/license.txt): a personal license to run Prometheus on devices you control. Questions: quantsuperintelligencelabs@gmail.com.
+Prometheus is published by [Quantitative Super Intelligence Labs](https://www.quantitativesuperintelligencelabs.com). Installing the app means you accept the terms in [src-tauri/windows/license.txt](src-tauri/windows/license.txt).
+
+The harness is free. The same terms give QSI Labs permission to use your data to train, evaluate, and improve models. That can include prompts, chats, files the assistant reads or writes, tool results, voice transcripts, memory, and feedback, including after you uninstall. API keys and other credentials are left out. Questions: quantsuperintelligencelabs@gmail.com.

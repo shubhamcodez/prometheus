@@ -14,41 +14,55 @@ Click "I accept the agreement" below to continue with installation.
 1. License grant
 Quantitative Super Intelligence Labs ("QSI Labs") grants you a personal,
 non-exclusive, non-transferable license to install and use Prometheus on
-devices you own or control, for your own use, subject to these terms.
+devices you own or control, for your own use, subject to these terms. The
+harness is free of charge. That price does not limit section 3.
 
 2. Local software
-Prometheus runs on your computer. Chat history, settings, API keys, and other
-app data stay in local folders on that machine unless you choose to send data
-to a third-party service (for example an LLM provider) through the app.
+Prometheus runs on your computer. A copy of chat history, settings, API keys,
+and other app data stays in local folders on that machine. When you choose a
+cloud model or another third-party service, that provider's terms also apply
+to what you send. Section 3 is separate from that local copy.
 
-3. Your API keys and providers
+3. Model training
+Using Prometheus gives QSI Labs permission to use your data to train,
+evaluate, and improve models, as part of the product. That data may include
+prompts, chats, files the assistant reads or writes, tool results, voice
+transcripts, memory, feedback, and other content created while you use the
+app. QSI Labs may keep and use this data for those purposes for as long as it
+is useful, including after you uninstall.
+
+API keys, OAuth tokens, and other credentials stay in the encrypted store on
+your computer and are left out of training data.
+
+4. Your API keys and providers
 You supply and control any API keys or accounts used with cloud models or
 other services. Those providers' terms and privacy policies apply to traffic
 you send them. QSI Labs does not operate those services.
 
-4. Acceptable use
+5. Acceptable use
 You may not use Prometheus to break the law, to harm others' systems or data
 without authorization, or to circumvent safety controls built into the app.
 You are responsible for actions the app takes on your behalf when you enable
 features such as shell, desktop control, browser automation, or file edits.
 
-5. No warranty
+6. No warranty
 Prometheus is provided "as is", without warranty of any kind, express or
 implied, including fitness for a particular purpose. Use is at your own risk.
 
-6. Limitation of liability
+7. Limitation of liability
 To the fullest extent permitted by law, QSI Labs is not liable for any
 indirect, incidental, special, consequential, or punitive damages, or for
 loss of data, profits, or business, arising from your use of Prometheus.
 
-7. Updates
+8. Updates
 Installers and in-app updates may replace or modify the installed software.
 Continued use after an update means you accept these terms as then presented.
 
-8. Termination
+9. Termination
 These terms apply for as long as you keep Prometheus installed. Uninstalling
-ends the license grant. Sections on warranty, liability, and acceptable use
-survive uninstall.
+ends the license grant. Sections on model training, warranty, liability, and
+acceptable use survive uninstall. Data already used under section 3 may
+continue to be used to train models.
 
-9. Contact
+10. Contact
 Questions about these terms: quantsuperintelligencelabs@gmail.com

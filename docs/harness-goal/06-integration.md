@@ -9971,6 +9971,166 @@ OK
 - `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
 - `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
 
+## 101. Stop holds the NPU lease until the GenieX read leaves
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `overlay_workspace.py` was not edited. `workspace_io.py` was not edited. `hardware.py` was not edited. `router.py` was not edited. `local_models.py` was not edited. `npu_runtime.py` was not edited. llama-server was not started. GenieX was not started. The production change is `npu_client.py` and `geniex_bin.py`. The 16 GB CPU reference stays 2.5 above the pressure line. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 100 takes one `_LocalGenerationSlot` around `completion_or_none` and, when that returns none, `npu_runtime.generate` (`npu_client.py:125-147`). The lease stores the current run id when the slot is acquired (`local_models.py:2044`). `cancel_run` calls `release_local_generation_for_run` (`run_control.py:298-301`). That function takes `lease.abort`, clears it, calls it, then drops every matching lease (`local_models.py:2108-2120`). `_bind_http_abort` is what puts an abort on the lease (`local_models.py:2069-2082`). `generate_chat` does that with `_HttpAbort` before the HTTP read (`local_models.py:2284-2289`). `_HttpAbort.__call__` closes the stream and the client and returns (`local_models.py:1976-1987`). The NPU completion, before this edit, never assigned `lease.abort`.
+
+The failing test was written first: `LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves` (`test_harness_goal_inference.py:2953-3255`). `inference_budget` is stubbed the same way as the other slot tests, `allow_probe=True` raises, and `_planned_local_slots()` is 1. `completion_or_none` is a stub that records that it is inside, then blocks until the test releases it. It also records `lease.abort.fired` and `client.closed`. An NPU `create` runs on a background thread after `start_run`, so the lease has that run id. `httpx.Client`, `probe_health`, `start_server`, and `npu_runtime._sessions` raise if called. Nothing listened on 8101. No model was loaded.
+
+On the section 100 code, before any production edit, the stub entered with counts `(1, 0)` and the lease run id matched. `release_local_generation_for_run("not-this-run")` left the count at `(1, 0)` and did not close the read. `release_local_generation_for_run` for the completion's run id then returned while the stub was still inside.
+
+The failure was:
+
+```text
+stop freed the slot while completion_or_none was inside: inside=True counts=(0, 0) stop_alive=False saw_close=None close_counts=None last_counts=(1, 0) side_calls=1 side_alive=False side_err=None side_out='ok'
+```
+
+`counts=(0, 0)` is the in-use count and the waiter count on the main thread after Stop returned, with the stub still inside. `saw_close=None` means the stub never saw an abort. `generate_chat(wait=False)` then obtained the only slot: the llama stand-in ran once and returned `ok`. `last_counts=(1, 0)` is a later sample from inside the stub, after that second chat held the slot. The GenieX stand-in and the llama read overlapped.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves -v
+```
+
+```text
+test_stop_keeps_the_slot_until_the_npu_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves)
+Stop must not hand the slot to another chat while the NPU read is inside. ... FAIL
+
+======================================================================
+FAIL: test_stop_keeps_the_slot_until_the_npu_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves)
+Stop must not hand the slot to another chat while the NPU read is inside.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 3074, in test_stop_keeps_the_slot_until_the_npu_read_leaves
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        stop_thread.is_alive()
+        ^^^^^^^^^^^^^^^^^^^^^^
+    ...<9 lines>...
+        f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : stop freed the slot while completion_or_none was inside: inside=True counts=(0, 0) stop_alive=False saw_close=None close_counts=None last_counts=(1, 0) side_calls=1 side_alive=False side_err=None side_out='ok'
+
+----------------------------------------------------------------------
+Ran 1 test in 1.577s
+
+FAILED (failures=1)
+```
+
+That line number is the assertion as it stood for the failing run (`test_harness_goal_inference.py:3072-3084` is the same assertion now).
+
+### Change
+
+`_Completions.create` still takes one `_LocalGenerationSlot` and still calls `completion_or_none`, then `npu_runtime.generate` only when that returns none (`npu_client.py:125-147`). It does not call `generate_chat`. Before `completion_or_none`, it builds `_NpuHttpAbort`, a subclass of `_HttpAbort`, binds it with `_bind_http_abort`, and stores the same object on `lease.read_abort` (`npu_client.py:129-138`).
+
+`_NpuHttpAbort.__call__` sets `fired`, closes the current client, and keeps closing a client that is assigned later. It then waits until the completion sets `left` (`npu_client.py:71-91`). `create` sets `left` in a `finally` after `completion_or_none` and the optional `generate` have returned (`npu_client.py:153-155`). `release_local_generation_for_run` still calls the abort and only then drops the lease (`local_models.py:2112-2120`). This abort does not return until the read has left, so that drop is after the read. A second `generate_chat` cannot take the slot while the stub is still inside.
+
+Stop clears `lease.abort` before calling it (`local_models.py:2108-2109`). `completion_or_none` reads `lease.read_abort`, assigns the OpenAI client it is about to use, and if `fired` is already set it closes that client and returns none (`geniex_bin.py:676-692`, `geniex_bin.py:709-723`). `create` then skips `npu_runtime.generate` (`npu_client.py:141-147`). A close that raises becomes empty content when `abort.fired` or the run is cancelled (`npu_client.py:148-152`). A `RuntimeError` while `fired` is false still propagates, and the slot still releases on the way out. If Stop already dropped the lease, `_bind_http_abort` returns false (`local_models.py:2079-2080`), `left` is set, and the read is not started (`npu_client.py:135-137`).
+
+Llama `generate_chat` still binds a plain `_HttpAbort` (`local_models.py:2284-2289`). That `__call__` still returns when `close()` returns (`local_models.py:1976-1987`), so Stop can still return a llama slot while that generator is open.
+
+The same test, after the edit, holds the stub open after it has seen the close. Stop's thread is still blocked, the in-use count is `(1, 0)`, and `generate_chat(wait=False)` raises `LocalGenerationBusy` without entering the llama stand-in (`test_harness_goal_inference.py:3072-3087`). After the test releases the stub, `create` returns `stub-text` and the count is `(0, 0)`. A second `create` with no Stop returns `stub-text`, sees in-use `(1, 0)` while the stub runs, leaves an unfired abort, and ends at `(0, 0)`. A following `generate_chat(wait=False)` returns `ok`.
+
+The same test then calls the real `completion_or_none` with `probe_health` ready, `active_model` set, and `openai.OpenAI` replaced by a client whose `create` blocks. The armed `read_abort.client` is that client (`test_harness_goal_inference.py:3203-3205`). Stop sets `closed` while that read is still inside, the in-use count stays `(1, 0)`, and `generate_chat(wait=False)` raises `LocalGenerationBusy` (`test_harness_goal_inference.py:3215-3234`). After the read is released it raises `RuntimeError("client closed")`, `create` returns empty content, and the count is `(0, 0)` (`test_harness_goal_inference.py:3239-3246`). `httpx.Client` was not called. Server start, stop, load, and spawn stay empty.
+
+### Why
+
+The wave list serializes steps of one plan. This overlap is one NPU completion and a later `generate_chat` after Stop. Section 100 made the completion take the lease, and Stop's release dropped it as soon as `abort()` returned. There was no abort, so the GenieX read kept running at in-use `(0, 0)` and the next chat took the slot. The abort now closes that client, and the slot stays with this completion until the read returns. One `create` still acquires once. An OpenAI plan is unchanged.
+
+### Measured result
+
+`LocalGenerationSlotTests.test_npu_completion_takes_the_local_generation_lease` still passes (`test_harness_goal_inference.py:2681`). While one `generate_chat` holds the only slot, the NPU bodies stay outside. After it releases, one lease covers both bodies. `generate_chat` is not on the `create` source. `completion_or_none` does not acquire a slot.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests -v
+```
+
+```text
+test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits)
+Ghost and composer return empty while a chat holds the only slot. ... ok
+test_a_cancelled_waiter_stops_without_taking_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cancelled_waiter_stops_without_taking_the_slot) ... ok
+test_a_cloud_chat_does_not_take_a_local_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_chat_does_not_take_a_local_slot) ... ok
+test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy) ... ok
+test_a_failed_generation_releases_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_failed_generation_releases_the_slot) ... ok
+test_a_free_inline_completion_holds_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_inline_completion_holds_the_slot)
+A free ghost completion still takes the slot until its read ends. ... ok
+test_a_free_slot_completes_inline_and_composer (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_slot_completes_inline_and_composer) ... ok
+test_a_missing_plan_still_allows_one_generation (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_missing_plan_still_allows_one_generation) ... ok
+test_a_second_slot_still_completes_while_one_is_held (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_second_slot_still_completes_while_one_is_held) ... ok
+test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot) ... ok
+test_npu_completion_takes_the_local_generation_lease (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_npu_completion_takes_the_local_generation_lease)
+An NPU completion waits on the same lease generate_chat holds. ... ok
+test_one_slot_keeps_the_second_generation_waiting (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_one_slot_keeps_the_second_generation_waiting) ... ok
+test_stop_aborts_the_inflight_http_read (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_aborts_the_inflight_http_read)
+Stop closes that run's HTTP read. The waiter is then the only live one. ... ok
+test_stop_keeps_the_slot_until_the_npu_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves)
+Stop must not hand the slot to another chat while the NPU read is inside. ... ok
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+test_the_slot_count_is_the_plan_without_a_probe (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_the_slot_count_is_the_plan_without_a_probe) ... ok
+test_two_slots_let_two_generations_overlap (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_two_slots_let_two_generations_overlap) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 2.227s
+
+OK
+```
+
+The existing NPU completion tests still pass. They stub `completion_or_none`, so the new abort is bound and released around those stubs and is not fired:
+
+```text
+python -m unittest tests.test_geniex.GeniexGateTests.test_npu_client_uses_geniex_when_it_is_healthy tests.test_geniex.GeniexGateTests.test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready tests.test_harness_goal_fit.ReplyHeadroomCapTests.test_npu_completion_sends_the_capped_count -v
+```
+
+```text
+test_npu_client_uses_geniex_when_it_is_healthy (tests.test_geniex.GeniexGateTests.test_npu_client_uses_geniex_when_it_is_healthy) ... ok
+test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready (tests.test_geniex.GeniexGateTests.test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready) ... ok
+test_npu_completion_sends_the_capped_count (tests.test_harness_goal_fit.ReplyHeadroomCapTests.test_npu_completion_sends_the_capped_count) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.075s
+
+OK
+```
+
+### Rejected
+
+- **Leaving the overlap.** After Stop, the in-use count was `(0, 0)` while the stub was inside `completion_or_none`, and `generate_chat(wait=False)` returned `ok` from a second llama read (`side_calls=1`).
+- **Binding `_HttpAbort` exactly as `generate_chat` does, and letting it return when `close()` returns.** That closes the socket, then `release_local_generation_for_run` drops the lease (`local_models.py:2112-2120`) before the read function has returned. The measured failure is that drop. The NPU abort waits for the read to leave. Llama's `_HttpAbort.__call__` is unchanged (`local_models.py:1976-1987`).
+- **Changing `release_local_generation_for_run` so any fired abort keeps the lease.** Llama Stop would then hold the slot until the generator left. `test_stop_releases_the_slot_while_the_generator_stays_open` still requires the waiter to enter while that generator is open. That test passed. `local_models.py` was not edited.
+- **Sending this completion through `generate_chat`.** That body can call `ensure_ready` and open a server (`local_models.py:2212-2238`). A second acquire on a one-slot plan would deadlock behind the lease `create` already holds. `completion_or_none` still does not call it (`geniex_bin.py:695-730`).
+- **Acquiring again inside `completion_or_none` or `generate`.** One `_LocalGenerationSlot` covers both (`npu_client.py:125-147`).
+- **A timeout inside the abort that drops the slot while the read is still inside.** That is the overlap this section closed.
+- **Collapsing the OpenAI wave, or editing `execution_waves`.** `provider_uses_local_inference` is still `local` and `npu` (`router.py:146-147`). With one slot a local step is alone (`router.py:198`, `router.py:209-210`). A plan still has one provider (`router.py:749`). `router.py` was not edited.
+- **Editing `hardware.py`.** CPU and NPU plans already force one slot (`hardware.py:1272-1273`). This check stubbed the budget.
+- **Editing `local_models.py`, `npu_runtime.py`, `router.py`, `swe_loop.py`, `overlay_workspace.py`, `workspace_io.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The completion client is where the read outlived the lease.
+- **Putting this lease on `measure_sealed_reprefill` or `artifact_quality.run`.** Stop now closes the client used by `_Completions.create`. Those two call `npu_runtime.generate` directly (`kv_continuity.py:101`, `kv_continuity.py:143`, `benchmarks/artifact_quality.py:51`, `benchmarks/artifact_quality.py:61`). They were not the measurement. This section had a production change on the completion path, so they were left as they are.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `measure_sealed_reprefill` calls `npu_runtime.generate` directly (`kv_continuity.py:143`). `artifact_quality.run` does too (`benchmarks/artifact_quality.py:61`). Those calls do not go through `_Completions.create`, so they do not take this lease and Stop does not close them. This section did not run them and did not load a model.
+- `generate_chat` with backend `geniex` already holds this lease and posts with its own client (`local_models.py:2212-2238`, `local_models.py:2284-2289`). It does not call `_Completions.create`. Its abort is still `_HttpAbort`, which returns when `close()` returns.
+- A plan still has one provider (`router.py:749`). The same two coding steps scheduled as `local` are `[[0], [1]]`. Scheduled as `npu` they are `[[0], [1]]`. Scheduled as `openai` they are `[[0, 1]]`. This section did not re-run that wave test.
+- `hardware.py` was not edited. The 16 GB CPU fixture stays `reference_gb` 2.5, `context_tokens` 4096, and `max_concurrent_local_slots` 1. CPU and NPU plans force one slot (`hardware.py:1272-1273`). The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+
 
 
 

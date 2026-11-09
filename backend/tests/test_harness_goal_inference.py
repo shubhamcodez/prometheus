@@ -2950,6 +2950,310 @@ class LocalGenerationSlotTests(unittest.TestCase):
             box.release.set()
             self._close(box, workers)
 
+    def test_stop_keeps_the_slot_until_the_npu_read_leaves(self):
+        """Stop must not hand the slot to another chat while the NPU read is inside.
+
+        The stand-in for completion_or_none blocks until this test releases
+        it and records a close from the lease abort. A normal finish, with
+        no Stop, still returns that text and leaves the in-use count at 0.
+        """
+        from agents.models.npu_client import _Completions
+        from agents.run_control import set_current_ids, start_run
+
+        box = self._open(slots=1)
+        # The llama stand-in returns as soon as it is entered. The NPU
+        # stand-in has its own gate, so this does not release that read.
+        box.release.set()
+        workers = []
+        release_read = threading.Event()
+        geniex_leave = threading.Event()
+        entered = threading.Event()
+        saw_close = threading.Event()
+        phase = {"inside": False, "calls": 0}
+        holder = {}
+        io_calls = []
+
+        def refuse(*_args, **_kwargs):
+            io_calls.append("io")
+            raise AssertionError("npu stop measurement performed io")
+
+        def completion_or_none(messages, *, max_tokens):
+            phase["calls"] += 1
+            phase["inside"] = True
+            lease = self.lm._ACTIVE_LEASE.get()
+            abort = getattr(lease, "abort", None) if lease is not None else None
+            client = getattr(abort, "client", None)
+            phase["lease_run"] = getattr(lease, "run_id", None)
+            phase["entry_counts"] = self._counts()
+            entered.set()
+            try:
+                while not release_read.is_set():
+                    fired = bool(getattr(abort, "fired", False))
+                    closed = bool(getattr(client, "closed", False))
+                    current = getattr(abort, "client", None)
+                    current_closed = bool(getattr(current, "closed", False))
+                    if fired or closed or current_closed:
+                        phase["saw_close"] = True
+                        phase["close_counts"] = self._counts()
+                        saw_close.set()
+                    phase["last_counts"] = self._counts()
+                    release_read.wait(0.01)
+                return "stub-text"
+            finally:
+                phase["inside"] = False
+                phase["left_counts"] = self._counts()
+
+        def npu_create():
+            def body():
+                rec = start_run(chat_id="npu-stop-read")
+                holder["run_id"] = rec["run_id"]
+                try:
+                    holder["out"] = _Completions().create(
+                        messages=[{"role": "user", "content": "hi"}],
+                        max_tokens=32,
+                    )
+                except Exception as exc:
+                    holder["err"] = exc
+
+            contextvars.Context().run(body)
+
+        try:
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            with (
+                patch("agents.geniex_bin.completion_or_none", completion_or_none),
+                patch("agents.npu_runtime.generate", side_effect=AssertionError("generate")),
+                patch("agents.geniex_bin.probe_health", refuse),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("httpx.Client", refuse),
+                patch("agents.npu_runtime._sessions", refuse),
+            ):
+                npu_thread = threading.Thread(target=npu_create, daemon=True)
+                workers.append(npu_thread)
+                npu_thread.start()
+                self.assertTrue(entered.wait(5), "npu read did not start")
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertTrue(phase["inside"])
+                self.assertEqual(self._counts(), (1, 0))
+
+                self.lm.release_local_generation_for_run("not-this-run")
+                self.assertFalse(saw_close.is_set(), "a different run closed the npu read")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(npu_thread.is_alive())
+
+                def run_stop():
+                    self.lm.release_local_generation_for_run(holder["run_id"])
+
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                self._poll(
+                    lambda: saw_close.is_set() or not stop_thread.is_alive(),
+                    timeout=1.5,
+                )
+                snap_counts = self._counts()
+                snap_inside = phase["inside"]
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(2)
+                with box.state_lock:
+                    side_calls = box.state["calls"]
+                self.assertTrue(
+                    stop_thread.is_alive()
+                    and snap_inside
+                    and snap_counts == (1, 0)
+                    and side_calls == 0
+                    and isinstance(side_box.get("err"), self.lm.LocalGenerationBusy),
+                    "stop freed the slot while completion_or_none was inside: "
+                    f"inside={snap_inside} counts={snap_counts} "
+                    f"stop_alive={stop_thread.is_alive()} saw_close={phase.get('saw_close')} "
+                    f"close_counts={phase.get('close_counts')} last_counts={phase.get('last_counts')} "
+                    f"side_calls={side_calls} side_alive={side_thread.is_alive()} "
+                    f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+                )
+                self.assertTrue(phase.get("saw_close"), "stop did not close the geniex read")
+                self.assertTrue(npu_thread.is_alive(), "the read left before the test released it")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertEqual(io_calls, [])
+
+                release_read.set()
+                npu_thread.join(4)
+                stop_thread.join(4)
+                self.assertFalse(npu_thread.is_alive(), holder)
+                self.assertFalse(stop_thread.is_alive(), "stop stayed blocked after the read left")
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder["out"].choices[0].message.content, "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertFalse(side_thread.is_alive(), side_box)
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 0)
+                    self.assertEqual(box.state["max"], 0)
+
+                def text_completion(messages, *, max_tokens):
+                    lease = self.lm._ACTIVE_LEASE.get()
+                    phase["normal_in_use"] = self._counts()
+                    phase["normal_abort"] = getattr(lease, "abort", None)
+                    phase["normal_fired"] = bool(
+                        getattr(phase["normal_abort"], "fired", False)
+                    )
+                    return "stub-text"
+
+                with (
+                    patch("agents.geniex_bin.completion_or_none", text_completion),
+                    patch("agents.npu_runtime.generate", side_effect=AssertionError("generate")),
+                ):
+                    normal = _Completions().create(
+                        messages=[{"role": "user", "content": "hi"}],
+                        max_tokens=32,
+                    )
+                self.assertEqual(normal.choices[0].message.content, "stub-text")
+                self.assertEqual(phase.get("normal_in_use"), (1, 0))
+                self.assertIsNotNone(phase.get("normal_abort"))
+                self.assertFalse(phase.get("normal_fired"))
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(
+                    "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "after"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    ),
+                    "ok",
+                )
+                self.assertEqual(self._counts(), (0, 0))
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 1)
+                    self.assertEqual(box.state["max"], 1)
+                    self.assertFalse(box.state["overlapped"])
+                self.assertEqual(io_calls, [])
+
+            # The real completion arms the lease abort's client. Stop closes
+            # that client, and the slot stays taken until this read leaves.
+            geniex_clients = []
+
+            class _GeniexClient:
+                def __init__(self, *args, **kwargs):
+                    self.closed = False
+                    self.entered = threading.Event()
+                    self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+                    geniex_clients.append(self)
+
+                def close(self):
+                    self.closed = True
+
+                def _create(self, **_kwargs):
+                    self.entered.set()
+                    if not geniex_leave.wait(5):
+                        raise TimeoutError("geniex read")
+                    if self.closed:
+                        raise RuntimeError("client closed")
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="geniex-text"))]
+                    )
+
+            geniex_holder = {}
+
+            def run_geniex():
+                def body():
+                    rec = start_run(chat_id="npu-geniex-read")
+                    geniex_holder["run_id"] = rec["run_id"]
+                    try:
+                        geniex_holder["out"] = _Completions().create(
+                            messages=[{"role": "user", "content": "hi"}],
+                            max_tokens=32,
+                        )
+                    except Exception as exc:
+                        geniex_holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with (
+                patch("openai.OpenAI", _GeniexClient),
+                patch("agents.geniex_bin.active_model", lambda: "phi-test"),
+                patch("agents.geniex_bin.probe_health", lambda: {"ready": True}),
+                patch("agents.npu_runtime.generate", side_effect=AssertionError("generate")),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("httpx.Client", refuse),
+            ):
+                geniex_thread = threading.Thread(target=run_geniex, daemon=True)
+                workers.append(geniex_thread)
+                geniex_thread.start()
+                self.assertTrue(
+                    self._poll(
+                        lambda: bool(geniex_clients) and geniex_clients[0].entered.is_set()
+                    ),
+                    "geniex client did not enter the read",
+                )
+                live = geniex_clients[0]
+                self.assertFalse(live.closed)
+                self.assertEqual(self._counts(), (1, 0))
+                held = [lease for lease in self.lm._GENERATION_LEASES if not lease.released]
+                self.assertEqual(len(held), 1)
+                self.assertIs(held[0].read_abort.client, live)
+                with box.state_lock:
+                    calls_before = box.state["calls"]
+
+                def stop_geniex():
+                    self.lm.release_local_generation_for_run(geniex_holder["run_id"])
+
+                geniex_stop = threading.Thread(target=stop_geniex, daemon=True)
+                workers.append(geniex_stop)
+                geniex_stop.start()
+                self.assertTrue(
+                    self._poll(lambda: live.closed, timeout=2),
+                    "stop did not close the geniex client",
+                )
+                self.assertTrue(geniex_thread.is_alive(), "the geniex read left before the test released it")
+                self.assertTrue(geniex_stop.is_alive(), "stop returned the slot before the geniex read left")
+                self.assertEqual(self._counts(), (1, 0))
+                busy_box, busy_thread = self._spawn(
+                    lambda: "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+                )
+                workers.append(busy_thread)
+                busy_thread.join(2)
+                self.assertIsInstance(busy_box.get("err"), self.lm.LocalGenerationBusy)
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], calls_before)
+                self.assertEqual(io_calls, [])
+
+                geniex_leave.set()
+                geniex_thread.join(4)
+                geniex_stop.join(4)
+                self.assertFalse(geniex_thread.is_alive(), geniex_holder)
+                self.assertFalse(geniex_stop.is_alive(), "stop stayed blocked after the geniex read left")
+                self.assertNotIn("err", geniex_holder, geniex_holder)
+                self.assertEqual(geniex_holder["out"].choices[0].message.content, "")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertTrue(live.closed)
+
+            self._assert_server_untouched(box)
+        finally:
+            release_read.set()
+            geniex_leave.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
 
 class SixGigabytePlanTests(unittest.TestCase):
     """16 GB RAM and a 6 GB GPU. The device dict is explicit. No live probe.

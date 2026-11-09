@@ -673,6 +673,25 @@ def prepare_and_serve(spec: dict[str, Any], compute: str = "npu") -> tuple[str, 
     return base, name
 
 
+def _active_read_abort() -> Any:
+    """Abort for this thread's leased NPU read.
+
+    Stop clears ``lease.abort`` before calling it. ``read_abort`` stays so
+    the in-flight client can still be closed.
+    """
+    try:
+        from agents.local_models import _ACTIVE_LEASE
+    except Exception:
+        return None
+    lease = _ACTIVE_LEASE.get()
+    if lease is None:
+        return None
+    abort = getattr(lease, "read_abort", None)
+    if abort is not None:
+        return abort
+    return getattr(lease, "abort", None)
+
+
 def completion_or_none(messages: list[dict[str, str]], *, max_tokens: int) -> str | None:
     """Chat through GenieX when the server is healthy. None leaves the ONNX loop in place."""
     model = active_model()
@@ -688,6 +707,20 @@ def completion_or_none(messages: list[dict[str, str]], *, max_tokens: int) -> st
     from openai import OpenAI
 
     client = OpenAI(api_key="geniex", base_url=openai_base_url())
+    abort = _active_read_abort()
+    if abort is not None:
+        try:
+            abort.client = client
+        except Exception:
+            abort = None
+        if abort is not None and getattr(abort, "fired", False):
+            close = getattr(client, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+            return None
     response = client.chat.completions.create(
         model=model,
         messages=messages,

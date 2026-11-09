@@ -62,13 +62,20 @@ class _Completions:
             role = (message.get("role") or "user") if isinstance(message, dict) else "user"
             content = message.get("content") if isinstance(message, dict) else str(message)
             norm.append({"role": role, "content": _flatten_user_content(content)})
-        from agents.geniex_bin import completion_or_none
+        # One local generation lease for this completion, released on the way out.
+        from agents.local_models import _LocalGenerationSlot
 
-        text = completion_or_none(norm, max_tokens=requested)
-        if text is None:
-            from agents.npu_runtime import generate
+        with _LocalGenerationSlot() as slot:
+            if slot.held:
+                from agents.geniex_bin import completion_or_none
 
-            text = generate(norm, max_new_tokens=min(requested, 512))
+                text = completion_or_none(norm, max_tokens=requested)
+                if text is None:
+                    from agents.npu_runtime import generate
+
+                    text = generate(norm, max_new_tokens=min(requested, 512))
+            else:
+                text = ""
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=text), delta=SimpleNamespace(content=text))]
         )

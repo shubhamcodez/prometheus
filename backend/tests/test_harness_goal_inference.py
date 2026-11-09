@@ -2678,6 +2678,278 @@ class LocalGenerationSlotTests(unittest.TestCase):
         ):
             self.assertNotIn("wait_for_slot", inspect.getsource(fn), fn.__name__)
 
+    def test_npu_completion_takes_the_local_generation_lease(self):
+        """An NPU completion waits on the same lease generate_chat holds.
+
+        completion_or_none and npu_runtime.generate stay outside until the
+        slot is free. The lease covers both calls and is released on error.
+        """
+        import agents.geniex_bin as geniex
+        import agents.npu_runtime as npu_runtime
+        from agents.models.npu_client import _Completions
+
+        create_source = inspect.getsource(_Completions.create)
+        self.assertLess(create_source.find("_LocalGenerationSlot"), create_source.find("completion_or_none"))
+        self.assertLess(create_source.find("_LocalGenerationSlot"), create_source.find("npu_runtime"))
+        self.assertNotIn("generate_chat", create_source)
+        self.assertNotIn("generate_chat", inspect.getsource(geniex.completion_or_none))
+        self.assertNotIn("_acquire_local_generation_slot", inspect.getsource(geniex.completion_or_none))
+        self.assertNotIn("generate_chat", inspect.getsource(npu_runtime.generate))
+        self.assertNotIn("_acquire_local_generation_slot", inspect.getsource(npu_runtime.generate))
+        self.assertNotIn("_LocalGenerationSlot", inspect.getsource(npu_runtime.generate))
+
+        box = self._open(slots=1)
+        workers = []
+        io_calls = []
+        release_completion = threading.Event()
+        release_generate = threading.Event()
+        entered_completion = threading.Event()
+        entered_generate = threading.Event()
+        phase = {}
+
+        def refuse(*_args, **_kwargs):
+            io_calls.append("io")
+            raise AssertionError("npu completion performed io")
+
+        def completion_or_none(messages, *, max_tokens):
+            phase["completion_in_use"] = self._counts()
+            phase["completion_lease"] = id(self.lm._ACTIVE_LEASE.get())
+            phase["completion_calls"] = phase.get("completion_calls", 0) + 1
+            entered_completion.set()
+            if not release_completion.wait(5):
+                raise TimeoutError("completion was not released")
+            return None
+
+        def generate(messages, *, max_new_tokens=256):
+            phase["generate_in_use"] = self._counts()
+            phase["generate_lease"] = id(self.lm._ACTIVE_LEASE.get())
+            phase["generate_calls"] = phase.get("generate_calls", 0) + 1
+            entered_generate.set()
+            if not release_generate.wait(5):
+                raise TimeoutError("generate was not released")
+            return "stub-onnx"
+
+        def npu_create():
+            return _Completions().create(
+                messages=[{"role": "user", "content": "hi"}],
+                max_tokens=32,
+            )
+
+        try:
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            holder = {}
+
+            def run_holder():
+                try:
+                    holder["text"] = "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "hi"}],
+                            max_tokens=32,
+                            stream=False,
+                        )
+                    )
+                except Exception as exc:
+                    holder["err"] = exc
+
+            holder_thread = threading.Thread(target=run_holder, daemon=True)
+            workers.append(holder_thread)
+            with (
+                patch("agents.geniex_bin.completion_or_none", completion_or_none),
+                patch("agents.npu_runtime.generate", generate),
+                patch("agents.geniex_bin.probe_health", refuse),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("httpx.Client", refuse),
+                patch("agents.npu_runtime._sessions", refuse),
+            ):
+                holder_thread.start()
+                self.assertTrue(box.first_inside.wait(5), "holder did not enter the completion")
+                self.assertEqual(self._counts(), (1, 0))
+                npu_box, npu_thread = self._spawn(npu_create)
+                workers.append(npu_thread)
+
+                def waiting_outside():
+                    return (
+                        self._counts() == (1, 1)
+                        and not entered_completion.is_set()
+                        and not entered_generate.is_set()
+                        and holder_thread.is_alive()
+                        and npu_thread.is_alive()
+                    )
+
+                self.assertTrue(
+                    self._poll(waiting_outside),
+                    f"npu entered while the lease was held: counts={self._counts()} phase={dict(phase)}",
+                )
+                self.assertEqual(phase.get("completion_calls", 0), 0)
+                self.assertEqual(phase.get("generate_calls", 0), 0)
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 1)
+
+                box.release.set()
+                self.assertTrue(entered_completion.wait(5), "npu did not take the lease after it was free")
+                holder_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertNotIn("err", holder)
+                self.assertEqual(holder.get("text"), "ok")
+                self.assertEqual(phase.get("completion_in_use"), (1, 0))
+                self.assertEqual(phase.get("completion_calls"), 1)
+                self.assertFalse(entered_generate.is_set())
+                self.assertTrue(npu_thread.is_alive())
+                self.assertIsNotNone(phase.get("completion_lease"))
+
+                busy_box, busy_thread = self._spawn(
+                    lambda: "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+                )
+                workers.append(busy_thread)
+                busy_thread.join(3)
+                self.assertFalse(busy_thread.is_alive(), busy_box)
+                self.assertIsInstance(busy_box.get("err"), self.lm.LocalGenerationBusy)
+                self.assertEqual(self._counts(), (1, 0))
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 1)
+                    self.assertEqual(box.state["max"], 1)
+
+                waiter = {}
+
+                def run_waiter():
+                    try:
+                        waiter["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        waiter["err"] = exc
+
+                waiter_thread = threading.Thread(target=run_waiter, daemon=True)
+                workers.append(waiter_thread)
+                waiter_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: self._counts()[1] >= 1 and not entered_generate.is_set()),
+                    "chat did not wait for the npu completion",
+                )
+                self.assertEqual(self._counts()[0], 1)
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 1)
+
+                release_completion.set()
+                self.assertTrue(entered_generate.wait(5), "onnx fallback did not run under the same lease")
+                self.assertEqual(phase.get("generate_in_use"), (1, 1))
+                self.assertEqual(phase.get("generate_lease"), phase.get("completion_lease"))
+                self.assertEqual(phase.get("generate_calls"), 1)
+                self.assertEqual(self._counts()[0], 1)
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 1)
+                    self.assertFalse(box.state["overlapped"])
+
+                release_generate.set()
+                npu_thread.join(4)
+                waiter_thread.join(4)
+                self.assertFalse(npu_thread.is_alive(), npu_box)
+                self.assertFalse(waiter_thread.is_alive(), waiter)
+                self.assertNotIn("err", npu_box, npu_box)
+                self.assertNotIn("err", waiter)
+                self.assertEqual(npu_box.get("out").choices[0].message.content, "stub-onnx")
+                self.assertEqual(waiter.get("text"), "ok")
+                self.assertEqual(self._counts(), (0, 0))
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 2)
+                    self.assertEqual(box.state["max"], 1)
+                    self.assertFalse(box.state["overlapped"])
+                self.assertEqual(io_calls, [])
+
+                def text_completion(messages, *, max_tokens):
+                    phase["text_in_use"] = self._counts()
+                    return "stub-geniex"
+
+                def generate_forbidden(*_args, **_kwargs):
+                    raise AssertionError("generate")
+
+                with (
+                    patch("agents.geniex_bin.completion_or_none", text_completion),
+                    patch("agents.npu_runtime.generate", generate_forbidden),
+                ):
+                    text_out = npu_create()
+                self.assertEqual(text_out.choices[0].message.content, "stub-geniex")
+                self.assertEqual(phase.get("text_in_use"), (1, 0))
+                self.assertEqual(self._counts(), (0, 0))
+
+                def failing_completion(messages, *, max_tokens):
+                    phase["fail_in_use"] = self._counts()
+                    raise RuntimeError("geniex failed")
+
+                with (
+                    patch("agents.geniex_bin.completion_or_none", failing_completion),
+                    patch("agents.npu_runtime.generate", generate_forbidden),
+                ):
+                    with self.assertRaises(RuntimeError):
+                        npu_create()
+                self.assertEqual(phase.get("fail_in_use"), (1, 0))
+                self.assertEqual(self._counts(), (0, 0))
+
+                def none_completion(messages, *, max_tokens):
+                    return None
+
+                def failing_generate(messages, *, max_new_tokens=256):
+                    phase["onnx_fail_in_use"] = self._counts()
+                    raise RuntimeError("onnx failed")
+
+                with (
+                    patch("agents.geniex_bin.completion_or_none", none_completion),
+                    patch("agents.npu_runtime.generate", failing_generate),
+                ):
+                    with self.assertRaises(RuntimeError):
+                        npu_create()
+                self.assertEqual(phase.get("onnx_fail_in_use"), (1, 0))
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(
+                    "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "hi"}],
+                            max_tokens=32,
+                            stream=False,
+                        )
+                    ),
+                    "ok",
+                )
+                self.assertEqual(self._counts(), (0, 0))
+
+                calls = {"completion": 0, "generate": 0}
+
+                def counting_completion(messages, *, max_tokens):
+                    calls["completion"] += 1
+                    return "should-not-run"
+
+                def counting_generate(messages, *, max_new_tokens=256):
+                    calls["generate"] += 1
+                    return "should-not-run"
+
+                with (
+                    patch.object(self.lm, "_generation_cancelled", lambda: True),
+                    patch("agents.geniex_bin.completion_or_none", counting_completion),
+                    patch("agents.npu_runtime.generate", counting_generate),
+                ):
+                    cancelled = npu_create()
+                self.assertEqual(cancelled.choices[0].message.content, "")
+                self.assertEqual(calls, {"completion": 0, "generate": 0})
+                self.assertEqual(self._counts(), (0, 0))
+
+            self._assert_server_untouched(box)
+        finally:
+            release_completion.set()
+            release_generate.set()
+            box.release.set()
+            self._close(box, workers)
+
 
 class SixGigabytePlanTests(unittest.TestCase):
     """16 GB RAM and a 6 GB GPU. The device dict is explicit. No live probe.

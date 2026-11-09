@@ -9822,6 +9822,156 @@ Production code was not changed. The wave lists after that run are the same list
 - `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
 - `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
 
+## 100. An NPU completion takes the local generation lease
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `overlay_workspace.py` was not edited. `workspace_io.py` was not edited. `hardware.py` was not edited. `router.py` was not edited. `local_models.py` was not edited. `geniex_bin.py` was not edited. `npu_runtime.py` was not edited. The production change is `npu_client.py`. The 16 GB CPU reference stays 2.5 above the pressure line. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 99 kept two coding steps of one plan in separate waves when `max_concurrent_local_slots` is 1. A plan has one provider, `state.get("provider") or "openai"` (`router.py:749`). The runner builds waves with that string (`router.py:781`) and passes it to every subagent (`router.py:852`). One wave is one `asyncio.gather` (`router.py:876`). `provider_uses_local_inference` is true for `local` and for `npu` (`router.py:146-147`). With one slot, a local or npu step is alone (`router.py:198`, `router.py:209-210`). That list does not cover two runs that are not steps of one plan.
+
+`_GENERATIONS_IN_USE` starts at 0 (`local_models.py:189`). `generate_chat` holds one lease for the whole completion (`local_models.py:2160-2177`) through `_LocalGenerationSlot` (`local_models.py:2124-2153`), which calls `_acquire_local_generation_slot` (`local_models.py:2022-2046`, `local_models.py:2137-2138`). The planned count is `max_concurrent_local_slots` with `allow_probe=False`, and a missing or invalid count is 1 (`local_models.py:1925-1948`). Before this edit, `_Completions.create` called `completion_or_none`, then `npu_runtime.generate` when that returned none (`npu_client.py:65-71` as read before the edit). Those lines did not mention `_LocalGenerationSlot`, `_acquire_local_generation_slot`, or `generate_chat`. `completion_or_none` posts to `http://127.0.0.1:8101/v1` when GenieX is healthy (`geniex_bin.py:29`, `geniex_bin.py:445-446`, `geniex_bin.py:676-697`). `generate` is the ONNX loop (`npu_runtime.py:219`).
+
+The measurement held the lease with `_LocalGenerationSlot`, the same helper `generate_chat` uses. `inference_budget` was stubbed: `allow_probe=True` raises, and `allow_probe=False` returns `max_concurrent_local_slots` 1. `_planned_local_slots()` returned 1. `completion_or_none` and `npu_runtime.generate` were replaced with stubs. `openai.OpenAI`, `httpx.Client`, and `npu_runtime._sessions` raised if called. Their call count was 0. Nothing listened on 8101. No model was loaded. llama-server was not started. GenieX was not started.
+
+Before any production edit, the holder was held and the counts were `(1, 0)` (`_GENERATIONS_IN_USE` 1, `_GENERATION_WAITERS` 0). The NPU call ran on another thread and was given 1.5 seconds.
+
+GenieX branch, the `completion_or_none` stub returns `stub-geniex`:
+
+- The thread had finished while the holder lease was still held.
+- `completion_or_none` was entered once. The counts inside it were `(1, 0)`. It returned `stub-geniex`.
+- `generate` was not called.
+- `create` returned content `stub-geniex`.
+- The counts after that return, with the holder still held, were `(1, 0)`. The slot stayed 1.
+- After the holder released, the counts were `(0, 0)`.
+
+ONNX branch, the `completion_or_none` stub returns none and the `generate` stub returns `stub-onnx`:
+
+- The thread had finished while the holder lease was still held.
+- `completion_or_none` was entered with counts `(1, 0)` and returned none.
+- `generate` was entered with counts `(1, 0)` and returned `stub-onnx`.
+- `create` returned content `stub-onnx`.
+- The counts stayed `(1, 0)` while the holder lease was still held.
+- After the holder released, the counts were `(0, 0)`.
+
+That is the overlap. Both bodies ran while `_GENERATIONS_IN_USE` was already 1. The NPU path did not take the lease, and it did not refuse to enter.
+
+### Change
+
+`_Completions.create` takes `_LocalGenerationSlot` before `completion_or_none` and `npu_runtime.generate` (`npu_client.py:65-76`). `__exit__` releases that lease when the call leaves, including when either body raises (`local_models.py:2142-2153`). The release decrements once (`local_models.py:2049-2060`). A cancelled acquire returns no lease (`local_models.py:2032-2033`, `local_models.py:2041-2042`), `slot.held` is false, both bodies are skipped, and the completion content is empty (`npu_client.py:77-78`). The helper's default wait is true (`local_models.py:2132`). `completion_or_none` and `generate` still do not call `generate_chat` or acquire a lease (`geniex_bin.py:676-697`, `npu_runtime.py:219-272`), so this completion takes the lease once.
+
+The same measurement after that edit, still with planned slots 1 and the same stubs:
+
+- While the holder lease was held, the NPU thread was still alive after 1.5 seconds. The counts were `(1, 1)`: the holder, plus the NPU call waiting. `completion_or_none` calls were 0. `generate` calls were 0. `create` had not returned. The network and model-load stubs were still 0.
+- After the holder released, the GenieX branch entered `completion_or_none` with counts `(1, 0)`, which is its own lease. `generate` was not called. `create` returned `stub-geniex`. The final counts were `(0, 0)`.
+- The ONNX branch entered both functions only after the release. Each saw counts `(1, 0)`. `create` returned `stub-onnx`. The final counts were `(0, 0)`.
+
+### Why
+
+The wave list serializes steps of one plan. A `generate_chat` that already holds the only slot, and an NPU completion that is not a step of that plan, met on `_GENERATIONS_IN_USE`. Before the edit the count stayed 1 and the NPU body ran. The completion now waits on that same counter. A second `generate_chat(wait=False)` still raises `LocalGenerationBusy`. A second `generate_chat()` still waits. The OpenAI plan stays one wave of both steps.
+
+### Measured result
+
+The regression is `LocalGenerationSlotTests.test_npu_completion_takes_the_local_generation_lease` (`test_harness_goal_inference.py:2681-2951`). It forces one slot through the same `inference_budget` stub the other slot tests use (`test_harness_goal_inference.py:1292-1312`). `_planned_local_slots()` is 1, and every recorded `allow_probe` is false. While one `generate_chat` is inside its llama read, the patched `completion_or_none` and `generate` are not entered and the waiter count is 1. After that chat releases, the NPU completion holds one lease across both bodies: the `_ACTIVE_LEASE` id is the same, and the in-use count is 1. `generate_chat(wait=False)` raises `LocalGenerationBusy` and does not open another llama read. `generate_chat()` waits, then returns `ok` after the NPU call returns `stub-onnx`. The llama read count peaks at 1. A GenieX text return sees in-use `(1, 0)` during the stub and `(0, 0)` after, and does not call `generate`. `RuntimeError` from `completion_or_none`, and `RuntimeError` from `generate`, each leave the counts at `(0, 0)`. A following `generate_chat` returns `ok`. A cancelled acquire returns empty content and calls neither body. Server start, stop, load, and spawn stay empty. `probe_health`, `start_server`, `httpx.Client`, and `_sessions` are not called.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests -v
+```
+
+```text
+test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits)
+Ghost and composer return empty while a chat holds the only slot. ... ok
+test_a_cancelled_waiter_stops_without_taking_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cancelled_waiter_stops_without_taking_the_slot) ... ok
+test_a_cloud_chat_does_not_take_a_local_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_chat_does_not_take_a_local_slot) ... ok
+test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy) ... ok
+test_a_failed_generation_releases_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_failed_generation_releases_the_slot) ... ok
+test_a_free_inline_completion_holds_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_inline_completion_holds_the_slot)
+A free ghost completion still takes the slot until its read ends. ... ok
+test_a_free_slot_completes_inline_and_composer (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_slot_completes_inline_and_composer) ... ok
+test_a_missing_plan_still_allows_one_generation (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_missing_plan_still_allows_one_generation) ... ok
+test_a_second_slot_still_completes_while_one_is_held (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_second_slot_still_completes_while_one_is_held) ... ok
+test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot) ... ok
+test_npu_completion_takes_the_local_generation_lease (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_npu_completion_takes_the_local_generation_lease)
+An NPU completion waits on the same lease generate_chat holds. ... ok
+test_one_slot_keeps_the_second_generation_waiting (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_one_slot_keeps_the_second_generation_waiting) ... ok
+test_stop_aborts_the_inflight_http_read (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_aborts_the_inflight_http_read)
+Stop closes that run's HTTP read. The waiter is then the only live one. ... ok
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+test_the_slot_count_is_the_plan_without_a_probe (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_the_slot_count_is_the_plan_without_a_probe) ... ok
+test_two_slots_let_two_generations_overlap (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_two_slots_let_two_generations_overlap) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 1.925s
+
+OK
+```
+
+The wave regression is `SlotAndWaveTests.test_one_slot_keeps_local_and_npu_in_separate_waves` (`test_harness_goal_delegation.py:315-353`). The assertions are unchanged: `local` is `[[0], [1]]`, `npu` is `[[0], [1]]`, and `openai` is `[[0, 1]]`. The docstring's first line now names the wave list. The previous first line said GenieX does not take the generation slot. `router.py` was not edited.
+
+```text
+python -m unittest tests.test_harness_goal_delegation.SlotAndWaveTests.test_one_slot_keeps_local_and_npu_in_separate_waves -v
+```
+
+```text
+test_one_slot_keeps_local_and_npu_in_separate_waves (tests.test_harness_goal_delegation.SlotAndWaveTests.test_one_slot_keeps_local_and_npu_in_separate_waves)
+One slot keeps a local plan and an npu plan in separate waves. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.496s
+
+OK
+```
+
+The existing NPU completion tests still pass. They call `_Completions.create` with the bodies stubbed, so the new lease acquires and releases around those stubs:
+
+```text
+python -m unittest tests.test_geniex.GeniexGateTests.test_npu_client_uses_geniex_when_it_is_healthy tests.test_geniex.GeniexGateTests.test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready tests.test_harness_goal_fit.ReplyHeadroomCapTests.test_npu_completion_sends_the_capped_count -v
+```
+
+```text
+test_npu_client_uses_geniex_when_it_is_healthy (tests.test_geniex.GeniexGateTests.test_npu_client_uses_geniex_when_it_is_healthy) ... ok
+test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready (tests.test_geniex.GeniexGateTests.test_npu_client_keeps_the_onnx_loop_until_geniex_is_ready) ... ok
+test_npu_completion_sends_the_capped_count (tests.test_harness_goal_fit.ReplyHeadroomCapTests.test_npu_completion_sends_the_capped_count) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.064s
+
+OK
+```
+
+### Rejected
+
+- **Leaving the overlap.** With the holder lease still held, `completion_or_none` returned `stub-geniex` at in-use `(1, 0)`, and on the none path `generate` returned `stub-onnx` at in-use `(1, 0)`. `create` returned both of those strings while the slot stayed 1.
+- **Sending this completion through `generate_chat`.** That body can call `ensure_ready` and open a server (`local_models.py:2194-2238`). Wrapping it as well would take a second lease on a one-slot plan. `completion_or_none` and `generate` still do not call it.
+- **A second lock beside `_GENERATIONS_IN_USE`.** A later `generate_chat` waits on this counter (`local_models.py:2031`).
+- **Acquiring inside `completion_or_none` and again inside `generate`.** `create` calls one, then maybe the other (`npu_client.py:72-76`). One lease covers both. The test requires the same `_ACTIVE_LEASE` id for the two calls.
+- **`wait=False` on the NPU completion, so a busy slot returns empty text.** Local ghost text does that. This completion uses the helper's default wait (`local_models.py:2132`), the same default as `generate_chat` (`local_models.py:2165`). `generate_chat(wait=False)` still raises `LocalGenerationBusy`.
+- **Collapsing the OpenAI wave.** The re-run returned `[[0, 1]]`. A cloud provider still uses `MAX_AGENTS_PER_PLAN` (`router.py:175-176`).
+- **Editing `execution_waves`.** `provider_uses_local_inference` already includes `npu` (`router.py:146-147`). With one slot the NPU plan is still `[[0], [1]]`.
+- **Editing `hardware.py`.** CPU and NPU plans already force one slot (`hardware.py:1272-1273`). This check stubbed the budget.
+- **Editing `local_models.py`, `geniex_bin.py`, `npu_runtime.py`, `router.py`, `swe_loop.py`, `overlay_workspace.py`, `workspace_io.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The completion client is the path that ran while the lease was held.
+- **Attaching `_HttpAbort` so Stop closes the GenieX socket.** The measured change is the lease around the completion, released on the way out and on error. Stop's early release is the existing helper (`local_models.py:2094-2121`).
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `measure_sealed_reprefill` calls `npu_runtime.generate` directly (`kv_continuity.py:143`). `artifact_quality.run` does too (`artifact_quality.py:61`). Those calls do not go through `_Completions.create`, so they do not take this lease. This section did not run them and did not load a model.
+- `generate_chat` with backend `geniex` already holds this lease and posts with its own client (`local_models.py:2212-2238`). It does not call `_Completions.create`.
+- When this completion has a run id, `release_local_generation_for_run` can drop the lease before `completion_or_none` returns (`local_models.py:2044`, `local_models.py:2094-2121`). This path does not set `lease.abort` (`local_models.py:2069-2082`). That HTTP read can still be in flight when a later chat takes the slot.
+- A plan still has one provider (`router.py:749`). The same two coding steps scheduled as `local` are `[[0], [1]]`. Scheduled as `npu` they are `[[0], [1]]`. Scheduled as `openai` they are `[[0, 1]]`.
+- `hardware.py` was not edited. The 16 GB CPU fixture stays `reference_gb` 2.5, `context_tokens` 4096, and `max_concurrent_local_slots` 1. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+
 
 
 

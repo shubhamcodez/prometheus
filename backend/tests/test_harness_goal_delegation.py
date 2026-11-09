@@ -313,10 +313,11 @@ class SlotAndWaveTests(unittest.TestCase):
         self.assertEqual(execution_waves(same, provider="openai"), [[0], [1]])
 
     def test_one_slot_keeps_local_and_npu_in_separate_waves(self):
-        """GenieX does not take the llama generation slot. The wave list is the guard.
+        """One slot keeps a local plan and an npu plan in separate waves.
 
         A coding plan is local or npu for every step. With one slot those two
         providers each get a wave per step. OpenAI still shares one wave.
+        The generation lease is a separate check.
         """
         import agents.hardware as hardware
         from agents.router import execution_waves, local_inference_slots, provider_uses_local_inference

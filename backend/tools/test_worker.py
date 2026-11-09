@@ -20,6 +20,14 @@ import unittest
 
 sys.dont_write_bytecode = True
 
+# Launched as a script, sys.path[0] is this tools/ directory, so `import tools`
+# fails and every unittest job dies in _suite_from_files. Bind walk_tree while
+# the backend root is importable; later sys.path swaps cannot unbind it.
+_BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if not getattr(sys, "frozen", False) and _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
+from tools.workspace_io import walk_tree as _walk_tree
+
 
 def _base_sys_path() -> list[str]:
     script_dir = os.path.abspath(os.path.dirname(__file__))
@@ -77,9 +85,7 @@ def _suite_from_files(loader: unittest.TestLoader, start_path: str, pattern: str
     suite = unittest.TestSuite()
     if not os.path.isdir(start_path):
         return suite
-    from tools.workspace_io import walk_tree
-
-    for dirpath, dirnames, filenames in walk_tree(start_path):
+    for dirpath, dirnames, filenames in _walk_tree(start_path):
         dirnames[:] = [name for name in dirnames if name != "__pycache__" and not name.startswith(".")]
         for name in filenames:
             if not fnmatch.fnmatch(name, pattern):

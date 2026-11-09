@@ -306,6 +306,7 @@ def _fire(item: dict[str, Any]) -> str | None:
             path, task = parse_fan_prompt(prompt)
             reply = ""
             child_id = None
+            swe_tool = None
             try:
                 if not path:
                     reply = "Fan task had no worktree path."
@@ -319,7 +320,7 @@ def _fire(item: dict[str, Any]) -> str | None:
                     line = task or prompt
                     set_live_status(rid, line)
                     child_id = register_child(rid, name=str(path), agent=label, line=f"{line} · {path}")
-                    reply, _meta = run_swe_loop(
+                    reply, swe_tool = run_swe_loop(
                         task or prompt, path, apply_writes=True, control_run_id=rid
                     )
             except Exception as exc:
@@ -329,13 +330,17 @@ def _fire(item: dict[str, Any]) -> str | None:
                     from agents.lifecycles.specialist import SpecialistOutcome, classify_specialist_outcome
                     from agents.run_control import finish_child
 
-                    child_status = classify_specialist_outcome("swe", reply or "", None).value
+                    child_status = classify_specialist_outcome("swe", reply or "", swe_tool).value
                     if child_status == SpecialistOutcome.COMPLETE.value and not str(reply or "").strip():
                         child_status = SpecialistOutcome.ERROR.value
-                    finish_child(rid, child_id, child_status)
+                    finish_child(rid, child_id, child_status, tool_used=swe_tool)
                 except Exception:
                     pass
-                finish_run(rid, "cancelled" if stop_reason(rid) else "complete")
+                finish_run(
+                    rid,
+                    "cancelled" if stop_reason(rid) else "complete",
+                    tool_used=swe_tool,
+                )
             try:
                 append_chat_log("assistant", reply or "(no reply)", chat_id)
             except Exception:

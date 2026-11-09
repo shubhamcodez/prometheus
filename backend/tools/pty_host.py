@@ -400,6 +400,7 @@ class _ConPtyHost(_BasePtyHost):
         self._our_write = None  # write into console input
         self._our_read = None  # read console output
         self._exit_code = None
+        self._job = None
         self._k32.WriteFile.argtypes = [
             wintypes.HANDLE,
             wintypes.LPCVOID,
@@ -589,6 +590,17 @@ class _ConPtyHost(_BasePtyHost):
         siex = STARTUPINFOEXW()
         siex.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
         siex.lpAttributeList = ctypes.cast(buf, ctypes.c_void_p)
+        # The pseudoconsole attribute is not enough. Without STARTF_USESTDHANDLES
+        # the client attaches to the parent console, writes its prompt there, and
+        # exits (cmd /k and powershell -NoExit both do). The ConPTY pipe keeps only
+        # the two mode sequences. Invalid standard handles keep the client on this
+        # ConPTY. Do not close the HPCON here; kill() closes it once.
+        STARTF_USESTDHANDLES = 0x00000100
+        invalid = wintypes.HANDLE(ctypes.c_void_p(-1).value)
+        siex.StartupInfo.dwFlags = STARTF_USESTDHANDLES
+        siex.StartupInfo.hStdInput = invalid
+        siex.StartupInfo.hStdOutput = invalid
+        siex.StartupInfo.hStdError = invalid
 
         pi = PROCESS_INFORMATION()
         # CreateProcessW may write to the command line buffer — must be mutable.
@@ -612,6 +624,33 @@ class _ConPtyHost(_BasePtyHost):
         self._proc_handle = pi.hProcess
         self._thread_handle = pi.hThread
         self._pid = int(pi.dwProcessId)
+        # TerminateProcess on this process leaves the Python it started.
+        # A kill-on-close job around the direct process reaps that grandchild
+        # when the job handle is closed once from kill().
+        self._assign_kill_job()
+
+    def _assign_kill_job(self) -> None:
+        from tools.code_exec import _assign_job, _close_job, _open_kill_job
+
+        class _JobProc:
+            def __init__(self, handle: int) -> None:
+                self._handle = handle
+
+        job = _open_kill_job()
+        if job is not None and _assign_job(job, _JobProc(self._handle_value(self._proc_handle))):
+            self._job = job
+            return
+        _close_job(job)
+        self._job = None
+
+    def _release_kill_job(self) -> None:
+        job = getattr(self, "_job", None)
+        self._job = None
+        if not job:
+            return
+        from tools.code_exec import _close_job
+
+        _close_job(job)
 
     def _read_loop(self) -> None:
         import ctypes
@@ -692,6 +731,23 @@ class _ConPtyHost(_BasePtyHost):
         from ctypes import wintypes
 
         self._closed = True
+        # Close the job once, before the pipes. That is what ends the
+        # grandchild. TerminateProcess on the direct process does not.
+        self._release_kill_job()
+        # ReadFile is still blocked on the output pipe. Closing that handle, or
+        # ClosePseudoConsole, waits behind it. Cancel the read first so the
+        # reader thread leaves the pipe, then close the pseudoconsole once.
+        try:
+            cancel = self._k32.CancelIoEx
+            cancel.argtypes = [wintypes.HANDLE, wintypes.LPVOID]
+            cancel.restype = wintypes.BOOL
+            if self._handle_value(self._our_read):
+                cancel(self._our_read, None)
+        except Exception:
+            pass
+        reader = getattr(self, "_reader", None)
+        if reader is not None and reader.is_alive() and reader is not threading.current_thread():
+            reader.join(timeout=1)
         try:
             self._k32.TerminateProcess(self._proc_handle, 1)
         except Exception:

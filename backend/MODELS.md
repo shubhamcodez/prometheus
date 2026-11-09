@@ -65,17 +65,51 @@ Thinking effort is a per-provider setting (`models.generation` in the config, mo
 | DeepSeek | `deepseek-flash` | 1.05M | none, low, high, max | high | — |
 | GLM | `glm-5.3` | 1M | low, high, max | max | — |
 | Kimi | `kimi-k3.1-pro` | 1.05M | low, high, max | max | — |
-| Local | GGUF via llama-server | 4k | — | — | — |
+| Local | GGUF via llama-server | machine budget | — | — | — |
 
 ## Local
 
-A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process, context 4096, single slot (`-np 1`). See `agents/hardware.py` for the RAM and GPU probe.
+A downloaded GGUF uses `agents/local_models.py` and `agents/llama_cpp_bin.py`. Settings keeps one hardware-based suggestion and lists the rest of the catalog by size (smaller / mid-size / larger), with download, cancel, and delete. One `llama-server` process. Context length and the parallel-sequence count (`-np`) come from `inference_budget()` below, then from the GGUF in front of the loader. See `agents/hardware.py` for the RAM and GPU probe.
 
 Alternatively, Settings → Local can point at a system OpenAI-compatible server on loopback (Ollama, LM Studio, a hand-started llama.cpp server, …). Enter a port (`11434`), `localhost:1234`, or a full URL (`http://127.0.0.1:11434/v1`). Only localhost / 127.0.0.1 / ::1 are accepted (`agents/local_endpoint.py`). The synthetic model id is `external`.
 
 Runtime pick (fastest *supported* llama.cpp build): discrete NVIDIA → CUDA; AMD → Vulkan; Snapdragon / ARM64 Windows → **CPU** when GenieX is not serving (Adreno OpenCL cannot hold typical multi-GB chat GGUFs; stock llama.cpp does not expose Hexagon). Chat waits out `/health` “Loading model” instead of returning a raw 503.
 
 On a Qualcomm Hexagon NPU, Prometheus downloads GenieX (`agents/geniex_bin.py`) and serves chat from `http://127.0.0.1:8101/v1`. A normal GGUF is pulled as `Q4_0` and run with GenieX's llama.cpp backend (`--compute hybrid`). The catalog row `qwen3-4b-qairt` is a Qualcomm AI Hub bundle and uses the `qairt` backend, which stays on the NPU. NVIDIA, AMD, Intel, and machines without Hexagon never download GenieX. Until that server answers `GET /v1/models`, the NPU client still uses the in-process Phi-3.5 ONNX loop.
+
+### Inference budget
+
+`inference_budget()` in `agents/hardware.py` is the structured plan for local execution. It does not download a runtime and it does not map a GGUF. `plan_inference_budget(ram_gb=..., devices=..., runtimes=..., free_ram_gb=...)` is the same math for a machine the caller describes, which is what the tests use for a 16 GB / 6 GB PC. `runtimes` has to name a backend that was actually checked (`cuda` from nvidia-smi, `rocm` from rocm-smi, `vulkan` from the loader, `metal` on Apple Silicon, `geniex` when that binary is installed). A GPU with no verified runtime stays on the CPU plan.
+
+`reliable` means the probe and the planner finished. It does not mean a GPU context was created or that a model loaded. On probe failure `reliable` is false, `max_concurrent_local_slots` is 1, and `notes` says why.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `device` | str | `cuda`, `vulkan`, `rocm`, `metal`, `npu`, or `cpu` |
+| `runtime` | str | `llama.cpp-cuda`, `llama.cpp-vulkan`, `llama.cpp-rocm`, `llama.cpp-metal`, `llama.cpp-cpu`, or `geniex` |
+| `max_concurrent_local_slots` | int | Parallel sequences in the one local server. 1 on a 16 GB / 6 GB class machine, on CPU-only, and on NPU |
+| `context_tokens` | int | Operational cap for local models on this memory. The training context stays in the GGUF |
+| `vram_mb` | int or null | Discrete VRAM in MiB. Null when memory is shared or there is no discrete GPU |
+| `ram_mb` | int or null | System RAM in MiB. Null when the probe could not read it |
+| `headroom_mb` | int | RAM kept for the OS and this app |
+| `notes` | str | Why this plan was chosen |
+| `reliable` | bool | False when the probe failed |
+
+Extra fields a UI can show: `profile`, `kv_cache` (`q8_0` or `f16`), `offload` (`all`, `partial`, `none`, `npu`), `reference_gb` (the GGUF size the plan was designed around).
+
+Planner output for three profiles (no weights loaded):
+
+| Profile | device | slots | context | vram_mb | ram_mb | headroom_mb | reference_gb |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 16 GB RAM, 6 GB NVIDIA, CUDA verified | `cuda` | 1 | 8192 | 6144 | 16384 | 4096 | 2.5 (3B-4B Q4) |
+| 16 GB RAM, no verified accelerator | `cpu` | 1 | 4096 | null | 16384 | 4096 | 2.0 |
+| 64 GB RAM, 24 GB NVIDIA, 48 GB free | `cuda` | 2 | 16384 | 24576 | 65536 | 8192 | 9.0 (14B Q4) |
+
+On the 6 GB plan a 2.0 GB Q4 file is a full offload (`ngl` 99). A 4.7 GB Q4 file is partial: the planner keeps 24 of an assumed 32 layers on the GPU (`fit_fraction` 0.835 before a 10% layer haircut) with q8_0 K and V and flash attention on. The 24 GB plan leaves KV at f16 and allows two sequences because that KV fits twice beside a 14B Q4.
+
+`plan_local_launch(budget, model_gb=..., model_path=..., entry=...)` returns `n_ctx`, `ngl` (99 means every layer), `n_parallel`, `cache_k`, `cache_v`, and `flash_attn`. The loader passes those to `llama-server`. A binary that rejects the cache flags is started once more without them. An allocation failure with `ngl` above 0 is started once more at `ngl` 0 and at most 4096 tokens. OpenCL, CPU, and unrecognized builds always get `ngl` 0. `PROMETHEUS_LOCAL_NCTX` still overrides the context cap when it is an integer of at least 512.
+
+`runtime_status()` includes `inference_budget`. After a load it also includes `launch` (the flags actually spawned, including `retry` when the second start was the one that stayed up). `inference_budget(allow_probe=False)` returns immediately while the hardware probe is still pending.
 
 ### Mid-conversation model switch
 

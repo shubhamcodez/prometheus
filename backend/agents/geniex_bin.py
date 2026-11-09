@@ -678,13 +678,20 @@ def completion_or_none(messages: list[dict[str, str]], *, max_tokens: int) -> st
     model = active_model()
     if not model or not probe_health().get("ready"):
         return None
+    from memory.task_brief import clamp_local_new_tokens
+
+    limited = clamp_local_new_tokens(max_tokens, provider="npu")
+    try:
+        limited = int(limited)
+    except (TypeError, ValueError):
+        limited = max_tokens
     from openai import OpenAI
 
     client = OpenAI(api_key="geniex", base_url=openai_base_url())
     response = client.chat.completions.create(
         model=model,
         messages=messages,
-        max_tokens=max_tokens,
+        max_tokens=limited,
         extra_body={"enable_think": False},
     )
     return (response.choices[0].message.content or "").strip()

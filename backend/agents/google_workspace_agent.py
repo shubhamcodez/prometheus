@@ -100,6 +100,37 @@ def _store_google_result(results: list[dict[str, Any]], op: str, args: dict[str,
     )
 
 
+def fit_google_user(
+    system: str,
+    user: str,
+    *,
+    provider: str,
+    inference_plan: dict | None = None,
+) -> str:
+    """Clip one Google user message on a reliable local or NPU window.
+
+    The summary call keeps one tool payload, so there is no older payload to
+    drop. The user goal stays at the front. A cut ends with ``[truncated]``.
+    Cloud and an unreliable plan return ``user`` unchanged. A passed plan does
+    not call ``inference_budget``.
+    """
+    if (provider or "").strip().lower() not in {"local", "npu"}:
+        return user or ""
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return user or ""
+    text = user or ""
+    budget = window - (window // 4) - estimate_tokens(system or "")
+    if estimate_tokens(text) <= budget and budget > 0:
+        return text
+    if budget < 32:
+        budget = max(32, window // 8)
+    return clip_to_tokens(text, budget, suffix="\n[truncated]")
+
+
 def run_google_workspace_agent(
     goal: str,
     google_session_id: Optional[str],
@@ -145,12 +176,14 @@ def run_google_workspace_agent(
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")
 
+    plan_system = _google_system()
     plan_msg = f"User request:\n{goal}\n\nOutput ONLY the JSON plan object."
+    plan_for_model = fit_google_user(plan_system, plan_msg, provider=provider)
     create_kw: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _google_system()},
-            {"role": "user", "content": plan_msg},
+            {"role": "system", "content": plan_system},
+            {"role": "user", "content": plan_for_model},
         ],
         **chat_completion_limit_kwargs(provider, model, 1200),
     }
@@ -263,11 +296,13 @@ def run_google_workspace_agent(
         except Exception:
             pass
 
+    summary_system = with_decisions(_SUMMARY_SYSTEM)
+    summary_for_model = fit_google_user(summary_system, user_content, provider=provider)
     create_kw2: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": with_decisions(_SUMMARY_SYSTEM)},
-            {"role": "user", "content": user_content},
+            {"role": "system", "content": summary_system},
+            {"role": "user", "content": summary_for_model},
         ],
         **chat_completion_limit_kwargs(provider, model, 5000),
     }

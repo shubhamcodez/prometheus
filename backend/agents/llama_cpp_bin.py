@@ -25,6 +25,7 @@ _GH_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=25"
 _PROC: subprocess.Popen | None = None
 # Asset name fragments the accelerator layer asked for (None = this machine's default).
 _VARIANT: list[str] | None = None
+_LAST_LAUNCH: dict[str, Any] = {}
 
 
 def use_assets(prefs: list[str] | None) -> None:
@@ -680,38 +681,74 @@ def wait_until_ready(*, timeout_sec: float = 120.0) -> bool:
     return False
 
 
-def last_server_error_tail(limit: int = 1200) -> str:
-    err_path = runtime_dir() / "llama-server.last.err"
+class _ServerRetry(RuntimeError):
+    """The process died in a way start_server can retry once."""
+
+    def __init__(self, kind: str, detail: str) -> None:
+        super().__init__(detail)
+        self.kind = kind
+
+
+def _asset_kind(asset: str, exe: str) -> str:
+    text = f"{asset} {exe}".lower()
+    if "opencl" in text or "adreno" in text:
+        return "opencl"
+    if "cuda" in text:
+        return "cuda"
+    if "vulkan" in text:
+        return "vulkan"
+    if "hip" in text or "rocm" in text:
+        return "rocm"
+    if "sycl" in text:
+        return "sycl"
+    if "metal" in text or "macos-arm64" in text:
+        return "metal"
+    if "cpu" in text or "macos-x64" in text:
+        return "cpu"
+    return "unknown"
+
+
+def resolve_server_offload(asset: str, exe: str, requested: int | None, planned: int) -> int:
+    """Layer count for one llama-server binary.
+
+    OpenCL, CPU, and unrecognized builds stay at 0. A planned partial offload
+    is a ceiling: a caller asking for every layer does not get past it.
+    """
+    kind = _asset_kind(asset, exe)
+    if kind in ("opencl", "cpu", "unknown"):
+        return 0
     try:
-        return err_path.read_text(encoding="utf-8", errors="replace")[-limit:]
-    except OSError:
-        return ""
+        planned_n = int(planned)
+    except (TypeError, ValueError):
+        planned_n = 0
+    if planned_n < 0:
+        planned_n = 0
+    if requested is None:
+        return planned_n
+    try:
+        requested_n = int(requested)
+    except (TypeError, ValueError):
+        return planned_n
+    if requested_n <= 0 or planned_n <= 0:
+        return 0
+    if planned_n >= 99:
+        return requested_n
+    return min(requested_n, planned_n)
 
 
-def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) -> str:
-    """Start llama-server and return the OpenAI-compatible base URL."""
-    global _PROC
-    base = f"http://127.0.0.1:{LLAMA_PORT}"
-    if _VARIANT and _marker_prefers_refresh(_read_marker()):
-        stop_server()
-    # Keep a healthy server that this process already owns.
-    if server_process_alive():
-        ok, detail = _health_ready(base)
-        if ok:
-            return f"{base}/v1"
-        if detail == "loading" and wait_until_ready(timeout_sec=180.0):
-            return f"{base}/v1"
-    # Orphan from a previous sidecar: wait if it is mid-load, else replace it.
-    ok, detail = _health_ready(base)
-    if ok:
-        return f"{base}/v1"
-    if detail == "loading" and wait_until_ready(timeout_sec=180.0):
-        return f"{base}/v1"
-    stop_server()
-    exe = ensure_binary()
-    marker = _read_marker()
-    asset = str(marker.get("asset") or "")
-    threads = _cpu_thread_count()
+def build_server_args(
+    exe: str,
+    model_path: str,
+    *,
+    n_ctx: int,
+    n_parallel: int,
+    threads: int,
+    ngl: int,
+    cache_k: str | None = None,
+    cache_v: str | None = None,
+    flash_attn: str | None = None,
+) -> list[str]:
+    """argv for llama-server. The context flag is `-c` plus `str(n_ctx)`."""
     args = [
         str(exe),
         "-m",
@@ -721,24 +758,111 @@ def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) 
         "--port",
         str(LLAMA_PORT),
         "-c",
-        str(n_ctx),
-        # One slot: multi-slot defaults multiply KV RAM and slow first load.
+        str(int(n_ctx)),
         "-np",
-        "1",
+        str(max(1, int(n_parallel))),
         "-t",
-        str(threads),
+        str(max(1, int(threads))),
         "--jinja",
+        "-ngl",
+        str(int(ngl)),
     ]
-    # Dedicated NVIDIA can offload layers; Adreno OpenCL OOMs on multi-GB GGUFs.
-    if ngl is not None:
-        args.extend(["-ngl", str(int(ngl))])
-    elif _asset_is_opencl(asset) or _asset_is_opencl(str(exe)):
-        args.extend(["-ngl", "0"])
-    elif "cuda" in asset.lower() or "cuda" in str(exe).lower():
-        args.extend(["-ngl", "99"])
-    else:
-        # CPU / Vulkan ARM builds: keep weights on CPU unless CUDA was selected.
-        args.extend(["-ngl", "0"])
+    if cache_k:
+        args.extend(["--cache-type-k", str(cache_k)])
+    if cache_v:
+        args.extend(["--cache-type-v", str(cache_v)])
+    if flash_attn in ("on", "off", "auto"):
+        args.extend(["--flash-attn", flash_attn])
+    return args
+
+
+def _retry_reason(stderr: str) -> str:
+    low = (stderr or "").lower()
+    if any(s in low for s in ("unknown argument", "unrecognized option", "invalid argument", "error: unknown")):
+        return "flags"
+    if "cache-type" in low and "error" in low:
+        return "flags"
+    if "flash" in low and any(s in low for s in ("unknown", "not supported", "invalid")):
+        return "flags"
+    if any(
+        s in low
+        for s in (
+            "failed to allocate",
+            "unable to allocate",
+            "out of memory",
+            "cuda error",
+            "cudamalloc",
+            "hip error",
+            "vk::",
+            "vulkan error",
+        )
+    ):
+        return "oom"
+    return ""
+
+
+def _record_launch(args: list[str], retry: str) -> None:
+    global _LAST_LAUNCH
+
+    def flag(name: str) -> str | None:
+        if name not in args:
+            return None
+        index = args.index(name)
+        if index + 1 >= len(args):
+            return None
+        return args[index + 1]
+
+    ctx = flag("-c") or "0"
+    ngl = flag("-ngl") or "0"
+    slots = flag("-np") or "1"
+    try:
+        ctx_n = int(ctx)
+        ngl_n = int(ngl)
+        slots_n = int(slots)
+    except ValueError:
+        ctx_n, ngl_n, slots_n = 0, 0, 1
+    _LAST_LAUNCH = {
+        "n_ctx": ctx_n,
+        "ngl": ngl_n,
+        "n_parallel": slots_n,
+        "cache_k": flag("--cache-type-k"),
+        "cache_v": flag("--cache-type-v"),
+        "flash_attn": flag("--flash-attn"),
+        "retry": retry,
+    }
+
+
+def last_launch() -> dict[str, Any]:
+    """Flags from the last spawn inside start_server. Empty before the first one."""
+    return dict(_LAST_LAUNCH)
+
+
+def _owned_launch_context() -> int | None:
+    """Context this process recorded for the llama-server it still owns.
+
+    `_LAST_LAUNCH` is written by `_record_launch` when this process spawns.
+    A listener this process does not own has no proven context, including
+    when an older launch record is still in memory. The runtime marker
+    names the binary and does not store `-c`.
+    """
+    if not server_process_alive():
+        return None
+    raw = last_launch().get("n_ctx")
+    if isinstance(raw, bool):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def _wait_for_server(args: list[str], exe: Path, timeout_sec: float) -> str:
+    """Spawn llama-server and wait until /health is ready."""
+    global _PROC
+    base = f"http://127.0.0.1:{LLAMA_PORT}"
     from tools.win_subprocess import popen_hidden
 
     err_path = runtime_dir() / "llama-server.last.err"
@@ -757,8 +881,7 @@ def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) 
     except Exception:
         err_handle.close()
         raise
-    # 7B Q4 on Snapdragon CPU often needs >90s to map weights into RAM.
-    deadline = time.time() + 240
+    deadline = time.time() + max(5.0, float(timeout_sec))
     last_err = ""
     try:
         while time.time() < deadline:
@@ -772,6 +895,9 @@ def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) 
                     detail = err_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 except OSError:
                     detail = ""
+                reason = _retry_reason(detail)
+                if reason:
+                    raise _ServerRetry(reason, detail)
                 raise RuntimeError(_friendly_load_error(detail))
             ok, detail = _health_ready(base)
             if ok:
@@ -788,6 +914,211 @@ def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) 
             err_handle.close()
         except Exception:
             pass
+
+
+def _launch_from_budget(model_path: str, n_ctx: int, ngl: int | None) -> dict[str, Any]:
+    try:
+        size_gb = Path(model_path).stat().st_size / (1024**3)
+    except OSError:
+        size_gb = None
+    try:
+        from agents.hardware import inference_budget, plan_local_launch
+
+        # A chat turn can recompute this plan. Do not probe hardware to do it.
+        budget = inference_budget(allow_probe=False)
+        launch = plan_local_launch(
+            budget,
+            model_gb=size_gb,
+            model_path=model_path if str(model_path).lower().endswith(".gguf") else None,
+        )
+    except Exception as exc:
+        launch = {
+            "n_ctx": min(int(n_ctx or 4096), 4096),
+            "ngl": 0,
+            "n_parallel": 1,
+            "cache_k": None,
+            "cache_v": None,
+            "flash_attn": None,
+            "notes": f"{type(exc).__name__}: {exc}",
+        }
+    env = os.environ.get("PROMETHEUS_LOCAL_NCTX", "").strip()
+    if env.isdigit() and int(env) >= 512:
+        launch["n_ctx"] = int(env)
+    else:
+        try:
+            requested_ctx = int(n_ctx or launch.get("n_ctx") or 2048)
+        except (TypeError, ValueError):
+            requested_ctx = 2048
+        launch["n_ctx"] = max(512, min(requested_ctx, int(launch.get("n_ctx") or requested_ctx)))
+    launch["requested_ngl"] = ngl
+    return launch
+
+
+def last_server_error_tail(limit: int = 1200) -> str:
+    err_path = runtime_dir() / "llama-server.last.err"
+    try:
+        return err_path.read_text(encoding="utf-8", errors="replace")[-limit:]
+    except OSError:
+        return ""
+
+
+def _attempt_server(args: list[str], exe: Path, timeout_sec: float, retry: str) -> str:
+    _record_launch(args, retry)
+    try:
+        return _wait_for_server(args, exe, timeout_sec)
+    except _ServerRetry:
+        stop_server()
+        raise
+
+
+def completion_max_tokens(requested: int, *, inference_plan: dict | None = None) -> int:
+    """New-token count for one llama.cpp completion.
+
+    This is the ``max_tokens`` sent to llama-server and the in-process
+    ``create_chat_completion`` call. A reliable plan caps it at reply
+    headroom. A smaller request is not raised. This does not start the
+    server or open a GGUF.
+    """
+    from memory.task_brief import clamp_local_new_tokens
+
+    limited = clamp_local_new_tokens(
+        requested,
+        provider="local",
+        inference_plan=inference_plan,
+    )
+    if isinstance(limited, bool):
+        return requested if isinstance(requested, int) and not isinstance(requested, bool) else 0
+    try:
+        value = int(limited)
+    except (TypeError, ValueError):
+        try:
+            return int(requested)
+        except (TypeError, ValueError):
+            return 0
+    try:
+        asked = int(requested)
+    except (TypeError, ValueError):
+        return value
+    if value > asked:
+        return asked
+    return value
+
+
+def start_server(model_path: str, n_ctx: int = 4096, *, ngl: int | None = None) -> str:
+    """Start llama-server and return the OpenAI-compatible base URL.
+
+    Context and GPU layers come from the inference budget. A healthy server
+    this process owns stays up when its launch record is at or below that
+    context, and is restarted when the record is larger. A listener this
+    process does not own is left running. A binary that rejects the KV flags
+    is started once more without them. An allocation failure on a GPU layer
+    count above zero is started once more on CPU.
+    """
+    base = f"http://127.0.0.1:{LLAMA_PORT}"
+    if _VARIANT and _marker_prefers_refresh(_read_marker()):
+        stop_server()
+    launch = _launch_from_budget(model_path, n_ctx, ngl)
+    # Assign back so the context flag below is "-c", str(n_ctx).
+    n_ctx = int(launch["n_ctx"])
+    # A larger recorded context is stopped before the orphan check, so a
+    # still-healthy port is not reused at the old size.
+    shrunk = False
+    if server_process_alive():
+        ok, detail = _health_ready(base)
+        recorded = _owned_launch_context()
+        if recorded is not None and recorded > n_ctx and (ok or detail == "loading"):
+            stop_server()
+            shrunk = True
+        elif ok:
+            return f"{base}/v1"
+        elif detail == "loading" and wait_until_ready(timeout_sec=180.0):
+            return f"{base}/v1"
+    # Orphan or external listener: keep it. Do not stop it to shrink a context
+    # this process cannot prove.
+    if not shrunk:
+        ok, detail = _health_ready(base)
+        if ok:
+            return f"{base}/v1"
+        if detail == "loading" and wait_until_ready(timeout_sec=180.0):
+            return f"{base}/v1"
+    stop_server()
+    exe = ensure_binary()
+    marker = _read_marker()
+    asset = str(marker.get("asset") or "")
+    kind = _asset_kind(asset, str(exe))
+    use_ngl = resolve_server_offload(asset, str(exe), ngl, int(launch.get("ngl") or 0))
+    slots = int(launch.get("n_parallel") or 1)
+    cache_k = launch.get("cache_k")
+    cache_v = launch.get("cache_v")
+    flash = launch.get("flash_attn")
+    if kind in ("cpu", "opencl", "unknown"):
+        slots = 1
+        use_ngl = 0
+    if kind == "cpu":
+        cache_v = None
+        flash = None
+    elif kind in ("opencl", "unknown"):
+        cache_k = None
+        cache_v = None
+        flash = None
+    elif kind in ("vulkan", "sycl"):
+        if flash:
+            flash = "auto"
+        cache_v = None
+    if use_ngl <= 0 and kind != "cpu":
+        cache_k = None
+        cache_v = None
+        flash = None
+    threads = _cpu_thread_count()
+    args = build_server_args(
+        str(exe),
+        model_path,
+        n_ctx=n_ctx,
+        n_parallel=slots,
+        threads=threads,
+        ngl=use_ngl,
+        cache_k=cache_k,
+        cache_v=cache_v,
+        flash_attn=flash,
+    )
+    if "-c" not in args or str(n_ctx) not in args:
+        raise RuntimeError("llama-server context flag is missing")
+    plain = build_server_args(
+        str(exe),
+        model_path,
+        n_ctx=n_ctx,
+        n_parallel=slots,
+        threads=threads,
+        ngl=use_ngl,
+    )
+    cpu_args = build_server_args(
+        str(exe),
+        model_path,
+        n_ctx=min(n_ctx, 4096),
+        n_parallel=1,
+        threads=threads,
+        ngl=0,
+    )
+    optional = bool(cache_k or cache_v or flash)
+    try:
+        return _attempt_server(args, exe, 240.0, "")
+    except _ServerRetry as first:
+        if first.kind == "flags" and optional:
+            try:
+                return _attempt_server(plain, exe, 180.0, "flags")
+            except _ServerRetry as second:
+                if second.kind == "oom" and use_ngl > 0:
+                    try:
+                        return _attempt_server(cpu_args, exe, 180.0, "oom")
+                    except _ServerRetry as third:
+                        raise RuntimeError(_friendly_load_error(str(third))) from third
+                raise RuntimeError(_friendly_load_error(str(second))) from second
+        if first.kind == "oom" and use_ngl > 0:
+            try:
+                return _attempt_server(cpu_args, exe, 180.0, "oom")
+            except _ServerRetry as second:
+                raise RuntimeError(_friendly_load_error(str(second))) from second
+        raise RuntimeError(_friendly_load_error(str(first))) from first
 
 
 def openai_base_url() -> str:

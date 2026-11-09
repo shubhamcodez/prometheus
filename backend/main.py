@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import queue
 import sys
 import threading
@@ -911,6 +912,7 @@ async def chatbot_response(body: ChatbotResponseRequest):
     try:
         from tools.runner import run_tools_for_turn
         from memory.prompt_assembly import assemble_turn_context
+        from memory.task_brief import brief_chars_for_provider
         from observability.spans import span
 
         with span("turn", route="chat", provider=provider):
@@ -925,6 +927,8 @@ async def chatbot_response(body: ChatbotResponseRequest):
                     user_message=msg,
                     tool_system=tool_sys or "",
                     untrusted_tools=bool(ws_q),
+                    provider=provider,
+                    task_brief_chars=brief_chars_for_provider(provider),
                 )
                 halt = stop_reason(cr_id)
                 if halt:
@@ -952,7 +956,7 @@ async def chatbot_response(body: ChatbotResponseRequest):
         )
         schedule_post_turn_observability()
         _schedule_turn_writeback(None, msg, reply)
-        finish_run(cr_id)
+        finish_run(cr_id, tool_used=tool_used)
     except Exception as e:
         finish_run(cr_id, "error")
         trace_log(
@@ -1108,6 +1112,7 @@ async def send_message(body: SendMessageRequest, request: Request):
     file_edits = None
     result = None
     reply = ""
+    tool_used = None
     cancelled = False
     from observability.spans import span
 
@@ -1163,7 +1168,7 @@ async def send_message(body: SendMessageRequest, request: Request):
             )
             schedule_post_turn_observability()
             _schedule_turn_writeback(chat_id, message, reply)
-            finish_run(ns_run_id)
+            finish_run(ns_run_id, tool_used=tool_used)
     except asyncio.CancelledError:
         cancelled = True
         try:
@@ -1198,7 +1203,11 @@ async def send_message(body: SendMessageRequest, request: Request):
 
             rec = get_run(ns_run_id)
             if rec and parse_run_status(rec.get("status")) == RunStatus.RUNNING:
-                finish_run(ns_run_id, "cancelled" if cancelled else "complete")
+                finish_run(
+                    ns_run_id,
+                    "cancelled" if cancelled else "complete",
+                    tool_used=tool_used,
+                )
         except Exception:
             pass
     out = {"reply": reply, "run_id": ns_run_id}
@@ -1286,6 +1295,10 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
         def producer():
             try:
+                if run_id_:
+                    from agents.run_control import set_current_ids
+
+                    set_current_ids(run_id=run_id_)
                 if pre_halt:
                     return
                 for c in client.chat_stream(
@@ -1297,11 +1310,16 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             finally:
                 chunk_queue.put(None)
 
+        def run_producer():
+            # run_in_executor does not copy context. A fresh context keeps the
+            # run id on this generation and off the next job on the pool thread.
+            contextvars.Context().run(producer)
+
         full = []
         if pre_halt:
             full.append(pre_halt)
         else:
-            asyncio.ensure_future(loop.run_in_executor(None, producer))
+            asyncio.ensure_future(loop.run_in_executor(None, run_producer))
             from agents.run_control import add_tokens, estimate_tokens, is_cancelled
 
             add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
@@ -1383,7 +1401,8 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
     def _chat_history_and_system():
         """Load history, retrieve memory, run tools, assemble a token-budgeted system pack."""
         from config import get_openai_api_key
-        from memory.prompt_assembly import assemble_turn_context
+        from memory.prompt_assembly import assemble_turn_context, fit_chat_appends
+        from memory.task_brief import brief_chars_for_provider
         from observability.metrics import incr, observe
         from observability.spans import span
         from tools.runner import run_tools_for_turn
@@ -1474,20 +1493,21 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             thread_context_text=format_thread_context(thread),
             history_checkpoint=history_checkpoint,
             history_prefix_offset=history_offset,
+            chat_id=chat_id or "",
+            provider=provider,
+            task_brief_chars=brief_chars_for_provider(provider),
         )
-        sys_final = (pack.system or "").strip() or None
+        switch_block = ""
         if chat_id:
             from agents.model_switch import consume_switch_handoff, format_handoff_system_block
 
             switch_block = format_handoff_system_block(consume_switch_handoff(chat_id) or {})
-            if switch_block:
-                sys_final = f"{switch_block}\n\n{sys_final}".strip() if sys_final else switch_block
+        note = ""
         if (coding_ctx or "").strip():
             from tools.workspace_read import coding_workspace_note
 
             note = coding_workspace_note(coding_ctx)
-            if note:
-                sys_final = (sys_final + note) if sys_final else note.strip()
+        extra = ""
         opened = _normalize_turn_file(getattr(body, "active_file", None))
         if opened or (body.coding_mode and message):
             from tools.coding_harness import harness_context
@@ -1498,17 +1518,22 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 harness_root = get_workspace_root()
             except Exception:
                 harness_root = ""
-            extra = harness_context(message or "", opened, harness_root or None)
-            if extra:
-                sys_final = ((sys_final or "") + "\n\n" + extra).strip()
+            extra = harness_context(message or "", opened, harness_root or None) or ""
+        off_note = ""
         try:
             from agents.supervisor import shell_off_note
 
-            off_note = shell_off_note(message or "")
-            if off_note:
-                sys_final = ((sys_final or "") + "\n\n" + off_note).strip()
+            off_note = shell_off_note(message or "") or ""
         except Exception:
-            pass
+            off_note = ""
+        sys_final = fit_chat_appends(
+            (pack.system or "").strip(),
+            handoff=switch_block,
+            workspace_index=note,
+            harness=extra,
+            shell_note=off_note,
+            provider=provider,
+        ) or None
         try:
             observe("context.system_tokens", float(pack.stats.get("system_tokens") or 0))
             observe("context.stable_tokens", float(pack.stats.get("stable_tokens") or 0))
@@ -1603,7 +1628,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 yield line
             from agents.run_control import is_cancelled as _is_cancelled
 
-            finish_run(stream_run_id, "cancelled" if _is_cancelled(stream_run_id) else "complete")
+            finish_run(
+                stream_run_id,
+                "cancelled" if _is_cancelled(stream_run_id) else "complete",
+                tool_used=tool_used,
+            )
             return
 
         if not message:
@@ -1846,7 +1875,11 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 yield line
             from agents.run_control import is_cancelled as _is_cancelled
 
-            finish_run(stream_run_id, "cancelled" if _is_cancelled(stream_run_id) else "complete")
+            finish_run(
+                stream_run_id,
+                "cancelled" if _is_cancelled(stream_run_id) else "complete",
+                tool_used=tool_used,
+            )
             return
 
         # Agent path: stream each step over SSE as it happens (WebSocket still gets full payload + screenshots)
@@ -2087,7 +2120,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             payload["run_id"] = stream_run_id
         if isinstance(result, dict) and result.get("task_id"):
             payload["task_id"] = result.get("task_id")
-        finish_run(stream_run_id)
+        finish_run(stream_run_id, tool_used=tool_used)
         yield f"data: {json.dumps(payload)}\n\n"
 
     async def _guarded_stream():
@@ -3528,6 +3561,15 @@ async def api_get_runtime():
         hw = hardware_snapshot()
     except Exception:
         hw = {}
+    budget: dict = {}
+    try:
+        from agents.hardware import public_inference_budget
+
+        loaded = public_inference_budget()
+        if isinstance(loaded, dict):
+            budget = loaded
+    except Exception:
+        budget = {}
     return {
         "provider": get_llm_provider(),
         "local_model_id": get_local_model_id() or "",
@@ -3536,6 +3578,7 @@ async def api_get_runtime():
         "packaged": is_packaged(),
         "keys": api_keys_status(),
         "hardware": hw,
+        "inference_budget": budget,
         "run_mode": get_run_mode(),
         "spend": get_spend_limits(),
         "quiet_hours": get_quiet_hours(),
@@ -3844,12 +3887,45 @@ async def api_workspace_tree_stamp():
 
 @app.post("/workspace/run")
 async def api_workspace_run(body: WorkspaceRunRequest):
+    """Run one workspace file on a run id the existing Stop route cancels.
+
+    The IDE Run button posts here and does not pick the id. Stop is
+    ``POST /agent/runs/{run_id}/stop``, which latches this id. The spawner
+    kills only the child this call started.
+    """
+    from agents.run_control import (
+        current_run_id,
+        finish_run,
+        is_cancelled,
+        set_current_ids,
+        set_live_status,
+        start_run,
+    )
     from tools.workspace_run import run_workspace_file
 
+    rid = ""
+    result: dict = {
+        "ok": False,
+        "returncode": -1,
+        "stdout": "",
+        "stderr": "",
+        "error": "Run failed.",
+        "runtime": None,
+        "display": "",
+    }
     try:
-        return await asyncio.to_thread(run_workspace_file, body.rel_path, body.timeout_sec)
+        rec = start_run()
+        rid = str(rec.get("run_id") or "")
+        label = str(body.rel_path or "").replace("\\", "/").strip() or "file"
+        set_live_status(rid, f"Run {label}")
+        result = await asyncio.to_thread(
+            run_workspace_file,
+            body.rel_path,
+            body.timeout_sec,
+            run_id=rid,
+        )
     except Exception as e:
-        return {
+        result = {
             "ok": False,
             "returncode": -1,
             "stdout": "",
@@ -3858,6 +3934,19 @@ async def api_workspace_run(body: WorkspaceRunRequest):
             "runtime": None,
             "display": "",
         }
+    finally:
+        if rid:
+            if is_cancelled(rid):
+                finish_run(rid, "cancelled")
+            elif isinstance(result, dict) and result.get("ok"):
+                finish_run(rid, "complete")
+            else:
+                finish_run(rid, "error")
+            if current_run_id() == rid:
+                set_current_ids(run_id="")
+    if isinstance(result, dict):
+        result["run_id"] = rid
+    return result
 
 
 @app.post("/coding/complete")

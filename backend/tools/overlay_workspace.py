@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Optional
@@ -31,6 +32,47 @@ def normalize_rel(rel_path: str) -> str:
     if not p or p.startswith("..") or ".." in Path(p).parts:
         raise ValueError("Invalid relative path.")
     return p
+
+
+_READ_PREFIX = re.compile(r"^(\d+)\|")
+
+
+def _strip_read_prefixes(text: str) -> str | None:
+    """Drop `12|` prefixes that read_file prints. None when the text is not that shape."""
+    if not text:
+        return None
+    lines = text.splitlines()
+    nonempty = [line for line in lines if line.strip()]
+    if not nonempty or any(_READ_PREFIX.match(line) is None for line in nonempty):
+        return None
+    stripped = []
+    for line in lines:
+        match = _READ_PREFIX.match(line)
+        stripped.append(line[match.end() :] if match else line)
+    out = "\n".join(stripped)
+    if text.endswith("\n"):
+        out += "\n"
+    return out
+
+
+def _copy_context(source: str, old: str) -> str:
+    """A few real lines around the closest miss, without line-number prefixes."""
+    needle = ""
+    for line in (old or "").splitlines():
+        cleaned = _READ_PREFIX.sub("", line).strip()
+        if len(cleaned) >= 6:
+            needle = cleaned[:80]
+            break
+    if not needle:
+        return ""
+    lines = source.splitlines()
+    key = needle[:24]
+    for index, line in enumerate(lines):
+        if key and key in line:
+            start = max(0, index - 2)
+            end = min(len(lines), index + 6)
+            return "\n".join(lines[start:end])
+    return ""
 
 
 def resolve_under(root: Path, rel_path: str) -> Path:
@@ -286,6 +328,10 @@ class OverlayWorkspace:
         blocked = self._decisions_block(rel)
         if blocked:
             return blocked
+        try:
+            resolve_under(self.root, rel)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "path": rel}
         self.files.pop(rel, None)
         self.blobs.pop(rel, None)
         self.deleted.add(rel)
@@ -301,7 +347,28 @@ class OverlayWorkspace:
             return {"ok": False, "error": str(e), "path": rel}
         result = apply_unique_replace(current, old, new)
         if not result.get("ok"):
-            return {**result, "path": rel}
+            stripped_old = _strip_read_prefixes(old)
+            if stripped_old and stripped_old != old:
+                stripped_new = _strip_read_prefixes(new)
+                new_text = stripped_new if stripped_new is not None else new
+                retry = apply_unique_replace(current, stripped_old, new_text)
+                if retry.get("ok"):
+                    saved = self.write(rel, retry["content"])
+                    if not saved.get("ok"):
+                        return saved
+                    return {
+                        "ok": True,
+                        "path": rel,
+                        "replacements": retry.get("replacements", 1),
+                        "recovered": "line_prefixes",
+                    }
+            context = _copy_context(current, old)
+            extra: dict[str, Any] = {}
+            if context:
+                extra["context"] = context[:800]
+                if not result.get("hint"):
+                    extra["hint"] = "copy this block without line numbers:\n" + context[:500]
+            return {**result, "path": rel, **extra}
         saved = self.write(rel, result["content"])
         if not saved.get("ok"):
             return saved

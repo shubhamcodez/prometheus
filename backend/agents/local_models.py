@@ -1,6 +1,7 @@
 """Recommend, download (Hugging Face), and load local open-source chat models."""
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -184,6 +185,10 @@ class DownloadCancelled(Exception):
 
 
 _LOCK = threading.Lock()
+_GENERATION_COND = threading.Condition()
+_GENERATIONS_IN_USE = 0
+_GENERATION_WAITERS = 0
+_GENERATION_LEASES: list = []
 _RUNTIME: dict[str, Any] = {
     "llm": None,
     "backend": None,
@@ -306,10 +311,27 @@ def loaded_remote_model() -> str:
 
 
 def runtime_status() -> dict[str, Any]:
-    """Whether weights are in memory / llama-server is ready for chat."""
+    """Whether weights are in memory / llama-server is ready for chat.
+
+    `inference_budget` is the live machine plan (no model load). `launch` is
+    the context and layer count from the last successful local load.
+    """
     out = _runtime_status()
     out["accelerator"] = _RUNTIME.get("accelerator") or ""
     out["accelerator_label"] = _RUNTIME.get("accelerator_label") or ""
+    budget = _RUNTIME.get("inference_budget") if _RUNTIME.get("llm") is not None else None
+    if not isinstance(budget, dict):
+        try:
+            from agents.hardware import inference_budget
+
+            budget = inference_budget(allow_probe=False)
+        except Exception:
+            budget = None
+    if isinstance(budget, dict):
+        out["inference_budget"] = dict(budget)
+    launch = _RUNTIME.get("launch")
+    if isinstance(launch, dict):
+        out["launch"] = dict(launch)
     return out
 
 
@@ -499,6 +521,118 @@ def _usable_for_device(device: dict[str, Any], hw: dict[str, Any]) -> float:
     return float(hw.get("usable_memory_gb") or 2.0)
 
 
+_FIT_NOTE = "does not fit this machine"
+
+
+def _stated_size_gb(entry: dict[str, Any]) -> float | None:
+    try:
+        size = float(entry.get("size_gb"))
+    except (TypeError, ValueError):
+        return None
+    if size <= 0:
+        return None
+    return size
+
+
+def _plan_reference_gb(plan: dict[str, Any] | None) -> float | None:
+    """Stated-size ceiling from a reliable plan. An unreliable plan has none."""
+    if not isinstance(plan, dict) or plan.get("reliable") is not True:
+        return None
+    try:
+        ref = float(plan.get("reference_gb"))
+    except (TypeError, ValueError):
+        return None
+    if ref <= 0:
+        return None
+    return ref
+
+
+def _plan_context_cap(plan: dict[str, Any] | None) -> int | None:
+    """Context ceiling from a reliable plan. The failed-probe window is not a cap."""
+    if not isinstance(plan, dict) or plan.get("reliable") is not True:
+        return None
+    try:
+        tokens = int(plan.get("context_tokens") or 0)
+    except (TypeError, ValueError):
+        return None
+    if tokens < 512:
+        return None
+    return tokens
+
+
+def _family_max_tokens(entry: dict[str, Any] | None) -> int | None:
+    """Family max from the launch table. None when the row names no family.
+
+    A lookup that raises is treated as a missing family. The 4096 fallback
+    inside ``model_max_context`` is not a family max.
+    """
+    try:
+        from agents.local_context import family_max_context
+
+        found = family_max_context(entry if isinstance(entry, dict) else None)
+    except Exception:
+        return None
+    if found is None or isinstance(found, bool):
+        return None
+    try:
+        tokens = int(found)
+    except (TypeError, ValueError):
+        return None
+    if tokens < 512:
+        return None
+    return tokens
+
+
+def _suggested_context_tokens(plan: dict[str, Any] | None, entry: dict[str, Any] | None) -> int | None:
+    """Plan cap, tightened by the suggested row's family max when one exists.
+
+    An unreliable or missing plan returns None so the 2048 probe window is
+    not published. A missing family max stays at the plan cap.
+    """
+    try:
+        cap = _plan_context_cap(plan)
+    except Exception:
+        return None
+    if cap is None:
+        return None
+    family = _family_max_tokens(entry)
+    if family is None:
+        return cap
+    return min(cap, family)
+
+
+def _load_suggestion_plan(budget: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Use a caller-supplied plan, or the cached machine plan. Never probes or loads."""
+    if isinstance(budget, dict):
+        return budget
+    try:
+        from agents.hardware import inference_budget
+
+        plan = inference_budget(allow_probe=False)
+    except Exception:
+        return None
+    return plan if isinstance(plan, dict) else None
+
+
+def advertised_local_context(tokens: int, plan: dict[str, Any] | None = None) -> int:
+    """Local window to show. A reliable plan is the ceiling.
+
+    A missing plan, a non-dict, ``reliable: false``, or a lookup that raises
+    returns ``tokens``. The 2048-token probe window is not applied. Cloud
+    windows do not go through here.
+    """
+    try:
+        window = int(tokens)
+    except (TypeError, ValueError):
+        return 0
+    if isinstance(tokens, bool):
+        return 0
+    cap = _plan_context_cap(plan if plan is not None else _load_suggestion_plan(None))
+    if cap is None or window <= 0:
+        return window
+    return min(window, cap)
+
+
 def _best_for_gb(usable_gb: float) -> dict[str, Any]:
     fits = [
         e
@@ -510,14 +644,73 @@ def _best_for_gb(usable_gb: float) -> dict[str, Any]:
     return max(fits, key=lambda e: float(e["min_vram_gb"]))
 
 
-def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
+def _best_within_reference(entries: list[dict[str, Any]], reference_gb: float) -> dict[str, Any] | None:
+    """Largest stated size that is still at or under the plan reference."""
+    fits: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("engine") == "geniex":
+            continue
+        size = _stated_size_gb(entry)
+        if size is None or size > reference_gb + 1e-9:
+            continue
+        fits.append(entry)
+    if not fits:
+        return None
+    return max(fits, key=lambda entry: (float(entry["size_gb"]), float(entry.get("min_vram_gb") or 0)))
+
+
+def _suggest_entry(
+    entries: list[dict[str, Any]],
+    usable_gb: float,
+    plan: dict[str, Any] | None,
+) -> dict[str, Any]:
+    ref = _plan_reference_gb(plan)
+    if ref is not None:
+        picked = _best_within_reference(entries, ref)
+        if picked is not None:
+            return picked
+    return _best_for_gb(usable_gb)
+
+
+def _entry_fits(entry: dict[str, Any], usable_gb: float, plan: dict[str, Any] | None) -> bool:
+    ref = _plan_reference_gb(plan)
+    if ref is not None:
+        size = _stated_size_gb(entry)
+        return size is not None and size <= ref + 1e-9
+    try:
+        need = float(entry.get("min_vram_gb") or 0)
+    except (TypeError, ValueError):
+        return False
+    try:
+        room = float(usable_gb)
+    except (TypeError, ValueError):
+        room = 0.0
+    return need <= room + 0.05
+
+
+def recommend(hw: dict[str, Any] | None = None, *, budget: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Catalog suggestion for Settings.
+
+    A reliable plan is the ceiling: the named model stays at or under
+    ``reference_gb``. ``suggested_context_tokens`` is
+    ``min(context_tokens, family max)`` when that row has a family max in
+    the launch table. A missing family max stays at the plan cap. A missing
+    or unreliable plan keeps the usable-memory pick and does not publish
+    the probe window.
+    """
     hw = hw or hardware_snapshot()
-    usable = float(hw.get("usable_memory_gb") or 2.0)
-    suggested = _best_for_gb(usable)
+    plan = _load_suggestion_plan(budget)
+    try:
+        usable = float(hw.get("usable_memory_gb") or 2.0)
+    except (TypeError, ValueError):
+        usable = 2.0
+    visible = _visible_catalog(hw)
+    limited = _plan_reference_gb(plan) is not None
+    suggested = _suggest_entry(visible, usable, plan)
     per_device: list[dict[str, Any]] = []
     for d in hw.get("devices") or []:
         ug = _usable_for_device(d, hw)
-        best = _best_for_gb(ug)
+        best = suggested if limited else _best_for_gb(ug)
         per_device.append(
             {
                 **d,
@@ -540,7 +733,7 @@ def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
                 "source": "fallback",
             }
         )
-    return {
+    payload: dict[str, Any] = {
         "hardware": hw,
         "suggested_model_id": suggested["id"],
         "suggested_name": suggested["name"],
@@ -551,13 +744,17 @@ def recommend(hw: dict[str, Any] | None = None) -> dict[str, Any]:
             "transformers": transformers_available(),
             "geniex": _geniex_available(hw),
         },
-        "catalog": [_public_entry(e, usable) for e in _visible_catalog(hw)],
+        "catalog": [_public_entry(e, usable, plan) for e in visible],
         "accelerators": _safe_accelerator_plan(hw),
         "loaded_model_id": loaded_model_id(),
         "runtime": runtime_status(),
         "job": job_status(),
         "endpoint": endpoint_status(),
     }
+    window = _suggested_context_tokens(plan, suggested)
+    if window is not None:
+        payload["suggested_context_tokens"] = window
+    return _mark_recommended(payload)
 
 
 def _safe_accelerator_plan(hw: dict[str, Any]) -> dict[str, Any]:
@@ -568,8 +765,13 @@ def _safe_accelerator_plan(hw: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(exc), "candidates": [], "order": [], "chosen": "cpu", "options": []}
 
 
-def _public_entry(e: dict[str, Any], usable_gb: float) -> dict[str, Any]:
-    return {
+def _public_entry(
+    e: dict[str, Any],
+    usable_gb: float,
+    plan: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    fits = _entry_fits(e, usable_gb, plan)
+    out = {
         "id": e["id"],
         "name": e["name"],
         "license": e["license"],
@@ -580,11 +782,14 @@ def _public_entry(e: dict[str, Any], usable_gb: float) -> dict[str, Any]:
         "tier": _catalog_tier(e),
         "repo_id": e["repo_id"],
         "huggingface_url": f"https://huggingface.co/{e['repo_id']}",
-        "fits": float(e["min_vram_gb"]) <= usable_gb + 0.05,
+        "fits": fits,
         "installed": is_installed(e["id"]),
         "loaded": loaded_model_id() == e["id"],
         "recommended": False,
     }
+    if not fits:
+        out["fit_note"] = _FIT_NOTE
+    return out
 
 
 def _mark_recommended(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1045,9 +1250,22 @@ def _download_worker(entry: dict[str, Any]) -> None:
 
 
 def _n_gpu_layers() -> int:
-    if shutil_which_nvidia():
+    """In-process layer count. -1 means all layers; 0 means CPU.
+
+    nvidia-smi alone is not a full offload. The count comes from the budget
+    for an unknown file size, which stays on CPU until a real size is passed
+    through plan_local_launch.
+    """
+    try:
+        from agents.hardware import inference_budget, plan_local_launch
+
+        launch = plan_local_launch(inference_budget(allow_probe=False))
+        ngl = int(launch.get("ngl") or 0)
+    except Exception:
+        return 0
+    if ngl >= 99:
         return -1
-    return 0
+    return max(0, ngl)
 
 
 def shutil_which_nvidia() -> bool:
@@ -1073,6 +1291,40 @@ def _geniex_api_model(entry: dict[str, Any], path: str) -> str:
     return pull(model_request(entry, installed))
 
 
+def _public_launch(launch: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in launch.items() if key != "budget"}
+
+
+def _prepare_local_launch(entry: dict[str, Any], path: str, row: dict[str, Any] | None) -> dict[str, Any]:
+    """Context and GPU layers for one installed file, capped by the machine budget."""
+    from agents.hardware import clamp_gpu_layers, inference_budget, plan_local_launch
+
+    budget = inference_budget()
+    model_path = path if str(path).lower().endswith(".gguf") else None
+    launch = plan_local_launch(
+        budget,
+        model_gb=_model_gb(entry, path),
+        model_path=model_path,
+        entry=entry,
+    )
+    env = os.environ.get("PROMETHEUS_LOCAL_NCTX", "").strip()
+    if env.isdigit() and int(env) >= 512:
+        launch["n_ctx"] = int(env)
+    requested = None if row is None else row.get("ngl")
+    if requested is not None:
+        launch["ngl"] = clamp_gpu_layers(int(launch["ngl"]), int(requested))
+    launch["budget"] = budget
+    return launch
+
+
+def _remember_launch(launch: dict[str, Any], applied: dict[str, Any] | None = None) -> None:
+    _RUNTIME["inference_budget"] = dict(launch.get("budget") or {})
+    if applied:
+        _RUNTIME["launch"] = dict(applied)
+    else:
+        _RUNTIME["launch"] = _public_launch(launch)
+
+
 def _load_geniex(entry: dict[str, Any], path: str, *, required: bool, compute: str = "npu") -> bool:
     """Start GenieX for this model. A GGUF falls back to llama-server when this returns False."""
     from agents.geniex_bin import set_active_model, start_server, wants_geniex
@@ -1083,7 +1335,19 @@ def _load_geniex(entry: dict[str, Any], path: str, *, required: bool, compute: s
         name = _geniex_api_model(entry, path)
         from agents.local_context import local_context_tokens
 
-        base = start_server(compute, nctx=local_context_tokens(entry))
+        nctx = local_context_tokens(entry)
+        budget: dict[str, Any] | None = None
+        env = os.environ.get("PROMETHEUS_LOCAL_NCTX", "").strip()
+        if not (env.isdigit() and int(env) >= 512):
+            try:
+                from agents.hardware import inference_budget
+
+                budget = inference_budget()
+                nctx = min(int(nctx), int(budget["context_tokens"]))
+            except Exception:
+                budget = None
+                nctx = min(int(nctx), 4096)
+        base = start_server(compute, nctx=nctx)
         set_active_model(name)
     except Exception:
         if required:
@@ -1102,6 +1366,15 @@ def _load_geniex(entry: dict[str, Any], path: str, *, required: bool, compute: s
                 "remote_model": name,
             }
         )
+        if budget:
+            _RUNTIME["inference_budget"] = dict(budget)
+            _RUNTIME["launch"] = {
+                "n_ctx": int(nctx),
+                "ngl": 0,
+                "n_parallel": 1,
+                "device": budget.get("device") or "npu",
+                "runtime": "geniex",
+            }
     if not same_server:
         _close_old(old)
     return True
@@ -1112,19 +1385,21 @@ def _load_llama_server(entry: dict[str, Any], path: str, row: dict[str, Any] | N
     from agents import llama_cpp_bin
 
     assets = list((row or {}).get("assets") or [])
-    ngl = (row or {}).get("ngl")
     llama_cpp_bin.use_assets(assets or None)
+    launch = _prepare_local_launch(entry, path, row)
     try:
         _set_job(message=f"Loading {entry['name']} into memory ({(row or {}).get('label') or 'llama.cpp'})")
-        from agents.local_context import local_context_tokens
-
-        vram = (row or {}).get("vram_gb") if ngl not in (None, 0) else None
-        base = llama_cpp_bin.start_server(path, local_context_tokens(entry, vram_gb=vram), ngl=ngl)
+        base = llama_cpp_bin.start_server(path, int(launch["n_ctx"]), ngl=int(launch["ngl"]))
     except Exception:
         if (row or {}).get("id") == "cpu" and llama_cpp_available():
             _load_llama_cpp_inprocess(entry, path)
             return
         raise
+    applied: dict[str, Any] = {}
+    try:
+        applied = llama_cpp_bin.last_launch()
+    except Exception:
+        applied = {}
     with _LOCK:
         old = _RUNTIME.get("llm")
         _RUNTIME.update(
@@ -1135,6 +1410,7 @@ def _load_llama_server(entry: dict[str, Any], path: str, row: dict[str, Any] | N
                 "chat_model": entry["name"],
             }
         )
+        _remember_launch(launch, applied or None)
     if not (isinstance(old, dict) and old.get("base_url") == base and not old.get("engine")):
         _close_old(old)
 
@@ -1142,12 +1418,15 @@ def _load_llama_server(entry: dict[str, Any], path: str, row: dict[str, Any] | N
 def _load_llama_cpp_inprocess(entry: dict[str, Any], path: str) -> None:
     from llama_cpp import Llama
 
-    from agents.local_context import local_context_tokens
-
-    llm = Llama(model_path=path, n_ctx=local_context_tokens(entry), n_gpu_layers=_n_gpu_layers(), verbose=False)
+    launch = _prepare_local_launch(entry, path, None)
+    ngl = int(launch["ngl"])
+    if ngl >= 99:
+        ngl = -1
+    llm = Llama(model_path=path, n_ctx=int(launch["n_ctx"]), n_gpu_layers=ngl, verbose=False)
     with _LOCK:
         old = _RUNTIME.get("llm")
         _RUNTIME.update({"llm": llm, "backend": "llama_cpp", "model_id": entry["id"], "chat_model": entry["name"]})
+        _remember_launch(launch)
     _close_old(old)
 
 
@@ -1447,6 +1726,80 @@ def _note_backend_crash(what: str) -> None:
         _RUNTIME["accelerator"] = ""
 
 
+def _runtime_launch_ngl() -> int | None:
+    launch_state = _RUNTIME.get("launch")
+    if not isinstance(launch_state, dict) or "ngl" not in launch_state:
+        return None
+    raw = launch_state.get("ngl")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _shrink_owned_llama_server(model_id: str) -> None:
+    """Restart an owned llama-server when its record is above the current budget.
+
+    The comparison is the context ``_launch_from_budget`` would use, including
+    ``PROMETHEUS_LOCAL_NCTX``. A missing record, a dead process, or a context
+    at or below that budget returns without stopping anything. An unreliable
+    plan is not a smaller budget unless that env override set the context.
+    ``inference_budget`` is called with ``allow_probe=False``.
+    """
+    from agents.llama_cpp_bin import (
+        _launch_from_budget,
+        _owned_launch_context,
+        last_launch,
+        start_server,
+    )
+
+    recorded = _owned_launch_context()
+    if recorded is None:
+        return
+    rec = installed_record(model_id) if model_id else None
+    path = str((rec or {}).get("path") or "")
+    if not path or not Path(path).is_file():
+        return
+    ngl = _runtime_launch_ngl()
+    try:
+        planned = _launch_from_budget(path, recorded, ngl)
+    except Exception:
+        return
+    if not isinstance(planned, dict):
+        return
+    raw_ctx = planned.get("n_ctx")
+    if isinstance(raw_ctx, bool):
+        return
+    try:
+        ctx = int(raw_ctx)
+    except (TypeError, ValueError):
+        return
+    if ctx <= 0 or recorded <= ctx:
+        return
+    budget = planned.get("budget")
+    reliable = isinstance(budget, dict) and budget.get("reliable") is True
+    env = os.environ.get("PROMETHEUS_LOCAL_NCTX", "").strip()
+    env_set = bool(env.isdigit() and int(env) >= 512)
+    if not reliable and not env_set:
+        return
+    base = start_server(path, ctx, ngl=ngl)
+    applied: dict[str, Any] = {}
+    try:
+        applied = last_launch()
+    except Exception:
+        applied = {}
+    with _LOCK:
+        llm = _RUNTIME.get("llm")
+        if isinstance(llm, dict) and base:
+            llm["base_url"] = base
+        if isinstance(applied, dict) and applied.get("n_ctx"):
+            _remember_launch(planned, applied)
+        else:
+            _remember_launch(planned)
+
+
 def ensure_ready(model_id: Optional[str] = None) -> None:
     mid = (model_id or loaded_model_id() or "").strip()
     if not mid:
@@ -1470,6 +1823,9 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
             from agents.llama_cpp_bin import server_process_alive, wait_until_ready
 
             if server_process_alive() and wait_until_ready(timeout_sec=2.0):
+                # Owned and healthy: shrink when the record is above the budget,
+                # then return. A fitting or unproven record keeps this return.
+                _shrink_owned_llama_server(mid)
                 return
             if not server_process_alive():
                 _note_backend_crash("llama-server exited")
@@ -1542,12 +1898,299 @@ def _is_model_loading_error(exc: BaseException) -> bool:
     )
 
 
+def _cap_generation_tokens(requested: int) -> int:
+    """Fit one local reply to the active window. Does not load a model."""
+    backend = str(_RUNTIME.get("backend") or "")
+    if backend in ("", "llama_server", "llama_cpp"):
+        from agents.llama_cpp_bin import completion_max_tokens
+
+        return completion_max_tokens(requested)
+    provider = "npu" if backend == "geniex" else "local"
+    from memory.task_brief import clamp_local_new_tokens
+
+    limited = clamp_local_new_tokens(requested, provider=provider)
+    try:
+        value = int(limited)
+    except (TypeError, ValueError):
+        return requested
+    try:
+        asked = int(requested)
+    except (TypeError, ValueError):
+        return value
+    if value > asked:
+        return asked
+    return value
+
+
+def _planned_local_slots() -> int:
+    """How many local generations may overlap. No probe and no model load.
+
+    The count is the current plan's ``max_concurrent_local_slots`` with
+    ``allow_probe=False``. A missing plan or a count below 1 is one slot.
+    """
+    try:
+        from agents.hardware import inference_budget
+
+        budget = inference_budget(allow_probe=False)
+    except Exception:
+        return 1
+    if not isinstance(budget, dict):
+        return 1
+    raw = budget.get("max_concurrent_local_slots", 1)
+    if isinstance(raw, bool) or raw is None:
+        return 1
+    try:
+        slots = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    if slots < 1:
+        return 1
+    return slots
+
+
+# The generator thread's lease. Stop looks up the lease by run id, not this var.
+_ACTIVE_LEASE: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "prometheus_local_generation_lease",
+    default=None,
+)
+
+
+class _HttpAbort:
+    """Close one completion's HTTP client and stream.
+
+    Closing the client drops that request's socket. It does not stop the
+    shared llama-server process and does not start another one.
+    """
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.stream: Any = None
+        self.fired = False
+
+    def arm_stream(self, stream: Any) -> None:
+        self.stream = stream
+
+    def disarm_stream(self) -> None:
+        self.stream = None
+
+    def __call__(self) -> None:
+        for obj in (self.stream, self.client):
+            if obj is None:
+                continue
+            close = getattr(obj, "close", None)
+            if not callable(close):
+                continue
+            self.fired = True
+            try:
+                close()
+            except Exception:
+                pass
+
+
+class _GenerationLease:
+    """One held local slot. Stop and generator close both release it once.
+
+    ``abort`` closes the HTTP read for this lease. Stop calls it. A normal
+    finish clears it first, so the shared server is not touched.
+    """
+
+    def __init__(self, run_id: str | None) -> None:
+        self.run_id = run_id
+        self.released = False
+        self.abort: Any = None
+
+
+def _current_generation_run_id() -> str | None:
+    try:
+        from agents.run_control import current_run_id
+
+        rid = current_run_id()
+    except Exception:
+        return None
+    text = str(rid or "").strip()
+    return text or None
+
+
+class LocalGenerationBusy(Exception):
+    """Every planned local slot is already taken.
+
+    The caller asked not to wait. The holder keeps its lease, and no server
+    is started.
+    """
+
+
+def _acquire_local_generation_slot(*, wait: bool = True) -> _GenerationLease | None:
+    """Wait until a planned slot is free. None when this run is already stopped.
+
+    Does not start or stop a server. A stopped waiter leaves without a slot.
+    ``wait=False`` returns None when every slot is taken. It does not count a
+    waiter and does not cancel the holder.
+    """
+    global _GENERATIONS_IN_USE, _GENERATION_WAITERS
+    with _GENERATION_COND:
+        while _GENERATIONS_IN_USE >= _planned_local_slots():
+            if _generation_cancelled():
+                return None
+            if not wait:
+                return None
+            _GENERATION_WAITERS += 1
+            try:
+                _GENERATION_COND.wait()
+            finally:
+                _GENERATION_WAITERS -= 1
+        if _generation_cancelled():
+            return None
+        _GENERATIONS_IN_USE += 1
+        lease = _GenerationLease(_current_generation_run_id())
+        _GENERATION_LEASES.append(lease)
+        return lease
+
+
+def _release_generation_lease_locked(lease: _GenerationLease) -> None:
+    global _GENERATIONS_IN_USE
+    if lease.released:
+        return
+    lease.released = True
+    try:
+        _GENERATION_LEASES.remove(lease)
+    except ValueError:
+        pass
+    if _GENERATIONS_IN_USE > 0:
+        _GENERATIONS_IN_USE -= 1
+
+
+def _release_local_generation_slot(lease: _GenerationLease) -> None:
+    """Return one slot once. The shared llama-server stays up."""
+    with _GENERATION_COND:
+        _release_generation_lease_locked(lease)
+        _GENERATION_COND.notify_all()
+
+
+def _bind_http_abort(abort: _HttpAbort) -> bool:
+    """Attach ``abort`` to this thread's lease. False when Stop already released it.
+
+    No lease means this call is not under ``generate_chat``. It proceeds and
+    there is nothing for Stop to close.
+    """
+    lease = _ACTIVE_LEASE.get()
+    if lease is None:
+        return True
+    with _GENERATION_COND:
+        if lease.released:
+            return False
+        lease.abort = abort
+        return True
+
+
+def _unbind_http_abort(abort: _HttpAbort) -> None:
+    lease = _ACTIVE_LEASE.get()
+    if lease is None:
+        return
+    with _GENERATION_COND:
+        if lease.abort is abort:
+            lease.abort = None
+
+
+def release_local_generation_for_run(run_id: str | None) -> None:
+    """Return slots held by a stopped run and close that run's HTTP read.
+
+    The read is closed before the slot is returned, and the close runs
+    outside the slot lock. It does not stop the shared server and it does
+    not close a different run's client. A run that holds nothing still wakes
+    waiters; the slot count stays put.
+    """
+    if not run_id:
+        return
+    aborts: list[Any] = []
+    with _GENERATION_COND:
+        matched = [lease for lease in _GENERATION_LEASES if lease.run_id == run_id]
+        for lease in matched:
+            abort = lease.abort
+            lease.abort = None
+            if abort is not None:
+                aborts.append(abort)
+    for abort in aborts:
+        try:
+            abort()
+        except Exception:
+            pass
+    with _GENERATION_COND:
+        matched = [lease for lease in _GENERATION_LEASES if lease.run_id == run_id]
+        for lease in matched:
+            _release_generation_lease_locked(lease)
+        _GENERATION_COND.notify_all()
+
+
+class _LocalGenerationSlot:
+    """Held for the whole ``generate_chat`` generator, including its yields.
+
+    Stop can release the lease while the generator is still inside the
+    completion, and closes that lease's HTTP read. A later close releases
+    the slot only once.
+    """
+
+    def __init__(self, *, wait: bool = True) -> None:
+        self._wait = wait
+        self._lease: _GenerationLease | None = None
+        self._token: contextvars.Token[Any] | None = None
+
+    def __enter__(self) -> "_LocalGenerationSlot":
+        self._lease = _acquire_local_generation_slot(wait=self._wait)
+        self._token = _ACTIVE_LEASE.set(self._lease)
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        lease = self._lease
+        self._lease = None
+        token = self._token
+        self._token = None
+        try:
+            if lease is not None:
+                _release_local_generation_slot(lease)
+        finally:
+            if token is not None:
+                _ACTIVE_LEASE.reset(token)
+        return False
+
+    @property
+    def held(self) -> bool:
+        return self._lease is not None
+
+
 def generate_chat(
     messages: list[dict[str, str]],
     *,
     max_tokens: int = 1024,
     stream: bool = False,
+    wait: bool = True,
 ):
+    """One local completion, limited to the current plan's slot count.
+
+    The default waits while every slot is already inside this function.
+    ``wait=False`` raises ``LocalGenerationBusy`` when every slot is taken.
+    That path does not cancel the holder. Stop returns that run's slot even
+    if this generator is still open, and closes that run's HTTP read so the
+    shared server is not left generating it. A stopped waiter leaves without
+    taking a slot. Cloud clients do not enter here, and this wait does not
+    start or stop the shared server.
+    """
+    with _LocalGenerationSlot(wait=wait) as slot:
+        if not slot.held:
+            if not wait:
+                raise LocalGenerationBusy("local generation slot is busy")
+            return
+        yield from _generate_chat_body(
+            messages, max_tokens=max_tokens, stream=stream
+        )
+
+
+def _generate_chat_body(
+    messages: list[dict[str, str]],
+    *,
+    max_tokens: int = 1024,
+    stream: bool = False,
+):
+    max_tokens = _cap_generation_tokens(max_tokens)
     if _RUNTIME.get("llm") is None:
         ensure_ready()
     if _generation_cancelled():
@@ -1601,6 +2244,8 @@ def generate_chat(
             )
 
             # First token can race the load; wait rather than surfacing a raw 503.
+            # A healthy server still goes through ensure_ready so a smaller budget
+            # can restart the process this sidecar owns.
             mid = loaded_model_id() or ""
             _set_job(
                 status=LocalModelJobStatus.LOADING.value,
@@ -1608,9 +2253,9 @@ def generate_chat(
                 model_id=mid,
                 error="",
             )
+            ensure_ready()
+            llm = _RUNTIME.get("llm")
             if not server_process_alive() or not wait_until_ready(timeout_sec=240.0):
-                ensure_ready()
-                llm = _RUNTIME.get("llm")
                 if not llm or not wait_until_ready(timeout_sec=120.0):
                     from agents.llama_cpp_bin import last_server_error_tail
 
@@ -1637,40 +2282,66 @@ def generate_chat(
             )
 
         client = OpenAI(api_key="local", base_url=llm["base_url"])
+        abort = _HttpAbort(client)
+        if not _bind_http_abort(abort):
+            # Stop already returned this lease. Do not open another read.
+            abort()
+            return
         last_exc: BaseException | None = None
-        for attempt in range(40):
-            if _generation_cancelled():
-                return
-            try:
-                if stream:
-                    stream_obj = client.chat.completions.create(
+        try:
+            for attempt in range(40):
+                if abort.fired or _generation_cancelled():
+                    return
+                try:
+                    if stream:
+                        stream_obj = client.chat.completions.create(
+                            model=chat_model,
+                            messages=clean,
+                            max_tokens=max_tokens,
+                            stream=True,
+                            **request_extra,
+                        )
+                        abort.arm_stream(stream_obj)
+                        try:
+                            for chunk in stream_obj:
+                                if _generation_cancelled():
+                                    return
+                                delta = (
+                                    chunk.choices[0].delta.content
+                                    if chunk.choices
+                                    else None
+                                )
+                                if delta:
+                                    yield delta
+                            return
+                        finally:
+                            abort.disarm_stream()
+                    resp = client.chat.completions.create(
                         model=chat_model,
                         messages=clean,
                         max_tokens=max_tokens,
-                        stream=True,
                         **request_extra,
                     )
-                    for chunk in stream_obj:
-                        if _generation_cancelled():
-                            return
-                        delta = chunk.choices[0].delta.content if chunk.choices else None
-                        if delta:
-                            yield delta
+                    yield (resp.choices[0].message.content or "").strip()
                     return
-                resp = client.chat.completions.create(
-                    model=chat_model,
-                    messages=clean,
-                    max_tokens=max_tokens,
-                    **request_extra,
-                )
-                yield (resp.choices[0].message.content or "").strip()
-                return
-            except Exception as exc:
-                last_exc = exc
-                if _is_model_loading_error(exc) and attempt < 39:
-                    time.sleep(1.0)
-                    continue
-                break
+                except Exception as exc:
+                    if abort.fired or _generation_cancelled():
+                        return
+                    last_exc = exc
+                    if _is_model_loading_error(exc) and attempt < 39:
+                        time.sleep(1.0)
+                        continue
+                    break
+        finally:
+            # A poll can leave the read before Stop takes the lease. Close
+            # once here as well. A normal finish is not a cancel, so this
+            # does not drop the server.
+            if _generation_cancelled():
+                try:
+                    abort()
+                except Exception:
+                    pass
+            _unbind_http_abort(abort)
         if last_exc is not None and _is_model_loading_error(last_exc):
             label = "local server"
             if backend == "geniex":

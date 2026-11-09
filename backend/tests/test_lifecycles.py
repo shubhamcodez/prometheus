@@ -378,7 +378,8 @@ class ResumeAndOpenTaskTests(unittest.TestCase):
             "goal": "wipe the notes",
             "plan": [{"status": "pending", "agent": "shell", "tool": "shell", "goal": "rm notes"}],
         }
-        self.assertIsNone(resume_agents_for(leftover))
+        self.assertEqual(resume_agents_for(leftover), [])
+        self.assertEqual(resume_agents_for({**leftover, "status": "canceled"}), [])
         paused = {
             "status": "paused",
             "goal": "finish the notes",
@@ -473,6 +474,273 @@ class ResumeAndOpenTaskTests(unittest.TestCase):
                     self.assertEqual(updated["status"], "")
                     self.assertEqual(tasks.get_task("tsk_blank")["status"], "")
         finally:
+            tasks._PATH = None
+            tasks._CACHE = None
+            tasks._CACHE_STAMP = None
+
+
+class StoppedCodingResumeTests(unittest.TestCase):
+    def test_a_stopped_coding_task_is_not_resumed(self):
+        """A cancelled task, or a run that already stopped, does not start another coding step.
+
+        An unfinished thread on an error or blocked task may still resume.
+        A complete task still accepts a new coding plan.
+        """
+        import asyncio
+        import tempfile
+        from contextlib import nullcontext
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from agents.agent_state import begin_run, resume_run, save_state
+        from agents.router import _run_agent_plan_body, _supervisor_node
+        from agents.run_control import cancel_run, is_cancelled, start_run
+        from agents.tasks import get_task, list_tasks, resume_agents_for
+
+        calls: list[str] = []
+
+        def fake(goal, skill_name="", **kwargs):
+            calls.append(goal)
+            return "edited", None
+
+        async def turn(state):
+            sup = await _supervisor_node(state)
+            merged = dict(state)
+            merged.update(sup)
+            with patch("agents.skill_subagent.run_subagent", side_effect=fake):
+                await _run_agent_plan_body(merged)
+            return sup
+
+        def unfinished(chat_id: str, task_id: str, run_id: str, goal: str):
+            save_state(
+                {
+                    "chat_id": chat_id,
+                    "run_id": run_id,
+                    "task_id": task_id,
+                    "goal": goal,
+                    "status": "unfinished",
+                    "last_status": "unfinished",
+                    "last_route": "coding",
+                    "last_goal": goal,
+                    "plan": [
+                        {
+                            "status": "cancelled",
+                            "agent": "coding",
+                            "tool": "coding",
+                            "skill": "code-task",
+                            "goal": goal,
+                        }
+                    ],
+                }
+            )
+
+        coding = {
+            "tool": "coding",
+            "agent": "coding",
+            "skill": "code-task",
+            "goal": "Fix pkg.py",
+        }
+
+        import agents.tasks as tasks
+
+        tasks._PATH = None
+        tasks._CACHE = None
+        tasks._CACHE_STAMP = None
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                with (
+                    patch("agents.tasks.data_root", return_value=root),
+                    patch("agents.tasks.chats_dir", return_value=root / "chats"),
+                    patch("agents.agent_state.chats_dir", return_value=root / "chats"),
+                    patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                    patch("observability.spans.span", return_value=nullcontext()),
+                    patch("memory.chat_log.recent_chat_turns", return_value=[]),
+                    patch("agents.orchestrator_schedule.schedule_from_turn", return_value=None),
+                ):
+                    from agents.tasks import create_task, update_task
+
+                    rec = start_run(chat_id="stop-cancelled")
+                    created = create_task(
+                        chat_id="stop-cancelled",
+                        run_id=rec["run_id"],
+                        goal="Fix pkg.py",
+                        plan=[
+                            dict(coding),
+                            {
+                                "status": "pending",
+                                "agent": "coding",
+                                "tool": "coding",
+                                "skill": "code-task",
+                                "goal": "Add tests for pkg.py",
+                            },
+                        ],
+                    )
+                    cancelled = update_task(
+                        created["id"],
+                        status="cancelled",
+                        plan=[
+                            {**coding, "status": "cancelled"},
+                            {
+                                "status": "pending",
+                                "agent": "coding",
+                                "tool": "coding",
+                                "skill": "code-task",
+                                "goal": "Add tests for pkg.py",
+                            },
+                        ],
+                    )
+                    unfinished("stop-cancelled", cancelled["id"], rec["run_id"], "Fix pkg.py")
+                    self.assertEqual(resume_agents_for(get_task(cancelled["id"])), [])
+                    calls.clear()
+                    out = asyncio.run(
+                        turn(
+                            {
+                                "message": "Fix pkg.py",
+                                "api_key": "k",
+                                "provider": "openai",
+                                "chat_id": "stop-cancelled",
+                                "run_id": "http-cancelled",
+                                "resume_task_id": cancelled["id"],
+                                "coding_mode": True,
+                                "supervisor_decision": {
+                                    "run_agent": True,
+                                    "agents": [dict(coding)],
+                                },
+                            }
+                        )
+                    )
+                    self.assertEqual(calls, [])
+                    self.assertEqual(out["supervisor_decision"]["agents"], [])
+                    self.assertFalse(out["supervisor_decision"]["run_agent"])
+                    self.assertEqual(out["agent_state"]["status"], "unfinished")
+                    self.assertEqual(get_task(cancelled["id"])["status"], "cancelled")
+                    self.assertEqual(len(list_tasks(chat_id="stop-cancelled")), 1)
+
+                    held = start_run(chat_id="stop-held")
+                    ast = begin_run(
+                        "stop-held",
+                        {"goal": "Fix pkg.py"},
+                        [dict(coding)],
+                        run_id=held["run_id"],
+                    )
+                    self.assertEqual(resume_agents_for(get_task(ast["task_id"]))[0]["goal"], "Fix pkg.py")
+                    cancel_run(held["run_id"], "user_stop")
+                    self.assertTrue(is_cancelled(held["run_id"]))
+                    self.assertEqual(get_task(ast["task_id"])["status"], "active")
+                    self.assertEqual(resume_agents_for(get_task(ast["task_id"])), [])
+                    kept = resume_run(
+                        "stop-held",
+                        get_task(ast["task_id"]),
+                        preferred_run_id="http-direct",
+                    )
+                    self.assertEqual(kept.get("run_id"), held["run_id"])
+                    self.assertEqual(get_task(ast["task_id"])["run_id"], held["run_id"])
+                    self.assertEqual(get_task(ast["task_id"])["status"], "active")
+                    calls.clear()
+                    asyncio.run(
+                        turn(
+                            {
+                                "message": "Resume the paused task.",
+                                "api_key": "k",
+                                "provider": "openai",
+                                "chat_id": "stop-held",
+                                "run_id": "http-held",
+                                "resume_task_id": ast["task_id"],
+                                "supervisor_decision": {"run_agent": False, "agents": []},
+                            }
+                        )
+                    )
+                    self.assertEqual(calls, [])
+                    self.assertEqual(get_task(ast["task_id"])["status"], "active")
+                    self.assertEqual(get_task(ast["task_id"])["run_id"], held["run_id"])
+
+                    for label, status in (("stop-error", "error"), ("stop-blocked", "blocked")):
+                        rec_open = start_run(chat_id=label)
+                        opened = create_task(
+                            chat_id=label,
+                            run_id=rec_open["run_id"],
+                            goal="Fix pkg.py",
+                            plan=[{**coding, "status": status}],
+                        )
+                        update_task(opened["id"], status=status, plan=[{**coding, "status": status}])
+                        cancel_run(rec_open["run_id"], "user_stop")
+                        self.assertTrue(is_cancelled(rec_open["run_id"]))
+                        save_state(
+                            {
+                                "chat_id": label,
+                                "run_id": rec_open["run_id"],
+                                "task_id": opened["id"],
+                                "goal": "Fix pkg.py",
+                                "status": "unfinished",
+                                "last_status": "unfinished",
+                                "last_route": "coding",
+                                "last_goal": "Fix pkg.py",
+                                "plan": [{**coding, "status": status}],
+                            }
+                        )
+                        self.assertEqual(
+                            resume_agents_for(get_task(opened["id"]))[0]["goal"],
+                            "Fix pkg.py",
+                        )
+                        calls.clear()
+                        asyncio.run(
+                            turn(
+                                {
+                                    "message": "Resume the paused task.",
+                                    "api_key": "k",
+                                    "provider": "openai",
+                                    "chat_id": label,
+                                    "run_id": f"http-{label}",
+                                    "resume_task_id": opened["id"],
+                                    "supervisor_decision": {"run_agent": False, "agents": []},
+                                }
+                            )
+                        )
+                        self.assertEqual(len(calls), 1, label)
+                        self.assertIn("Fix pkg.py", calls[0])
+
+                    done_run = start_run(chat_id="stop-complete")
+                    done = create_task(
+                        chat_id="stop-complete",
+                        run_id=done_run["run_id"],
+                        goal="Fix pkg.py",
+                        plan=[{**coding, "status": "complete"}],
+                    )
+                    update_task(done["id"], status="complete", plan=[{**coding, "status": "complete"}])
+                    self.assertIsNone(resume_agents_for(get_task(done["id"])))
+                    calls.clear()
+                    asyncio.run(
+                        turn(
+                            {
+                                "message": "Fix other.py",
+                                "api_key": "k",
+                                "provider": "openai",
+                                "chat_id": "stop-complete",
+                                "run_id": "http-complete",
+                                "resume_task_id": done["id"],
+                                "supervisor_decision": {
+                                    "run_agent": True,
+                                    "agents": [
+                                        {
+                                            "tool": "coding",
+                                            "agent": "coding",
+                                            "skill": "code-task",
+                                            "goal": "Fix other.py",
+                                        }
+                                    ],
+                                },
+                            }
+                        )
+                    )
+                    self.assertEqual(len(calls), 1)
+                    self.assertIn("Fix other.py", calls[0])
+                    self.assertEqual(get_task(done["id"])["status"], "complete")
+        finally:
+            from agents import agent_state
+
+            for chat_id in ("stop-cancelled", "stop-held", "stop-error", "stop-blocked", "stop-complete"):
+                agent_state._STATE_MEM.pop(chat_id, None)
             tasks._PATH = None
             tasks._CACHE = None
             tasks._CACHE_STAMP = None

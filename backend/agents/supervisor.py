@@ -48,7 +48,7 @@ def _browser_goal(low: str) -> bool:
 
 _SUPERVISOR_SYSTEM = """You are Prometheus. You are the only orchestrator in this conversation. You do not assign a standing specialist. When a turn needs work, launch one or more subagents. A subagent can do the task because it reads a SKILL.md playbook. Adding a skill is what adds a kind of work. Route from the skill catalog descriptions below — there is no fixed list of agents.
 
-Reply with ONLY a JSON object, no markdown. Launch several subagents when the work splits, including parallel parts of one investigation:
+Reply with ONLY a JSON object, no markdown. Launch more than one subagent only when those parts can finish independently:
 {
   "run_agent": true,
   "agents": [
@@ -90,7 +90,9 @@ For a chat answer that needs live internet (current events, breaking news, "what
 Rules:
 - `skill` is a SKILL.md name from the catalog below. Omit it only when no playbook matches. The subagent still reads the catalog and follows the playbook that fits.
 - Do not invent agent types. Do not output desktop, coding, shell, finance, google, or browser as the step. Those words are tools a skill may declare, not agents you assign.
-- Use several subagents when the user asks for parallel work or the task splits into independent parts. Ten is allowed.
+- One coding change, one bug, or one file stays one code-task step. Do not split that work across subagents.
+- Use several subagents only when the parts are independent: disjoint files, different skills, or the user asked for parallel work. Do not give two steps the same goal and the same files. Ten is the maximum.
+- Each goal names the files it owns and what done looks like. A later step that needs an earlier result says so.
 - A website, form, or booking goal uses the browser-task skill. A screen, click, or chess goal uses desktop-control. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix. An enabled personal plugin uses the plugin-task skill, and the goal names that plugin and the tool.
 - Today's date and the current time are already known from this machine's clock. A question that only asks for the date or the time stays in chat. Do not use shell-task or desktop-control to read the clock.
 - `web_search` is a boolean. Set it true only when answering correctly requires live open-web evidence you do not already have (epistemic necessity / fast-changing facts). Do not set it for stable knowledge, pure coding, desktop clicks, or when a catalog skill already covers the data (e.g. market-data for tickers). Prefer web_search over browser-task for news and lookup questions.
@@ -129,12 +131,110 @@ def _coerce_web_search(raw: object) -> bool:
     return text in {"1", "true", "yes", "y"}
 
 
+_FILE_TOKEN = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])((?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+\.(?:py|pyi|js|jsx|mjs|cjs|ts|tsx|md|json|css|html|rs|go|java|yml|yaml|toml|sql))"
+)
+_PARALLEL_REQUEST = re.compile(
+    r"\b(?:in parallel|separately|at the same time|meanwhile|independent(?:ly)?|side by side)\b",
+    re.IGNORECASE,
+)
+_CODING_KINDS = frozenset({"coding", "code", "swe", "code-task", "swe-fix"})
+_PLUGIN_KINDS = frozenset({"mcp", "plugin-task"})
+
+
+def files_in_text(text: str) -> frozenset[str]:
+    """File paths named in a goal or a result. Comparison is case-insensitive."""
+    found: list[str] = []
+    for match in _FILE_TOKEN.findall(text or ""):
+        token = str(match).replace("\\", "/").lower()
+        if token.startswith("./"):
+            token = token[2:]
+        if not token or len(token) > 180 or token in found:
+            continue
+        found.append(token)
+    return frozenset(found)
+
+
+def _goal_key(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _step_kind(step: dict) -> str:
+    return str(step.get("tool") or step.get("agent") or step.get("skill") or "").strip().lower()
+
+
+def _same_work_family(kinds: set[str]) -> bool:
+    """True when every step is the same kind of work and can share one worker."""
+    if not kinds or (kinds & _PLUGIN_KINDS):
+        return False
+    if len(kinds) == 1:
+        return True
+    return kinds <= _CODING_KINDS
+
+
+def _disjoint_file_scopes(file_sets: list[frozenset[str]]) -> bool:
+    named = [item for item in file_sets if item]
+    for i, left in enumerate(named):
+        for right in named[i + 1 :]:
+            if not (left & right):
+                return True
+    return False
+
+
+def shape_delegation_plan(agents: list, user_message: str = "") -> list[dict]:
+    """Drop a repeated goal on the same files, and keep one worker for a single scope.
+
+    Independent files stay split. A plugin step stays split because that runtime
+    calls one tool. The ten-step cap is unchanged.
+    """
+    kept: list[dict] = []
+    seen: set[tuple[str, frozenset[str]]] = set()
+    for item in agents or []:
+        if not isinstance(item, dict):
+            continue
+        goal = str(item.get("goal") or "").strip()
+        if not goal:
+            continue
+        signature = (_goal_key(goal), files_in_text(goal))
+        if signature in seen:
+            continue
+        seen.add(signature)
+        kept.append(dict(item))
+    return _collapse_single_scope(kept, user_message or "")[:MAX_AGENTS_PER_PLAN]
+
+
+def _collapse_single_scope(agents: list[dict], user_message: str) -> list[dict]:
+    if len(agents) <= 1:
+        return agents
+    blob = " ".join([user_message] + [str(item.get("goal") or "") for item in agents])
+    if _PARALLEL_REQUEST.search(blob):
+        return agents
+    kinds = {_step_kind(item) for item in agents}
+    if not _same_work_family(kinds):
+        return agents
+    if _disjoint_file_scopes([files_in_text(str(item.get("goal") or "")) for item in agents]):
+        return agents
+    first = dict(agents[0])
+    base = str(first.get("goal") or "").strip()
+    extras: list[str] = []
+    for item in agents[1:]:
+        goal = str(item.get("goal") or "").strip()
+        if goal and goal not in base and goal not in extras:
+            extras.append(goal[:400])
+        if len(extras) >= 8:
+            break
+    if extras:
+        first["goal"] = base + "\nAlso cover in this same step: " + "; ".join(extras)
+    return [first]
+
+
 def _decision_with_agents(
     agents: list[dict],
     reasoning: str = "",
     next_steps: str = "",
     *,
     web_search: bool = False,
+    user_message: str = "",
 ) -> dict:
     cleaned: list[dict] = []
     for item in agents or []:
@@ -151,6 +251,7 @@ def _decision_with_agents(
         if isinstance(item.get("index"), int):
             ent["index"] = item["index"]
         cleaned.append(ent)
+    cleaned = shape_delegation_plan(cleaned, user_message)
     if not cleaned:
         out = {
             "run_agent": False,
@@ -1021,7 +1122,9 @@ def supervisor_decision(
         extra = " (Planned agents were invalid or empty.)" if reasoning else "No valid agent plan."
         return _decision_with_agents([], (reasoning + extra).strip(), next_steps, web_search=want_web)
 
-    return _decision_with_agents(agents_out, reasoning, next_steps, web_search=want_web)
+    return _decision_with_agents(
+        agents_out, reasoning, next_steps, web_search=want_web, user_message=user_message
+    )
 
 
 def compute_supervisor_decision(

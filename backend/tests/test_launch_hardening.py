@@ -131,7 +131,14 @@ class ResumeRunIdTests(unittest.TestCase):
     def test_prefers_http_run_id(self):
         from agents.agent_state import resume_run
 
-        task = {"id": "t1", "run_id": "old-run", "goal": "x", "plan": [], "chat_id": ""}
+        task = {
+            "id": "t1",
+            "run_id": "old-run",
+            "goal": "x",
+            "plan": [],
+            "chat_id": "",
+            "status": "active",
+        }
         st = resume_run("", task, preferred_run_id="http-run")
         self.assertEqual(st["run_id"], "http-run")
 
@@ -267,6 +274,7 @@ class StopReasonTests(unittest.TestCase):
             rec = start_run(chat_id="cost-chat", task_id="task-1")
             add_tokens(rec["run_id"], 1_000_000, 0)
             done = finish_run(rec["run_id"], "complete")
+        self.assertEqual(done.get("status"), "error")
         self.assertEqual(done.get("usd"), 0.5)
         self.assertEqual(recent_costs()[-1]["usd"], 0.5)
         self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
@@ -494,9 +502,12 @@ class StopReasonTests(unittest.TestCase):
 
         rec = start_run(chat_id="wb")
         set_current_ids(run_id=rec["run_id"], chat_id="wb")
-        cancel_run(rec["run_id"], "user_stop")
-        # Must not raise; cancelled runs should be skippable by callers.
-        schedule_write_back(chat_id="wb", user_message="I prefer dark mode always", assistant_reply="")
+        try:
+            cancel_run(rec["run_id"], "user_stop")
+            # Must not raise; cancelled runs should be skippable by callers.
+            schedule_write_back(chat_id="wb", user_message="I prefer dark mode always", assistant_reply="")
+        finally:
+            set_current_ids(run_id="", chat_id="")
 
 
 class OauthStoreEncryptTests(unittest.TestCase):

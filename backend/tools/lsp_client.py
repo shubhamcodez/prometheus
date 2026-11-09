@@ -229,8 +229,9 @@ def run_lsp_diagnostics(
     engine = Path(cmd[0]).name if cmd else "prometheus-pylsp"
     if cmd and cmd[-1].endswith("prometheus_pylsp.py"):
         engine = "prometheus-pylsp"
-    client = LspClient(cmd, workspace.root, timeout_sec=timeout_sec)
+    client = None
     try:
+        client = LspClient(cmd, workspace.root, timeout_sec=timeout_sec)
         client.initialize()
         for rel, text in files.items():
             client.did_open(rel, text, "python")
@@ -263,12 +264,28 @@ def run_lsp_diagnostics(
             "diagnostics": out[:30],
         }
     except Exception as e:
-        return {"ok": True, "engine": engine, "error": str(e), "diagnostics": [], "checked": 0}
+        # A dead language server is not a clean file. ok stays true so a missing
+        # server does not block finish; unavailable tells the result apart from clean.
+        return {
+            "ok": True,
+            "unavailable": True,
+            "engine": engine,
+            "error": str(e)[:300],
+            "diagnostics": [],
+            "checked": 0,
+        }
     finally:
-        client.close()
+        if client is not None:
+            client.close()
 
 
-def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str, Any]:
+def goto_definition(
+    root: Path,
+    rel_path: str,
+    line: int,
+    col: int,
+    source: str | None = None,
+) -> dict[str, Any]:
     """Resolve a name. Python uses the bundled parser; other languages ask an installed server."""
     from tools.agentignore import deny_reason
 
@@ -281,20 +298,29 @@ def goto_definition(root: Path, rel_path: str, line: int, col: int) -> dict[str,
         target.relative_to(Path(root).resolve())
     except ValueError:
         return {"ok": False, "error": "Path escapes the workspace.", "path": rel}
-    if not target.is_file():
-        return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
-    try:
-        size = target.stat().st_size
-    except OSError as exc:
-        return {"ok": False, "error": str(exc), "path": rel, "file": rel}
-    if size > 1_000_000:  # QA-62: 100 KB refused goto_definition on pydantic/json_schema.py (105 KB)
+    text = source
+    if text is None:
+        if not target.is_file():
+            return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
+        try:
+            size = target.stat().st_size
+        except OSError as exc:
+            return {"ok": False, "error": str(exc), "path": rel, "file": rel}
+        if size > 1_000_000:  # QA-62: 100 KB refused goto_definition on pydantic/json_schema.py (105 KB)
+            return {
+                "ok": False,
+                "error": f"File is {size} bytes, over the 1000000 byte LSP cap.",
+                "path": rel,
+                "file": rel,
+            }
+        text = target.read_text(encoding="utf-8", errors="replace")
+    elif len(text.encode("utf-8")) > 1_000_000:
         return {
             "ok": False,
-            "error": f"File is {size} bytes, over the 1000000 byte LSP cap.",
+            "error": "File is over the 1000000 byte LSP cap.",
             "path": rel,
             "file": rel,
         }
-    text = target.read_text(encoding="utf-8", errors="replace")
     if rel.endswith(".py"):
         from tools.prometheus_pylsp import find_definition
 

@@ -285,8 +285,16 @@ def run_tree_file(
     }
 
 
-def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[str, Any]:
-    """Execute one workspace file under the linked root. Does not require host shell."""
+def run_workspace_file(
+    rel_path: str,
+    timeout_sec: float | None = None,
+    *,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Execute one workspace file under the linked root. Does not require host shell.
+
+    A missing ``run_id`` is not a stop. The IDE route passes the id Stop cancels.
+    """
     from tools.workspace_io import get_workspace_root
 
     try:
@@ -298,4 +306,4 @@ def run_workspace_file(rel_path: str, timeout_sec: float | None = None) -> dict[
         return _fail(str(e))
     if not root.is_dir():
         return _fail(f"Workspace path is not a directory: {root}")
-    return run_tree_file(root, rel_path, timeout_sec)
+    return run_tree_file(root, rel_path, timeout_sec, run_id=run_id)

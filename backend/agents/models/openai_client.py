@@ -32,10 +32,25 @@ def chat_completion_limit_kwargs(
     model: str,
     max_tokens: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Map max_tokens → max_completion_tokens for OpenAI reasoning / GPT-5 family."""
+    """Map max_tokens → max_completion_tokens for OpenAI reasoning / GPT-5 family.
+
+    Local and NPU requests are capped at reply headroom. Cloud providers keep
+    the caller's number.
+    """
     if max_tokens is None:
         return {}
-    if (provider or "").lower() == "openai" and _is_openai_reasoning_family(model):
+    name = (provider or "").strip().lower()
+    if name in {"local", "npu"}:
+        from memory.task_brief import clamp_local_new_tokens
+
+        limited = clamp_local_new_tokens(max_tokens, provider=name)
+        if isinstance(limited, bool):
+            return {"max_tokens": max_tokens}
+        try:
+            return {"max_tokens": int(limited)}
+        except (TypeError, ValueError):
+            return {"max_tokens": max_tokens}
+    if name == "openai" and _is_openai_reasoning_family(model):
         return {"max_completion_tokens": max_tokens}
     return {"max_tokens": max_tokens}
 

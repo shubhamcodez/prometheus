@@ -102,6 +102,9 @@ def run_sandboxed_python(
             timeout_sec=t,
             stdin_text=json.dumps({"code": code}),
             run_id=run_id,
+            # Stops a fork bomb if the import block is bypassed. Memory stays
+            # uncapped so numpy and matplotlib can allocate.
+            active_process_limit=32,
         )
         from tools.office_check import harvest_office_files
 

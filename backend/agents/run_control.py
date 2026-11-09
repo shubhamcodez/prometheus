@@ -118,7 +118,7 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
     children = []
     for c in rec.get("children") or []:
         children.append({k: v for k, v in c.items() if k != "_cancel"})
-    return {
+    pub = {
         "run_id": rec.get("run_id"),
         "chat_id": rec.get("chat_id"),
         "task_id": rec.get("task_id"),
@@ -141,6 +141,10 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         "stop_reason": rec.get("stop_reason") or "",
         "cancelled": bool(rec.get("cancel") and rec["cancel"].is_set()),
     }
+    if "verified" in rec:
+        pub["verified"] = bool(rec.get("verified"))
+        pub["verification"] = str(rec.get("verification") or "")
+    return pub
 
 
 def get_run(run_id: Optional[str]) -> Optional[dict[str, Any]]:
@@ -289,7 +293,15 @@ def cancel_run(run_id: str, reason: str = "user_stop") -> Optional[dict[str, Any
         rec["status"] = cancel_run_status(rec.get("status")).value
         rec["stop_reason"] = reason
         rec["updated_at"] = time.time()
-        return public_run(rec)
+        public = public_run(rec)
+    # Return a local generation slot held by this run. Does not stop llama-server.
+    try:
+        from agents.local_models import release_local_generation_for_run
+
+        release_local_generation_for_run(run_id)
+    except Exception:
+        pass
+    return public
 
 
 def set_live_status(run_id: Optional[str], status: str) -> None:
@@ -310,18 +322,167 @@ def recent_costs(limit: int = 4) -> list[dict[str, Any]]:
         return list(_RECENT_COSTS[-max(1, limit) :])
 
 
-def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict[str, Any]]:
+_SUCCESS_FINISH = frozenset(
+    {
+        "complete",
+        "completed",
+        "done",
+        "success",
+        "verified",
+        "verified-complete",
+    }
+)
+
+
+_CODING_TOOL_NAMES = frozenset(
+    {
+        "swe_loop",
+        "swe",
+        "python_sandbox",
+        "coding_harness",
+        "workspace_file_proposal",
+    }
+)
+
+
+def _verification_flag(payload: dict) -> tuple[bool, str] | None:
+    """Bool `verified` from a completion record. A non-bool is not verified."""
+    if "verified" not in payload and "verification" not in payload:
+        return None
+    reason = payload.get("verification")
+    text = "" if reason is None else str(reason)
+    flag = payload.get("verified")
+    if isinstance(flag, bool):
+        return flag, text
+    return False, text
+
+
+def _verification_from_result(result: object) -> tuple[bool, str] | None:
+    if isinstance(result, dict):
+        return _verification_flag(result)
+    if not isinstance(result, str):
+        return None
+    raw = result.strip()
+    if not raw.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return None
+    if isinstance(parsed, dict):
+        return _verification_flag(parsed)
+    return None
+
+
+def coding_tool_verification(tool_used: object) -> dict[str, Any] | None:
+    """Coding/SWE completion, or None when this result is not one.
+
+    `verified` is read from the tool payload. Prose that says the work passed
+    does not count. A coding result with no boolean stays unverified.
+    """
+    if isinstance(tool_used, list):
+        found = None
+        for item in tool_used:
+            info = coding_tool_verification(item)
+            if info is None:
+                continue
+            if not info["verified"]:
+                return info
+            found = info
+        return found
+    if not isinstance(tool_used, dict):
+        return None
+    name = str(tool_used.get("name") or tool_used.get("tool") or "").strip().lower()
+    flag = _verification_flag(tool_used)
+    if flag is None and name in _CODING_TOOL_NAMES:
+        flag = _verification_from_result(tool_used.get("result"))
+    if flag is None and name not in _CODING_TOOL_NAMES:
+        return None
+    if flag is None:
+        return {"verified": False, "verification": ""}
+    return {"verified": flag[0], "verification": flag[1]}
+
+
+def _unverified_run_status(info: dict[str, Any], tool_used: object) -> str:
+    """A failed check is an error. A pause stays blocked. Cancel stays cancelled."""
+    reason = str(info.get("verification") or "").strip().lower()
+    if reason == "cancelled":
+        return RunStatus.CANCELLED.value
+    waiting = reason == "paused"
+    if isinstance(tool_used, dict) and (tool_used.get("ask") or tool_used.get("pending_approval")):
+        waiting = True
+    if waiting:
+        return RunStatus.BLOCKED.value
+    return RunStatus.ERROR.value
+
+
+def coding_finish_status(requested: object, tool_used: object) -> str:
+    """Status stored for a success finish.
+
+    A coding or SWE tool that is not verified becomes ``error``, ``blocked``,
+    or ``cancelled``. A non-success request, including an approval ``blocked``,
+    is left as it is. A tool that is not a coding result is left as it is.
+    """
+    text = str(requested if requested is not None else "").strip()
+    if text.lower() not in _SUCCESS_FINISH:
+        return text or RunStatus.COMPLETE.value
+    info = coding_tool_verification(tool_used)
+    if info is None or info.get("verified"):
+        return text or RunStatus.COMPLETE.value
+    return _unverified_run_status(info, tool_used)
+
+
+def status_after_interrupt(requested: object, *, cancelled: bool) -> str:
+    """A latched cancel cannot be stored as a successful completion."""
+    text = str(requested if requested is not None else "").strip()
+    if cancelled and text.lower() in _SUCCESS_FINISH:
+        return RunStatus.CANCELLED.value
+    return text or RunStatus.COMPLETE.value
+
+
+def _over_budget_locked(rec: dict) -> bool:
+    """True when this run is already past the token cap. Caller holds `_LOCK`."""
+    from agents.lifecycles.spend import SpendPhase, classify_spend_phase
+
+    limits = get_spend_limits()
+    used = int(rec.get("tokens_in") or 0) + int(rec.get("tokens_out") or 0)
+    cap = int(limits["max_tokens_per_run"])
+    warn = int(limits["warn_tokens"])
+    return classify_spend_phase(used, cap, warn) == SpendPhase.CAPPED
+
+
+def finish_run(
+    run_id: Optional[str],
+    status: str = "complete",
+    *,
+    tool_used: Any = None,
+) -> Optional[dict[str, Any]]:
     if not run_id:
         return None
+    info = coding_tool_verification(tool_used)
     with _LOCK:
         rec = _RUNS.get(run_id)
         if not rec:
             return None
-        rec["status"] = finish_run_status(rec.get("status"), status).value
+        ev = rec.get("cancel")
+        requested = status_after_interrupt(status, cancelled=bool(ev and ev.is_set()))
+        capped = _over_budget_locked(rec)
+        if capped and str(requested).strip().lower() in _SUCCESS_FINISH:
+            requested = RunStatus.ERROR.value
+        elif str(requested).strip().lower() in _SUCCESS_FINISH:
+            requested = coding_finish_status(requested, tool_used)
+        if info is not None:
+            rec["verified"] = bool(info["verified"])
+            rec["verification"] = str(info.get("verification") or "")[:200]
+        rec["status"] = finish_run_status(rec.get("status"), requested).value
         rec["updated_at"] = time.time()
         _prune_runs_locked()
         pub = public_run(rec)
-        if pub.get("status") == RunStatus.COMPLETE.value and int(pub.get("tokens_used") or 0) > 0:
+        publish_cost = int(pub.get("tokens_used") or 0) > 0 and (
+            pub.get("status") == RunStatus.COMPLETE.value
+            or (capped and pub.get("status") == RunStatus.ERROR.value)
+        )
+        if publish_cost:
             _RECENT_COSTS.append(
                 {
                     "run_id": pub.get("run_id"),
@@ -333,7 +494,7 @@ def finish_run(run_id: Optional[str], status: str = "complete") -> Optional[dict
                 }
             )
             del _RECENT_COSTS[:-8]
-    if pub.get("status") == RunStatus.COMPLETE.value and rec.get("task_id"):
+    if publish_cost and rec.get("task_id"):
         try:
             from agents.tasks import update_task
 
@@ -397,19 +558,38 @@ def register_child(run_id: Optional[str], *, name: str, agent: str, line: str = 
     return cid
 
 
-def finish_child(run_id: Optional[str], child_id: Optional[str], status: str = "complete") -> None:
+def finish_child(
+    run_id: Optional[str],
+    child_id: Optional[str],
+    status: str = "complete",
+    *,
+    tool_used: Any = None,
+) -> Optional[str]:
+    """Store one child row. This is the only writer of that row's status.
+
+    A latched cancel turns a success finish into ``cancelled`` before the
+    coding check. An approval that is already ``blocked`` stays ``blocked``.
+    A coding or SWE success is stored ``complete`` only when ``verified`` is
+    true. Returns the stored status, or None when the row is missing.
+    """
     if not run_id or not child_id:
-        return
+        return None
     with _LOCK:
         rec = _RUNS.get(run_id)
         if not rec:
-            return
+            return None
+        ev = rec.get("cancel")
+        requested = status_after_interrupt(status, cancelled=bool(ev and ev.is_set()))
+        requested = coding_finish_status(requested, tool_used)
+        stored = None
         for c in rec.get("children") or []:
             if c.get("id") == child_id:
-                c["status"] = finish_child_status(c.get("status"), status).value
+                stored = finish_child_status(c.get("status"), requested).value
+                c["status"] = stored
                 c["ended_at"] = time.time()
                 break
         rec["updated_at"] = time.time()
+        return stored
 
 
 def record_checkpoint(

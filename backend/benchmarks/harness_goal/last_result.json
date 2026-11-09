@@ -1,0 +1,122 @@
+{
+  "runs": 3,
+  "security": [
+    {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 4.6792,
+      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 4.339s\n\nOK\n"
+    },
+    {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 3.7074,
+      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 3.409s\n\nOK\n"
+    },
+    {
+      "ok": true,
+      "returncode": 0,
+      "seconds": 3.8263,
+      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 3.429s\n\nOK\n"
+    }
+  ],
+  "passed": true,
+  "median_seconds": 3.8263,
+  "spread_seconds": 0.9718,
+  "optional": [
+    {
+      "module": "agents.hardware",
+      "status": "passed",
+      "symbol": "inference_budget",
+      "slots": 1,
+      "context_tokens": 4096,
+      "device": "cpu",
+      "ram_mb": 32328,
+      "headroom_mb": 8082,
+      "reference_gb": 2.0,
+      "runtime": "llama.cpp-cpu",
+      "notes": "Profile cpu_only. Designed size: a 3B-4B Q4 model. Context cap: 4096. Sequences: 1. RAM headroom: 8082 MB. Free RAM is 1290 MB, under the 3072 MB pressure line, so the plan stays on a small model, one sequence, and at most 4096 tokens. A Qualcomm NPU is visible and GenieX is not installed. Stock llama.cpp does not run Hexagon. Adreno graphics share system RAM. The OpenCL llama.cpp build is not selected; it fails to reserve multi-GB GGUF buffers. CPU KV keeps K at q8_0 and V at f16. Weights stay mmap'd; mlock is off. Context is the largest window in the 2k-32k ladder that fits this design. The training context stays in the GGUF header."
+    },
+    {
+      "module": "memory.task_brief",
+      "status": "passed",
+      "symbol": "build_task_brief",
+      "chars": 180,
+      "kept_goal": true,
+      "leaked_secret": false
+    },
+    {
+      "module": "agents.router",
+      "status": "passed",
+      "symbol": "local_slot_available",
+      "slots": 1,
+      "plan_cap": 10,
+      "shaped": 10,
+      "local_waves": [
+        1,
+        1
+      ]
+    }
+  ],
+  "coding": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "seconds": 7.9916,
+    "verified": true,
+    "verification": "tests_passed",
+    "critic_passed": null,
+    "loop_tests_passed": true,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "file_changed": true,
+    "claim_verified": false,
+    "claim_verification": "unverified_claim",
+    "claim_file_changed": false,
+    "recovery_verified": true,
+    "recovery_verification": "tests_passed",
+    "recovery_unittest_passed": true,
+    "recovery_file_fixed": true,
+    "recovery_model_turns": 3,
+    "stall_verified": false,
+    "stall_verification": "tests_failed",
+    "stall_still_wrong": true,
+    "stall_model_turns": 3
+  },
+  "coding_pair": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "case": "pair_limit",
+    "seconds": 7.6,
+    "verified": true,
+    "verification": "tests_passed",
+    "phase": "finished",
+    "critic_passed": false,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "both_files_fixed": true,
+    "recovery_model_turns": 3,
+    "recovery_critic_calls": 0,
+    "policy_only_verified": false,
+    "policy_only_verification": "tests_failed",
+    "policy_only_phase": "failed",
+    "policy_only_unittest_failed": true,
+    "policy_only_gate_unchanged": true,
+    "gate_only_verified": false,
+    "gate_only_verification": "tests_failed",
+    "gate_only_phase": "failed",
+    "gate_only_unittest_failed": true,
+    "gate_only_policy_unchanged": true,
+    "policy_stall_model_turns": 3,
+    "gate_stall_model_turns": 3
+  },
+  "live_model": {
+    "status": "not_invoked",
+    "keys_present": false,
+    "reason": "This harness does not call a model API, with or without a key.",
+    "offline_command": "python -m benchmarks.runner --suite gold",
+    "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+    "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+  }
+}

@@ -15,7 +15,18 @@ def chat_completion_limit_kwargs(
 ) -> dict[str, Any]:
     if max_tokens is None:
         return {}
-    return {"max_tokens": max_tokens}
+    from memory.task_brief import clamp_local_new_tokens
+
+    name = (provider or "").strip().lower()
+    if name not in {"local", "npu"}:
+        return {"max_tokens": max_tokens}
+    limited = clamp_local_new_tokens(max_tokens, provider=name or "npu")
+    if isinstance(limited, bool):
+        return {"max_tokens": max_tokens}
+    try:
+        return {"max_tokens": int(limited)}
+    except (TypeError, ValueError):
+        return {"max_tokens": max_tokens}
 
 
 def should_omit_temperature(provider: str, model: str) -> bool:
@@ -34,8 +45,18 @@ def _flatten_user_content(content: Any) -> str:
 
 class _Completions:
     def create(self, model: str = CHAT_MODEL, messages: Optional[list] = None, stream: bool = False, **kwargs: Any):
-        requested = int(kwargs.get("max_tokens") or kwargs.get("max_completion_tokens") or 256)
-        requested = max(1, min(requested, 4096))
+        raw = kwargs.get("max_tokens", None)
+        if raw is None:
+            raw = kwargs.get("max_completion_tokens", None)
+        if raw is None:
+            raw = 256
+        from memory.task_brief import clamp_local_new_tokens
+
+        limited = clamp_local_new_tokens(raw, provider="npu")
+        try:
+            requested = int(limited)
+        except (TypeError, ValueError):
+            requested = 256
         norm: list[dict[str, str]] = []
         for message in messages or []:
             role = (message.get("role") or "user") if isinstance(message, dict) else "user"

@@ -37,6 +37,9 @@ Example (done): {{"done": true, "command": "", "thought": "Created folder and ve
 """
 
 _SHELL_KEEP_TURNS = 6
+_SHELL_FIT_PROVIDERS = frozenset({"local", "npu"})
+_SHELL_RESULT_AT = "Command result (JSON):"
+_SHELL_TOOL_MARK = "Tool result for shell:\n"
 _EMPTY_COMMAND_RETRIES = 2
 _JSON_NUDGE = (
     "No command has run. Output ONLY a JSON object with done set to false "
@@ -123,6 +126,106 @@ def _trim_shell_context(messages: list[dict], transcript: list[str]) -> list[dic
     ]
 
 
+def _shell_message_tokens(messages: list[dict]) -> int:
+    from memory.tokens import estimate_tokens
+
+    return sum(estimate_tokens(str(item.get("content") or "")) for item in messages or [])
+
+
+def _shell_plan(inference_plan: Optional[dict]) -> dict:
+    """The caller's plan, or one lookup that does not probe and does not load a model."""
+    if inference_plan is not None:
+        return inference_plan
+    try:
+        from agents.hardware import inference_budget
+
+        loaded = inference_budget(allow_probe=False)
+    except Exception:
+        return {"reliable": False}
+    if isinstance(loaded, dict):
+        return loaded
+    return {"reliable": False}
+
+
+def _unmark_shell_result(content: str) -> str:
+    """Drop the fitter label. The command JSON the model reads stays as it was."""
+    mark = _SHELL_TOOL_MARK
+    if content.startswith(mark):
+        rest = content[len(mark) :]
+        return rest if rest else "[truncated]"
+    # A head clip can end inside the label. Only that fragment is removed.
+    if content.startswith("Tool"):
+        for size in range(len(mark) - 1, 0, -1):
+            if content.startswith(mark[:size]):
+                rest = content[size:]
+                if rest == "" or rest.lstrip("\n") == "[truncated]" or rest.startswith("\n[truncated]"):
+                    return "[truncated]"
+                break
+    return content
+
+
+def fit_shell_messages(
+    messages: list[dict] | None,
+    *,
+    provider: str = "",
+    inference_plan: Optional[dict] = None,
+) -> list[dict]:
+    """Fit shell history to a reliable local or NPU window.
+
+    Reply headroom is ``context_tokens // 4``. The system prompt is counted
+    so the call, not only the history, stays inside that window. Command
+    results are marked on a copy so ``fit_swe_messages`` drops the older ones
+    first. The label is removed before the list is returned, so the model
+    still reads ``Command result (JSON):``. The latest command result and the
+    user goal stay. A cut ends with ``[truncated]``.
+
+    A cloud provider, a missing plan, or an unreliable plan is the same list.
+    The plan is ``inference_plan`` when the caller passes one. Otherwise this
+    calls ``inference_budget(allow_probe=False)`` and does not probe hardware
+    or load a model. The stored shell messages are not rewritten. A clipped
+    history is not a verification.
+    """
+    if (provider or "").strip().lower() not in _SHELL_FIT_PROVIDERS:
+        return messages if messages is not None else []
+    if not messages:
+        return messages if messages is not None else []
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import estimate_tokens
+
+    plan = _shell_plan(inference_plan)
+    window = local_context_tokens(plan)
+    if window <= 0:
+        return messages
+    system = ""
+    body = messages
+    if str(messages[0].get("role") or "") == "system":
+        system = str(messages[0].get("content") or "")
+        body = messages[1:]
+    budget = window - (window // 4) - estimate_tokens(system)
+    if budget >= _shell_message_tokens(body):
+        return messages
+    marked: list[dict] = []
+    for item in body:
+        content = str(item.get("content") or "")
+        if content.startswith(_SHELL_RESULT_AT):
+            marked.append(dict(item, content=_SHELL_TOOL_MARK + content))
+        else:
+            marked.append(dict(item))
+    from agents.swe_loop import fit_swe_messages
+
+    fitted = fit_swe_messages(marked, provider=provider, system=system, inference_plan=plan)
+    cleaned: list[dict] = []
+    for item in fitted:
+        content = _unmark_shell_result(str(item.get("content") or ""))
+        if content == item.get("content"):
+            cleaned.append(item)
+        else:
+            cleaned.append(dict(item, content=content))
+    if body is not messages:
+        return [messages[0], *cleaned]
+    return cleaned
+
+
 def _parse_shell_json(raw: str) -> Optional[dict]:
     text = (raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -144,6 +247,7 @@ def run_shell_agent(
     max_steps: int = 15,
     chat_id: Optional[str] = None,
     run_id: Optional[str] = None,
+    inference_plan: Optional[dict] = None,
 ) -> tuple[str, dict]:
     """
     Multi-turn: model proposes command → run on host → feed output back.
@@ -214,10 +318,31 @@ def run_shell_agent(
     ]
 
     def call_llm() -> str:
+        # Turn trim stays on `messages`. This fit is the copy the model sees.
+        # Cloud and an unreliable plan come back unchanged.
+        name = (provider or "").strip().lower()
+        fit_plan = inference_plan
+        if name in _SHELL_FIT_PROVIDERS and fit_plan is None:
+            fit_plan = _shell_plan(None)
+        outgoing = fit_shell_messages(
+            messages,
+            provider=provider,
+            inference_plan=fit_plan if name in _SHELL_FIT_PROVIDERS else None,
+        )
+        if name in _SHELL_FIT_PROVIDERS:
+            from memory.task_brief import clamp_local_new_tokens
+
+            limited = clamp_local_new_tokens(4000, provider=name, inference_plan=fit_plan)
+            try:
+                limit_kw = {"max_tokens": int(limited)}
+            except (TypeError, ValueError):
+                limit_kw = {"max_tokens": 4000}
+        else:
+            limit_kw = chat_completion_limit_kwargs(provider, model, 4000)
         create_kw: dict = {
             "model": model,
-            "messages": messages,
-            **chat_completion_limit_kwargs(provider, model, 4000),
+            "messages": outgoing,
+            **limit_kw,
         }
         if not should_omit_temperature(provider, model):
             create_kw["temperature"] = 0.2

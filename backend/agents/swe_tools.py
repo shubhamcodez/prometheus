@@ -198,7 +198,7 @@ TOOL_CATALOG = [
     {
         "name": "finish",
         "risk": "read",
-        "description": "End the run. Only after tests/diagnostics, or a clear blocker.",
+        "description": "End the run. A summary is not verification; tests, syntax, and LSP decide verified.",
         "args": {"summary": "string"},
     },
 ]
@@ -776,11 +776,18 @@ def dispatch(
                 rel = normalize_rel(inner)
             except ValueError:
                 return {"ok": False, "error": "Path escapes the extra repo.", "path": str(args.get("path") or "")}
+        source = None
+        try:
+            if rel in workspace.files:
+                source = workspace.raw_text(rel)
+        except (OSError, ValueError, FileNotFoundError):
+            source = None
         found = goto_definition(
             root,
             rel,
             int(args.get("line") or 1),
             int(args.get("col") or 1),
+            source=source,
         )
         if prefix and found.get("path"):
             found["path"] = prefix + str(found["path"]).removeprefix(prefix)

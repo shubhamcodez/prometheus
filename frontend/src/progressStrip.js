@@ -63,6 +63,65 @@ export function groupStandaloneToolIndexes(displayMessages, foldedSet) {
   return groups
 }
 
+const UNVERIFIED_EDIT = new Set([
+  'tests_failed',
+  'no_suite_clean',
+  'unverified_edit',
+  'unverified_claim',
+])
+
+function objectFrom(value) {
+  if (value && typeof value === 'object') return value
+  if (typeof value !== 'string') return null
+  const raw = value.trim()
+  if (!raw.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function verificationFields(obj) {
+  if (!obj || (obj.verified === undefined && obj.verification === undefined)) return null
+  return {
+    verified: obj.verified === true,
+    reason: String(obj.verification ?? '').trim().toLowerCase(),
+  }
+}
+
+function toolIsPaused(outer, inner) {
+  const reason = (obj) => String(obj?.verification ?? '').trim().toLowerCase()
+  const phase = (obj) => String(obj?.phase ?? '').trim().toLowerCase()
+  return Boolean(
+    outer?.ask
+    || outer?.pending_approval
+    || inner?.ask
+    || inner?.pending_approval
+    || reason(outer) === 'paused'
+    || reason(inner) === 'paused'
+    || phase(outer) === 'paused'
+    || phase(inner) === 'paused',
+  )
+}
+
+/**
+ * Status text for a chat tool card.
+ * `ok: true` is not a verified edit. A pause stays unlabeled.
+ */
+export function toolMessageFailure(tool) {
+  const outer = objectFrom(tool) || {}
+  const inner = objectFrom(outer.result)
+  if (toolIsPaused(outer, inner)) return { failed: false, status: '' }
+  const fields = [verificationFields(inner), verificationFields(outer)].filter(Boolean)
+  if (fields.some((item) => item.verified !== true && UNVERIFIED_EDIT.has(item.reason))) {
+    return { failed: true, status: 'Not verified' }
+  }
+  if (inner && (inner.ok === false || !!inner.error)) return { failed: true, status: 'Failed' }
+  return { failed: false, status: '' }
+}
+
 /** Clip a dump that should stay behind Details. */
 export function clipProgressDetail(text, limit = 220) {
   const raw = String(text || '')

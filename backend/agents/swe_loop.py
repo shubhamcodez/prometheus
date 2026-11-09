@@ -42,7 +42,7 @@ Stable workflow (do not skip):
 4. After each patch, fix LSP / syntax diagnostics before run_tests. finish is refused while those diagnostics still fail.
 5. run_tests after edits. If tests fail, read the failure and patch again.
 6. When the user asked to run, train, or check a project file, call run_file on that relative path and read its stdout before finish. run_file sees edits that are not on disk yet. If that run fails and the user asked to fix it, patch the file and run_file again until it exits 0. finish is refused while that run is still failing. run_python cannot import this project. run_script is only a harness script under scripts/.
-7. finish only when tests pass, syntax and LSP are clean, or you have a hard blocker.
+7. finish only when tests pass, syntax and LSP are clean, or you have a hard blocker. The finish summary is not proof; the harness checks the tools.
 
 When a folder is open in coding mode, every file change stays inside that folder unless the user named another location.
 
@@ -197,6 +197,55 @@ def _collection_errors_only(tests: Optional[dict[str, Any]]) -> bool:
     return "ERROR" in summary
 
 
+def _red_suite(tests: Any) -> bool:
+    """Assertions ran and failed. A skip or a collection error is not a red suite."""
+    if not isinstance(tests, dict) or tests.get("passed") is not False or tests.get("skipped"):
+        return False
+    return not _collection_errors_only(tests)
+
+
+def _passed_suite(tests: Any) -> bool:
+    """Assertions ran and passed. A skip, a missing run, or collection-only is not this.
+
+    Same suite check as completion_record's tests_passed. It does not read the critic
+    and it does not by itself mark the run verified.
+    """
+    return (
+        isinstance(tests, dict)
+        and bool(tests.get("passed"))
+        and not tests.get("skipped")
+        and not _collection_errors_only(tests)
+    )
+
+
+def _suite_failure_message(tests: dict[str, Any]) -> str:
+    """One user turn after a post-loop red suite. The summary is the failure text.
+
+    Prefixed as a tool result so the existing SWE history fitter keeps it.
+    This string must not claim the task is verified.
+    """
+    summary = str(tests.get("summary") or tests.get("error") or "").strip() or "tests failed"
+    return (
+        "Tool result for run_tests:\n"
+        "The test suite failed. The run is not complete.\n"
+        + summary[:1800]
+        + "\napply_patch the code so this suite can pass. "
+        "Calling finish does not make the suite pass."
+    )
+
+
+def _substantive_tool_write(tool: str, args: dict, result: Any) -> bool:
+    """A real apply_patch or write_file. Comments, failed patches, and finish are not."""
+    if tool not in ("apply_patch", "write_file"):
+        return False
+    if not isinstance(result, dict) or not result.get("ok"):
+        return False
+    if not isinstance(args, dict) or _trivial_patch(tool, args):
+        return False
+    wrote = str(args.get("content") or args.get("new") or "")
+    return bool(wrote.strip())
+
+
 def _lsp_after_edit(ws: OverlayWorkspace) -> dict[str, Any]:
     """LSP errors on the edited lines. Errors that were already in the file stay out of the way."""
     lsp = lsp_check_python(ws)
@@ -341,6 +390,136 @@ def _keep_index_answer(summary: str, index_answer: str) -> str:
     return summary
 
 
+_CRITIC_DECISION_MARK = "DECISIONS (append-only; newer lines win):"
+
+
+def _split_critic_decision(system: str) -> tuple[str, str]:
+    """System instructions, then the decision-log tail. No log leaves the tail empty."""
+    text = system or ""
+    mark = "\n\n" + _CRITIC_DECISION_MARK
+    idx = text.rfind(mark)
+    if idx < 0:
+        idx = text.rfind(_CRITIC_DECISION_MARK)
+        if idx < 0:
+            return text, ""
+    return text[:idx], text[idx:]
+
+
+def _critic_kept_user(payload: str, goal: str, brief: str) -> tuple[str, str] | None:
+    """Brief and goal, then the tool dumps. None when that goal is not the prefix."""
+    prefix = f"Goal: {goal}"
+    lead = (brief or "").strip()
+    if lead:
+        prefix = lead + "\n\n" + prefix
+    text = payload or ""
+    if not text.startswith(prefix):
+        return None
+    return prefix, text[len(prefix) :]
+
+
+def _clip_front(stable: str, tail: str, budget: int) -> str:
+    """Keep `stable`. Shorten `tail` so the join fits in `budget` tokens.
+
+    A partial tail ends with ``[truncated]``. No room for any of the tail
+    returns `stable` unchanged.
+    """
+    from memory.tokens import estimate_tokens
+
+    suffix = "\n" + _SWE_CUT
+    whole = stable + tail
+    if estimate_tokens(whole) <= budget:
+        return whole
+    if budget <= 0 or estimate_tokens(stable) > budget:
+        return stable
+    lo, hi = 0, len(tail)
+    best = -1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(stable + tail[:mid] + suffix) <= budget:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best < 0:
+        return stable
+    if best == 0:
+        marked = stable + suffix
+        if estimate_tokens(marked) <= budget:
+            return marked
+        return stable
+    return stable + tail[:best] + suffix
+
+
+def fit_critic_prompt(
+    system: str,
+    payload: str,
+    *,
+    provider: str,
+    inference_plan: dict | None = None,
+    goal: str | None = None,
+    brief: str = "",
+) -> tuple[str, str]:
+    """Fit the critic copy a local or NPU model sees. The brief and the goal stay whole.
+
+    Reply headroom is ``context_tokens // 4``. After the system instructions,
+    the canonical brief, and the goal, the remaining room holds the decision-log
+    tail and the tool dumps (changed files, tests, syntax, LSP, and the agent
+    summary). The decision-log tail is shortened first. The dumps are shortened
+    only when they still do not fit beside those instructions. A cut ends with
+    ``[truncated]``. When the goal, the brief, and the instructions already fill
+    the room, the dumps and the decision log are left off and the goal is not
+    shortened.
+
+    Cloud and an unreliable plan return the same strings. A passed plan does
+    not call ``inference_budget``. No plan uses
+    ``inference_budget(allow_probe=False)`` and does not load a model.
+    """
+    if (provider or "").strip().lower() not in _SWE_FIT_PROVIDERS:
+        return system, payload
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return system, payload
+    sys_text = system or ""
+    user_text = payload or ""
+    room = window - (window // 4)
+    if estimate_tokens(sys_text) + estimate_tokens(user_text) <= room:
+        return system, payload
+
+    stable, decision = _split_critic_decision(sys_text)
+    parts = None if goal is None else _critic_kept_user(user_text, goal, brief)
+    if parts is None:
+        if not decision:
+            return system, payload
+        fitted = _clip_front(stable, decision, room - estimate_tokens(user_text))
+        if fitted == sys_text:
+            return system, payload
+        return fitted, payload
+
+    prefix, dump = parts
+    user_tokens = estimate_tokens(user_text)
+    if decision and user_tokens < room:
+        fitted_system = _clip_front(stable, decision, room - user_tokens)
+        if estimate_tokens(fitted_system) + user_tokens <= room:
+            return (system if fitted_system == sys_text else fitted_system), payload
+
+    instructions = stable if decision else sys_text
+    # The dumps need the leftover room. A decision log that no longer fits is
+    # still a cut, so the marker stays when it fits beside the goal and the brief.
+    if decision and estimate_tokens(instructions) + estimate_tokens(prefix) < room:
+        marked = instructions.rstrip() + "\n" + _SWE_CUT
+        if estimate_tokens(marked) + estimate_tokens(prefix) < room:
+            instructions = marked
+    protected = estimate_tokens(instructions) + estimate_tokens(prefix)
+    if protected >= room or not dump:
+        if protected >= room:
+            return (stable if decision else sys_text), (payload if not dump else prefix)
+        return instructions, (payload if not dump else prefix)
+    return instructions, _clip_front(prefix, dump, room - estimate_tokens(instructions))
+
+
 def critic_evaluate(
     api_key: str,
     provider: str,
@@ -389,8 +568,23 @@ def critic_evaluate(
         f"LSP: {_clip(lsp, 800)}\n"
         f"Agent summary: {summary[:1500]}"
     )
+    prepended = ""
+    if "TASK STATE (canonical brief" not in (goal or ""):
+        try:
+            from agents.run_control import current_chat_id
+            from memory.task_brief import is_empty_brief, render_task_brief
+
+            cid = (current_chat_id() or "").strip()
+            if cid:
+                brief = render_task_brief(cid, max_chars=1200)
+                if brief and not is_empty_brief(brief):
+                    prepended = brief.strip()
+                    payload = prepended + "\n\n" + payload
+        except Exception:
+            pass
     from tools.product_asks import with_decisions
 
+    system = with_decisions(_CRITIC_SYSTEM)
     rid = None
     try:
         from agents.run_control import current_run_id, stop_reason
@@ -405,11 +599,18 @@ def critic_evaluate(
             }
     except Exception:
         rid = None
+    system_for_model, payload_for_model = fit_critic_prompt(
+        system,
+        payload,
+        provider=provider,
+        goal=goal,
+        brief=prepended,
+    )
     raw = _llm_json(
         api_key,
         provider,
-        with_decisions(_CRITIC_SYSTEM),
-        [{"role": "user", "content": payload}],
+        system_for_model,
+        [{"role": "user", "content": payload_for_model}],
         max_tokens=400,
         temperature=0.0,
     )
@@ -457,6 +658,1311 @@ def _trivial_patch(tool: str, args: dict) -> bool:
     if not isinstance(old, str) or not isinstance(new, str) or old == new:
         return False
     return _code_lines(old) == _code_lines(new)
+
+
+_PATH_LINE = re.compile(r"(?<![\w])([\w./\\-]+\.[A-Za-z0-9]+):(\d+)")
+_PASS_CLAIM = re.compile(
+    r"\b(all tests (passed|pass)|tests? passed|suite passed|exited 0|everything passed)\b",
+    re.I,
+)
+_FAIL_CLAIM = re.compile(r"\b(tests? failed|suite failed|failures? remain|still failing)\b", re.I)
+_COMPLETION_KEYS = ("attempted", "executed", "verified", "completion", "verification")
+
+
+def _op_fingerprint(tool: str, args: dict, result: Any) -> str:
+    """Identical tool arguments are one action. A different patch is not a repeat.
+
+    A blocked re-patch that ignored the read instruction is the same action even
+    when `old` changes: nothing new can apply until the file is read.
+    """
+    if tool == "apply_patch" and isinstance(result, dict) and not result.get("ok"):
+        err = str(result.get("error") or "")
+        if err.startswith("That patch failed"):
+            return "apply_patch-blocked|" + str(args.get("path") or "")
+    picked: dict[str, Any] = {}
+    for key in (
+        "path",
+        "pattern",
+        "query",
+        "offset",
+        "limit",
+        "old",
+        "new",
+        "content",
+        "name",
+        "action",
+        "code",
+        "index",
+        "source",
+        "line",
+        "col",
+    ):
+        val = args.get(key)
+        if val in (None, ""):
+            continue
+        if isinstance(val, str) and len(val) > 240:
+            val = val[:120] + f"#{len(val)}" + val[-40:]
+        picked[key] = val
+    return tool + "|" + canonical_json(picked)
+
+
+def lookup_is_grounded(summary: str, evidence: str) -> bool:
+    """True when every path:line in the summary appears in tool or index output."""
+    ev = (evidence or "").replace("\\", "/")
+    cites: list[str] = []
+    for match in _PATH_LINE.finditer(summary or ""):
+        cites.append(match.group(1).replace("\\", "/") + ":" + match.group(2))
+    if not cites:
+        if re.search(r"\b(not found|could not find|no match|was not found)\b", summary or "", re.I):
+            return "Defined at" not in (evidence or "") and _PATH_LINE.search(ev) is None
+        return False
+
+    def _hit(cite: str) -> bool:
+        if cite in ev:
+            return True
+        path, line = cite.rsplit(":", 1)
+        name = path.split("/")[-1]
+        return name in ev and (
+            f":{line}" in ev or f'"line": {line}' in ev or f'"line":{line}' in ev
+        )
+
+    return all(_hit(cite) for cite in cites)
+
+
+def summary_contradicts_tests(summary: str, tests: Any) -> bool:
+    """True when the model's words disagree with the process that actually ran."""
+    if not isinstance(tests, dict):
+        return False
+    text = summary or ""
+    if tests.get("skipped"):
+        return bool(_PASS_CLAIM.search(text) or _FAIL_CLAIM.search(text))
+    passed = bool(tests.get("passed"))
+    if not passed and _PASS_CLAIM.search(text):
+        return True
+    if passed and _FAIL_CLAIM.search(text):
+        return True
+    return False
+
+
+def completion_record(
+    *,
+    report_only: bool = False,
+    lookup: bool = False,
+    architect: bool = False,
+    substantive_writes: int = 0,
+    changed: Optional[list[str]] = None,
+    last_tests: Any = None,
+    last_syntax: Any = None,
+    last_lsp: Any = None,
+    last_run_file: Any = None,
+    critic: Any = None,
+    office_hold: bool = False,
+    summary: str = "",
+    evidence: str = "",
+    model_turns: int = 0,
+    cancelled: bool = False,
+    paused: bool = False,
+) -> dict[str, Any]:
+    """Separate a model claim from work that ran and work a tool checked.
+
+    `verified` is never true only because the model called finish or the critic
+    agreed. Tests, a real script run, syntax/LSP, or a grounded citation are the checks.
+    """
+    changed = list(changed or [])
+    critic_passed = bool(critic.get("passed")) if isinstance(critic, dict) else None
+    attempted = bool(model_turns or (summary or "").strip() or substantive_writes or changed or cancelled or paused)
+    executed = False
+    verified = False
+    reason = "not_run"
+    tests_passed = (
+        isinstance(last_tests, dict) and bool(last_tests.get("passed")) and not last_tests.get("skipped")
+    )
+    tests_failed = (
+        isinstance(last_tests, dict) and last_tests.get("passed") is False and not last_tests.get("skipped")
+    )
+    syntax_bad = isinstance(last_syntax, dict) and last_syntax.get("ok") is False
+    lsp_bad = isinstance(last_lsp, dict) and last_lsp.get("ok") is False
+    run_observed = isinstance(last_run_file, dict) and bool(
+        str(last_run_file.get("stdout") or last_run_file.get("stderr") or last_run_file.get("error") or "").strip()
+        or last_run_file.get("returncode") is not None
+        or last_run_file.get("ok") is True
+        or last_run_file.get("ok") is False
+    )
+    if cancelled:
+        reason = "cancelled"
+    elif paused:
+        executed = substantive_writes > 0 or bool(changed)
+        reason = "paused"
+    elif architect:
+        executed = bool((summary or "").strip())
+        reason = "architect_proposal" if executed else "not_run"
+    elif lookup:
+        executed = bool((evidence or "").strip() or (summary or "").strip())
+        if lookup_is_grounded(summary, evidence):
+            verified = True
+            reason = "lookup_grounded"
+        elif executed:
+            reason = "ungrounded_claim"
+        else:
+            reason = "not_run"
+    elif report_only:
+        observed = isinstance(last_tests, dict) or run_observed
+        executed = observed
+        if observed and (summary or "").strip() and not summary_contradicts_tests(summary, last_tests):
+            verified = True
+            reason = "report_observed"
+        elif summary_contradicts_tests(summary, last_tests):
+            reason = "summary_contradicts"
+        elif observed:
+            reason = "no_summary"
+        else:
+            reason = "not_run"
+    else:
+        executed = substantive_writes > 0
+        if office_hold:
+            reason = "office_failed"
+        elif syntax_bad:
+            reason = "syntax_failed"
+        elif lsp_bad:
+            reason = "lsp_failed"
+        elif tests_failed:
+            reason = "tests_failed"
+        elif tests_passed and executed and not office_hold:
+            verified = True
+            reason = "tests_passed"
+        elif isinstance(last_tests, dict) and last_tests.get("skipped") and executed and not syntax_bad and not lsp_bad:
+            reason = "no_suite_clean"
+        elif executed:
+            reason = "unverified_edit"
+        elif (summary or "").strip():
+            reason = "unverified_claim"
+        else:
+            reason = "not_run"
+    if verified:
+        completion = "verified"
+    elif executed:
+        completion = "executed"
+    elif attempted:
+        completion = "attempted"
+    else:
+        completion = "not_run"
+    return {
+        "attempted": attempted or executed or verified,
+        "executed": executed,
+        "verified": verified,
+        "completion": completion,
+        "verification": reason,
+        "critic_passed": critic_passed,
+    }
+
+
+def _annotate(payload: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    out = dict(payload)
+    for key in _COMPLETION_KEYS:
+        out[key] = record.get(key)
+    out["critic_passed"] = record.get("critic_passed")
+    return out
+
+
+def _swe_brief_chars(provider: str) -> int:
+    """Chars for the canonical brief. Local and NPU follow the hardware context."""
+    if (provider or "").strip().lower() not in {"local", "npu"}:
+        return 4000
+    try:
+        from memory.task_brief import brief_chars_for_provider
+
+        return brief_chars_for_provider(provider)
+    except Exception:
+        return 2500
+
+
+def _swe_task_brief(goal: str, provider: str) -> str:
+    """Canonical state for this chat. Skipped when the goal already carries it."""
+    if "TASK STATE (canonical brief" in (goal or ""):
+        return ""
+    try:
+        from agents.run_control import current_chat_id
+
+        chat_id = (current_chat_id() or "").strip()
+    except Exception:
+        chat_id = ""
+    if not chat_id:
+        return ""
+    try:
+        from memory.task_brief import is_empty_brief, render_task_brief
+
+        text = render_task_brief(chat_id, max_chars=_swe_brief_chars(provider))
+    except Exception:
+        return ""
+    cleaned = str(text or "").strip()
+    if not cleaned or is_empty_brief(cleaned):
+        return ""
+    return cleaned
+
+
+_SWE_FIT_PROVIDERS = frozenset({"local", "npu"})
+_SWE_TOOL_MARK = "Tool result for "
+_SWE_BRIEF_MARK = "TASK STATE (canonical brief"
+_SWE_CUT = "[truncated]"
+
+
+def _swe_message_tokens(messages: list[dict]) -> int:
+    from memory.tokens import estimate_tokens
+
+    return sum(estimate_tokens(str(item.get("content") or "")) for item in messages or [])
+
+
+def _swe_is_tool_result(message: dict) -> bool:
+    return _SWE_TOOL_MARK in str(message.get("content") or "")
+
+
+def _clip_swe_head(text: str, budget: int) -> str:
+    """Keep the start of `text` inside `budget` tokens. A cut ends with `[truncated]`."""
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    if budget <= 0 or not text:
+        return ""
+    if estimate_tokens(text) <= budget:
+        return text
+    suffix = "\n" + _SWE_CUT
+    if estimate_tokens(suffix) > budget:
+        return _SWE_CUT if estimate_tokens(_SWE_CUT) <= budget else ""
+    return clip_to_tokens(text, budget, suffix=suffix)
+
+
+_SWE_KEEP_SECTIONS = (
+    "Original request:",
+    "Decisions:",
+    "Files modified:",
+    "Pending:",
+)
+
+
+def _swe_keep_brief(block: str, budget: int, *, request_min: int = 16) -> str:
+    """Fit one rendered brief. The request, decisions, files, and pending stay.
+
+    A long original request is shortened before those later lines are cut.
+    The result stays inside ``budget`` tokens. A brief with none of those
+    headings is head-clipped, same as any other task text. ``request_min``
+    is the shortest original-request bullet, in tokens. Below 16 it lets
+    that bullet shrink further so a goal line can share the same room.
+    Decisions, files, and pending are not the lines that shrink.
+    """
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    body = (block or "").strip("\n")
+    if budget <= 0 or not body:
+        return ""
+    if estimate_tokens(body) <= budget:
+        return body
+    lines = body.splitlines()
+    if not any(line in _SWE_KEEP_SECTIONS for line in lines):
+        return _clip_swe_head(body, budget)
+    rows: list[str] = []
+    request_at: set[int] = set()
+    keep = False
+    heading = ""
+    for index, line in enumerate(lines):
+        if index == 0:
+            rows.append(line)
+            continue
+        if line.endswith(":") and not line.startswith("-"):
+            heading = line
+            keep = line in _SWE_KEEP_SECTIONS
+            if keep:
+                rows.append(line)
+            continue
+        if keep and line.strip():
+            if heading == "Original request:" and line.startswith("- "):
+                request_at.add(len(rows))
+            rows.append(line)
+    if len(rows) <= 1:
+        return _clip_swe_head(body, budget)
+
+    def packed(items: list[str]) -> str:
+        return "\n".join(items).strip()
+
+    guard = 0
+    while estimate_tokens(packed(rows)) > budget and guard < 24:
+        guard += 1
+        items = [i for i, line in enumerate(rows) if line.startswith("- ")]
+        if not items:
+            break
+        if request_min < 16:
+            prefer = [
+                i for i in items if i in request_at and estimate_tokens(rows[i]) > request_min
+            ]
+            if not prefer:
+                break
+            index = max(prefer, key=lambda i: estimate_tokens(rows[i]))
+            line_floor = request_min
+        else:
+            index = max(items, key=lambda i: estimate_tokens(rows[i]))
+            line_floor = 16
+        line = rows[index]
+        overflow = estimate_tokens(packed(rows)) - budget
+        target = max(line_floor, estimate_tokens(line) - overflow - 1)
+        shortened = clip_to_tokens(line, target, suffix=" " + _SWE_CUT)
+        if not shortened or shortened == line or estimate_tokens(shortened) >= estimate_tokens(line):
+            break
+        rows[index] = shortened
+    text = packed(rows)
+    if estimate_tokens(text) <= budget:
+        if _SWE_CUT not in text:
+            marked = text + "\n" + _SWE_CUT
+            if estimate_tokens(marked) <= budget:
+                return marked
+        return text
+    return _clip_swe_head(text, budget)
+
+
+# Names from the operating sentence in the first SWE user message. A short head
+# keeps a span that contains these before it keeps the localize preamble.
+_SWE_CALL_VERBS = ("read_file", "apply_patch", "run_tests", "run_file")
+_SWE_CALL_PHRASE = "First tool call now."
+_SWE_START_PREFIX = "Start at these files:"
+
+
+def _strip_trailing_cut(text: str) -> str:
+    rows = (text or "").splitlines()
+    while rows and rows[-1].strip() == _SWE_CUT:
+        rows.pop()
+    return "\n".join(rows).rstrip()
+
+
+def _section_bullets(text: str) -> dict[str, list[str]]:
+    found = {heading: [] for heading in _SWE_KEEP_SECTIONS}
+    current = ""
+    for line in (text or "").splitlines():
+        if line in _SWE_KEEP_SECTIONS:
+            current = line
+            continue
+        if line.endswith(":") and not line.startswith("-"):
+            current = ""
+            continue
+        if current and line.startswith("- "):
+            found[current].append(line)
+    return found
+
+
+def _without_cut_marker(line: str) -> str:
+    marker = " " + _SWE_CUT
+    if line.endswith(marker):
+        return line[: -len(marker)].rstrip()
+    return line
+
+
+def _brief_fields_ok(text: str, source: str) -> bool:
+    """Decisions, files, and pending stay whole. The request may be shortened."""
+    source_bullets = _section_bullets(source)
+    kept_bullets = _section_bullets(text)
+    for heading, wanted in source_bullets.items():
+        if not wanted:
+            continue
+        got = kept_bullets[heading]
+        if not got:
+            return False
+        if heading == "Original request:":
+            kept = _without_cut_marker(got[0])
+            if not wanted[0].startswith(kept):
+                return False
+            continue
+        if any(bullet not in got for bullet in wanted):
+            return False
+    return True
+
+
+def _swe_brief_floor(brief: str, budget: int, *, request_min: int = 16) -> int:
+    """Smallest budget that still keeps the request, decisions, files, and pending."""
+    from memory.tokens import estimate_tokens
+
+    if not brief or budget <= 0:
+        return 0
+    if not any(line in _SWE_KEEP_SECTIONS for line in brief.splitlines()):
+        return 0
+    lo, hi = 1, min(budget, estimate_tokens(brief))
+    found = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if _brief_fields_ok(_swe_keep_brief(brief, mid, request_min=request_min), brief):
+            found = mid
+            hi = mid - 1
+        else:
+            lo = mid + 1
+    return found
+
+
+def _request_keep_min(line: str) -> int:
+    """Smallest clip of a request bullet that still keeps its first word."""
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    raw = _without_cut_marker((line or "").strip())
+    body = raw[2:] if raw.startswith("- ") else raw
+    word = body.split(" ", 1)[0] if body else ""
+    if not word:
+        return 16
+    prefix = "- " + word
+    tokens = estimate_tokens(raw)
+    for budget in range(1, min(tokens, 16) + 1):
+        shortened = clip_to_tokens(raw, budget, suffix=" " + _SWE_CUT)
+        kept = _without_cut_marker(shortened)
+        if kept.startswith(prefix) or shortened.startswith(prefix):
+            return budget
+    return 16
+
+
+def _first_request_bullet(brief: str) -> str:
+    bullets = _section_bullets(brief).get("Original request:") or []
+    return bullets[0] if bullets else ""
+
+
+def _swe_after_brief(text: str) -> str:
+    start = (text or "").find(_SWE_BRIEF_MARK)
+    if start < 0:
+        return text or ""
+    end = text.find("\n\n", start)
+    if end < 0:
+        return ""
+    return text[end + 2 :]
+
+
+_SWE_TASK_LABEL = "Coding-benchmark task"
+
+
+def _swe_goal_sentence(text: str) -> str:
+    """The SWE goal line after the benchmark label, without that label.
+
+    The real first message puts the goal on the line after
+    ``Coding-benchmark task (not a real production system):``. That line can
+    differ from the brief's original request. A head that keeps only the
+    request can follow the old ask and miss the goal it was just given.
+    """
+    lines = _swe_after_brief(text).splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.startswith(_SWE_TASK_LABEL):
+            continue
+        rest = stripped.split(":", 1)[1].strip() if ":" in stripped else ""
+        if rest and not rest.startswith(_SWE_START_PREFIX) and _SWE_CALL_PHRASE not in rest:
+            return rest
+        for follow in lines[index + 1 :]:
+            goal = follow.strip()
+            if not goal:
+                continue
+            if goal.startswith(_SWE_START_PREFIX) or _SWE_CALL_PHRASE in goal:
+                return ""
+            return goal
+        return ""
+    return ""
+
+
+def _swe_operating_lines(text: str) -> list[str]:
+    """The start-files line and the sentence that ends with the first tool call.
+
+    Both are taken from the text after the brief. A request that mentions the
+    same words does not count as the operating tail.
+    """
+    start_line = ""
+    call_line = ""
+    for line in _swe_after_brief(text).splitlines():
+        stripped = line.strip()
+        if stripped.startswith(_SWE_START_PREFIX):
+            start_line = stripped
+        if _SWE_CALL_PHRASE in stripped:
+            call_line = stripped
+    lines: list[str] = []
+    if start_line:
+        lines.append(start_line)
+    if call_line and call_line != start_line:
+        lines.append(call_line)
+    return lines
+
+
+def _clip_start_line(line: str, budget: int) -> str:
+    """Keep the start of the files line. The prefix stays when the list is cut."""
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    text = (line or "").strip()
+    if budget <= 0 or not text:
+        return ""
+    if estimate_tokens(text) <= budget:
+        return text
+    if text.startswith(_SWE_START_PREFIX) and estimate_tokens(_SWE_START_PREFIX) <= budget:
+        clipped = clip_to_tokens(text, budget, suffix=" " + _SWE_CUT).replace("\n", " ")
+        if _SWE_START_PREFIX in clipped:
+            return clipped
+        return _SWE_START_PREFIX
+    return clip_to_tokens(text, budget, suffix=" " + _SWE_CUT).replace("\n", " ")
+
+
+def _cut_points(text: str, limit: int) -> list[int]:
+    points: list[int] = []
+    for index in range(1, limit + 1):
+        if index == limit or text[index].isspace():
+            points.append(index)
+    return points
+
+
+def _call_candidates(line: str) -> list[str]:
+    """Pieces of the operating sentence. The full line is one of them."""
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    text = (line or "").strip()
+    if not text:
+        return []
+    options = [text]
+    if _SWE_CALL_PHRASE not in text:
+        tokens = estimate_tokens(text)
+        for budget in range(tokens - 1, 0, -1):
+            clipped = clip_to_tokens(text, budget, suffix=" " + _SWE_CUT).replace("\n", " ")
+            if clipped and clipped not in options:
+                options.append(clipped)
+        return options
+    phrase_at = text.rfind(_SWE_CALL_PHRASE)
+    starts = [0]
+    for verb in _SWE_CALL_VERBS:
+        found = text.find(verb)
+        if 0 <= found < phrase_at and found not in starts:
+            starts.append(found)
+    glue = " " + _SWE_CUT + " "
+    for start in starts:
+        for end in _cut_points(text, phrase_at):
+            if end <= start:
+                continue
+            body = text[start:end].rstrip(" ,;")
+            if not body or _SWE_CALL_PHRASE in body:
+                continue
+            if end >= phrase_at:
+                joined = body + " " + text[phrase_at:]
+                if start > 0:
+                    options.append(_SWE_CUT + " " + joined)
+                options.append(joined)
+                continue
+            gapped = body + glue + _SWE_CALL_PHRASE
+            options.append(gapped)
+            if start > 0:
+                options.append(_SWE_CUT + " " + gapped)
+    for end in _cut_points(text, phrase_at):
+        chunk = text[end:].lstrip()
+        if _SWE_CALL_PHRASE not in chunk:
+            continue
+        options.append(chunk)
+        if end > 0:
+            options.append(_SWE_CUT + " " + chunk)
+    seen: list[str] = []
+    for item in options:
+        if item and item not in seen:
+            seen.append(item)
+    return seen
+
+
+def _call_rank(candidate: str, original: str) -> tuple[int, int, int, int]:
+    verbs = sum(1 for verb in _SWE_CALL_VERBS if verb in candidate)
+    return (
+        1 if candidate == original else 0,
+        verbs,
+        len(candidate),
+        1 if _SWE_CUT in candidate else 0,
+    )
+
+
+def _join_swe_task(kept: str, goal: str, ops: str) -> str:
+    """Brief, then the goal line, then the operating lines.
+
+    A blank line stays between the brief and whatever follows. The goal sits
+    on its own line above the operating lines. The benchmark label is not a
+    part of this text.
+    """
+    if kept and goal and ops:
+        return kept + "\n\n" + goal + "\n" + ops
+    if kept and goal:
+        return kept + "\n\n" + goal
+    if kept and ops:
+        return kept + "\n\n" + ops
+    if goal and ops:
+        return goal + "\n" + ops
+    return kept or goal or ops
+
+
+def _assemble_swe_task(
+    brief: str,
+    brief_budget: int,
+    start_line: str,
+    call_line: str,
+    budget: int,
+    goal: str = "",
+    request_min: int = 16,
+) -> str:
+    """Brief, goal, then the operating lines, inside `budget`. A cut ends with `[truncated]`."""
+    from memory.tokens import estimate_tokens
+
+    kept = ""
+    if brief and brief_budget > 0:
+        kept = _strip_trailing_cut(_swe_keep_brief(brief, brief_budget, request_min=request_min))
+        if not _brief_fields_ok(kept, brief):
+            return ""
+    ops = "\n".join(part for part in (start_line, call_line) if part)
+    text = _join_swe_task(kept, goal, ops)
+    if not text:
+        return ""
+    if not text.rstrip().endswith(_SWE_CUT):
+        text = text + "\n" + _SWE_CUT
+    if estimate_tokens(text) > budget:
+        return ""
+    if goal and goal not in text.splitlines():
+        return ""
+    return text
+
+
+def _pack_fixed_operating(
+    brief: str,
+    start_line: str,
+    call_line: str,
+    budget: int,
+    floor: int,
+    floor_text: str,
+    goal: str = "",
+    request_min: int = 16,
+) -> str:
+    """Largest brief that fits with these two operating lines."""
+    from memory.tokens import estimate_tokens
+
+    if start_line and not start_line.startswith(_SWE_START_PREFIX):
+        return ""
+    if call_line and _SWE_CALL_PHRASE not in call_line:
+        return ""
+    ops = "\n".join(part for part in (start_line, call_line) if part)
+    if brief:
+        if floor <= 0 or not floor_text:
+            return ""
+        probe = _join_swe_task(floor_text, goal, ops)
+        if not probe.rstrip().endswith(_SWE_CUT):
+            probe += "\n" + _SWE_CUT
+        if estimate_tokens(probe) > budget:
+            return ""
+        lo, hi = floor, estimate_tokens(brief)
+        best = ""
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            got = _assemble_swe_task(
+                brief, mid, start_line, call_line, budget, goal, request_min
+            )
+            if got:
+                best = got
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
+    return _assemble_swe_task("", 0, start_line, call_line, budget, goal, request_min)
+
+
+def _shorter_start_lines(line: str) -> list[str]:
+    from memory.tokens import estimate_tokens
+
+    text = (line or "").strip()
+    if not text:
+        return []
+    anchor_tokens = estimate_tokens(_SWE_START_PREFIX)
+    out: list[str] = []
+    for budget in range(estimate_tokens(text) - 1, anchor_tokens - 1, -1):
+        clipped = _clip_start_line(text, budget)
+        if clipped and clipped not in out and _SWE_START_PREFIX in clipped:
+            out.append(clipped)
+        if clipped == _SWE_START_PREFIX:
+            break
+    return out
+
+
+def _swe_pack_brief_and_operating(
+    brief: str, lines: list[str], budget: int, goal: str = ""
+) -> str:
+    """Share `budget` between the brief fields and the two operating lines.
+
+    The request is shortened first. When ``goal`` is set, that sentence is
+    kept whole and the request may be shortened further so it fits. The
+    benchmark label is not packed. The file list stays whole while the
+    operating sentence is clipped. The file list is clipped only when
+    ``First tool call now.`` still does not fit beside it.
+    """
+    start = next((line for line in lines if line.startswith(_SWE_START_PREFIX)), "")
+    call = next((line for line in lines if _SWE_CALL_PHRASE in line), "")
+    if budget <= 0 or (not start and not call):
+        return ""
+    request_min = 16
+    if goal:
+        bullet = _first_request_bullet(brief)
+        word_min = _request_keep_min(bullet) if bullet else 16
+        if word_min < 16:
+            request_min = word_min
+    floor = _swe_brief_floor(brief, budget, request_min=request_min) if brief else 0
+    floor_text = ""
+    if brief:
+        if floor <= 0:
+            return ""
+        floor_text = _strip_trailing_cut(_swe_keep_brief(brief, floor, request_min=request_min))
+        if not _brief_fields_ok(floor_text, brief):
+            return ""
+    call_options = [""]
+    if call:
+        call_options = sorted(_call_candidates(call), key=lambda item: _call_rank(item, call), reverse=True)
+    start_options = [start] if start else [""]
+
+    def packed_for(options: list[str]) -> str:
+        for start_line in options:
+            for call_line in call_options:
+                packed = _pack_fixed_operating(
+                    brief,
+                    start_line,
+                    call_line,
+                    budget,
+                    floor,
+                    floor_text,
+                    goal,
+                    request_min,
+                )
+                if packed:
+                    return packed
+        return ""
+
+    found = packed_for(start_options)
+    if found or not start:
+        return found
+    return packed_for(_shorter_start_lines(start))
+
+
+def _goal_pack_keeps_operating(packed: str, goal: str, lines: list[str]) -> bool:
+    """The goal line is whole, and the file list and the tool-call line stayed."""
+    if not packed or goal not in packed.splitlines():
+        return False
+    if any(line.strip().startswith(_SWE_TASK_LABEL) for line in packed.splitlines()):
+        return False
+    if any(line.startswith(_SWE_START_PREFIX) for line in lines) and _SWE_START_PREFIX not in packed:
+        return False
+    if any(_SWE_CALL_PHRASE in line for line in lines) and _SWE_CALL_PHRASE not in packed:
+        return False
+    return True
+
+
+def _clip_swe_task(text: str, budget: int) -> str:
+    """Head-clip a task message.
+
+    A cut inside the brief keeps the request, decisions, files, and pending.
+    The start-files line and the first-tool-call line share that same budget
+    when the head clip would drop them. The SWE goal sentence is kept whole
+    in that room when it still fits beside those lines, and the benchmark
+    label is left out. A cut ends with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not text:
+        return ""
+    if estimate_tokens(text) <= budget:
+        return text
+    brief = _swe_brief_block(text)
+    lines = _swe_operating_lines(text)
+    head = _clip_swe_head(text, budget)
+    if lines:
+        head_lines = set(head.splitlines())
+        if all(line in head_lines for line in lines) and (not brief or brief in head):
+            return head
+        goal = _swe_goal_sentence(text)
+        packed = ""
+        if goal:
+            packed = _swe_pack_brief_and_operating(brief, lines, budget, goal)
+            if not _goal_pack_keeps_operating(packed, goal, lines):
+                packed = ""
+        if not packed:
+            packed = _swe_pack_brief_and_operating(brief, lines, budget)
+        if packed and estimate_tokens(packed) <= budget:
+            return packed
+    if not brief or brief in head:
+        return head
+    kept = _swe_keep_brief(brief, budget)
+    if kept and estimate_tokens(kept) <= budget:
+        return kept
+    return head
+
+
+def _swe_head_cost(text: str, cap: int) -> int:
+    from memory.tokens import estimate_tokens
+
+    if not text or cap <= 0:
+        return 0
+    if estimate_tokens(text) <= cap:
+        return estimate_tokens(text)
+    return estimate_tokens(_clip_swe_head(text, cap))
+
+
+def _swe_split_rooms(first_text: str, latest_text: str, pair: int) -> tuple[int, int]:
+    """Tokens for the task message and the latest tool result.
+
+    The latest tool stays whole when it fits beside a head of the task.
+    Spare tokens go to that tool before the older task body.
+    """
+    from memory.tokens import estimate_tokens
+
+    if pair <= 0:
+        return 0, 0
+    first_cost = estimate_tokens(first_text)
+    latest_cost = estimate_tokens(latest_text)
+    if first_cost + latest_cost <= pair:
+        return first_cost, latest_cost
+    brief_min = _swe_head_cost(first_text, 160) if _SWE_BRIEF_MARK in first_text else _swe_head_cost(first_text, 32)
+    if latest_cost + brief_min <= pair:
+        return pair - latest_cost, latest_cost
+    tool_min = _swe_head_cost(latest_text, 64)
+    if brief_min + tool_min > pair:
+        tool_min = min(tool_min, max(0, pair // 4))
+        return pair - tool_min, tool_min
+    spare = pair - brief_min - tool_min
+    latest_room = min(latest_cost, tool_min + spare)
+    return pair - latest_room, latest_room
+
+
+def _shave_swe_messages(messages: list[dict], budget: int) -> list[dict]:
+    """Clip the longest message until the list is inside `budget`.
+
+    The room is the tokens this pass already assigns that message. A message
+    that contains AssertionError past a head clip of that room keeps the
+    assertion line inside the same room. The first message uses the protected
+    clip, so an assertion past the head stays. A brief there with no
+    assertion keeps the goal sentence when Decisions, files, and pending
+    still fit with it. A brief with no goal sentence stays the task clip.
+    A message with no assertion stays a head clip, or the task clip when it
+    carries the brief. A cut ends with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    guard = 0
+    while messages and _swe_message_tokens(messages) > budget and guard < 6:
+        guard += 1
+        index = max(
+            range(len(messages)),
+            key=lambda i: estimate_tokens(str(messages[i].get("content") or "")),
+        )
+        text = str(messages[index].get("content") or "")
+        current = estimate_tokens(text)
+        room = max(0, current - (_swe_message_tokens(messages) - budget))
+        if _SWE_BRIEF_MARK in text and index == 0:
+            clip = _clip_swe_protected
+        elif "AssertionError" in text and "AssertionError" not in _clip_swe_head(text, room):
+            clip = _clip_swe_minimum_tool
+        elif _SWE_BRIEF_MARK in text:
+            clip = _clip_swe_task
+        else:
+            clip = _clip_swe_head
+        updated = clip(text, room)
+        if updated == text:
+            if room <= 0 and text and _SWE_BRIEF_MARK not in text:
+                messages[index]["content"] = ""
+                continue
+            break
+        messages[index]["content"] = updated
+    return messages
+
+
+def _clip_swe_protected(text: str, budget: int) -> str:
+    """Fit one protected middle message inside ``budget`` tokens.
+
+    AssertionError past the head stays inside that budget. When that clip
+    cannot keep the prefix through the assertion, the goal sentence stays
+    with the assertion when both fit. A brief with no assertion uses the
+    task clip. When that clip drops the goal sentence, Decisions, files,
+    and pending stay with the goal when that shorter clip fits. A brief
+    with no goal sentence stays the task clip. A cut ends with
+    ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not text:
+        return ""
+    if estimate_tokens(text) <= budget:
+        return text
+    if "AssertionError" in text and "AssertionError" not in _clip_swe_head(text, budget):
+        return _clip_swe_minimum_tool(text, budget)
+    if _SWE_BRIEF_MARK in text:
+        task = _clip_swe_task(text, budget)
+        goal = _swe_goal_sentence(text)
+        if goal and goal not in task.splitlines():
+            status = _swe_status_lines(text)
+            body = "\n".join(row for row in (*status, goal) if row)
+            marked = body if body.rstrip().endswith(_SWE_CUT) else body + "\n" + _SWE_CUT
+            kept = marked.splitlines()
+            if (
+                estimate_tokens(marked) <= budget
+                and goal in kept
+                and all(line in kept for line in status)
+            ):
+                return marked
+        return task
+    return _clip_swe_head(text, budget)
+
+
+def _swe_release_oversized_protected(work: list[dict], latest_at: int, limit: int) -> list[int]:
+    """Cut or drop protected middles that are past ``limit``.
+
+    The task and the latest tool keep the rooms ``_swe_split_rooms`` gives
+    them from this limit, after middles that already fit. Spare tokens are a
+    cut of the oversized text. No spare drops it. A cut ends with
+    ``[truncated]``. The returned indexes were cleared.
+    """
+    from memory.tokens import estimate_tokens
+
+    if limit <= 0 or not work:
+        return []
+    oversized: list[int] = []
+    for index, item in enumerate(work):
+        if index == 0 or index == latest_at:
+            continue
+        text = str(item.get("content") or "")
+        if _SWE_BRIEF_MARK in text and estimate_tokens(text) > limit:
+            oversized.append(index)
+    if not oversized:
+        return []
+    skip = set(oversized)
+    fixed = 0
+    for index, item in enumerate(work):
+        if index == 0 or index == latest_at or index in skip:
+            continue
+        fixed += estimate_tokens(str(item.get("content") or ""))
+    pair = max(0, limit - fixed)
+    first = str(work[0].get("content") or "")
+    latest = str(work[latest_at].get("content") or "") if latest_at > 0 else ""
+    first_room, latest_room = _swe_split_rooms(first, latest, pair)
+    spare = max(0, pair - first_room - latest_room)
+    dropped: list[int] = []
+    for index in oversized:
+        text = str(work[index].get("content") or "")
+        clipped = _clip_swe_protected(text, spare)
+        if spare <= 0 or not clipped or estimate_tokens(clipped) > spare:
+            work[index]["content"] = ""
+            dropped.append(index)
+            continue
+        work[index]["content"] = clipped
+        spare -= estimate_tokens(clipped)
+    return dropped
+
+
+def _pack_swe_kept(messages: list[dict], limit: int) -> list[dict]:
+    """Fit the messages that were not dropped. Older bodies shrink before the latest tool.
+
+    The first message uses the protected clip when it carries the brief, so a
+    room that already fits the task clip still keeps the goal. A first message
+    with no brief stays the task clip. The latest tool keeps an AssertionError
+    line when a head clip of its room would drop that line. The room is the
+    head clip's budget. A result with no assertion, and a head that already
+    contains one, stay a head clip. A protected message past ``limit`` is cut
+    into the spare the task and the latest tool leave, or dropped when that
+    spare is zero. A cut ends with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if _swe_message_tokens(messages) <= limit:
+        return messages
+    work = [dict(item) for item in messages]
+    latest_at = -1
+    for index, item in enumerate(work):
+        if _swe_is_tool_result(item):
+            latest_at = index
+    for index in range(len(work)):
+        if _swe_message_tokens(work) <= limit:
+            return work
+        if index == 0 or index == latest_at:
+            continue
+        if _SWE_BRIEF_MARK in str(work[index].get("content") or ""):
+            continue
+        work[index]["content"] = _SWE_CUT
+    if _swe_message_tokens(work) <= limit:
+        return work
+    dropped = _swe_release_oversized_protected(work, latest_at, limit)
+
+    def without_dropped(rows: list[dict]) -> list[dict]:
+        if not dropped:
+            return rows
+        skip = set(dropped)
+        return [item for index, item in enumerate(rows) if index not in skip]
+
+    if _swe_message_tokens(work) <= limit:
+        return without_dropped(work)
+    first = str(work[0].get("content") or "")
+    task_clip = _clip_swe_protected if _SWE_BRIEF_MARK in first else _clip_swe_task
+    if latest_at <= 0:
+        others = _swe_message_tokens(work) - estimate_tokens(first)
+        work[0]["content"] = task_clip(first, max(0, limit - others))
+        return without_dropped(work)
+    latest = str(work[latest_at].get("content") or "")
+    others = _swe_message_tokens(work) - estimate_tokens(first) - estimate_tokens(latest)
+    first_room, latest_room = _swe_split_rooms(first, latest, max(0, limit - others))
+    work[0]["content"] = task_clip(first, first_room)
+    work[latest_at]["content"] = _clip_swe_minimum_tool(latest, latest_room)
+    return without_dropped(work)
+
+
+def _shrink_swe_history(messages: list[dict], budget: int) -> list[dict]:
+    """Drop older tool results, then clip what is left.
+
+    The first brief and the latest tool stay. A later brief past the pack
+    limit is cut or dropped inside the pack.
+    """
+    from memory.tokens import estimate_tokens
+
+    tool_at = [index for index, item in enumerate(messages) if _swe_is_tool_result(item)]
+    latest_i = tool_at[-1] if tool_at else -1
+
+    def protected(index: int) -> bool:
+        if index == 0 or index == latest_i:
+            return True
+        return _SWE_BRIEF_MARK in str(messages[index].get("content") or "")
+
+    drop: set[int] = set()
+
+    def cost(dropped: set[int]) -> int:
+        kept = [messages[index] for index in range(len(messages)) if index not in dropped]
+        extra = estimate_tokens(_SWE_CUT) if dropped else 0
+        return _swe_message_tokens(kept) + extra
+
+    for index in tool_at[:-1]:
+        if cost(drop) <= budget:
+            break
+        if protected(index):
+            continue
+        drop.add(index)
+    for index in range(len(messages)):
+        if cost(drop) <= budget:
+            break
+        if index in drop or protected(index):
+            continue
+        drop.add(index)
+
+    work = [dict(messages[index]) for index in range(len(messages)) if index not in drop]
+    note = bool(drop)
+    limit = budget - (estimate_tokens(_SWE_CUT) if note else 0)
+    work = _pack_swe_kept(work, max(0, limit))
+    if note and not any(_SWE_CUT in str(item.get("content") or "") for item in work):
+        work.insert(1 if work else 0, {"role": "user", "content": _SWE_CUT})
+    return _shave_swe_messages(work, max(0, budget))
+
+
+def _swe_brief_block(text: str) -> str:
+    """The canonical brief already in a SWE user message, without the task body after it."""
+    start = (text or "").find(_SWE_BRIEF_MARK)
+    if start < 0:
+        return ""
+    end = text.find("\n\n", start)
+    block = text[start:] if end < 0 else text[start:end]
+    return block.strip()
+
+
+def swe_history_compact(first_content: str, task_line: str, plan_text: str, changed: str) -> str:
+    """Replacement for the first SWE message after 20 steps.
+
+    The visible task line is the user's goal. A canonical brief that lived only
+    in the old first message is copied in front of that line.
+    """
+    compact = (
+        "Earlier steps compacted. TASK (unchanged, keep working on it):\n"
+        + (task_line or "")[:6000]
+        + "\n\nPlan="
+        + (plan_text or "")
+        + " Changed="
+        + (changed or "")
+    )
+    brief = _swe_brief_block(first_content)
+    if brief and brief not in compact:
+        compact = brief + "\n\n" + compact
+    return compact
+
+
+_SWE_STATUS_HEADINGS = ("Decisions:", "Files modified:", "Pending:")
+
+
+def _swe_status_lines(text: str) -> list[str]:
+    """Decisions, files, and pending from the brief, headings and bullets."""
+    brief = _swe_brief_block(text)
+    if not brief:
+        return []
+    rows: list[str] = []
+    keep = False
+    for line in brief.splitlines():
+        if line in _SWE_STATUS_HEADINGS:
+            keep = True
+            rows.append(line)
+            continue
+        if line.endswith(":") and not line.startswith("-"):
+            keep = False
+            continue
+        if keep and line.startswith("- "):
+            rows.append(line)
+    return rows
+
+
+def _swe_goal_assertion_clip(text: str, assertion: str, budget: int, goal: str) -> str:
+    """Goal sentence and assertion line. Status lines stay when they fit.
+
+    The banner lines and the operating paragraph are not in this clip.
+    An empty string means the goal and the assertion do not both fit.
+    """
+    from memory.tokens import estimate_tokens
+
+    if not goal or not assertion or budget <= 0:
+        return ""
+    suffix = "\n" + _SWE_CUT
+
+    def finish(rows: list[str]) -> str:
+        body = "\n".join(row for row in rows if row)
+        marked = body if body.rstrip().endswith(_SWE_CUT) else body + suffix
+        if estimate_tokens(marked) > budget:
+            return ""
+        if goal not in marked.splitlines() or "AssertionError" not in marked:
+            return ""
+        return marked
+
+    status = _swe_status_lines(text)
+    if status:
+        kept = finish([*status, goal, assertion])
+        if kept:
+            return kept
+    return finish([goal, assertion])
+
+
+def _clip_swe_minimum_tool(text: str, budget: int) -> str:
+    """Fit one tool result inside ``budget`` tokens.
+
+    No AssertionError keeps the head clip. A head that already contains
+    AssertionError stays that head clip. A result that has one past the head
+    keeps that assertion line inside ``budget`` tokens. The unittest banner
+    in front of it is what gives up the room. When that prefix cannot reach
+    the assertion and drops the goal sentence, the goal and the assertion
+    stay when both fit, and Decisions, files, and pending stay when they
+    still fit. A cut ends with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    head = _clip_swe_head(text, budget)
+    if "AssertionError" not in text or "AssertionError" in head:
+        return head
+    lines = text.splitlines()
+    index = next((i for i, line in enumerate(lines) if "AssertionError" in line), -1)
+    if index < 0:
+        return head
+    assertion = lines[index]
+    suffix = "\n" + _SWE_CUT
+    if estimate_tokens(assertion + suffix) > budget:
+        tail = assertion[assertion.find("AssertionError") :]
+        if estimate_tokens(tail + suffix) > budget:
+            return _clip_swe_head(tail, budget)
+        assertion = tail
+
+    def packed(prefix_count: int) -> str:
+        body = "\n".join([*lines[:prefix_count], assertion])
+        cut = prefix_count < index or index < len(lines) - 1 or assertion != lines[index]
+        return body + suffix if cut else body
+
+    lo, hi = 0, index
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if estimate_tokens(packed(mid)) <= budget:
+            lo = mid
+        else:
+            hi = mid - 1
+    chosen = packed(lo)
+    goal = _swe_goal_sentence(text)
+    if goal and goal not in chosen.splitlines():
+        rescued = _swe_goal_assertion_clip(text, assertion, budget, goal)
+        if rescued:
+            return rescued
+    return chosen
+
+
+def _minimum_swe_history(messages: list[dict]) -> list[dict]:
+    """Keep the brief and the latest tool when the window is already full.
+
+    A task with no brief stays a 160-token head. A brief keeps the token
+    count of the brief through the blank line. That count is the room, and
+    it is not raised. The protected clip uses it when the goal sentence fits
+    there, so Decisions, files, and pending stay with the goal when they
+    fit. An assertion in that task stays when it fits with the goal. The
+    tool clip is 21 tokens. A result that contains AssertionError keeps
+    that assertion line. A result with none stays a head clip. A cut ends
+    with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    first = str(messages[0].get("content") or "")
+    start = first.find(_SWE_BRIEF_MARK)
+    if start < 0:
+        head = _clip_swe_head(first, 160)
+    else:
+        end = first.find("\n\n", start)
+        block = first if end < 0 else first[:end]
+        brief_clip = block if block == first or block.endswith(_SWE_CUT) else block + "\n" + _SWE_CUT
+        room = estimate_tokens(brief_clip)
+        protected = _clip_swe_protected(first, room)
+        goal = _swe_goal_sentence(first)
+        if goal and goal in protected.splitlines() and estimate_tokens(protected) <= room:
+            head = protected
+        else:
+            head = brief_clip
+    out = [{"role": str(messages[0].get("role") or "user"), "content": head}]
+    tool_at = [index for index, item in enumerate(messages) if _swe_is_tool_result(item)]
+    if tool_at:
+        latest = str(messages[tool_at[-1]].get("content") or "")
+        out.append({"role": "user", "content": _clip_swe_minimum_tool(latest, 21)})
+    return out
+
+
+def fit_swe_messages(
+    messages: list[dict] | None,
+    *,
+    provider: str = "",
+    system: str = "",
+    inference_plan: dict | None = None,
+) -> list[dict]:
+    """Fit SWE loop history to a reliable local or NPU window.
+
+    Reply headroom is ``context_tokens // 4``. The system prompt is counted
+    so the call, not only the history, stays inside that window. Older tool
+    results are dropped first. The latest tool result is kept, and clipped
+    when it still does not fit. That clip keeps an AssertionError line when
+    a head clip would drop it, inside the same token budget. A result with
+    no AssertionError, and a head that already contains one, stay a head
+    clip. Older tool results that were dropped are not clipped this way.
+    A protected message past the pack limit is cut into the spare the task
+    and the latest tool leave, or dropped when that spare is zero, so it
+    cannot empty them. A cut ends with ``[truncated]``.
+    When the budget is already zero or less, a task with no brief stays a
+    160-token head and the tool clip is 21 tokens. A brief keeps the token
+    count of the brief through the blank line. That count is the room and
+    it is not raised. The protected clip uses that room, so the goal stays
+    when it fits, and an assertion stays when it fits with the goal. The
+    tool clip keeps an AssertionError line when a head clip would drop it.
+    A cut ends with ``[truncated]``.
+
+    A cloud provider, a missing plan, or an unreliable plan is returned
+    unchanged. The plan is ``inference_plan`` when the caller passes one.
+    Otherwise this calls ``inference_budget(allow_probe=False)`` and does not
+    probe hardware or load a model. A clipped history is not a verification.
+    """
+    if (provider or "").strip().lower() not in _SWE_FIT_PROVIDERS:
+        return messages if messages is not None else []
+    if not messages:
+        return messages if messages is not None else []
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return messages
+    budget = window - (window // 4) - estimate_tokens(system or "")
+    if budget >= _swe_message_tokens(messages):
+        return messages
+    if budget <= 0:
+        # The system prompt and the reply already use the window. Tool dumps
+        # still leave. A brief keeps its own token count, and the protected
+        # clip holds the goal inside that count. The 21-token tool clip keeps
+        # an AssertionError line when there is one.
+        return _minimum_swe_history(messages)
+    return _shrink_swe_history(list(messages), budget)
 
 
 def run_swe_loop(
@@ -540,17 +2046,28 @@ def run_swe_loop(
     plan: list[dict[str, Any]] = []
     halted = _run_halt(control_run_id)
     if halted:
-        return halted, {"name": "swe", "input": goal[:500], "result": "cancelled"}
+        return halted, _annotate(
+            {"name": "swe", "input": goal[:500], "result": "cancelled"},
+            completion_record(cancelled=True, summary=halted),
+        )
     loc = localize(ws, goal)
     thin = len(loc.get("files") or []) <= 1
     if thin and api_key and not _run_halt(control_run_id):
         try:
+            from agents.run_control import current_chat_id
             from agents.subagents import run_explore
 
             if on_step:
                 on_step(0, "Localization was thin; running explore", "explore", "", None, False)
             exp = run_explore(
-                goal, ws, api_key, provider, run_id=run_id, max_steps=5, control_run_id=control_run_id
+                goal,
+                ws,
+                api_key,
+                provider,
+                run_id=run_id,
+                max_steps=5,
+                control_run_id=control_run_id,
+                chat_id=(current_chat_id() or ""),
             )
             extra = [p for p in (exp.get("files") or []) if p not in (loc.get("files") or [])]
             if extra:
@@ -663,11 +2180,13 @@ def run_swe_loop(
                     on_step(0, "Indexed code search", "search", str(found.get("answer") or "")[:400], None, False)
     except Exception:
         presearch = ""
+    task_state = _swe_task_brief(goal, provider)
     history: list[dict[str, str]] = [
         {
             "role": "user",
             "content": (
-                "Coding-benchmark task (not a real production system):\n"
+                ((task_state + "\n\n") if task_state else "")
+                + "Coding-benchmark task (not a real production system):\n"
                 + _stored(goal, "task.txt")
                 + presearch
                 + "\n\n"
@@ -734,13 +2253,22 @@ def run_swe_loop(
                 halt = stop_reason(control_run_id)
                 if halt:
                     swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
-                    return halt, {
-                        "name": "swe",
-                        "input": goal[:500],
-                        "result": SwePhase.CANCELLED.value,
-                        "phase": swe_phase.value,
-                        "write_mode": swe_write_mode.value,
-                    }
+                    return halt, _annotate(
+                        {
+                            "name": "swe",
+                            "input": goal[:500],
+                            "result": SwePhase.CANCELLED.value,
+                            "phase": swe_phase.value,
+                            "write_mode": swe_write_mode.value,
+                        },
+                        completion_record(
+                            cancelled=True,
+                            summary=halt,
+                            substantive_writes=writes,
+                            changed=ws.changed_paths(),
+                            model_turns=model_turns,
+                        ),
+                    )
             except Exception:
                 pass
         step += 1
@@ -769,6 +2297,7 @@ def run_swe_loop(
                     "call that fixes the root cause in the source you already read. Any other tool is refused."
                 )
             try:
+                history = fit_swe_messages(history, provider=provider, system=turn_system)
                 raw = _llm_json(api_key, provider, turn_system, history, max_tokens=1800, model=editor_model)
                 if control_run_id:
                     from agents.run_control import add_tokens, estimate_tokens, stop_reason
@@ -782,13 +2311,22 @@ def run_swe_loop(
                     halt = stop_reason(control_run_id)
                     if halt:
                         swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
-                        return halt, {
-                            "name": "swe",
-                            "input": goal[:500],
-                            "result": SwePhase.CANCELLED.value,
-                            "phase": swe_phase.value,
-                            "write_mode": swe_write_mode.value,
-                        }
+                        return halt, _annotate(
+                            {
+                                "name": "swe",
+                                "input": goal[:500],
+                                "result": SwePhase.CANCELLED.value,
+                                "phase": swe_phase.value,
+                                "write_mode": swe_write_mode.value,
+                            },
+                            completion_record(
+                                cancelled=True,
+                                summary=halt,
+                                substantive_writes=writes,
+                                changed=ws.changed_paths(),
+                                model_turns=model_turns,
+                            ),
+                        )
             except Exception as e:
                 err = str(e)
                 last_summary = f"Model error: {err}"
@@ -907,15 +2445,27 @@ def run_swe_loop(
                 last_summary
                 + "\n\nPaused. The next model step waits until this is approved."
                 + choices,
-                {
-                    "name": "swe",
-                    "input": goal[:500],
-                    "result": SwePhase.PAUSED.value,
-                    "ask": True,
-                    "tool": tool,
-                    "phase": swe_phase.value,
-                    "write_mode": swe_write_mode.value,
-                },
+                _annotate(
+                    {
+                        "name": "swe",
+                        "input": goal[:500],
+                        "result": SwePhase.PAUSED.value,
+                        "ask": True,
+                        "tool": tool,
+                        "phase": swe_phase.value,
+                        "write_mode": swe_write_mode.value,
+                    },
+                    completion_record(
+                        paused=True,
+                        summary=last_summary,
+                        substantive_writes=writes,
+                        changed=ws.changed_paths(),
+                        model_turns=model_turns,
+                        report_only=report_only,
+                        lookup=lookup,
+                        architect=architect,
+                    ),
+                ),
             )
         wrote_office = tool in ("apply_patch", "write_file") and isinstance(result, dict) and isinstance(
             result.get("office_check"), dict
@@ -927,9 +2477,12 @@ def run_swe_loop(
         elif tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office):
             writes += 1
             readonly_streak = 0
+            # A suite from before this edit did not run against the new text.
+            last_tests = None
         elif ran_office:
             writes += 1
             readonly_streak = 0
+            last_tests = None
         elif tool in ("list_dir", "grep", "read_file", "git_history", "search") and not search_blocked:
             readonly_streak += 1
             if readonly_streak > _READ_BLOCK:
@@ -970,12 +2523,7 @@ def run_swe_loop(
             hook = {"hint": "", "block": False}
         if hook.get("hint") and isinstance(result, dict):
             result = {**result, "harness_hook": hook["hint"]}
-        tsum = ""
-        if isinstance(result, dict):
-            tests = result.get("tests") if isinstance(result.get("tests"), dict) else {}
-            tsum = str((tests or {}).get("summary") or result.get("error") or "")[:80]
-        detail = str(args.get("pattern") or args.get("query") or args.get("offset") or "")[:80]
-        fp = f"{tool}|{args.get('path') or ''}|{detail}|{tsum}"
+        fp = _op_fingerprint(tool, args if isinstance(args, dict) else {}, result)
         if fp == last_fp:
             stall += 1
         else:
@@ -1065,32 +2613,56 @@ def run_swe_loop(
             halted = _run_halt(control_run_id)
             if halted:
                 swe_phase = set_swe_phase(swe_phase, SwePhase.CANCELLED)
-                return halted, {
-                    "name": "swe",
-                    "input": goal[:500],
-                    "result": SwePhase.CANCELLED.value,
-                    "phase": swe_phase.value,
-                    "write_mode": swe_write_mode.value,
-                }
+                return halted, _annotate(
+                    {
+                        "name": "swe",
+                        "input": goal[:500],
+                        "result": SwePhase.CANCELLED.value,
+                        "phase": swe_phase.value,
+                        "write_mode": swe_write_mode.value,
+                    },
+                    completion_record(
+                        cancelled=True,
+                        summary=halted,
+                        substantive_writes=writes,
+                        changed=ws.changed_paths(),
+                        model_turns=model_turns,
+                        last_tests=last_tests,
+                        last_syntax=last_syntax,
+                        last_lsp=last_lsp,
+                    ),
+                )
             if last_tests is None and ws.changed_paths():
                 last_syntax = syntax_check_python(ws)
                 last_lsp = _lsp_after_edit(ws)
                 last_tests = run_python_tests(ws, run_id=control_run_id)
             last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
-            critic = critic_evaluate(
-                api_key,
-                provider,
-                goal,
-                ws.changed_paths(),
-                last_tests,
-                last_syntax,
-                last_summary,
-                last_lsp,
-                run_id=control_run_id,
-            )
-            if critic.get("passed"):
+            # A passed suite and a substantive write are already the check.
+            # critic_evaluate would spend one model generation and does not set
+            # verified. A suite that has not passed still gets that call.
+            # The break below is the retry skip; this guard only drops the call.
+            if not (_passed_suite(last_tests) and writes > 0):
+                critic = critic_evaluate(
+                    api_key,
+                    provider,
+                    goal,
+                    ws.changed_paths(),
+                    last_tests,
+                    last_syntax,
+                    last_summary,
+                    last_lsp,
+                    run_id=control_run_id,
+                )
+                if critic.get("passed"):
+                    finished = True
+                    swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
+                    break
+            # A green suite plus a substantive write is the check. The next
+            # _CRITIC_RETRIES turns would call the model again after it.
+            # Leave the phase running: the verified assignment below sets
+            # finished. A red, skipped, or missing suite keeps those retries.
+            if _passed_suite(last_tests) and writes > 0:
                 finished = True
-                swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
                 break
             hard_failure = (
                 (isinstance(last_syntax, dict) and last_syntax.get("ok") is False)
@@ -1160,16 +2732,20 @@ def run_swe_loop(
             last_summary = "Stopped: no progress"
             break
         if len(history) > 20:
-            compact = (
-                "Earlier steps compacted. TASK (unchanged, keep working on it):\n"
-                + display_goal(goal)[:6000]
-                + "\n\nPlan="
-                + canonical_json(plan)
-                + " Changed="
-                + ",".join(ws.changed_paths())
-            )
-            history = [{"role": "user", "content": compact}, *history[-12:]]
+            history = [
+                {
+                    "role": "user",
+                    "content": swe_history_compact(
+                        str(history[0].get("content") or ""),
+                        display_goal(goal),
+                        canonical_json(plan),
+                        ",".join(ws.changed_paths()),
+                    ),
+                },
+                *history[-12:],
+            ]
 
+    post_loop_tests = False
     if _run_halt(control_run_id):
         pass
     elif not finished and last_tests is None and ws.changed_paths():
@@ -1177,19 +2753,106 @@ def run_swe_loop(
         last_lsp = _lsp_after_edit(ws)
         last_tests = run_python_tests(ws, run_id=control_run_id)
         last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
-        critic = critic_evaluate(
-            api_key,
-            provider,
-            goal,
-            ws.changed_paths(),
-            last_tests,
-            last_syntax,
-            last_summary,
-            last_lsp,
-            run_id=control_run_id,
-        )
+        # Same predicate as the in-loop finish guard. A passed suite and a
+        # substantive write are already the check. This call would spend one
+        # model generation and does not set verified. A red, skipped, or
+        # missing suite still gets the call. post_loop_tests stays set so a
+        # red suite still gets the one repair turn.
+        if not (_passed_suite(last_tests) and writes > 0):
+            critic = critic_evaluate(
+                api_key,
+                provider,
+                goal,
+                ws.changed_paths(),
+                last_tests,
+                last_syntax,
+                last_summary,
+                last_lsp,
+                run_id=control_run_id,
+            )
+        post_loop_tests = True
+    # The step budget can already be spent when this suite first runs. One model
+    # turn may patch from the failure. It is not a new step budget and it does
+    # not add a critic retry. A second suite is the only way verified can change.
     follow_up_edit = False
-    if critic and not critic.get("passed") and ws.changed_paths() and api_key and not no_writes:
+    suite_recovery_used = False
+    if (
+        post_loop_tests
+        and isinstance(last_tests, dict)
+        and _red_suite(last_tests)
+        and api_key
+        and not no_writes
+        and not _run_halt(control_run_id)
+    ):
+        suite_recovery_used = True
+        history.append({"role": "user", "content": _suite_failure_message(last_tests)})
+        raw_recovery = ""
+        try:
+            history = fit_swe_messages(history, provider=provider, system=system)
+            raw_recovery = _llm_json(
+                api_key,
+                provider,
+                system,
+                history,
+                max_tokens=1800,
+                model=editor_model,
+            )
+        except Exception:
+            raw_recovery = ""
+        else:
+            model_turns += 1
+            if control_run_id and raw_recovery:
+                try:
+                    from agents.run_control import add_tokens, estimate_tokens
+
+                    prior = history[-1].get("content") if history else ""
+                    add_tokens(
+                        control_run_id,
+                        estimate_tokens(str(prior)[:4000]),
+                        estimate_tokens(raw_recovery or ""),
+                    )
+                except Exception:
+                    pass
+        wrote_fix = False
+        for call in _parse_tool_calls(raw_recovery):
+            if _run_halt(control_run_id):
+                break
+            args = call["args"] if isinstance(call.get("args"), dict) else {}
+            result = dispatch(
+                ws,
+                call["tool"],
+                args,
+                run_id=run_id,
+                plan=plan,
+                allow_writes=not no_writes,
+                context_query=goal,
+                control_run_id=control_run_id,
+            )
+            if _substantive_tool_write(str(call.get("tool") or ""), args, result):
+                wrote_fix = True
+                writes += 1
+        if wrote_fix and not _run_halt(control_run_id):
+            follow_up_edit = True
+            last_syntax = syntax_check_python(ws)
+            last_lsp = _lsp_after_edit(ws)
+            last_tests = run_python_tests(ws, run_id=control_run_id)
+            last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
+        if raw_recovery:
+            history.append(
+                {"role": "assistant", "content": _stored(raw_recovery, "suite-recovery-reply.txt")}
+            )
+    # A passing suite is already the check. Do not spend critic-retry model calls
+    # after it. A red suite keeps the one repair above (suite_recovery_used). A
+    # missing, skipped, or collection-only suite still uses this follow-up.
+    if (
+        critic
+        and not critic.get("passed")
+        and ws.changed_paths()
+        and api_key
+        and not no_writes
+        and not suite_recovery_used
+        and not _passed_suite(last_tests)
+    ):
         history.append(
             {
                 "role": "user",
@@ -1210,6 +2873,7 @@ def run_swe_loop(
             if _run_halt(control_run_id):
                 break
             try:
+                history = fit_swe_messages(history, provider=provider, system=patch_only)
                 raw = _llm_json(api_key, provider, patch_only, history, max_tokens=1800, model=editor_model)
             except Exception:
                 break
@@ -1232,6 +2896,7 @@ def run_swe_loop(
                 break
             notes: list[str] = []
             patched = False
+            substantive = False
             for call in calls:
                 if _run_halt(control_run_id):
                     break
@@ -1255,6 +2920,9 @@ def run_swe_loop(
                     f"Tool result for {call['tool']}:\n"
                     + _stored(canonical_json(result), f"fix-{_extra}-{call['tool']}.json")
                 )
+                args = call["args"] if isinstance(call.get("args"), dict) else {}
+                if _substantive_tool_write(str(call.get("tool") or ""), args, result):
+                    substantive = True
                 wrote = str((call.get("args") or {}).get("content") or (call.get("args") or {}).get("new") or "")
                 if call["tool"] in ("apply_patch", "write_file") and isinstance(result, dict) and result.get("ok") and wrote.strip():
                     patched = True
@@ -1263,6 +2931,13 @@ def run_swe_loop(
             history.append({"role": "user", "content": "\n\n".join(notes)})
             model_turns += 1
             if patched:
+                # The stored suite ran before this follow-up. A substantive patch
+                # is checked on the new text. No patch leaves that suite in place.
+                if substantive and not _run_halt(control_run_id):
+                    last_syntax = syntax_check_python(ws)
+                    last_lsp = _lsp_after_edit(ws)
+                    last_tests = run_python_tests(ws, run_id=control_run_id)
+                    last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
                 break
 
     office_line = ""
@@ -1370,7 +3045,14 @@ def run_swe_loop(
             if _run_halt(control_run_id):
                 raw_close = ""
             else:
-                raw_close = _llm_json(api_key, provider, system, closing, max_tokens=1800, model=editor_model)
+                raw_close = _llm_json(
+                    api_key,
+                    provider,
+                    system,
+                    fit_swe_messages(closing, provider=provider, system=system),
+                    max_tokens=1800,
+                    model=editor_model,
+                )
                 if control_run_id and raw_close:
                     try:
                         from agents.run_control import add_tokens, estimate_tokens
@@ -1436,6 +3118,15 @@ def run_swe_loop(
             printed = str(last_run_file.get("stdout") or "") + str(last_run_file.get("stderr") or "")
             run_part = f"\n\n**Run:** {last_run_file.get('path') or 'script'}\n```\n{printed.strip()[:1800]}\n```"
         last_summary = _keep_index_answer(last_summary, presearch_answer) if lookup else last_summary
+        record = completion_record(
+            report_only=not lookup,
+            lookup=lookup,
+            last_tests=last_tests,
+            last_run_file=last_run_file,
+            summary=last_summary,
+            evidence=(presearch_answer or "") + "\n" + (last_lookup or ""),
+            model_turns=model_turns,
+        )
         reply = (
             ("" if lookup else f"**Report:** {display_goal(goal)[:400]}\n\n")
             + (last_summary or "The run finished without a summary.")
@@ -1444,16 +3135,40 @@ def run_swe_loop(
             + ("\n\nLast search result:\n```\n" + last_lookup[:1800] + "\n```" if lookup and not finished and last_lookup else "")
             + "\n\nNo files were changed (read-only report)."
         )
+        if not record["verified"]:
+            reply += f"\n\n**Verification:** {record['verification']}."
         if on_step:
-            on_step(step_used + 1, last_summary or "Report complete.", "done", reply[:500], None, True)
-        return reply, {
-            "name": "swe_loop",
-            "input": display_goal(goal)[:4000],
-            "result": json.dumps(
-                {"changed": [], "report_only": True, "tests": {"passed": (last_tests or {}).get("passed")} if last_tests else None, "run_id": run_id},
-                ensure_ascii=False,
-            ),
-        }
+            on_step(
+                step_used + 1,
+                last_summary or "Report complete.",
+                "done" if record["verified"] else "error",
+                reply[:500],
+                None,
+                True,
+            )
+        report_phase = "finished" if record["verified"] else "failed"
+        return reply, _annotate(
+            {
+                "name": "swe_loop",
+                "input": display_goal(goal)[:4000],
+                "result": json.dumps(
+                    {
+                        "verified": record["verified"],
+                        "executed": record["executed"],
+                        "attempted": record["attempted"],
+                        "completion": record["completion"],
+                        "verification": record["verification"],
+                        "changed": [],
+                        "report_only": True,
+                        "tests": {"passed": (last_tests or {}).get("passed")} if last_tests else None,
+                        "run_id": run_id,
+                        "phase": report_phase,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+            record,
+        )
 
     fences = ws.prometheus_file_fences()
     tests_line = ""
@@ -1520,6 +3235,28 @@ def run_swe_loop(
 
     if office_hold:
         finished = False
+    record = completion_record(
+        architect=bool(architect or architect_hold),
+        substantive_writes=writes,
+        changed=ws.changed_paths(),
+        last_tests=last_tests,
+        last_syntax=last_syntax,
+        last_lsp=last_lsp,
+        last_run_file=last_run_file,
+        critic=critic,
+        office_hold=bool(office_hold),
+        summary=last_summary,
+        model_turns=model_turns,
+    )
+    # Critic exhaustion still stops the loop (_CRITIC_RETRIES). It does not count as finished
+    # unless the critic passed or the tests passed (verified).
+    critic_passed = bool(isinstance(critic, dict) and critic.get("passed"))
+    if record["verified"] and swe_phase == SwePhase.RUNNING:
+        finished = True
+    elif finished and not record["verified"] and not critic_passed and not (architect or architect_hold):
+        finished = False
+    if not record["verified"]:
+        reply += f"\n\n**Verification:** {record['verification']}."
     if finished:
         if swe_phase == SwePhase.RUNNING:
             swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
@@ -1530,26 +3267,35 @@ def run_swe_loop(
         on_step(
             step_used + 1,
             last_summary or "SWE loop complete.",
-            "done" if not office_hold else "error",
+            "done" if (record["verified"] or finished) and not office_hold else "error",
             reply[:500],
             None,
             not bool(office_hold),
         )
 
-    tool_used = {
-        "name": "swe_loop",
-        "input": goal[:4000],
-        "result": json.dumps(
-            {
-                "changed": ws.changed_paths(),
-                "tests": {"passed": (last_tests or {}).get("passed")} if last_tests else None,
-                "critic": critic,
-                "run_id": run_id,
-                "apply_writes": apply_writes,
-                "phase": swe_phase.value,
-                "ok": not bool(office_hold),
-            },
-            ensure_ascii=False,
-        )[:8000],
-    }
+    tool_used = _annotate(
+        {
+            "name": "swe_loop",
+            "input": goal[:4000],
+            "result": json.dumps(
+                {
+                    "verified": record["verified"],
+                    "executed": record["executed"],
+                    "attempted": record["attempted"],
+                    "completion": record["completion"],
+                    "verification": record["verification"],
+                    "critic_passed": record["critic_passed"],
+                    "changed": ws.changed_paths(),
+                    "tests": {"passed": (last_tests or {}).get("passed")} if last_tests else None,
+                    "critic": critic,
+                    "run_id": run_id,
+                    "apply_writes": apply_writes,
+                    "phase": swe_phase.value,
+                    "ok": not bool(office_hold),
+                },
+                ensure_ascii=False,
+            )[:8000],
+        },
+        record,
+    )
     return reply, tool_used

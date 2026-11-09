@@ -157,6 +157,50 @@ def _resolve_shell_mode() -> str:
     return "sh"
 
 
+_SHELL_ENV_KEEP = {
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "USERNAME",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "NUMBER_OF_PROCESSORS",
+    "OS",
+    "SYSTEMDRIVE",
+    "PROGRAMFILES",
+    "PROGRAMDATA",
+    "LOCALAPPDATA",
+    "APPDATA",
+}
+_SHELL_ENV_DROP = ("API_KEY", "SECRET", "PASSWORD", "TOKEN", "CREDENTIAL", "PASSWD")
+
+
+def shell_child_env() -> dict[str, str]:
+    """Environment for one-shot commands and interactive sessions.
+
+    Provider keys and other secret-named variables are not copied, including
+    when the name would otherwise match the keep list.
+    """
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        folded = key.upper()
+        if any(part in folded for part in _SHELL_ENV_DROP):
+            continue
+        if folded in _SHELL_ENV_KEEP or folded.startswith(("PROCESSOR_", "LC_", "PROGRAMFILES")):
+            env[key] = value
+    env.setdefault("TERM", "xterm-256color")
+    return env
+
+
 def _clip(text: str | None, max_len: int) -> str:
     if not text:
         return ""
@@ -317,35 +361,7 @@ def run_shell_command(
         _getenv("PROMETHEUS_SHELL_TIMEOUT") or "120"
     )
     max_out = int(_getenv("PROMETHEUS_SHELL_MAX_OUTPUT") or "32000")
-    _KEEP = {
-        "PATH",
-        "PATHEXT",
-        "SYSTEMROOT",
-        "WINDIR",
-        "COMSPEC",
-        "TEMP",
-        "TMP",
-        "HOME",
-        "USERPROFILE",
-        "HOMEDRIVE",
-        "HOMEPATH",
-        "USERNAME",
-        "LANG",
-        "LC_ALL",
-        "TERM",
-        "NUMBER_OF_PROCESSORS",
-        "OS",
-        "SYSTEMDRIVE",
-        "PROGRAMFILES",
-        "PROGRAMDATA",
-        "LOCALAPPDATA",
-        "APPDATA",
-    }
-    env = {}
-    for k, v in os.environ.items():
-        ku = k.upper()
-        if ku in _KEEP or ku.startswith("PROCESSOR_") or ku.startswith("LC_") or ku.startswith("PROGRAMFILES"):
-            env[k] = v
+    env = shell_child_env()
 
     if mode in ("powershell", "pwsh"):
         exe = shutil.which("pwsh" if mode == "pwsh" else "powershell") or (
@@ -458,7 +474,7 @@ class _ShellSession:
 
     _LINE_MAX = 4000
 
-    def __init__(self, proc: subprocess.Popen, shell: str) -> None:
+    def __init__(self, proc: subprocess.Popen, shell: str, job: Any = None) -> None:
         import threading
 
         self.proc = proc
@@ -471,6 +487,9 @@ class _ShellSession:
         self._seq = 0
         self._chunks: list[tuple[int, str]] = []
         self._lock = threading.Lock()
+        # Kill-on-close job for this direct process. None when the OS has no
+        # job object or the process could not be assigned. Close it once.
+        self._job = job
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
@@ -568,8 +587,39 @@ class _ShellSession:
         with self._lock:
             return "".join(self.lines)
 
+    def _release_job(self) -> None:
+        job = self._job
+        self._job = None
+        if not job:
+            return
+        from tools.code_exec import _close_job
+
+        _close_job(job)
+
     def close(self) -> None:
-        _kill_proc(self.proc)
+        # Close the job before the pipes. TerminateProcess on PowerShell leaves
+        # the process it started, and that grandchild holds stdout until it
+        # exits, so a pipe close waits out the sleep and the file still lands.
+        self._release_job()
+        try:
+            alive = self.proc.poll() is None
+        except Exception:
+            alive = True
+        if alive:
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            try:
+                if stream:
+                    stream.close()
+            except Exception:
+                pass
+        try:
+            self.proc.wait(timeout=2)
+        except Exception:
+            pass
 
 
 class _PtyShellSession:
@@ -691,10 +741,59 @@ def _make_room() -> None:
 
 
 def _session_env() -> dict[str, str]:
-    env = dict(os.environ)
-    env.setdefault("TERM", "xterm-256color")
+    """Same allowlist as a one-shot command. A live session does not inherit API keys."""
+    env = shell_child_env()
     env.setdefault("COLORTERM", "truecolor")
     return env
+
+
+def _raw_line_block(session, text: str) -> tuple[str | None, bool]:
+    """Refuse a command once its line is complete, including when it was typed in pieces.
+
+    Returns ``(reason, cancel_partial)``. ``cancel_partial`` is true when earlier
+    keystrokes were already sent and a Ctrl-C should drop that unfinished line.
+    """
+    if "\x03" in text:
+        session._line_buf = ""
+        return None, False
+    previous = str(getattr(session, "_line_buf", "") or "")
+    stripped = text.strip()
+    if stripped and ("\n" in text or "\r" in text or len(text) > 2):
+        reason = why_command_blocked(stripped)
+        if reason:
+            session._line_buf = ""
+            return reason, bool(previous)
+        try:
+            from tools.coding_scope import shell_outside_reason
+
+            outside = shell_outside_reason(stripped)
+        except Exception:
+            outside = None
+        if outside:
+            session._line_buf = ""
+            return outside, bool(previous)
+    combined = (previous + text).replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" not in combined:
+        session._line_buf = combined[-8000:]
+        return None, False
+    lines = combined.split("\n")
+    for line in lines[:-1]:
+        piece = line.strip()
+        if not piece:
+            continue
+        reason = why_command_blocked(piece)
+        if not reason:
+            try:
+                from tools.coding_scope import shell_outside_reason
+
+                reason = shell_outside_reason(piece)
+            except Exception:
+                reason = None
+        if reason:
+            session._line_buf = ""
+            return reason, bool(previous)
+    session._line_buf = lines[-1][-8000:]
+    return None, False
 
 
 def _run_mode_shell_block() -> dict | None:
@@ -775,18 +874,27 @@ def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
             "phase": _phase_for(session),
         }
 
+    from tools.code_exec import _assign_job, _close_job, _open_kill_job
     from tools.win_subprocess import popen_hidden
 
     mode, cmd = _interactive_argv(for_pty=False)
-    proc = popen_hidden(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        cwd=cwd,
-        env=_session_env(),
-    )
-    session = _ShellSession(proc, mode)
+    job = _open_kill_job()
+    try:
+        proc = popen_hidden(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            cwd=cwd,
+            env=_session_env(),
+        )
+    except Exception:
+        _close_job(job)
+        raise
+    if job is not None and not _assign_job(job, proc):
+        _close_job(job)
+        job = None
+    session = _ShellSession(proc, mode, job)
     _SESSIONS[sid] = session
     return {
         "ok": True,
@@ -816,6 +924,7 @@ def write_shell_session(session_id: str, command: str) -> dict:
     outside = shell_outside_reason(command)
     if outside:
         return _session_error(session, outside)
+    session._line_buf = ""
     try:
         output = session.write(command)
     except Exception as e:
@@ -840,16 +949,14 @@ def write_shell_session_raw(session_id: str, data: str) -> dict:
     if session is None:
         return _session_error(None, "unknown shell session")
     text = data if isinstance(data, str) else ""
-    # Block only when the payload looks like a full dangerous command line.
-    if "\n" in text or "\r" in text or len(text) > 2:
-        reason = why_command_blocked(text.strip())
-        if reason and text.strip():
-            return _session_error(session, f"Command blocked: {reason}")
-        from tools.coding_scope import shell_outside_reason
-
-        outside = shell_outside_reason(text.strip()) if text.strip() else None
-        if outside:
-            return _session_error(session, outside)
+    reason, cancel_partial = _raw_line_block(session, text)
+    if reason:
+        if cancel_partial:
+            try:
+                session.write_raw("\x03")
+            except Exception:
+                pass
+        return _session_error(session, f"Command blocked: {reason}")
     try:
         session.write_raw(text)
     except Exception as e:

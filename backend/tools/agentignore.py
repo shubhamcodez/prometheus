@@ -1,7 +1,8 @@
 """Shareable deny list for paths the model must not read.
 
 Built-in rules always block secret filenames. A repo `.agentignore` and a
-user file at `<data>/agentignore` add gitignore-style rules. `!` un-ignores.
+user file at `<data>/agentignore` add gitignore-style rules. `!` un-ignores
+a rule from those files. It cannot un-ignore a built-in secret name.
 Read, grep, and the host shell all call `deny_reason` before any content
 is returned.
 """
@@ -41,6 +42,7 @@ _SECRET_DIR_IN_COMMAND = re.compile(r"(?i)(?:^|[\s'\"\\/])\.(?:ssh|aws)(?:[\\/]|
 _IGNORE_MAX = 256_000
 _IGNORE_LINE_MAX = 1_024
 _DENY_ALL = re.compile("^.*$")
+_BUILTIN_RULES: list[tuple[bool, re.Pattern[str]]] | None = None
 
 
 def _rule_to_regex(rule: str) -> re.Pattern[str]:
@@ -161,17 +163,49 @@ def rules_for(root: Path | None) -> list[tuple[bool, re.Pattern[str]]]:
     return compiled
 
 
+def _builtin_rules() -> list[tuple[bool, re.Pattern[str]]]:
+    global _BUILTIN_RULES
+    if _BUILTIN_RULES is None:
+        _BUILTIN_RULES = _parse("\n".join(_DEFAULT_RULES))
+    return _BUILTIN_RULES
+
+
+def _collapse_rel(text: str) -> str:
+    """Drop `.` and `..` so `src/../.env` is the same path as `.env`."""
+    parts: list[str] = []
+    for part in text.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return "/".join(parts)
+
+
+def _builtin_secret(text: str) -> bool:
+    for _neg, rx in _builtin_rules():
+        if rx.match(text):
+            return True
+    return False
+
+
 def path_denied(rel: str, rules: list[tuple[bool, re.Pattern[str]]] | None = None, *, root: Path | None = None) -> bool:
     """True when `rel` must not be read. `rel` is workspace-relative, slash-separated."""
     text = (rel or "").replace("\\", "/").strip()
     while text.startswith("./"):
         text = text[2:]
-    if not text or text.endswith("/"):
+    collapsed = _collapse_rel(text)
+    # A repo or user `!.env` is applied later and must not clear this.
+    if collapsed and _builtin_secret(collapsed):
+        return True
+    if not collapsed or text.endswith("/"):
         return False
     active = rules if rules is not None else rules_for(root)
     denied = False
     for neg, rx in active:
-        if rx.match(text):
+        if rx.match(collapsed):
             denied = not neg
     return denied
 

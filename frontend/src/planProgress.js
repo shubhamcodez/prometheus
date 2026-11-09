@@ -1,4 +1,4 @@
-import { SweTodoStatus, parseSweTodoStatus, sweTodoIsActive, sweTodoIsDone } from './sweTodoLifecycle'
+import { SweTodoStatus, parseSweTodoStatus, sweTodoIsActive, sweTodoIsDone } from './sweTodoLifecycle.js'
 
 /** Quiet strip text: step 2/3 · tests passed. */
 export function planProgressLine(plan) {

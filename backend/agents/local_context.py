@@ -29,6 +29,22 @@ _FAMILY_MAX = (
 )
 
 
+def family_max_context(entry: dict[str, Any] | None) -> int | None:
+    """Trained context from ``_FAMILY_MAX``. None when the row names no family.
+
+    This is the table ``plan_local_launch`` uses. It does not apply the
+    4096 fallback in ``model_max_context``.
+    """
+    entry = entry or {}
+    key = f"{entry.get('id') or ''} {entry.get('repo_id') or ''}".lower()
+    if not key.strip():
+        return None
+    for needle, size in _FAMILY_MAX:
+        if needle in key:
+            return int(size)
+    return None
+
+
 def model_max_context(entry: dict[str, Any] | None) -> int:
     entry = entry or {}
     try:
@@ -37,10 +53,9 @@ def model_max_context(entry: dict[str, Any] | None) -> int:
         val = 0
     if val > 0:
         return val
-    key = f"{entry.get('id') or ''} {entry.get('repo_id') or ''}".lower()
-    for needle, size in _FAMILY_MAX:
-        if needle in key:
-            return size
+    found = family_max_context(entry)
+    if found:
+        return found
     return 4096
 
 

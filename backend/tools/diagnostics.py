@@ -5,6 +5,7 @@ import atexit
 import json
 import os
 import py_compile
+import queue
 import re
 import shutil
 import subprocess
@@ -213,6 +214,8 @@ _PYTEST_FUNC = re.compile(r"^def test_\w+", re.M)
 _PYTEST_MARK = re.compile(r"^\s*@pytest\.", re.M)
 _WORKER_LOCK = threading.Lock()
 _WORKER: subprocess.Popen[str] | None = None
+_WORKER_JOB: Any = None
+_TEST_RUN_ID: str | None = None
 
 
 def _read_test_head(path: Path) -> str:
@@ -438,12 +441,46 @@ def _unittest_args_from_cmd(cmd: list[str]) -> Optional[tuple[str, str]]:
     return start, pattern
 
 
+def _take_worker_job() -> Any:
+    global _WORKER_JOB
+    job = _WORKER_JOB
+    _WORKER_JOB = None
+    return job
+
+
+def _close_job_handle(job: Any) -> None:
+    if not job:
+        return
+    from tools.code_exec import _close_job
+
+    _close_job(job)
+
+
+def _arm_worker_job(proc: subprocess.Popen[str]) -> None:
+    """Put the warm worker in the same kill-on-close job spawn_limited uses.
+
+    Assignment happens before any unittest line is sent, so a process the
+    test starts later is in the job. Closing the handle reaps that tree.
+    """
+    global _WORKER_JOB
+    from tools.code_exec import _assign_job, _close_job, _open_kill_job
+
+    job = _open_kill_job()
+    if job and not _assign_job(job, proc):
+        _close_job(job)
+        job = None
+    _WORKER_JOB = job
+
+
 def shutdown_test_worker() -> None:
     """Stop the warm unittest interpreter, if one is running."""
     global _WORKER
     with _WORKER_LOCK:
         proc = _WORKER
         _WORKER = None
+        job = _take_worker_job()
+    # Close the job first so a grandchild this worker already started dies with it.
+    _close_job_handle(job)
     if proc is None:
         return
     try:
@@ -465,6 +502,8 @@ def _kill_test_worker() -> None:
     global _WORKER
     proc = _WORKER
     _WORKER = None
+    # Close the job first so a grandchild this worker already started dies with it.
+    _close_job_handle(_take_worker_job())
     if proc is None:
         return
     try:
@@ -472,12 +511,30 @@ def _kill_test_worker() -> None:
             proc.kill()
     except Exception:
         pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
 
 
 def _ensure_test_worker() -> subprocess.Popen[str]:
     global _WORKER
     if _WORKER is not None and _WORKER.poll() is None and _WORKER.stdin and _WORKER.stdout:
         return _WORKER
+    old = _WORKER
+    _WORKER = None
+    _close_job_handle(_take_worker_job())
+    if old is not None and old.poll() is None:
+        try:
+            old.kill()
+        except Exception:
+            pass
     from tools.win_subprocess import popen_hidden
 
     script = Path(__file__).with_name("test_worker.py")
@@ -501,25 +558,18 @@ def _ensure_test_worker() -> subprocess.Popen[str]:
         env=env,
         cwd=tempfile.gettempdir(),
     )
+    _arm_worker_job(_WORKER)
     return _WORKER
 
 
-def _readline_timeout(proc: subprocess.Popen[str], timeout: float) -> Optional[str]:
-    holder: dict[str, str] = {}
-
-    def _read() -> None:
-        try:
-            if proc.stdout is not None:
-                holder["line"] = proc.stdout.readline()
-        except Exception:
-            holder["line"] = ""
-
-    thread = threading.Thread(target=_read, daemon=True)
-    thread.start()
-    thread.join(timeout)
-    if thread.is_alive():
-        return None
-    return holder.get("line", "")
+def _read_worker_line(proc: subprocess.Popen[str], sink: queue.Queue[str]) -> None:
+    try:
+        if proc.stdout is None:
+            sink.put("")
+            return
+        sink.put(proc.stdout.readline())
+    except Exception:
+        sink.put("")
 
 
 def _worker_request(job: dict[str, str], timeout: float) -> dict[str, Any]:
@@ -539,15 +589,44 @@ def _worker_request(job: dict[str, str], timeout: float) -> dict[str, Any]:
             proc.stdin.flush()
         deadline = time.monotonic() + timeout
         extra: list[str] = []
+        line_q: queue.Queue[str] = queue.Queue()
+
+        def _arm() -> None:
+            threading.Thread(target=_read_worker_line, args=(proc, line_q), daemon=True).start()
+
+        def _halted() -> dict[str, Any] | None:
+            # The suite prints one JSON line when it finishes. A blocking read
+            # would let that child keep writing after Stop.
+            if not _TEST_RUN_ID:
+                return None
+            halt = _stopped_test_run(_TEST_RUN_ID)
+            if not halt:
+                return None
+            _kill_test_worker()
+            return {
+                "ok": False,
+                "passed": False,
+                "skipped": True,
+                "error": halt,
+                "summary": halt,
+            }
+
+        _arm()
         while True:
+            halted = _halted()
+            if halted is not None:
+                return halted
             remain = deadline - time.monotonic()
             if remain <= 0:
                 _kill_test_worker()
                 return {"ok": False, "passed": False, "error": "tests timed out", "summary": "tests timed out"}
-            line = _readline_timeout(proc, remain)
-            if line is None:
-                _kill_test_worker()
-                return {"ok": False, "passed": False, "error": "tests timed out", "summary": "tests timed out"}
+            try:
+                line = line_q.get(timeout=min(0.05, remain))
+            except queue.Empty:
+                continue
+            halted = _halted()
+            if halted is not None:
+                return halted
             if line == "":
                 _kill_test_worker()
                 summary = "\n".join(extra).strip() or "test worker exited"
@@ -558,12 +637,14 @@ def _worker_request(job: dict[str, str], timeout: float) -> dict[str, Any]:
                     data = json.loads(stripped)
                 except json.JSONDecodeError:
                     extra.append(stripped)
+                    _arm()
                     continue
                 if isinstance(data, dict) and "passed" in data:
                     if extra:
                         data["summary"] = ("\n".join(extra) + "\n" + str(data.get("summary") or ""))[-2500:]
                     return data
             extra.append(stripped)
+            _arm()
 
 
 atexit.register(shutdown_test_worker)
@@ -645,13 +726,41 @@ def _run_command(
     err_thread = threading.Thread(target=_read_tail, args=(proc.stderr, 3000, stderr_box), daemon=True)
     out_thread.start()
     err_thread.start()
+    from tools.code_exec import _assign_job, _close_job, _open_kill_job
+
+    job = _open_kill_job()
+    if job and not _assign_job(job, proc):
+        _close_job(job)
+        job = None
+    containment = "job" if job else "subprocess"
+    deadline = time.monotonic() + max(5.0, min(float(timeout_sec), 120.0))
     timed_out = False
+    cancelled = ""
     try:
-        proc.wait(timeout=max(5.0, min(float(timeout_sec), 120.0)))
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        proc.kill()
-        proc.wait(timeout=1)
+        while proc.poll() is None:
+            if _TEST_RUN_ID:
+                halt = _stopped_test_run(_TEST_RUN_ID)
+                if halt:
+                    cancelled = halt
+                    break
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+            time.sleep(0.05)
+        if timed_out or cancelled:
+            # Close the job first so npm/pytest children die with the parent on Windows.
+            _close_job(job)
+            job = None
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+    finally:
+        _close_job(job)
     out_thread.join(timeout=2)
     err_thread.join(timeout=2)
     for stream in (proc.stdout, proc.stderr):
@@ -665,17 +774,23 @@ def _run_command(
     if timed_out:
         stderr = (stderr + "\n[timeout]")[-3000:]
     combined = (stdout + "\n" + stderr).strip()
-    passed = (not timed_out) and proc.returncode == 0
+    passed = (not timed_out) and not cancelled and proc.returncode == 0
     result = {
         "ok": passed,
         "passed": passed,
-        "returncode": -1 if timed_out else proc.returncode,
+        "returncode": -1 if timed_out or cancelled else proc.returncode,
         "command": " ".join(cmd),
         "stdout": stdout,
         "stderr": stderr,
-        "summary": combined[-2500:],
+        "summary": (cancelled or combined)[-2500:],
+        "containment": containment,
     }
-    if timed_out:
+    if cancelled:
+        result["skipped"] = True
+        result["error"] = cancelled
+        result["passed"] = False
+        result["ok"] = False
+    elif timed_out:
         result["error"] = "timeout"
     return result
 
@@ -737,6 +852,9 @@ def run_python_tests(
             "summary": halt,
             "error": halt,
         }
+    global _TEST_RUN_ID
+    previous_run = _TEST_RUN_ID
+    _TEST_RUN_ID = run_id
     dest = Path(tempfile.mkdtemp(prefix="prometheus-swe-test-"))
     try:
         workspace.materialize(dest, include_all=include_all)
@@ -786,6 +904,8 @@ def run_python_tests(
             except OSError:
                 data = None
             if data is not None:
+                if data.get("skipped"):
+                    return data
                 return _format_worker_result(cmd, data)
         return _run_command(dest, cmd, limit, env=run_env)
     except subprocess.TimeoutExpired:
@@ -793,4 +913,5 @@ def run_python_tests(
     except Exception as e:
         return {"ok": False, "passed": False, "error": str(e)}
     finally:
+        _TEST_RUN_ID = previous_run
         shutil.rmtree(dest, ignore_errors=True)

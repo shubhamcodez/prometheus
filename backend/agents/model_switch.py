@@ -272,6 +272,14 @@ def build_switch_handoff(chat_id: str, *, keep_recent: int = 8) -> dict[str, Any
     }
     blob = summary + "\n" + "\n".join(str(r.get("content") or "") for r in recent_rows)
     pack["approx_tokens"] = estimate_tokens(blob)
+    try:
+        from memory.task_brief import brief_chars_for_provider, is_empty_brief, render_task_brief
+
+        rendered = render_task_brief(chat_id, max_chars=brief_chars_for_provider("local"))
+        if rendered and not is_empty_brief(rendered):
+            pack["task_brief"] = rendered
+    except Exception:
+        pass
     return pack
 
 
@@ -339,6 +347,18 @@ def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 350
         if uri and preview:
             lines.append(f"Preview {uri}: {preview}")
     text = "\n".join(lines).strip()
+    brief = str(handoff.get("task_brief") or "").strip()
+    if brief and "(empty —" not in brief:
+        from memory.task_brief import fit_task_brief
+
+        fitted = brief if len(brief) <= max_chars else fit_task_brief(brief, max_chars)
+        rest_room = max_chars - len(fitted) - 2
+        if rest_room <= 0:
+            return fitted
+        rest = text
+        if len(rest) > rest_room:
+            rest = rest[: max(0, rest_room - 1)] + "…"
+        return f"{fitted}\n\n{rest}".strip()
     if len(text) > max_chars:
         return text[: max_chars - 1] + "…"
     return text

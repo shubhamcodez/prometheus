@@ -15,8 +15,10 @@ import {
   preferCollapsedProcess,
   quietProgressLine,
   stepStatusLabel,
+  toolMessageFailure,
 } from './progressStrip'
 import { resumeChatId, shouldAbortComposer } from './runTarget'
+import { attachRunListPoll } from './runListPoll'
 import { userBubbleText, userFileLabels } from './messageFiles'
 import {
   listChats,
@@ -147,15 +149,20 @@ import {
   apiKeyFields,
   cloudMenuLabel,
   cloudProviders,
+  catalogFitLabel,
   contextHint,
   contextWindowSummary,
   contextWindowTitle,
   formatContextTokens,
+  inferenceBudgetLine,
   labelWithContext,
+  localContextForDisplay,
   modelShortName,
   needsModelSetup,
   providerFallbackName,
   providerVendor,
+  suggestedContextSuffix,
+  withLocalContext,
 } from './modelSetup'
 import {
   classifySetupSurface,
@@ -452,6 +459,7 @@ function parseToolMessage(content) {
         ok: parsed.ok !== false && !parsed.error,
       }]
     }
+    const failure = toolMessageFailure(t)
     return {
       name,
       input,
@@ -464,7 +472,8 @@ function parseToolMessage(content) {
       label: `${file ? `${name} · ${file}` : name}${inputText ? ` (${inputText})` : ''}`,
       target: file || inputText,
       extra: file && typeof input === 'string' && input && input !== file ? input : '',
-      failed: !!parsed && typeof parsed === 'object' && (parsed.ok === false || !!parsed.error),
+      failed: failure.failed,
+      status: failure.status,
     }
   } catch {
     return null
@@ -529,7 +538,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
           {info.target ? <span className="msg-tool-target">{info.target}</span> : null}
           {info.extra ? <span className="msg-tool-extra">{info.extra}</span> : null}
         </span>
-        {info.failed ? <span className="msg-tool-status">Failed</span> : null}
+        {info.status ? <span className="msg-tool-status">{info.status}</span> : null}
         <button
           type="button"
           className="msg-tool-toggle"
@@ -556,6 +565,7 @@ const ToolGroupCard = memo(function ToolGroupCard({ contents }) {
   if (!infos.length) return null
   if (infos.length === 1) return <ToolMessageCard content={contents[0]} />
   const failed = infos.some((info) => info.failed)
+  const failedStatus = infos.find((info) => info.status)?.status || ''
   const summary = infos
     .map((info) => info.chip?.label || info.title)
     .filter(Boolean)
@@ -575,7 +585,7 @@ const ToolGroupCard = memo(function ToolGroupCard({ contents }) {
           </span>
           <span className="msg-tool-target">{summary}</span>
         </span>
-        {failed ? <span className="msg-tool-status">Failed</span> : null}
+        {failedStatus ? <span className="msg-tool-status">{failedStatus}</span> : null}
         <button
           type="button"
           className="msg-tool-toggle"
@@ -629,7 +639,7 @@ const ReplyToolChips = memo(function ReplyToolChips({ tools, idBase }) {
                 </span>
               </>
             ) : null}
-            {info.failed ? <span className="msg-reply-chip__status">Failed</span> : null}
+            {info.status ? <span className="msg-reply-chip__status">{info.status}</span> : null}
             <ChatGlyph name="chevronDown" className="msg-reply-chip__chevron" />
           </button>
         ))}
@@ -2154,6 +2164,7 @@ function App() {
   const [modelCapabilities, setModelCapabilities] = useState(null)
   const [localModelId, setLocalModelId] = useState('')
   const [localModelsInfo, setLocalModelsInfo] = useState(null)
+  const [runtimeBudget, setRuntimeBudget] = useState(null)
   const [accelBusy, setAccelBusy] = useState(false)
   const [accelError, setAccelError] = useState('')
   const [localJob, setLocalJob] = useState(null)
@@ -2353,6 +2364,7 @@ function App() {
   const composerSuggestGenRef = useRef(0)
   const [controlTasks, setControlTasks] = useState([])
   const [activeRuns, setActiveRuns] = useState([])
+  const [workspaceFileRun, setWorkspaceFileRun] = useState(false)
   const [finishedCosts, setFinishedCosts] = useState([])
   const [liveUsage, setLiveUsage] = useState(null)
   const [checkpoints, setCheckpoints] = useState([])
@@ -2434,6 +2446,8 @@ function App() {
   const lastRunIdRef = useRef(null)
   const sendStartedAtRef = useRef(0)
   const activeRunsRef = useRef([])
+  const workspaceFileRunCount = useRef(0)
+  const controlPlaneSeq = useRef(0)
   const sendingRef = useRef(false)
   const sendingChatIdRef = useRef(null)
   const sendGenRef = useRef(0)
@@ -2961,6 +2975,9 @@ function App() {
         setQuietProgressOn(!!rt.quiet_progress.enabled)
       }
       setDesktopArmedState(!!rt?.desktop_armed)
+      setRuntimeBudget(
+        rt?.inference_budget && typeof rt.inference_budget === 'object' ? rt.inference_budget : null,
+      )
       if (rt?.keys) setKeysStatus(rt.keys)
       setChatsEncrypted(!!rt?.chats_encrypted)
       setShellEnabledState(!!rt?.shell_enabled)
@@ -3008,11 +3025,13 @@ function App() {
   }, [])
 
   const refreshControlPlane = useCallback(async () => {
+    const seq = ++controlPlaneSeq.current
     const [tasksRes, runsRes, cpsRes] = await Promise.allSettled([
       listTasks(null, true),
       listActiveRuns(),
       listCheckpoints(),
     ])
+    if (seq !== controlPlaneSeq.current) return
     if (tasksRes.status === 'fulfilled') {
       setControlTasks(Array.isArray(tasksRes.value?.tasks) ? tasksRes.value.tasks : [])
     } else {
@@ -3336,13 +3355,15 @@ function App() {
   }, [homeLocation])
 
   useEffect(() => {
-    const t = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      refreshControlPlane()
-      if (sending) refreshChatList()
-    }, 5000)
-    return () => clearInterval(t)
-  }, [sending, refreshControlPlane, refreshChatList])
+    return attachRunListPoll({
+      workspaceFileRun,
+      tick: () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+        refreshControlPlane()
+        if (sending) refreshChatList()
+      },
+    })
+  }, [sending, workspaceFileRun, refreshControlPlane, refreshChatList])
 
   useEffect(() => {
     if (panel === ShellPanel.SETTINGS) refreshSettings()
@@ -3753,6 +3774,8 @@ function App() {
   const runOpenWorkspaceFile = useCallback(async (relPath) => {
     const path = String(relPath || '').replace(/\\/g, '/')
     terminalRef.current?.prepareRun?.(path ? `Run ${path}` : 'Run')
+    workspaceFileRunCount.current += 1
+    setWorkspaceFileRun(true)
     try {
       const r = await runWorkspaceFile(path, 120)
       terminalRef.current?.finishRun?.(r)
@@ -3761,8 +3784,12 @@ function App() {
       const r = { ok: false, error: e?.message || String(e) }
       terminalRef.current?.finishRun?.(r)
       return r
+    } finally {
+      workspaceFileRunCount.current = Math.max(0, workspaceFileRunCount.current - 1)
+      setWorkspaceFileRun(workspaceFileRunCount.current > 0)
+      if (workspaceFileRunCount.current === 0) refreshControlPlane()
     }
-  }, [])
+  }, [refreshControlPlane])
 
   const restoreCheckpointById = useCallback(async (checkpointId) => {
     const r = await restoreCheckpoint(checkpointId)
@@ -4863,6 +4890,12 @@ function App() {
     showPrompt: showSetupPrompt,
   })
 
+  const localDisplayContext = localContextForDisplay(
+    modelCapabilities?.local?.context_tokens,
+    localModelsInfo?.runtime?.inference_budget || runtimeBudget,
+    localModelsInfo?.suggested_context_tokens,
+  )
+  const modelCapsForSummary = withLocalContext(modelCapabilities, localDisplayContext)
   const titlebarModelOptions = (() => {
     const opts = cloudProviders.map((row) => ({
       value: row.id,
@@ -4899,10 +4932,10 @@ function App() {
           value: `local:${m.id}`,
           label: m.name,
           hint: contextHint(
-            modelCapabilities?.local?.context_tokens,
+            localDisplayContext,
             loading ? 'Loading…' : ready || m.loaded ? 'Ready' : m.recommended ? 'Suggested' : '',
           ),
-          title: contextWindowTitle(modelCapabilities?.local?.context_tokens),
+          title: contextWindowTitle(localDisplayContext),
           enabled: true,
           active,
         })
@@ -7177,6 +7210,9 @@ function App() {
     if (draft) setInput((current) => current || draft)
   }
 
+  const inferenceBudgetText = inferenceBudgetLine(
+    localModelsInfo?.runtime?.inference_budget || runtimeBudget,
+  )
   const suggestedModel = (localModelsInfo?.catalog || []).find(
     (row) => row.id === localModelsInfo?.suggested_model_id,
   )
@@ -7304,7 +7340,11 @@ function App() {
                   modelProvider === 'local' ? 'Local' : providerVendor(modelProvider),
                   modelProvider === 'local' && localModelId === 'external'
                     ? ''
-                    : formatContextTokens(modelCapabilities?.[modelProvider]?.context_tokens),
+                    : formatContextTokens(
+                        modelProvider === 'local'
+                          ? localDisplayContext
+                          : modelCapabilities?.[modelProvider]?.context_tokens,
+                      ),
                   (() => {
                     const cap = modelCapabilities?.[modelProvider]
                     const effort = (cap?.efforts || []).find((e) => e.id === modelEffort)
@@ -7964,8 +8004,8 @@ function App() {
                         <p className="settings-row__desc">
                           Cloud models need an API key. Local choices are a localhost server (Ollama, LM Studio, …)
                           or models already downloaded on this PC.
-                          {contextWindowSummary(modelCapabilities)
-                            ? ` ${contextWindowSummary(modelCapabilities)}`
+                          {contextWindowSummary(modelCapsForSummary)
+                            ? ` ${contextWindowSummary(modelCapsForSummary)}`
                             : ''}
                         </p>
                       </div>
@@ -8010,10 +8050,10 @@ function App() {
                               .filter((m) => m.installed)
                               .map((m) => (
                                 <option key={m.id} value={`local:${m.id}`}>
-                                  {labelWithContext(m.name, modelCapabilities?.local?.context_tokens)}
+                                  {labelWithContext(m.name, localDisplayContext)}
                                   {m.loaded ? ' · loaded' : ''}
                                   {m.recommended ? ' · suggested' : ''}
-                                  {!m.fits ? ' · large for this PC' : ''}
+                                  {catalogFitLabel(m) ? ` · ${catalogFitLabel(m)}` : ''}
                                 </option>
                               ))}
                           </optgroup>
@@ -8114,6 +8154,11 @@ function App() {
                                   </li>
                                 ))}
                               </ul>
+                            ) : null}
+                            {inferenceBudgetText ? (
+                              <p className="settings-row__desc" data-testid="inference-budget">
+                                {inferenceBudgetText}
+                              </p>
                             ) : null}
                           </div>
                         </div>
@@ -8245,6 +8290,9 @@ function App() {
                             <span className="settings-row__label">Suggested model</span>
                             <p className="settings-row__desc">
                               <strong>{localModelsInfo.suggested_name}</strong>
+                              {suggestedContextSuffix(localModelsInfo.suggested_context_tokens)
+                                ? ` · ${suggestedContextSuffix(localModelsInfo.suggested_context_tokens)}`
+                                : ''}
                               {localModelsInfo.backends?.llama_cpp || localModelsInfo.backends?.llama_server
                                 ? ' · local llama.cpp runtime ready'
                                 : localModelsInfo.backends?.transformers
@@ -8325,8 +8373,8 @@ function App() {
                                             {m.installed ? (
                                               <span className="ui-chip ui-chip--success">Installed</span>
                                             ) : null}
-                                            {!m.fits ? (
-                                              <span className="ui-chip">Large for this PC</span>
+                                            {catalogFitLabel(m) ? (
+                                              <span className="ui-chip">{catalogFitLabel(m)}</span>
                                             ) : null}
                                           </span>
                                           <span className="settings-model-item__meta">

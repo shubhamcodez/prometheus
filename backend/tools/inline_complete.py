@@ -78,7 +78,10 @@ def complete_inline(
         }
         if not should_omit_temperature(provider, model):
             create_kw["temperature"] = 0.2
-        if provider != "local":
+        if provider == "local":
+            # A taken local slot returns no ghost text. The chat keeps the slot.
+            create_kw["wait_for_slot"] = False
+        else:
             create_kw["timeout"] = SOFT_TIMEOUT_SEC
         resp = client.chat.completions.create(**create_kw)
         text = (resp.choices[0].message.content or "")

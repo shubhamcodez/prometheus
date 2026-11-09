@@ -186,10 +186,16 @@ def generation_kwargs(provider: str, *, effort: str | None, fast: bool) -> dict[
 
 
 def _context_for(name: str, spec: dict[str, Any]) -> int:
-    """The local window is per model and RAM (QA-36), so read the live value instead of a constant."""
+    """The local window is per model and RAM (QA-36), then the machine plan.
+
+    Cloud providers return the documented window. A reliable local plan caps
+    the advertised window at ``context_tokens``. A missing or unreliable plan
+    leaves the local number alone, including the 16384 default.
+    """
     base = int(spec.get("context_tokens") or 0)
     if name != "local":
         return base
+    window = base
     try:
         from agents import geniex_bin, llama_cpp_bin  # noqa: F401
         from agents.local_context import local_context_tokens
@@ -197,9 +203,17 @@ def _context_for(name: str, spec: dict[str, Any]) -> int:
 
         live = int(getattr(geniex_bin, "_NCTX", 0) or 0)
         if live:
-            return live
-        mid = loaded_model_id()
-        entry = catalog_entry(mid) if mid else None
-        return local_context_tokens(entry) if entry else base
+            window = live
+        else:
+            mid = loaded_model_id()
+            entry = catalog_entry(mid) if mid else None
+            if entry:
+                window = local_context_tokens(entry)
     except Exception:
-        return base
+        window = base
+    try:
+        from agents.local_models import advertised_local_context
+
+        return advertised_local_context(window)
+    except Exception:
+        return window

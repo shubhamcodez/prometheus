@@ -281,12 +281,17 @@ def linked_dir(path: str) -> bool:
 
 
 def skip_linked_names(directory: str, names: list[str]) -> set[str]:
-    """Directory names in ``names`` that are a symlink directory or a Windows junction."""
+    """Names in ``names`` that are a file symlink, a symlink directory, or a Windows junction.
+
+    ``shutil.copytree`` defaults to ``symlinks=False`` and follows a file symlink,
+    writing the target bytes into the destination as a normal file. Skipping the
+    name leaves those bytes out. Callers do not pass ``symlinks=True``.
+    """
     skipped: set[str] = set()
     for name in names:
         path = os.path.join(directory, name)
         try:
-            if os.path.isdir(path) and linked_dir(path):
+            if os.path.islink(path) or (os.path.isdir(path) and linked_dir(path)):
                 skipped.add(name)
         except OSError:
             skipped.add(name)
@@ -294,7 +299,7 @@ def skip_linked_names(directory: str, names: list[str]) -> set[str]:
 
 
 def copy_tree(src: str | Path, dest: str | Path, *, ignore_names: frozenset[str] = frozenset()) -> Path:
-    """Copy a directory. A symlink directory or junction is left behind, not entered."""
+    """Copy a directory. A file symlink, a symlink directory, or a junction is left behind, not followed."""
     import shutil
 
     src_path = Path(src)

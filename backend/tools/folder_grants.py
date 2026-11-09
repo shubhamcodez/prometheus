@@ -198,9 +198,31 @@ def list_granted_dir(path: str) -> dict[str, Any]:
     }
 
 
+def _reparse_dir(path: str) -> bool:
+    """A Windows junction is not a symlink, and walking it leaves the grant."""
+    try:
+        from tools.workspace_io import linked_dir
+
+        return bool(linked_dir(path))
+    except OSError:
+        return True
+
+
 def _listed_kind(entry: os.DirEntry) -> str:
     """file or dir when the entry stays inside a grant. Empty when it must be hidden."""
-    if entry.is_symlink():
+    linked = False
+    try:
+        linked = bool(entry.is_symlink())
+    except OSError:
+        return ""
+    if not linked:
+        try:
+            directory = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            return ""
+        if directory and _reparse_dir(entry.path):
+            linked = True
+    if linked:
         try:
             resolved = Path(entry.path).resolve()
         except OSError:

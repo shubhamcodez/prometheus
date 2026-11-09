@@ -220,6 +220,8 @@ def build_voice_context(
         thread_context_text=thread_text,
         history_checkpoint=checkpoint,
         history_prefix_offset=offset,
+        chat_id=chat_id or "",
+        task_brief_chars=2500,
     )
     return {
         "instructions": compose_instructions(pack.system, turns),

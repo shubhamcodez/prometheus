@@ -175,6 +175,22 @@ class ModelSwitchTests(unittest.TestCase):
                         self.assertIn("artifact://chat/msg-1.txt", block)
                         self.assertIsNone(consume_switch_handoff(chat_id))
 
+    def test_handoff_keeps_the_task_brief_ahead_of_the_summary(self):
+        from agents.model_switch import format_handoff_system_block
+
+        brief = "TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole."
+        block = format_handoff_system_block(
+            {
+                "older_count": 40,
+                "summary": "x" * 4000,
+                "task_brief": brief,
+            },
+            max_chars=1200,
+        )
+        self.assertTrue(block.startswith(brief))
+        self.assertLess(block.find("GOAL_NEEDLE_PARSER"), block.find("MODEL SWITCH HANDOFF"))
+        self.assertLessEqual(len(block), 1200)
+
 
 if __name__ == "__main__":
     unittest.main()

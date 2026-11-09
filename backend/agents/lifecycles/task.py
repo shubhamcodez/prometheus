@@ -28,6 +28,7 @@ class PlanStepStatus(StrEnum):
     ERROR = "error"
     BLOCKED = "blocked"
     SKIPPED = "skipped"
+    CANCELLED = "cancelled"
 
 
 class AgentThreadStatus(StrEnum):
@@ -130,6 +131,7 @@ _STEP_TRANSITIONS: dict[PlanStepStatus, frozenset[PlanStepStatus]] = {
             PlanStepStatus.BLOCKED,
             PlanStepStatus.ERROR,
             PlanStepStatus.COMPLETE,
+            PlanStepStatus.CANCELLED,
         }
     ),
     PlanStepStatus.ACTIVE: frozenset(
@@ -139,6 +141,7 @@ _STEP_TRANSITIONS: dict[PlanStepStatus, frozenset[PlanStepStatus]] = {
             PlanStepStatus.BLOCKED,
             PlanStepStatus.SKIPPED,
             PlanStepStatus.PENDING,
+            PlanStepStatus.CANCELLED,
         }
     ),
     PlanStepStatus.COMPLETE: frozenset(),
@@ -159,6 +162,7 @@ _STEP_TRANSITIONS: dict[PlanStepStatus, frozenset[PlanStepStatus]] = {
         }
     ),
     PlanStepStatus.SKIPPED: frozenset(),
+    PlanStepStatus.CANCELLED: frozenset(),
 }
 
 _THREAD_TRANSITIONS: dict[AgentThreadStatus, frozenset[AgentThreadStatus]] = {
@@ -289,6 +293,8 @@ def derive_task_status(
         derived = TaskStatus.ACTIVE
     elif PlanStepStatus.BLOCKED in statuses:
         derived = TaskStatus.BLOCKED
+    elif PlanStepStatus.CANCELLED in statuses:
+        derived = TaskStatus.CANCELLED
     elif steps and statuses and statuses.issubset(
         {PlanStepStatus.COMPLETE, PlanStepStatus.SKIPPED}
     ):

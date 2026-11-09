@@ -89,6 +89,97 @@ def _peer(agent: dict, message: str) -> Optional[tuple[dict, str]]:
     return None
 
 
+def _peer_prompt(peer: dict, task: str, caller: str, *, provider: str = "", chat_id: str = "") -> str:
+    """Hand the peer the task, its boundary, and completion criteria."""
+    from agents.skill_subagent import format_delegation_context, load_task_brief_text
+    from custom_agents.context import build_agent_system_prompt
+
+    scope = dict(peer.get("scope") or {})
+    constraints: list[str] = []
+    boundary = str(scope.get("boundary") or "").strip()
+    if boundary:
+        constraints.append(boundary)
+    cadence = str(scope.get("cadence") or "").strip()
+    if cadence:
+        constraints.append("Cadence: " + cadence)
+    criteria = [
+        "Finish the task the caller named.",
+        "Report the result to the caller.",
+        "Do not ask a third agent.",
+    ]
+    outcome = str(scope.get("outcome") or "").strip()
+    if outcome:
+        criteria.append("Outcome: " + outcome)
+    brief = load_task_brief_text(
+        {
+            "original_request": task,
+            "message": task,
+            "goal": task,
+            "constraints": constraints,
+            "success_criteria": criteria,
+            "scope": scope,
+            "provider": provider,
+            "chat_id": chat_id,
+        }
+    )
+    base = build_agent_system_prompt(peer, task) or f"You are {peer.get('name') or 'the agent'}."
+    context = format_delegation_context(
+        completion=criteria,
+        constraints=constraints,
+        decisions=f"Asked by {caller}.",
+        task_brief=brief,
+    )
+    return (
+        base
+        + "\n\nYou were asked by "
+        + caller
+        + ". Do the task. Report the result. Do not ask a third agent.\n\n"
+        + context
+    )
+
+
+def fit_peer_prompt(
+    system: str,
+    user: str,
+    *,
+    provider: str = "",
+    inference_plan: dict | None = None,
+) -> tuple[str, str]:
+    """Clip the peer system on the copy a local or NPU chat call sends.
+
+    The user line already starts with the caller and the task. Skill bodies
+    and knowledge files are what overflow a small window, so those are cut
+    from the end. A cut ends with ``[truncated]``. Cloud and an unreliable
+    plan return the same strings. A passed plan does not call
+    ``inference_budget``.
+    """
+    if (provider or "").strip().lower() not in {"local", "npu"}:
+        return system, user
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return system, user
+    sys_text = system or ""
+    user_text = user or ""
+    budget = window - (window // 4)
+    sys_tokens = estimate_tokens(sys_text) if sys_text else 0
+    user_tokens = estimate_tokens(user_text) if user_text else 0
+    if sys_tokens + user_tokens <= budget:
+        return system, user
+    if user_tokens <= budget:
+        return clip_to_tokens(sys_text, budget - user_tokens, suffix="\n[truncated]"), user
+    reserve = min(user_tokens, max(32, budget // 8))
+    sys_room = budget - reserve
+    if sys_tokens <= sys_room:
+        clipped_system = system
+    else:
+        clipped_system = clip_to_tokens(sys_text, sys_room, suffix="\n[truncated]")
+    user_room = budget - (estimate_tokens(clipped_system) if clipped_system else 0)
+    return clipped_system, clip_to_tokens(user_text, user_room, suffix="\n[truncated]")
+
+
 def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> Optional[str]:
     """Run another custom agent and return its report to this one."""
     found = _peer(agent, message)
@@ -98,15 +189,15 @@ def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> 
     if not peer.get("scope_ready", True):
         return f"{peer.get('name')} is still clarifying its own scope, so I did not hand this over."
     from agents.models import get_llm_client
-    from custom_agents.context import build_agent_system_prompt
     from memory.chat_log import append_chat_log
 
     caller = agent.get("name") or "another agent"
-    prompt = (
-        (build_agent_system_prompt(peer, task) or f"You are {peer.get('name')}.")
-        + "\n\nYou were asked by "
-        + caller
-        + ". Do the task. Report the result. Do not ask a third agent."
+    prompt = _peer_prompt(
+        peer,
+        task,
+        caller,
+        provider=provider,
+        chat_id=str(agent.get("chat_id") or ""),
     )
     incoming = f"From {caller}: {task}"
     chat_id = str(peer.get("chat_id") or "")
@@ -125,7 +216,8 @@ def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> 
     except Exception:
         rid = None
     client = get_llm_client(provider)
-    reply = client.chat(api_key, incoming, system_content=prompt).strip() or "No report."
+    system_for_model, user_for_model = fit_peer_prompt(prompt, incoming, provider=provider)
+    reply = client.chat(api_key, user_for_model, system_content=system_for_model).strip() or "No report."
     if rid:
         try:
             from agents.run_control import charge_model_call

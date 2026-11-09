@@ -115,6 +115,9 @@ def predict_next_message(
         }
         if not should_omit_temperature(provider, model):
             create_kw["temperature"] = 0.4
+        if provider == "local":
+            # A taken local slot returns no suggestion. The chat keeps the slot.
+            create_kw["wait_for_slot"] = False
         resp = client.chat.completions.create(**create_kw)
         raw = ""
         try:

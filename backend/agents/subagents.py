@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from agents.swe_loop import _llm_json, critic_evaluate
+from agents.swe_loop import _llm_json, critic_evaluate, fit_swe_messages
 from agents.swe_tools import catalog_prompt, dispatch
 from tools.overlay_workspace import OverlayWorkspace
 
@@ -57,8 +57,20 @@ def run_explore(
     run_id: str,
     max_steps: int = 8,
     control_run_id: str | None = None,
+    chat_id: str = "",
+    inference_plan: dict | None = None,
 ) -> dict[str, Any]:
     system = explore_system()
+    cid = (chat_id or "").strip()
+    if cid and "TASK STATE (canonical brief" not in (goal or ""):
+        try:
+            from memory.task_brief import is_empty_brief, render_task_brief
+
+            brief = render_task_brief(cid, max_chars=1200)
+            if brief and not is_empty_brief(brief):
+                system = system + "\n\n" + brief.strip()
+        except Exception:
+            pass
     history = [{"role": "user", "content": f"Explore this repo for:\n{goal}\nFirst tool call now."}]
     plan: list[dict[str, Any]] = []
     summary = ""
@@ -72,7 +84,15 @@ def run_explore(
                     break
             except Exception:
                 pass
-        raw = _llm_json(api_key, provider, system, history, max_tokens=900)
+        # Char trim stays on `history`. This fit is the copy the model sees.
+        # Cloud and an unreliable plan come back unchanged.
+        fitted = fit_swe_messages(
+            history,
+            provider=provider,
+            system=system,
+            inference_plan=inference_plan,
+        )
+        raw = _llm_json(api_key, provider, system, fitted, max_tokens=900)
         if control_run_id:
             from agents.run_control import add_tokens, estimate_tokens, stop_reason
 
@@ -114,7 +134,11 @@ def run_explore(
             summary = str((call["args"] or {}).get("summary") or "")
             break
         history.append({"role": "assistant", "content": raw[:1500]})
-        history.append({"role": "user", "content": _clip(result, 4000)})
+        # The label is how the shared fitter recognizes a tool dump. The JSON
+        # body is still the 4,000-character clip. The task text is unchanged.
+        history.append(
+            {"role": "user", "content": f"Tool result for {call['tool']}:\n" + _clip(result, 4000)}
+        )
         history = _trim_explore_history(history, files)
     return {"ok": True, "summary": summary or "Explore finished without a summary.", "files": files[:8]}
 

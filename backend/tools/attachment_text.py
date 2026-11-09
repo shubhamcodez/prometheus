@@ -85,8 +85,26 @@ def _pasted_path_allowed(path: str) -> bool:
         return False
 
 
-def format_user_content(message: str, attachment_paths: Optional[list[str]] = None) -> str:
-    """User text plus extracted attachment text. Never the raw zip bytes."""
+_LOCAL_EXTRACT_PROVIDERS = frozenset({"local", "npu"})
+_EXTRACT_CUT = "\n\n[truncated]"
+_SUMMARY_LINE = "Please summarize or answer based on the attached documents."
+
+
+def format_user_content(
+    message: str,
+    attachment_paths: Optional[list[str]] = None,
+    *,
+    system: str = "",
+    history: Optional[list[dict]] = None,
+    provider: str = "",
+    inference_plan: Optional[dict] = None,
+) -> str:
+    """User text plus extracted attachment text. Never the raw zip bytes.
+
+    Each file is still capped at 80,000 characters. On a reliable local or
+    NPU plan the joined extract is shortened again so the prompt fits that
+    window. The user's own message is not shortened.
+    """
     message = (message or "").strip()
     parts: list[str] = []
     seen: set[str] = set()
@@ -105,12 +123,91 @@ def format_user_content(message: str, attachment_paths: Optional[list[str]] = No
         if key:
             seen.add(key)
         parts.append(block)
-    if parts:
-        body = "\n\n".join(parts)
-        if message:
-            return f"{message}\n\nAttachments:\n{body}"
-        return f"Please summarize or answer based on the attached documents.\n\n{body}"
-    return message or "Hello."
+    if not parts:
+        return message or "Hello."
+    return fit_attachment_extract(
+        message,
+        "\n\n".join(parts),
+        system=system,
+        history=history,
+        provider=provider,
+        inference_plan=inference_plan,
+    )
+
+
+def _compose_attachment_user(instruction: str, extract: str) -> str:
+    """Instruction plus the file extract. An empty extract leaves the instruction."""
+    text = (instruction or "").strip()
+    body = extract or ""
+    if not body:
+        return text or "Hello."
+    if text:
+        return f"{text}\n\nAttachments:\n{body}"
+    return f"{_SUMMARY_LINE}\n\n{body}"
+
+
+def _history_content_tokens(history: Optional[list[dict]]) -> int:
+    from memory.tokens import estimate_tokens
+
+    total = 0
+    for item in history or []:
+        if not isinstance(item, dict):
+            continue
+        content = (item.get("content") or "").strip()
+        total += estimate_tokens(content or " ")
+    return total
+
+
+def fit_attachment_extract(
+    message: str,
+    extract: str,
+    *,
+    system: str = "",
+    history: Optional[list[dict]] = None,
+    provider: str = "",
+    inference_plan: Optional[dict] = None,
+) -> str:
+    """Join a user instruction and a file extract for one chat turn.
+
+    The instruction stays whole. On a reliable local or NPU plan the extract
+    is clipped so the system, the history already in the message list, the
+    instruction, the extract, and reply headroom (``context_tokens // 4``)
+    fit that plan. A cut keeps the start of the extract (the file name and
+    the beginning of the body) and ends with ``[truncated]``. Cloud and an
+    unreliable plan keep the extract, which ``_block`` already caps at
+    80,000 characters. A passed plan does not call ``inference_budget``.
+    """
+    instruction = (message or "").strip()
+    body = extract or ""
+    if not body.strip():
+        return instruction or "Hello."
+    if (provider or "").strip().lower() not in _LOCAL_EXTRACT_PROVIDERS:
+        return _compose_attachment_user(instruction, body)
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return _compose_attachment_user(instruction, body)
+    prefix = f"{instruction}\n\nAttachments:\n" if instruction else f"{_SUMMARY_LINE}\n\n"
+    room = (
+        int(window)
+        - (int(window) // 4)
+        - estimate_tokens((system or "").strip())
+        - _history_content_tokens(history)
+        - estimate_tokens(prefix)
+    )
+    if room > 0 and estimate_tokens(body) <= room:
+        return prefix + body
+    if room <= 0:
+        return instruction or _SUMMARY_LINE
+    clipped = clip_to_tokens(body, room, suffix=_EXTRACT_CUT)
+    if not clipped or "[truncated]" not in clipped:
+        if estimate_tokens("[truncated]") <= room:
+            clipped = "[truncated]"
+        else:
+            return instruction or _SUMMARY_LINE
+    return prefix + clipped
 
 
 def document_paths_in_text(text: str) -> list[str]:

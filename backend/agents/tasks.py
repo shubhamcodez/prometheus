@@ -354,10 +354,43 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
         return _public(task)
 
 
+def run_stop_blocks_resume(task: Optional[dict[str, Any]]) -> bool:
+    """True when this task's run was already stopped by the user.
+
+    An error or blocked task may still resume. The thread status is not a run:
+    unfinished is not a stop.
+    """
+    if not isinstance(task, dict):
+        return False
+    status = stored_task_status(task.get("status"))
+    if status in {TaskStatus.ERROR, TaskStatus.BLOCKED}:
+        return False
+    run_id = str(task.get("run_id") or "").strip()
+    if not run_id:
+        return False
+    from agents.run_control import is_cancelled
+
+    return bool(is_cancelled(run_id))
+
+
 def resume_agents_for(task: Optional[dict[str, Any]]) -> Optional[list[dict[str, Any]]]:
-    """Leftover steps when this task may resume. None means do not replace the plan."""
-    if not isinstance(task, dict) or not task_can_resume(task.get("status")):
+    """Leftover steps when this task may resume.
+
+    None leaves the supervisor plan alone: the row is missing, blank, or complete.
+    An empty list means this resume id runs no step. A cancelled task returns
+    that empty list, so a coding plan chosen for the same turn is dropped. A run
+    that ``is_cancelled`` already ended does too, unless the task is still error
+    or blocked.
+    """
+    if not isinstance(task, dict):
         return None
+    status = stored_task_status(task.get("status"))
+    if status in {TaskStatus.CANCELLED, TaskStatus.CANCELED}:
+        return []
+    if not task_can_resume(task.get("status")):
+        return None
+    if run_stop_blocks_resume(task):
+        return []
     return remaining_plan(task)
 
 

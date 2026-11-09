@@ -35,3 +35,4 @@ class RouterState(TypedDict, total=False):
     resume_task_id: Optional[str]
     task_id: Optional[str]
     orchestrator_fire: bool  # scheduled run: do not parse another clock from the task
+    delegation_conflicts: list  # writer steps that disagreed on the same files

@@ -32,6 +32,12 @@ _LIST_FIELDS = (
     "unresolved",
     "hitl",
     "action_signatures",
+    "constraints",
+    "decisions",
+    "files_examined",
+    "files_modified",
+    "assumptions",
+    "completed",
 )
 
 
@@ -97,6 +103,13 @@ def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, An
         "hitl": [],
         "action_signatures": [],
         "task_id": "",
+        "original_request": "",
+        "constraints": [],
+        "decisions": [],
+        "files_examined": [],
+        "files_modified": [],
+        "assumptions": [],
+        "completed": [],
         "status": AgentThreadStatus.IDLE.value,
         "next_action": "",
         "owner": "prometheus",
@@ -184,6 +197,14 @@ def begin_run(
     st["run_id"] = run_id or str(uuid.uuid4())
     st["goal"] = (task_spec or {}).get("goal") or ""
     st["task_spec"] = task_spec or {}
+    if not str(st.get("original_request") or "").strip():
+        first = str((task_spec or {}).get("goal") or "").strip()
+        if first:
+            st["original_request"] = first[:2000]
+    st["constraints"] = _merge_text_list(
+        st.get("constraints"),
+        (task_spec or {}).get("constraints"),
+    )
     budget = dict(st.get("budget") or {})
     spec_budget = (task_spec or {}).get("budget") or {}
     budget.update({k: spec_budget[k] for k in spec_budget})
@@ -247,8 +268,11 @@ def resume_run(
     preferred_run_id: Optional[str] = None,
 ) -> dict[str, Any]:
     from agents.lifecycles.task import task_can_resume
+    from agents.tasks import run_stop_blocks_resume
 
     if not task_can_resume((task or {}).get("status")):
+        return load_state(chat_id)
+    if run_stop_blocks_resume(task):
         return load_state(chat_id)
     st = load_state(chat_id)
     st["chat_id"] = chat_id or st.get("chat_id") or task.get("chat_id") or ""
@@ -377,6 +401,31 @@ def record_thread_turn(
     return state
 
 
+def _merge_text_list(*groups: Any, limit: int = 32) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        if not isinstance(group, (list, tuple)):
+            continue
+        for item in group:
+            text = str(item or "").strip()
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            out.append(text)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def _view_line(text: str, limit: int = 180) -> str:
+    raw = " ".join(str(text or "").split())
+    mark = " [truncated]"
+    if len(raw) <= limit:
+        return raw
+    return raw[: max(1, limit - len(mark))].rstrip() + mark
+
+
 def structured_view(state: dict[str, Any]) -> str:
     """Compact structured state for the context builder (not raw traces)."""
     if not state:
@@ -391,6 +440,21 @@ def structured_view(state: dict[str, Any]) -> str:
             lines.append(f"Open goal: {state['last_goal']}")
     if state.get("goal") and state.get("goal") != state.get("last_goal"):
         lines.append(f"Goal: {state['goal']}")
+    if str(state.get("original_request") or "").strip():
+        lines.append("Original request: " + _view_line(state["original_request"]))
+    spec = state.get("task_spec") if isinstance(state.get("task_spec"), dict) else {}
+    constraints = _merge_text_list(state.get("constraints"), spec.get("constraints"), limit=6)
+    if constraints:
+        lines.append("Constraints: " + "; ".join(_view_line(item, 160) for item in constraints))
+    decisions = _merge_text_list(state.get("decisions"), limit=4)
+    if decisions:
+        lines.append("Decisions: " + "; ".join(_view_line(item, 160) for item in decisions[-4:]))
+    modified = _merge_text_list(state.get("files_modified"), limit=8)
+    if modified:
+        lines.append("Files modified: " + ", ".join(_view_line(item, 120) for item in modified[-8:]))
+    examined = _merge_text_list(state.get("files_examined"), limit=8)
+    if examined:
+        lines.append("Files examined: " + ", ".join(_view_line(item, 120) for item in examined[-8:]))
     plan = state.get("plan") or []
     if plan:
         lines.append("Plan:")

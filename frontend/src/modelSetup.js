@@ -1,4 +1,4 @@
-import { LocalModelJobStatus } from './localModelJobLifecycle'
+import { LocalModelJobStatus } from './localModelJobLifecycle.js'
 
 /** Compact context-window label. 1050000 → "1.05M", 500000 → "500k", 4096 → "4k". */
 
@@ -134,6 +134,69 @@ export function contextWindowSummary(caps) {
   ].filter(Boolean)
   if (!parts.length) return ''
   return `Context windows: ${parts.join(', ')}.`
+}
+
+/**
+ * One honest line for the inference budget already on the runtime payload.
+ * The device word is the plan's device. A cpu plan does not say a GPU is in use.
+ */
+export function inferenceBudgetLine(budget) {
+  if (!budget || typeof budget !== 'object') return ''
+  const device = String(budget.device ?? '').trim()
+  const context = Number(budget.context_tokens)
+  const slots = Number(budget.max_concurrent_local_slots)
+  if (!device || !Number.isFinite(context) || context <= 0 || !Number.isFinite(slots) || slots < 0) return ''
+  const slotLabel = slots === 1 ? '1 slot' : `${slots} slots`
+  const notes = String(budget.notes ?? '').trim()
+  const line = `${device} · context cap ${context} · ${slotLabel}`
+  return notes ? `${line} · ${notes}` : line
+}
+
+/** Catalog row that is outside the machine plan. Empty when the row fits. */
+
+export function catalogFitLabel(row) {
+  if (!row || row.fits !== false) return ''
+  const note = String(row.fit_note || '').trim()
+  return note || 'does not fit this machine'
+}
+
+/**
+ * Local window shown next to a downloaded model.
+ * `suggestedCap` is the suggestion's suggested_context_tokens. When it is set,
+ * that number is the ceiling, including when it is tighter than the plan.
+ * The plan is the fallback only when the suggestion omitted the field.
+ * An unreliable plan, including the 2048-token probe window, is not a ceiling.
+ */
+export function localContextForDisplay(advertised, plan, suggestedCap) {
+  const shown = Number(advertised)
+  const hasShown = Number.isFinite(shown) && shown > 0
+  const suggested = Number(suggestedCap)
+  const planCap = Number(plan && plan.context_tokens)
+  const reliable = !!(plan && plan.reliable === true)
+  let cap = null
+  if (Number.isFinite(suggested) && suggested >= 512) cap = suggested
+  else if (reliable && Number.isFinite(planCap) && planCap >= 512) cap = planCap
+  if (cap != null && hasShown) return Math.min(shown, cap)
+  if (cap != null) return cap
+  return hasShown ? shown : 0
+}
+
+/** Short suffix for the suggested-download line. Empty when there is no cap. */
+
+export function suggestedContextSuffix(contextTokens) {
+  const n = Number(contextTokens)
+  if (!Number.isFinite(n) || n < 512) return ''
+  return `context cap ${n}`
+}
+
+/** Copy of the capability map with the local window replaced. Cloud rows stay put. */
+
+export function withLocalContext(caps, tokens) {
+  if (!caps || typeof caps !== 'object') return caps || null
+  const n = Number(tokens)
+  if (!Number.isFinite(n) || n <= 0) return caps
+  const local = caps.local && typeof caps.local === 'object' ? caps.local : { model: 'local' }
+  return { ...caps, local: { ...local, context_tokens: n } }
 }
 
 /** True when this computer has no cloud API key and no downloaded local model. */

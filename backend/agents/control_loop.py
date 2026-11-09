@@ -24,6 +24,7 @@ def plan_unchanged(state: dict[str, Any]) -> bool:
             PlanStepStatus.COMPLETE.value,
             PlanStepStatus.ERROR.value,
             PlanStepStatus.BLOCKED.value,
+            PlanStepStatus.CANCELLED.value,
         )
         for s in plan
     )
@@ -101,6 +102,69 @@ def verify_success_criteria(state: dict[str, Any], reply: str) -> dict[str, Any]
         all_ok = False
         results.append({"criterion": "no_unresolved_errors", "ok": False, "reason": errors[-1]})
     return {"ok": all_ok, "checks": results}
+
+
+_WRITER_TOOLS = frozenset({"coding", "shell", "swe", "code"})
+
+
+def _reply_key(text: object) -> str:
+    return " ".join(str(text or "").split()).lower()
+
+
+def _clip_reply(text: object, limit: int = 240) -> str:
+    flat = " ".join(str(text or "").split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1].rstrip() + "…"
+
+
+def find_result_conflicts(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pairs of writer steps that named the same file and returned different text.
+
+    A blocked step is left out. Identical text is agreement, not a conflict.
+    Neither side is discarded; the caller prints both.
+    """
+    found: list[dict[str, Any]] = []
+    rows = [row for row in (records or []) if isinstance(row, dict)]
+    for i, left in enumerate(rows):
+        for right in rows[i + 1 :]:
+            if str(left.get("status") or "") == "blocked" or str(right.get("status") or "") == "blocked":
+                continue
+            shared = set(left.get("files") or []) & set(right.get("files") or [])
+            if not shared:
+                continue
+            if _reply_key(left.get("reply")) == _reply_key(right.get("reply")):
+                continue
+            if str(left.get("tool") or "").lower() not in _WRITER_TOOLS:
+                continue
+            if str(right.get("tool") or "").lower() not in _WRITER_TOOLS:
+                continue
+            found.append(
+                {
+                    "files": sorted(shared),
+                    "steps": [left.get("index"), right.get("index")],
+                    "titles": [str(left.get("title") or ""), str(right.get("title") or "")],
+                    "clips": [_clip_reply(left.get("reply")), _clip_reply(right.get("reply"))],
+                }
+            )
+    return found
+
+
+def format_conflict_section(conflicts: list[dict[str, Any]]) -> str:
+    if not conflicts:
+        return ""
+    lines = [
+        "### Conflict",
+        "More than one step changed the same file. Both results are kept.",
+    ]
+    for item in conflicts:
+        names = ", ".join(f"`{name}`" for name in (item.get("files") or []))
+        lines.append(f"Shared files: {names}")
+        titles = list(item.get("titles") or [])
+        clips = list(item.get("clips") or [])
+        for title, clip in zip(titles, clips):
+            lines.append(f"- {title}: {clip}")
+    return "\n".join(lines)
 
 
 def classify_failure(first_error: Optional[str], verify: Optional[dict[str, Any]], stop_reason: str) -> str:

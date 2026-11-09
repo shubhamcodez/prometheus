@@ -15,6 +15,9 @@ def build_chat_messages(
     attachment_paths: Optional[list[str]] = None,
     history: Optional[list[dict]] = None,
     system_content: Optional[str] = None,
+    *,
+    provider: str = "",
+    inference_plan: Optional[dict] = None,
 ) -> list[dict]:
     messages: list[dict] = []
     if system_content and system_content.strip():
@@ -33,6 +36,16 @@ def build_chat_messages(
     messages.extend(prior)
     if current or attachment_paths or not prior:
         messages.append(
-            {"role": "user", "content": format_user_content(current, attachment_paths)}
+            {
+                "role": "user",
+                "content": format_user_content(
+                    current,
+                    attachment_paths,
+                    system=system_content or "",
+                    history=prior,
+                    provider=provider,
+                    inference_plan=inference_plan,
+                ),
+            }
         )
     return messages

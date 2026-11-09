@@ -10,12 +10,53 @@ from .tokens import clip_tail_to_tokens, estimate_tokens, clip_to_tokens
 
 _SUMMARY_PREFIX = "Earlier conversation ("
 _CHECKPOINT_PREFIX = "Long-term chat summary ("
+_BRIEF_MARK = "TASK STATE (canonical brief"
 
 
 def _is_prior_summary(message: dict) -> bool:
     role = (message.get("role") or "").strip()
     text = message.get("content") or ""
     return role == "system" and (text.startswith(_SUMMARY_PREFIX) or text.startswith(_CHECKPOINT_PREFIX))
+
+
+def _is_task_brief(message: dict) -> bool:
+    role = (message.get("role") or "").strip()
+    text = str(message.get("content") or "")
+    return role == "system" and text.startswith(_BRIEF_MARK)
+
+
+def _split_brief(messages: list[dict], explicit: str) -> tuple[list[dict], str]:
+    """Lift a canonical brief out of history so a later compact cannot drop it."""
+    brief = (explicit or "").strip()
+    kept: list[dict] = []
+    embedded = ""
+    for message in messages or []:
+        if _is_task_brief(message):
+            if not embedded:
+                embedded = str(message.get("content") or "").strip()
+            continue
+        kept.append(message)
+    return kept, brief or embedded
+
+
+def _attach_brief(packed: list[dict], brief: str) -> list[dict]:
+    text = (brief or "").strip()
+    if not text:
+        return packed
+    msg = {"role": "system", "content": text}
+    if packed and str(packed[0].get("content") or "").startswith(_CHECKPOINT_PREFIX):
+        return [packed[0], msg, *packed[1:]]
+    return [msg, *packed]
+
+
+def _finish_compact(packed: list[dict], stats: dict, brief: str) -> tuple[list[dict], dict]:
+    text = (brief or "").strip()
+    if not text:
+        return packed, stats
+    out = dict(stats)
+    out["task_brief"] = True
+    out["task_brief_tokens"] = estimate_tokens(text)
+    return _attach_brief(packed, text), out
 
 
 def dialogue_prefix_summary(messages: list[dict], *, keep_recent: int = 12, max_lines: int = 40) -> tuple[int, str]:
@@ -68,10 +109,12 @@ def compact_history(
     checkpoint: dict | None = None,
     prefix_offset: int = 0,
     query: str = "",
+    task_brief: str = "",
 ) -> tuple[list[dict], dict]:
     """
     Return (messages_for_model, stats).
     Prior compaction summaries are dropped so they are not treated as policy.
+    A canonical task brief is kept whole: it is not summarized and not tail-clipped.
     If the recent tail alone exceeds the budget, oldest recent turns are dropped
     and remaining contents are tail-clipped.
 
@@ -84,6 +127,9 @@ def compact_history(
     When ``query`` is set, older-turn summary lines are ranked by query overlap
     and salience (codes/rates) instead of first-come truncation.
     """
+    messages, brief = _split_brief(list(messages or []), task_brief)
+    if brief:
+        token_budget = max(40, int(token_budget) - estimate_tokens(brief) - 8)
     lead = None
     if isinstance(checkpoint, dict) and str(checkpoint.get("text") or "").strip():
         through = int(checkpoint.get("through_count") or 0)
@@ -115,9 +161,8 @@ def compact_history(
     if lead is not None:
         stats["checkpoint"] = True
     if not rows or stats["original_tokens"] <= token_budget:
-        if lead is not None:
-            return [lead] + rows, stats
-        return rows, stats
+        packed = [lead] + rows if lead is not None else rows
+        return _finish_compact(packed, stats, brief)
 
     recent = rows[-keep_recent:] if len(rows) > keep_recent else list(rows)
     recent_costs = costs[-keep_recent:] if len(costs) > keep_recent else list(costs)
@@ -195,4 +240,4 @@ def compact_history(
     if lead is not None:
         packed = [lead] + packed
         stats["checkpoint"] = True
-    return packed, stats
+    return _finish_compact(packed, stats, brief)

@@ -9,3 +9,4 @@ tools: coding
 3. apply_patch with a unique old string. Do not rewrite the whole file.
 4. run_tests. If they fail, patch again from the failure output.
 5. Do not finish until tests pass or you have a hard blocker.
+6. A finish summary is not verification. The harness sets verified from tests, syntax, and LSP.

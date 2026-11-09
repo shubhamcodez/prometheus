@@ -1,0 +1,5203 @@
+"""Local prompt fit and unverified coding completion.
+
+Plans come from ``plan_inference_budget``. Nothing here probes hardware or
+loads a model.
+"""
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import patch
+
+from agents.hardware import PUBLIC_INFERENCE_BUDGET_KEYS, plan_inference_budget, public_inference_budget
+from agents.run_control import finish_child, finish_run, get_run, recent_costs, register_child, start_run
+from memory.prompt_assembly import _LINKED_FOLDER_TOKENS, assemble_turn_context, context_budgets_for
+from memory.task_brief import brief_chars_for_provider, clamp_local_new_tokens
+from memory.tokens import estimate_tokens
+
+_NVIDIA_6 = {
+    "kind": "gpu",
+    "vendor": "nvidia",
+    "name": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "memory_gb": 6.0,
+    "memory_shared": False,
+    "source": "nvidia-smi",
+}
+_NVIDIA_24 = {
+    "kind": "gpu",
+    "vendor": "nvidia",
+    "name": "NVIDIA GeForce RTX 4090",
+    "memory_gb": 24.0,
+    "memory_shared": False,
+    "source": "nvidia-smi",
+}
+
+
+def _cuda(**kwargs):
+    fields = {"runtimes": {"cuda": True}}
+    fields.update(kwargs)
+    return plan_inference_budget(**fields)
+
+
+def _plans():
+    small = _cuda(ram_gb=16, devices=[dict(_NVIDIA_6)], free_ram_gb=6)
+    cpu = plan_inference_budget(ram_gb=16, devices=[], runtimes={}, free_ram_gb=6)
+    high = _cuda(ram_gb=64, devices=[dict(_NVIDIA_24)], free_ram_gb=48)
+    return small, cpu, high
+
+
+class LocalPromptFitTests(unittest.TestCase):
+    def test_small_gpu_and_cpu_histories_are_under_the_high_memory_plan(self):
+        small_plan, cpu_plan, high_plan = _plans()
+        self.assertEqual(small_plan["context_tokens"], 8192)
+        self.assertEqual(cpu_plan["context_tokens"], 4096)
+        self.assertGreaterEqual(high_plan["context_tokens"], 16384)
+        small = context_budgets_for("local", small_plan)
+        cpu = context_budgets_for("local", cpu_plan)
+        high = context_budgets_for("local", high_plan)
+        npu = context_budgets_for("npu", small_plan)
+        self.assertLess(small["history_tokens"], high["history_tokens"])
+        self.assertLess(cpu["history_tokens"], high["history_tokens"])
+        self.assertLess(cpu["history_tokens"], small["history_tokens"])
+        self.assertEqual(npu["history_tokens"], small["history_tokens"])
+        self.assertLess(
+            brief_chars_for_provider("local", small_plan),
+            brief_chars_for_provider("local", high_plan),
+        )
+        self.assertLess(
+            brief_chars_for_provider("local", cpu_plan),
+            brief_chars_for_provider("local", high_plan),
+        )
+        self.assertLessEqual(brief_chars_for_provider("local", high_plan), 2500)
+        self.assertGreaterEqual(brief_chars_for_provider("local", cpu_plan), 640)
+        self.assertEqual(brief_chars_for_provider("openai", small_plan), 8000)
+        for plan, fitted in ((small_plan, small), (cpu_plan, cpu), (high_plan, high)):
+            window = int(plan["context_tokens"])
+            self.assertGreater(fitted["reply_headroom_tokens"], 0)
+            self.assertEqual(fitted["reply_headroom_tokens"], window // 4)
+            self.assertLess(fitted["history_tokens"] + fitted["reply_headroom_tokens"], window)
+            self.assertLessEqual(
+                fitted["system_stable_tokens"]
+                + fitted["system_dynamic_tokens"]
+                + fitted["history_tokens"]
+                + fitted["reply_headroom_tokens"]
+                + fitted["user_turn_tokens"],
+                window,
+            )
+
+    def test_a_passed_plan_does_not_load_hardware(self):
+        small, _cpu, _high = _plans()
+
+        def boom(*, allow_probe=True):
+            raise AssertionError(f"hardware budget loaded allow_probe={allow_probe}")
+
+        with patch("agents.hardware.inference_budget", side_effect=boom):
+            fitted = context_budgets_for("local", small)
+            chars = brief_chars_for_provider("npu", small)
+            pack = assemble_turn_context(
+                user_message="status?",
+                provider="local",
+                inference_plan=small,
+                task_brief="TASK STATE (canonical brief): GOAL_NEEDLE_PARSER",
+            )
+        self.assertEqual(fitted["history_tokens"], pack.stats["budgets"]["history_tokens"])
+        self.assertEqual(chars, brief_chars_for_provider("local", small))
+        self.assertIn("GOAL_NEEDLE_PARSER", pack.system)
+
+    def test_unreliable_or_missing_budget_keeps_the_default_history(self):
+        default = context_budgets_for("openai")
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        self.assertFalse(failed["reliable"])
+        self.assertEqual(failed["context_tokens"], 2048)
+        self.assertEqual(context_budgets_for("local", failed)["history_tokens"], default["history_tokens"])
+        self.assertEqual(brief_chars_for_provider("local", failed), 2500)
+        self.assertNotIn("reply_headroom_tokens", context_budgets_for("local", failed))
+        cloud = context_budgets_for("openai", failed)
+        self.assertEqual(cloud["history_tokens"], default["history_tokens"])
+
+        seen = {}
+
+        def missing(*, allow_probe=True):
+            seen["allow_probe"] = allow_probe
+            if allow_probe:
+                raise AssertionError("probe")
+            raise RuntimeError("no hardware")
+
+        with patch("agents.hardware.inference_budget", side_effect=missing):
+            self.assertEqual(context_budgets_for("local")["history_tokens"], default["history_tokens"])
+            self.assertEqual(brief_chars_for_provider("npu"), 2500)
+        self.assertIn("allow_probe", seen)
+        self.assertFalse(seen["allow_probe"])
+
+        with patch("agents.hardware.inference_budget", return_value=None):
+            self.assertEqual(context_budgets_for("local")["history_tokens"], default["history_tokens"])
+
+    def test_a_small_window_keeps_the_brief_and_shrinks_dumps(self):
+        _small, cpu, high = _plans()
+        brief = "TASK STATE (canonical brief): GOAL_NEEDLE_PARSER\n" + "\n".join(
+            f"later fact {i} " + ("pad " * 12) for i in range(30)
+        )
+        tool = "TOOL_DUMP_PREFIX " + ("z" * 5000) + " TOOL_DUMP_SUFFIX_NEEDLE"
+        filler = "turn filler " * 30
+        history = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": filler}
+            for i in range(16)
+        ]
+        history[0] = {"role": "user", "content": filler + " HISTORY_DROPPED_NEEDLE"}
+        history[-1] = {"role": "assistant", "content": "recent tail stays if it fits"}
+        pack = assemble_turn_context(
+            user_message="status?",
+            history=history,
+            tool_system=tool,
+            task_brief=brief,
+            task_brief_chars=8000,
+            provider="local",
+            inference_plan=cpu,
+        )
+        wide = assemble_turn_context(
+            user_message="status?",
+            history=history,
+            tool_system=tool,
+            task_brief=brief,
+            provider="local",
+            inference_plan=high,
+        )
+        self.assertIn("GOAL_NEEDLE_PARSER", pack.system)
+        self.assertNotIn("TOOL_DUMP_SUFFIX_NEEDLE", pack.system)
+        self.assertNotIn("HISTORY_DROPPED_NEEDLE", "\n".join(str(m.get("content") or "") for m in pack.history))
+        self.assertLess(pack.system.find("GOAL_NEEDLE_PARSER"), len(pack.system))
+        if "TOOL_DUMP_PREFIX" in pack.system:
+            self.assertLess(pack.system.find("TOOL_DUMP_PREFIX"), pack.system.find("GOAL_NEEDLE_PARSER"))
+        self.assertLessEqual(pack.stats["task_brief_chars"], cpu["context_tokens"] // 4)
+        self.assertLess(pack.stats["budgets"]["history_tokens"], wide.stats["budgets"]["history_tokens"])
+        self.assertLess(pack.stats["budgets"]["tool_tokens"], wide.stats["budgets"].get("tool_tokens", 900) or 900)
+        hist_tokens = sum(estimate_tokens(str(m.get("content") or "")) for m in pack.history)
+        used = pack.stats["system_tokens"] + hist_tokens + estimate_tokens(pack.user_message)
+        self.assertLessEqual(used + pack.stats["budgets"]["reply_headroom_tokens"], cpu["context_tokens"])
+
+        cloud = assemble_turn_context(
+            user_message="status?",
+            history=history,
+            provider="openai",
+            inference_plan=cpu,
+        )
+        self.assertEqual(cloud.stats["budgets"]["history_tokens"], context_budgets_for("openai")["history_tokens"])
+        self.assertNotIn("reply_headroom_tokens", cloud.stats["budgets"])
+
+
+class CodingFinishTests(unittest.TestCase):
+    def _swe(self, *, verified: bool, verification: str, **extra) -> dict:
+        payload = {
+            "verified": verified,
+            "executed": True,
+            "attempted": True,
+            "verification": verification,
+            "completion": "verified" if verified else "executed",
+        }
+        return {
+            "name": "swe_loop",
+            "input": "fix parser.py",
+            "result": json.dumps(payload),
+            "verified": verified,
+            "verification": verification,
+            **extra,
+        }
+
+    def test_an_unverified_swe_result_does_not_finish_complete(self):
+        rec = start_run(chat_id="fit-swe")
+        done = finish_run(rec["run_id"], "complete", tool_used=self._swe(verified=False, verification="tests_failed"))
+        self.assertNotEqual(done.get("status"), "complete")
+        self.assertEqual(done.get("status"), "error")
+        self.assertFalse(done.get("verified"))
+        self.assertEqual(done.get("verification"), "tests_failed")
+
+        prose = start_run(chat_id="fit-prose")
+        text_only = finish_run(
+            prose["run_id"],
+            "verified-complete",
+            tool_used={"name": "swe_loop", "result": "I verified the patch and all tests passed."},
+        )
+        self.assertNotEqual(text_only.get("status"), "complete")
+        self.assertFalse(text_only.get("verified"))
+
+        nested = start_run(chat_id="fit-nested")
+        blob = finish_run(
+            nested["run_id"],
+            "complete",
+            tool_used={
+                "name": "swe",
+                "result": json.dumps({"verified": False, "verification": "unverified_claim", "ok": True}),
+            },
+        )
+        self.assertEqual(blob.get("status"), "error")
+        self.assertEqual(blob.get("verification"), "unverified_claim")
+
+        ok = start_run(chat_id="fit-ok")
+        passed = finish_run(ok["run_id"], "complete", tool_used=self._swe(verified=True, verification="tests_passed"))
+        self.assertEqual(passed.get("status"), "complete")
+        self.assertTrue(passed.get("verified"))
+
+    def test_a_chat_finish_without_a_coding_result_stays_complete(self):
+        plain = start_run(chat_id="fit-chat")
+        done = finish_run(plain["run_id"], "complete")
+        self.assertEqual(done.get("status"), "complete")
+        self.assertNotIn("verified", done)
+
+        weather = start_run(chat_id="fit-weather")
+        chat = finish_run(
+            weather["run_id"],
+            "complete",
+            tool_used={"name": "weather", "input": "Seattle", "result": "I verified the forecast."},
+        )
+        self.assertEqual(chat.get("status"), "complete")
+        self.assertNotIn("verified", chat)
+
+    def test_cancel_still_wins_and_a_capped_run_stays_an_error_with_cost(self):
+        from agents import run_control
+        from agents.run_control import add_tokens
+
+        rec = start_run(chat_id="fit-cancel")
+        with run_control._LOCK:
+            run_control._RUNS[rec["run_id"]]["cancel"].set()
+        cancelled = finish_run(
+            rec["run_id"],
+            "complete",
+            tool_used=self._swe(verified=False, verification="tests_failed"),
+        )
+        self.assertEqual(cancelled.get("status"), "cancelled")
+
+        with patch("agents.tasks.update_task") as updated:
+            capped = start_run(chat_id="fit-cap", task_id="fit-task")
+            add_tokens(capped["run_id"], 1_000_000, 0)
+            done = finish_run(
+                capped["run_id"],
+                "complete",
+                tool_used=self._swe(verified=True, verification="tests_passed"),
+            )
+        self.assertEqual(done.get("status"), "error")
+        self.assertEqual(done.get("usd"), 0.5)
+        self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
+        self.assertEqual(recent_costs()[-1]["run_id"], capped["run_id"])
+        self.assertEqual(updated.call_args.kwargs["cost_usd"], 0.5)
+
+        paused = start_run(chat_id="fit-pause")
+        held = finish_run(
+            paused["run_id"],
+            "complete",
+            tool_used=self._swe(verified=False, verification="paused", ask=True),
+        )
+        self.assertEqual(held.get("status"), "blocked")
+        self.assertNotEqual(held.get("status"), "complete")
+
+
+def _child_status(run_id: str, child_id: str) -> str:
+    children = (get_run(run_id) or {}).get("children") or []
+    row = next(item for item in children if item.get("id") == child_id)
+    return str(row.get("status") or "")
+
+
+class SpecialistChildTests(CodingFinishTests):
+    def test_an_unverified_swe_child_is_not_stored_complete(self):
+        rec = start_run(chat_id="fit-child-swe")
+        rid = rec["run_id"]
+        failed = register_child(rid, name="swe", agent="coding", line="fix parser")
+        self.assertEqual(
+            finish_child(
+                rid,
+                failed,
+                "complete",
+                tool_used=self._swe(verified=False, verification="tests_failed"),
+            ),
+            "error",
+        )
+        self.assertEqual(_child_status(rid, failed), "error")
+
+        prose = register_child(rid, name="swe", agent="coding", line="claim")
+        self.assertNotEqual(
+            finish_child(
+                rid,
+                prose,
+                "verified-complete",
+                tool_used={"name": "swe_loop", "result": "I verified the patch and all tests passed."},
+            ),
+            "complete",
+        )
+        self.assertEqual(_child_status(rid, prose), "error")
+
+        ok_bit = register_child(rid, name="swe", agent="coding", line="ok bit")
+        self.assertEqual(
+            finish_child(
+                rid,
+                ok_bit,
+                "complete",
+                tool_used={
+                    "name": "swe",
+                    "result": json.dumps({"verified": False, "verification": "unverified_claim", "ok": True}),
+                },
+            ),
+            "error",
+        )
+
+        passed = register_child(rid, name="swe", agent="coding", line="green")
+        self.assertEqual(
+            finish_child(
+                rid,
+                passed,
+                "complete",
+                tool_used=self._swe(verified=True, verification="tests_passed"),
+            ),
+            "complete",
+        )
+        self.assertEqual(_child_status(rid, passed), "complete")
+
+    def test_blocked_approval_stays_blocked_and_other_children_do_not_change(self):
+        rec = start_run(chat_id="fit-child-other")
+        rid = rec["run_id"]
+        waiting = register_child(rid, name="swe", agent="coding", line="approve")
+        self.assertEqual(
+            finish_child(
+                rid,
+                waiting,
+                "blocked",
+                tool_used=self._swe(verified=False, verification="tests_failed", pending_approval=True),
+            ),
+            "blocked",
+        )
+        self.assertNotEqual(_child_status(rid, waiting), "error")
+
+        paused = register_child(rid, name="swe", agent="coding", line="pause")
+        self.assertEqual(
+            finish_child(
+                rid,
+                paused,
+                "complete",
+                tool_used=self._swe(verified=False, verification="paused", pending_approval=True),
+            ),
+            "blocked",
+        )
+
+        finance = register_child(rid, name="quote", agent="finance", line="AAPL")
+        self.assertEqual(
+            finish_child(
+                rid,
+                finance,
+                "complete",
+                tool_used={"name": "finance", "result": "AAPL 100. I verified the quote."},
+            ),
+            "complete",
+        )
+        weather = register_child(rid, name="weather", agent="chat", line="Seattle")
+        self.assertEqual(
+            finish_child(
+                rid,
+                weather,
+                "complete",
+                tool_used={"name": "weather", "input": "Seattle", "result": "I verified the forecast."},
+            ),
+            "complete",
+        )
+        chat = register_child(rid, name="chat", agent="chat", line="hello")
+        self.assertEqual(finish_child(rid, chat, "complete"), "complete")
+
+        from agents import run_control
+
+        cancelled_run = start_run(chat_id="fit-child-cancel")
+        cid = cancelled_run["run_id"]
+        child = register_child(cid, name="swe", agent="coding", line="stop")
+        with run_control._LOCK:
+            run_control._RUNS[cid]["cancel"].set()
+        self.assertEqual(
+            finish_child(
+                cid,
+                child,
+                "complete",
+                tool_used=self._swe(verified=False, verification="tests_failed"),
+            ),
+            "cancelled",
+        )
+
+    def test_the_router_writes_the_child_from_the_coding_tool(self):
+        import asyncio
+
+        from agents.router import _run_agent_plan_body
+
+        def run(tool, reply, *, runtime="coding", skill="code-task", goal="Fix parser.py"):
+            rec = start_run(chat_id="")
+            rid = rec["run_id"]
+
+            def fake(goal, skill_name="", **kwargs):
+                return reply, tool
+
+            with patch("agents.skill_subagent.run_subagent", side_effect=fake):
+                asyncio.run(
+                    _run_agent_plan_body(
+                        {
+                            "message": goal,
+                            "api_key": "k",
+                            "provider": "openai",
+                            "run_id": rid,
+                            "supervisor_decision": {
+                                "agents": [{"tool": runtime, "skill": skill, "goal": goal}],
+                            },
+                        }
+                    )
+                )
+            children = (get_run(rid) or {}).get("children") or []
+            self.assertEqual(len(children), 1)
+            return children[0]["status"]
+
+        self.assertEqual(
+            run(self._swe(verified=False, verification="tests_failed"), "The tests passed."),
+            "error",
+        )
+        self.assertEqual(
+            run(self._swe(verified=True, verification="tests_passed"), "The tests passed."),
+            "complete",
+        )
+        self.assertEqual(
+            run(
+                {"name": "finance", "result": "AAPL 100"},
+                "AAPL is 100.",
+                runtime="finance",
+                skill="market-data",
+                goal="Quote AAPL",
+            ),
+            "complete",
+        )
+        self.assertEqual(
+            run(
+                {"pending_approval": True, "result": {"ok": False, "pending_approval": True}},
+                "Awaiting user confirmation",
+            ),
+            "blocked",
+        )
+
+    def test_a_stopped_unverified_swe_step_is_not_stored_complete(self):
+        """A latched stop must not store the plan, the thread, or the task as done."""
+        import asyncio
+        import tempfile
+        from pathlib import Path
+
+        from agents.agent_state import begin_run
+        from agents.run_control import cancel_run
+        from agents.router import _run_agent_plan_body
+        from agents.tasks import get_task
+
+        success = {"complete", "completed", "finished", "success", "done"}
+
+        def stored(reason: str, *, verified: bool = False, cancel: bool = False, phase: str = "finished") -> dict:
+            import agents.tasks as tasks
+
+            tasks._PATH = None
+            tasks._CACHE = None
+            tasks._CACHE_STAMP = None
+            chat = f"fit-stop-{reason}-{int(verified)}-{int(cancel)}"
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                with (
+                    patch("agents.tasks.data_root", return_value=root),
+                    patch("agents.tasks.chats_dir", return_value=root / "chats"),
+                    patch("agents.agent_state.chats_dir", return_value=root / "chats"),
+                ):
+                    rec = start_run(chat_id=chat)
+                    rid = rec["run_id"]
+                    agents = [{"tool": "coding", "skill": "code-task", "goal": "Fix pkg.py"}]
+                    ast = begin_run(chat, {"goal": "Fix pkg.py"}, agents, run_id=rid)
+
+                    def fake(goal, skill_name="", **kwargs):
+                        if cancel:
+                            cancel_run(rid, "user_stop")
+                        payload = {
+                            "verified": verified,
+                            "executed": True,
+                            "attempted": True,
+                            "completion": "verified" if verified else "executed",
+                            "verification": reason,
+                            "changed": ["pkg.py"],
+                            "tests": {"passed": bool(verified)},
+                            "ok": True,
+                            "phase": phase,
+                        }
+                        tool = {
+                            "name": "swe_loop",
+                            "input": "Fix pkg.py",
+                            "result": json.dumps(payload),
+                            "verified": verified,
+                            "verification": reason,
+                        }
+                        return "The tests failed.", tool
+
+                    with patch("agents.skill_subagent.run_subagent", side_effect=fake):
+                        out = asyncio.run(
+                            _run_agent_plan_body(
+                                {
+                                    "message": "Fix pkg.py",
+                                    "api_key": "k",
+                                    "provider": "openai",
+                                    "run_id": rid,
+                                    "chat_id": chat,
+                                    "agent_state": ast,
+                                    "supervisor_decision": {"agents": agents},
+                                }
+                            )
+                        )
+                    parent = finish_run(rid, "complete", tool_used=out.get("tool_used"))
+                    task = get_task(ast.get("task_id") or "")
+                    plan = (out.get("agent_state") or {}).get("plan") or []
+                    child = ((get_run(rid) or {}).get("children") or [{}])[0]
+                    return {
+                        "child": child.get("status"),
+                        "step": plan[0].get("status") if plan else None,
+                        "thread": (out.get("agent_state") or {}).get("status"),
+                        "task": None if not task else task.get("status"),
+                        "run": None if not parent else parent.get("status"),
+                    }
+
+        try:
+            for reason in ("tests_failed", "no_suite_clean", "unverified_edit", "unverified_claim"):
+                stopped = stored(reason, cancel=True, phase="finished")
+                self.assertEqual(stopped["child"], "cancelled", reason)
+                self.assertEqual(stopped["run"], "cancelled", reason)
+                self.assertEqual(stopped["step"], "cancelled", reason)
+                self.assertEqual(stopped["task"], "cancelled", reason)
+                self.assertNotIn(stopped["thread"], success, reason)
+                self.assertNotIn(stopped["step"], success, reason)
+                self.assertNotIn(stopped["task"], success, reason)
+
+            failed = stored("tests_failed", cancel=False, phase="failed")
+            self.assertEqual(failed["child"], "error")
+            self.assertEqual(failed["step"], "error")
+            self.assertEqual(failed["task"], "error")
+            self.assertEqual(failed["run"], "error")
+            self.assertNotIn(failed["thread"], success)
+
+            passed = stored("tests_passed", verified=True, cancel=False, phase="finished")
+            self.assertEqual(passed["child"], "complete")
+            self.assertEqual(passed["step"], "complete")
+            self.assertEqual(passed["task"], "complete")
+            self.assertEqual(passed["run"], "complete")
+
+            stopped_pass = stored("tests_passed", verified=True, cancel=True, phase="finished")
+            self.assertEqual(stopped_pass["child"], "cancelled")
+            self.assertEqual(stopped_pass["run"], "cancelled")
+            self.assertEqual(stopped_pass["step"], "cancelled")
+            self.assertEqual(stopped_pass["task"], "cancelled")
+            self.assertNotIn(stopped_pass["thread"], success)
+
+            paused = stored("paused", cancel=False, phase="paused")
+            self.assertEqual(paused["child"], "blocked")
+            self.assertEqual(paused["step"], "blocked")
+            self.assertEqual(paused["task"], "blocked")
+            self.assertEqual(paused["run"], "blocked")
+        finally:
+            import agents.tasks as tasks
+
+            tasks._PATH = None
+            tasks._CACHE = None
+            tasks._CACHE_STAMP = None
+
+
+class LinkedFolderFitTests(unittest.TestCase):
+    def test_a_large_folder_read_stays_inside_a_4096_token_local_window(self):
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        brief = "TASK STATE (canonical brief): GOAL_NEEDLE_PARSER"
+        line = "folder fact: alpha beta gamma delta epsilon.\n"
+        folder = (
+            "LINKED FOLDER (read from disk on this turn).\n"
+            "FOLDER_HEAD_NEEDLE\n"
+            + (line * 2500)
+            + "FOLDER_TAIL_NEEDLE\n"
+        )
+        pack = assemble_turn_context(
+            user_message="what's in file 1?",
+            tool_system=folder,
+            task_brief=brief,
+            provider="local",
+            inference_plan=cpu,
+        )
+        hist_tokens = sum(estimate_tokens(str(item.get("content") or "")) for item in pack.history)
+        fitted = pack.stats["system_tokens"] + hist_tokens + (cpu["context_tokens"] // 4) + 256
+        self.assertIn("GOAL_NEEDLE_PARSER", pack.system)
+        self.assertNotIn("FOLDER_TAIL_NEEDLE", pack.system)
+        self.assertIn("[truncated]", pack.system)
+        self.assertLessEqual(fitted, cpu["context_tokens"])
+        if "FOLDER_HEAD_NEEDLE" in pack.system:
+            self.assertLess(pack.system.find("FOLDER_HEAD_NEEDLE"), pack.system.find("GOAL_NEEDLE_PARSER"))
+
+        cloud = assemble_turn_context(
+            user_message="what's in file 1?",
+            tool_system=folder,
+            task_brief=brief,
+            provider="openai",
+            inference_plan=cpu,
+        )
+        self.assertIn("FOLDER_HEAD_NEEDLE", cloud.system)
+        self.assertNotIn("FOLDER_TAIL_NEEDLE", cloud.system)
+        self.assertIn("GOAL_NEEDLE_PARSER", cloud.system)
+        start = cloud.system.find("LINKED FOLDER")
+        brief_at = cloud.system.rfind("TASK STATE (canonical brief):")
+        chunk = cloud.system[start:brief_at].strip()
+        self.assertLessEqual(estimate_tokens(chunk), _LINKED_FOLDER_TOKENS)
+        self.assertGreater(estimate_tokens(chunk), 2000)
+
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        loose = assemble_turn_context(
+            user_message="what's in file 1?",
+            tool_system=folder,
+            task_brief=brief,
+            provider="local",
+            inference_plan=failed,
+        )
+        loose_start = loose.system.find("LINKED FOLDER")
+        loose_brief = loose.system.rfind("TASK STATE (canonical brief):")
+        loose_chunk = loose.system[loose_start:loose_brief].strip()
+        self.assertIn("FOLDER_HEAD_NEEDLE", loose.system)
+        self.assertNotIn("FOLDER_TAIL_NEEDLE", loose.system)
+        self.assertLessEqual(estimate_tokens(loose_chunk), _LINKED_FOLDER_TOKENS)
+        self.assertGreater(estimate_tokens(loose_chunk), 2000)
+
+
+class ReplyHeadroomCapTests(unittest.TestCase):
+    def test_reply_headroom_caps_local_new_tokens(self):
+        small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertEqual(small["context_tokens"], 8192)
+        wide = {"reliable": True, "context_tokens": 16384}
+        self.assertEqual(clamp_local_new_tokens(1024, provider="local", inference_plan=cpu), 1024)
+        self.assertEqual(clamp_local_new_tokens(4096, provider="local", inference_plan=cpu), 1024)
+        self.assertEqual(clamp_local_new_tokens(4096, provider="npu", inference_plan=cpu), 1024)
+        self.assertEqual(clamp_local_new_tokens(4096, provider="local", inference_plan=small), 2048)
+        self.assertEqual(clamp_local_new_tokens(8192, provider="local", inference_plan=wide), 4096)
+        self.assertEqual(clamp_local_new_tokens(128, provider="local", inference_plan=cpu), 128)
+        self.assertEqual(clamp_local_new_tokens(32, provider="npu", inference_plan=cpu), 32)
+
+    def test_unreliable_or_missing_plan_leaves_the_callers_number(self):
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        self.assertFalse(failed["reliable"])
+        self.assertEqual(clamp_local_new_tokens(4096, provider="local", inference_plan=failed), 4096)
+        self.assertEqual(clamp_local_new_tokens(128, provider="npu", inference_plan=failed), 128)
+        tiny = {"reliable": True, "context_tokens": 256}
+        self.assertEqual(clamp_local_new_tokens(1800, provider="local", inference_plan=tiny), 1800)
+        self.assertEqual(clamp_local_new_tokens(1800, provider="local", inference_plan=[]), 1800)
+        self.assertEqual(clamp_local_new_tokens(1800, provider="local", inference_plan="nope"), 1800)
+
+        seen = []
+
+        def missing(*, allow_probe=True):
+            seen.append(allow_probe)
+            if allow_probe:
+                raise AssertionError("probe")
+            raise RuntimeError("no hardware")
+
+        with patch("agents.hardware.inference_budget", side_effect=missing):
+            self.assertEqual(clamp_local_new_tokens(1800, provider="local"), 1800)
+            self.assertEqual(clamp_local_new_tokens(1800, provider="npu"), 1800)
+        self.assertEqual(seen, [False, False])
+
+        with patch("agents.hardware.inference_budget", return_value=None):
+            self.assertEqual(clamp_local_new_tokens(900, provider="local"), 900)
+
+    def test_a_passed_plan_does_not_load_hardware(self):
+        _small, cpu, _high = _plans()
+
+        def boom(*, allow_probe=True):
+            raise AssertionError(f"hardware budget loaded allow_probe={allow_probe}")
+
+        with patch("agents.hardware.inference_budget", side_effect=boom):
+            self.assertEqual(clamp_local_new_tokens(4096, provider="local", inference_plan=cpu), 1024)
+            self.assertEqual(clamp_local_new_tokens(4096, provider="openai", inference_plan=cpu), 4096)
+
+    def test_a_cloud_provider_is_not_capped(self):
+        _small, cpu, _high = _plans()
+        for provider in ("openai", "xai", "anthropic", "deepseek", "glm", "kimi"):
+            self.assertEqual(
+                clamp_local_new_tokens(8192, provider=provider, inference_plan=cpu),
+                8192,
+            )
+
+        def boom(*, allow_probe=True):
+            raise AssertionError("cloud lookup")
+
+        with patch("agents.hardware.inference_budget", side_effect=boom):
+            from agents.models import chat_completion_limit_kwargs
+
+            self.assertEqual(
+                chat_completion_limit_kwargs("openai", "gpt-4o", 4096),
+                {"max_tokens": 4096},
+            )
+            self.assertEqual(
+                chat_completion_limit_kwargs("openai", "gpt-5.4", 4096),
+                {"max_completion_tokens": 4096},
+            )
+            self.assertEqual(clamp_local_new_tokens(4096, provider="openai"), 4096)
+
+    def test_chat_max_tokens_for_local_and_npu_use_the_cap(self):
+        small, cpu, _high = _plans()
+        from agents.models import chat_completion_limit_kwargs
+        from agents.models.local_client import chat_completion_limit_kwargs as local_limit
+        from agents.models.npu_client import chat_completion_limit_kwargs as npu_limit
+
+        with patch("agents.hardware.inference_budget", return_value=cpu) as budget:
+            self.assertEqual(chat_completion_limit_kwargs("local", "local", 4096), {"max_tokens": 1024})
+            self.assertEqual(chat_completion_limit_kwargs("local", "local", 1024), {"max_tokens": 1024})
+            self.assertEqual(chat_completion_limit_kwargs("local", "local", 128), {"max_tokens": 128})
+            self.assertEqual(local_limit("local", "local", 4096), {"max_tokens": 1024})
+            self.assertEqual(npu_limit("npu", "phi", 4096), {"max_tokens": 1024})
+            self.assertEqual(npu_limit("openai", "phi", 4096), {"max_tokens": 4096})
+            for call in budget.call_args_list:
+                self.assertFalse(call.kwargs.get("allow_probe", True))
+
+        with patch("agents.hardware.inference_budget", return_value=small):
+            self.assertEqual(chat_completion_limit_kwargs("npu", "phi", 4096), {"max_tokens": 2048})
+
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        with patch("agents.hardware.inference_budget", return_value=failed):
+            self.assertEqual(chat_completion_limit_kwargs("local", "local", 4096), {"max_tokens": 4096})
+
+    def test_llama_completions_send_the_capped_count(self):
+        from types import SimpleNamespace
+
+        from agents import local_models as lm
+        from agents.llama_cpp_bin import completion_max_tokens
+
+        _small, cpu, _high = _plans()
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        with (
+            patch("agents.llama_cpp_bin.start_server", side_effect=AssertionError("start_server")),
+            patch("agents.llama_cpp_bin.ensure_binary", side_effect=AssertionError("ensure_binary")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("budget")),
+        ):
+            self.assertEqual(completion_max_tokens(4096, inference_plan=cpu), 1024)
+            self.assertEqual(completion_max_tokens(1024, inference_plan=cpu), 1024)
+            self.assertEqual(completion_max_tokens(128, inference_plan=cpu), 128)
+            self.assertEqual(completion_max_tokens(4096, inference_plan=failed), 4096)
+
+        class FakeLlama:
+            def __init__(self):
+                self.kwargs = None
+
+            def create_chat_completion(self, **kwargs):
+                self.kwargs = kwargs
+                return {"choices": [{"message": {"content": "ok"}}]}
+
+        bucket = []
+
+        class FakeCompletions:
+            def create(self, **kwargs):
+                bucket.append(kwargs)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                self.chat = SimpleNamespace(completions=FakeCompletions())
+
+        old_runtime = dict(lm._RUNTIME)
+        old_job = dict(lm._JOB)
+        llama = FakeLlama()
+        try:
+            lm._RUNTIME["llm"] = llama
+            lm._RUNTIME["backend"] = "llama_cpp"
+            lm._RUNTIME["model_id"] = "smol"
+            with (
+                patch.object(lm, "ensure_ready", side_effect=AssertionError("ensure_ready")),
+                patch.object(lm, "_generation_cancelled", return_value=False),
+                patch("agents.hardware.inference_budget", return_value=cpu) as budget,
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+                patch("agents.llama_cpp_bin.start_server", side_effect=AssertionError("start_server")),
+            ):
+                self.assertEqual("".join(lm.generate_chat([{"role": "user", "content": "hi"}], max_tokens=4096)), "ok")
+                self.assertEqual(llama.kwargs["max_tokens"], 1024)
+                self.assertEqual("".join(lm.generate_chat([{"role": "user", "content": "hi"}], max_tokens=128)), "ok")
+                self.assertEqual(llama.kwargs["max_tokens"], 128)
+                for call in budget.call_args_list:
+                    self.assertIs(call.kwargs.get("allow_probe"), False)
+
+            lm._RUNTIME["backend"] = "llama_server"
+            lm._RUNTIME["llm"] = {"base_url": "http://127.0.0.1:9/v1"}
+            bucket.clear()
+            with (
+                patch.object(lm, "ensure_ready", return_value=None),
+                patch.object(lm, "_generation_cancelled", return_value=False),
+                patch("agents.llama_cpp_bin.server_process_alive", return_value=True),
+                patch("agents.llama_cpp_bin.wait_until_ready", return_value=True),
+                patch("openai.OpenAI", FakeClient),
+                patch("agents.hardware.inference_budget", return_value=cpu),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+                patch("agents.llama_cpp_bin.start_server", side_effect=AssertionError("start_server")),
+            ):
+                self.assertEqual("".join(lm.generate_chat([{"role": "user", "content": "hi"}], max_tokens=4096)), "ok")
+                self.assertEqual(bucket[-1]["max_tokens"], 1024)
+                self.assertEqual("".join(lm.generate_chat([{"role": "user", "content": "hi"}], max_tokens=128)), "ok")
+                self.assertEqual(bucket[-1]["max_tokens"], 128)
+        finally:
+            lm._RUNTIME.clear()
+            lm._RUNTIME.update(old_runtime)
+            lm._JOB.clear()
+            lm._JOB.update(old_job)
+
+    def test_npu_completion_sends_the_capped_count(self):
+        from agents.models.npu_client import _Completions
+
+        _small, cpu, _high = _plans()
+        seen = {}
+
+        def fake_completion(messages, *, max_tokens):
+            seen["max_tokens"] = max_tokens
+            return "ok"
+
+        with (
+            patch("agents.geniex_bin.completion_or_none", fake_completion),
+            patch("agents.hardware.inference_budget", return_value=cpu),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            out = _Completions().create(messages=[{"role": "user", "content": "hi"}], max_tokens=4096)
+            self.assertEqual(seen["max_tokens"], 1024)
+            self.assertEqual(out.choices[0].message.content, "ok")
+            _Completions().create(messages=[{"role": "user", "content": "hi"}], max_tokens=128)
+            self.assertEqual(seen["max_tokens"], 128)
+
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        with patch("agents.geniex_bin.completion_or_none", fake_completion), patch(
+            "agents.hardware.inference_budget", return_value=failed
+        ):
+            _Completions().create(messages=[{"role": "user", "content": "hi"}], max_tokens=3000)
+            self.assertEqual(seen["max_tokens"], 3000)
+
+
+class RuntimeBudgetSurfaceTests(unittest.TestCase):
+    def test_runtime_payloads_include_the_budget_fields(self):
+        import asyncio
+
+        _small, cpu, _high = _plans()
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        with patch("agents.hardware.inference_budget", return_value=cpu) as budget:
+            fields = public_inference_budget()
+            for call in budget.call_args_list:
+                self.assertIs(call.kwargs.get("allow_probe"), False)
+        self.assertEqual(list(fields), list(PUBLIC_INFERENCE_BUDGET_KEYS))
+        for key in PUBLIC_INFERENCE_BUDGET_KEYS:
+            self.assertEqual(fields[key], cpu[key])
+        self.assertEqual(fields["device"], "cpu")
+        self.assertNotIn("tokens/sec", str(fields["notes"]).lower())
+        self.assertNotRegex(str(fields["notes"]), r"GPU is active|GPU in use")
+
+        from agents import local_models as lm
+
+        old_runtime = dict(lm._RUNTIME)
+        try:
+            lm._RUNTIME["llm"] = None
+            lm._RUNTIME["backend"] = None
+            lm._RUNTIME.pop("inference_budget", None)
+            with (
+                patch.object(lm, "llama_server_available", return_value=False),
+                patch("agents.hardware.inference_budget", return_value=failed) as budget,
+            ):
+                status = lm.runtime_status()
+                for call in budget.call_args_list:
+                    self.assertIs(call.kwargs.get("allow_probe"), False)
+        finally:
+            lm._RUNTIME.clear()
+            lm._RUNTIME.update(old_runtime)
+        carried = status["inference_budget"]
+        for key in PUBLIC_INFERENCE_BUDGET_KEYS:
+            self.assertEqual(carried[key], failed[key])
+        self.assertEqual(carried["device"], "cpu")
+        self.assertFalse(carried["reliable"])
+        self.assertIn("no GPU offload", carried["notes"])
+        self.assertNotRegex(carried["notes"], r"GPU is active|GPU in use|tokens/sec")
+
+        from main import api_get_runtime
+
+        with (
+            patch("agents.hardware.hardware_snapshot", return_value={"probe": "ready", "system_ram_gb": 16}),
+            patch("agents.hardware.inference_budget", return_value=cpu),
+        ):
+            payload = asyncio.run(api_get_runtime())
+        shown = payload["inference_budget"]
+        for key in PUBLIC_INFERENCE_BUDGET_KEYS:
+            self.assertEqual(shown[key], cpu[key])
+        self.assertEqual(shown["device"], "cpu")
+        line = (
+            f"{shown['device']} · context cap {shown['context_tokens']} · "
+            f"{shown['max_concurrent_local_slots']} slot · {shown['notes']}"
+        )
+        self.assertTrue(line.startswith("cpu · context cap "))
+        self.assertNotRegex(line, r"GPU is active|GPU in use|tokens/sec")
+
+
+def _oversized_swe_history() -> list[dict]:
+    """A short canonical brief, a long task body, and three large tool results."""
+    brief = "TASK STATE (canonical brief): GOAL_NEEDLE_SWE\nGoal: keep the parser."
+    first = brief + "\n\n" + ("G" * 15000)
+    older_a = "Tool result for read_file:\nOLDER_TOOL_MARKER_A\n" + ("A" * 12000)
+    older_b = "Tool result for grep:\nOLDER_TOOL_MARKER_B\n" + ("B" * 12000)
+    latest = (
+        "Tool result for read_file:\nLATEST_TOOL_MARKER\n"
+        + ("C" * 5000)
+        + "\nLATEST_TAIL_MARKER"
+    )
+    return [
+        {"role": "user", "content": first},
+        {"role": "assistant", "content": '{"tool":"read_file","args":{"path":"a.py"}}'},
+        {"role": "user", "content": older_a},
+        {"role": "assistant", "content": '{"tool":"grep","args":{"pattern":"needle"}}'},
+        {"role": "user", "content": older_b},
+        {"role": "assistant", "content": '{"tool":"read_file","args":{"path":"b.py"}}'},
+        {"role": "user", "content": latest},
+    ]
+
+
+def _swe_blob(messages: list[dict]) -> str:
+    return "\n".join(str(item.get("content") or "") for item in messages)
+
+
+def _swe_tokens(messages: list[dict]) -> int:
+    return sum(estimate_tokens(str(item.get("content") or "")) for item in messages)
+
+
+class SweHistoryFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_drops_older_tool_results_and_keeps_the_brief(self):
+        from agents.swe_loop import _CRITIC_RETRIES, _INLINE_RESULT, _MAX_STEPS, fit_swe_messages
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertGreaterEqual(_MAX_STEPS, 36)
+        self.assertGreaterEqual(_CRITIC_RETRIES, 2)
+        self.assertGreaterEqual(_INLINE_RESULT, 12_000)
+        messages = _oversized_swe_history()
+        snapshot = [dict(item) for item in messages]
+        window = 4096
+        headroom = window // 4
+
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted = fit_swe_messages(messages, provider="local", inference_plan=cpu)
+            npu = fit_swe_messages(messages, provider="npu", inference_plan=cpu)
+        self.assertEqual(messages, snapshot)
+        blob = _swe_blob(fitted)
+        self.assertIn("GOAL_NEEDLE_SWE", blob)
+        self.assertIn("LATEST_TOOL_MARKER", blob)
+        self.assertIn("LATEST_TAIL_MARKER", blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_A", blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_B", blob)
+        self.assertIn("[truncated]", blob)
+        self.assertLessEqual(_swe_tokens(fitted) + headroom, window)
+        self.assertLess(_swe_tokens(fitted), _swe_tokens(messages))
+        self.assertEqual(_swe_blob(npu), blob)
+        self.assertTrue(all("verified" not in item for item in fitted))
+
+        short = [{"role": "user", "content": "TASK STATE (canonical brief): GOAL_NEEDLE_SWE"}]
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            self.assertIs(fit_swe_messages(short, provider="local", inference_plan=cpu), short)
+
+        system = "S" * 5400
+        self.assertEqual(estimate_tokens(system), 1800)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fat = fit_swe_messages(messages, provider="Local", system=system, inference_plan=cpu)
+        fat_blob = _swe_blob(fat)
+        self.assertIn("GOAL_NEEDLE_SWE", fat_blob)
+        self.assertIn("LATEST_TOOL_MARKER", fat_blob)
+        self.assertNotIn("LATEST_TAIL_MARKER", fat_blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_A", fat_blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_B", fat_blob)
+        self.assertIn("[truncated]", fat_blob)
+        self.assertLessEqual(estimate_tokens(system) + _swe_tokens(fat) + headroom, window)
+
+        # A system that already uses the window still keeps the brief and the latest marker.
+        huge = "H" * 12000
+        self.assertGreater(estimate_tokens(huge) + headroom, window)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            over = fit_swe_messages(messages, provider="local", system=huge, inference_plan=cpu)
+        over_blob = _swe_blob(over)
+        self.assertIn("GOAL_NEEDLE_SWE", over_blob)
+        self.assertIn("LATEST_TOOL_MARKER", over_blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_A", over_blob)
+        self.assertNotIn("OLDER_TOOL_MARKER_B", over_blob)
+        self.assertIn("[truncated]", over_blob)
+
+    def test_openai_history_is_not_clipped(self):
+        from agents.swe_loop import fit_swe_messages
+
+        _small, cpu, _high = _plans()
+        messages = _oversized_swe_history()
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            same = fit_swe_messages(messages, provider="openai", system="S" * 5400, inference_plan=cpu)
+        self.assertIs(same, messages)
+        self.assertIn("OLDER_TOOL_MARKER_A", _swe_blob(same))
+        self.assertIn("OLDER_TOOL_MARKER_B", _swe_blob(same))
+        self.assertNotIn("[truncated]", _swe_blob(same))
+
+    def test_an_unreliable_or_failed_plan_does_not_clip(self):
+        from agents.swe_loop import fit_swe_messages
+
+        messages = _oversized_swe_history()
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        self.assertFalse(failed["reliable"])
+        self.assertEqual(failed["context_tokens"], 2048)
+        self.assertIs(fit_swe_messages(messages, provider="local", inference_plan=failed), messages)
+        self.assertIs(
+            fit_swe_messages(
+                messages,
+                provider="npu",
+                inference_plan={"reliable": True, "context_tokens": 256},
+            ),
+            messages,
+        )
+        self.assertIs(fit_swe_messages(messages, provider="local", inference_plan="nope"), messages)
+        with patch("agents.hardware.inference_budget", side_effect=RuntimeError("sensor")):
+            self.assertIs(fit_swe_messages(messages, provider="local"), messages)
+        self.assertIn("OLDER_TOOL_MARKER_A", _swe_blob(messages))
+
+        _small, cpu, _high = _plans()
+        seen: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            seen.append(bool(allow_probe))
+            return cpu
+
+        with patch("agents.hardware.inference_budget", side_effect=budget):
+            fitted = fit_swe_messages(messages, provider="npu")
+        self.assertEqual(seen, [False])
+        self.assertNotIn("OLDER_TOOL_MARKER_A", _swe_blob(fitted))
+        self.assertIn("GOAL_NEEDLE_SWE", _swe_blob(fitted))
+
+    def test_the_swe_loop_fits_local_history_before_the_model_call(self):
+        import json
+        import shutil
+        import tempfile
+        from contextlib import ExitStack
+        from pathlib import Path
+
+        from agents.execution_policy import harness_write_scope
+        from agents.swe_loop import fit_swe_messages, run_swe_loop
+
+        root = Path(tempfile.mkdtemp(prefix="prom-swe-fit-"))
+        seen: dict = {}
+        probes: list[bool] = []
+        real = fit_swe_messages
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        def spy(messages, **kwargs):
+            seen["provider"] = kwargs.get("provider")
+            seen["system"] = kwargs.get("system") or ""
+            seen["messages"] = messages
+            return real(messages, **kwargs)
+
+        def fake_llm(*args, **_kwargs):
+            seen["llm_messages"] = args[3] if len(args) > 3 else None
+            system = args[2] if len(args) > 2 else ""
+            if "strict code critic" in str(system):
+                return '{"score": 1.0, "passed": true, "issues": [], "retry_instructions": ""}'
+            return json.dumps({"tool": "finish", "args": {"summary": "Implemented the feature."}})
+
+        try:
+            (root / "pkg.py").write_text("value = 1\n", encoding="utf-8")
+            with ExitStack() as stack:
+                stack.enter_context(harness_write_scope(True))
+                stack.enter_context(patch("agents.subagents.run_explore", return_value={"files": [], "summary": ""}))
+                stack.enter_context(patch("tools.github_issues.fetch_issue", return_value={"ok": False}))
+                stack.enter_context(patch("agents.swe_loop.syntax_check_python", return_value={"ok": True}))
+                stack.enter_context(
+                    patch("agents.swe_loop.lsp_check_python", return_value={"ok": True, "diagnostics": []})
+                )
+                stack.enter_context(patch("tools.office_check.office_finish_block", return_value=None))
+                stack.enter_context(patch("tools.office_check.office_changed_reports", return_value=[]))
+                stack.enter_context(patch("agents.run_control.current_chat_id", return_value=""))
+                stack.enter_context(patch("agents.hardware.inference_budget", side_effect=budget))
+                stack.enter_context(patch("agents.local_models.load_model", side_effect=AssertionError("load_model")))
+                stack.enter_context(patch("agents.swe_loop.fit_swe_messages", side_effect=spy))
+                stack.enter_context(patch("agents.swe_loop._llm_json", side_effect=fake_llm))
+                stack.enter_context(
+                    patch(
+                        "agents.swe_loop.critic_evaluate",
+                        return_value={"passed": True, "score": 1, "issues": [], "retry_instructions": ""},
+                    )
+                )
+                _reply, tool = run_swe_loop(
+                    "add a helper in pkg.py",
+                    str(root),
+                    api_key="test",
+                    provider="local",
+                    apply_writes=False,
+                    max_steps=2,
+                )
+            self.assertEqual(seen.get("provider"), "local")
+            self.assertGreater(len(seen.get("system") or ""), 500)
+            self.assertIs(seen.get("llm_messages"), seen.get("messages"))
+            self.assertTrue(probes)
+            self.assertTrue(all(flag is False for flag in probes))
+            self.assertFalse(tool.get("verified"))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_compaction_keeps_a_brief_the_task_line_does_not_carry(self):
+        from agents.swe_loop import swe_history_compact
+
+        first = (
+            "TASK STATE (canonical brief): GOAL_NEEDLE_SWE\n"
+            "- Pending: keep the brief\n\n"
+            "Coding-benchmark task (not a real production system):\n"
+            "fix parser.py"
+        )
+        text = swe_history_compact(first, "fix parser.py", "[]", "parser.py")
+        self.assertIn("GOAL_NEEDLE_SWE", text)
+        self.assertIn("keep the brief", text)
+        self.assertIn("fix parser.py", text)
+        self.assertIn("parser.py", text)
+        self.assertLess(text.find("GOAL_NEEDLE_SWE"), text.find("Earlier steps compacted"))
+
+        plain = swe_history_compact("Coding-benchmark task\nfix parser.py", "fix parser.py", "[]", "")
+        self.assertNotIn("TASK STATE", plain)
+
+    def test_a_negative_budget_keeps_the_assertion_line(self):
+        """Section 64 shape: budget -365, and the assertion is past the 96-token head.
+
+        The goal stays in the 160-token task head. A tool result with no
+        AssertionError stays a head clip. The budget formula is the same one.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _minimum_swe_history,
+            _suite_failure_message,
+            fit_swe_messages,
+        )
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        likely = "tests/test_pair.py, policy.py, gate.py"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\n"
+            + f"Start at these files: {likely}\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file (run_tests path=tests/test_x.py). "
+            "You have 2 model turns; patch by the halfway point. "
+            "First tool call now."
+        )
+        summary = "\n".join(
+            [
+                "F",
+                "=" * 70,
+                "FAIL: test_limit_and_gate_agree (tests.test_pair.PairTests.test_limit_and_gate_agree)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_pair.py", line 8, in test_limit_and_gate_agree',
+                "    self.assertEqual(LIMIT, 5)",
+                "    " + "~" * 26,
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "",
+                "FAILED (failures=1)",
+                "Ran 1 tests; failures=1 errors=0",
+            ]
+        )
+        raw = _suite_failure_message({"passed": False, "summary": summary})
+        self.assertIn("AssertionError: 2 != 5", raw)
+        self.assertIn("FAIL: test_limit_and_gate_agree", raw)
+        self.assertEqual(estimate_tokens(raw), 243)
+        head = _clip_swe_head(raw, 96)
+        self.assertNotIn("AssertionError", head)
+        self.assertIn("FAIL: test_limit_and_gate_agree", head)
+        self.assertTrue(head.rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(head), 96)
+        self.assertEqual(estimate_tokens(first), 142)
+        self.assertLessEqual(estimate_tokens(first), 160)
+
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": "REFUSED_FINISH_MARKER"},
+            {"role": "user", "content": "Tool result for apply_patch:\nOLDER_PATCH_MARKER\n" + ("p" * 400)},
+            {"role": "assistant", "content": '{"tool":"finish","args":{"summary":"done"}}'},
+            {"role": "user", "content": raw},
+        ]
+        snapshot = [dict(item) for item in messages]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=plan)
+            cloud = fit_swe_messages(messages, provider="openai", system=system, inference_plan=plan)
+        self.assertEqual(messages, snapshot)
+        self.assertIs(cloud, messages)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(
+            "\n".join(str(item.get("content") or "") for item in npu),
+            "\n".join(str(item.get("content") or "") for item in fitted),
+        )
+        self.assertEqual(len(fitted), 2)
+        self.assertEqual(fitted[0]["content"], first)
+        self.assertIn(goal, fitted[0]["content"].splitlines())
+        self.assertIn(f"Start at these files: {likely}", fitted[0]["content"])
+        self.assertLessEqual(estimate_tokens(fitted[0]["content"]), 160)
+        tool = fitted[1]["content"]
+        self.assertIn("AssertionError: 2 != 5", tool)
+        self.assertLess(tool.find("AssertionError"), tool.rfind("[truncated]"))
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(estimate_tokens(fitted[0]["content"]) + estimate_tokens(tool), 163)
+        self.assertNotEqual(tool, head)
+        blob = "\n".join(str(item.get("content") or "") for item in fitted)
+        self.assertNotIn("REFUSED_FINISH_MARKER", blob)
+        self.assertNotIn("OLDER_PATCH_MARKER", blob)
+        self.assertNotIn("verified", blob)
+
+        long_first = first + "\n" + ("pad " * 300)
+        self.assertGreater(estimate_tokens(long_first), 160)
+        long_messages = [{**messages[0], "content": long_first}, *messages[1:]]
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            long_fitted = fit_swe_messages(
+                long_messages, provider="local", system=system, inference_plan=plan
+            )
+        self.assertLessEqual(estimate_tokens(long_fitted[0]["content"]), 160)
+        self.assertIn(goal, long_fitted[0]["content"])
+        self.assertIn("AssertionError: 2 != 5", long_fitted[1]["content"])
+        self.assertEqual(estimate_tokens(long_fitted[1]["content"]), 21)
+        self.assertLess(estimate_tokens(long_fitted[1]["content"]), 96)
+
+        plain = "Tool result for run_tests:\n" + ("banner line\n" * 40)
+        self.assertNotIn("AssertionError", plain)
+        self.assertGreater(estimate_tokens(plain), 96)
+        plain_messages = [
+            {"role": "user", "content": first},
+            {"role": "user", "content": plain},
+        ]
+        plain_tool = _minimum_swe_history(plain_messages)[1]["content"]
+        self.assertEqual(plain_tool, _clip_swe_head(plain, 21))
+        self.assertEqual(estimate_tokens(plain_tool), 21)
+        self.assertLess(estimate_tokens(plain_tool), 96)
+        self.assertTrue(plain_tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(_minimum_swe_history(plain_messages)[0]["content"], first)
+
+        early = "Tool result for run_tests:\nAssertionError: 2 != 5\n" + ("x" * 2000)
+        self.assertIn("AssertionError", _clip_swe_head(early, 96))
+        early_head = _clip_swe_head(early, 21)
+        self.assertIn("AssertionError: 2 != 5", early_head)
+        early_tool = _minimum_swe_history(
+            [{"role": "user", "content": first}, {"role": "user", "content": early}]
+        )[1]["content"]
+        self.assertEqual(early_tool, early_head)
+
+        wide = (
+            "Tool result for run_tests:\n"
+            + ("=" * 600)
+            + "\nFAIL: test_buried\n"
+            + "AssertionError: 9 != 1\n"
+        )
+        self.assertNotIn("AssertionError", _clip_swe_head(wide, 96))
+        wide_tool = _minimum_swe_history(
+            [{"role": "user", "content": first}, {"role": "user", "content": wide}]
+        )[1]["content"]
+        self.assertIn("AssertionError: 9 != 1", wide_tool)
+        self.assertIn("Tool result for run_tests:", wide_tool)
+        self.assertNotIn("=" * 80, wide_tool)
+        self.assertEqual(estimate_tokens(wide_tool), 21)
+        self.assertTrue(wide_tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(
+            _minimum_swe_history(
+                [{"role": "user", "content": first}, {"role": "user", "content": wide}]
+            )[0]["content"],
+            first,
+        )
+
+        long_line = ("pad " * 200) + "AssertionError: 4 != 7"
+        buried = "Tool result for run_tests:\n" + long_line
+        self.assertNotIn("AssertionError", _clip_swe_head(buried, 96))
+        buried_tool = _minimum_swe_history(
+            [{"role": "user", "content": first}, {"role": "user", "content": buried}]
+        )[1]["content"]
+        self.assertIn("AssertionError: 4 != 7", buried_tool)
+        self.assertIn("Tool result for run_tests:", buried_tool)
+        self.assertEqual(estimate_tokens(buried_tool), 21)
+        self.assertTrue(buried_tool.rstrip().endswith("[truncated]"))
+
+    def test_a_positive_budget_keeps_the_assertion_line(self):
+        """A positive budget still head-clips the latest tool inside its room.
+
+        The task text is under the 160-token head, so it stays whole and the
+        goal line stays. The latest tool's room is the 96 tokens a head clip
+        would have used. That head drops AssertionError. The assertion stays
+        inside those 96 tokens. A result with no assertion, and a head that
+        already contains one, stay head clips. An older tool is dropped whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _suite_failure_message,
+            fit_swe_messages,
+        )
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        likely = "tests/test_pair.py, policy.py, gate.py"
+        preamble = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\n"
+            + f"Start at these files: {likely}\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file (run_tests path=tests/test_x.py). "
+            "You have 2 model turns; patch by the halfway point. "
+            "First tool call now."
+        )
+        first = "TASK STATE (canonical brief):\n\n" + preamble
+        summary = "\n".join(
+            [
+                "F",
+                "=" * 70,
+                "FAIL: test_limit_and_gate_agree (tests.test_pair.PairTests.test_limit_and_gate_agree)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_pair.py", line 8, in test_limit_and_gate_agree',
+                "    self.assertEqual(LIMIT, 5)",
+                "    " + "~" * 26,
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "",
+                "FAILED (failures=1)",
+                "Ran 1 tests; failures=1 errors=0",
+            ]
+        )
+        raw = _suite_failure_message({"passed": False, "summary": summary})
+        older = (
+            "Tool result for apply_patch:\n"
+            "AssertionError: 8 != 3\n"
+            "OLDER_ASSERTION_MARKER\n"
+            + ("p" * 800)
+        )
+        self.assertIn("AssertionError: 2 != 5", raw)
+        self.assertIn("FAIL: test_limit_and_gate_agree", raw)
+        self.assertEqual(estimate_tokens(raw), 243)
+        self.assertEqual(estimate_tokens(first), 152)
+        self.assertLessEqual(estimate_tokens(first), 160)
+        head = _clip_swe_head(raw, 96)
+        self.assertNotIn("AssertionError", head)
+        self.assertIn("FAIL: test_limit_and_gate_agree", head)
+        self.assertTrue(head.rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(head), 96)
+        self.assertNotIn("AssertionError", _clip_swe_head(raw, 164))
+        self.assertIn("AssertionError", _clip_swe_head(raw, 165))
+        self.assertNotIn("AssertionError: 2 != 5", _clip_swe_head(raw, 165))
+        self.assertIn("AssertionError: 2 != 5", _clip_swe_head(raw, 170))
+        self.assertEqual(estimate_tokens("[truncated]"), 4)
+
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": "REFUSED_FINISH_MARKER"},
+            {"role": "user", "content": older},
+            {"role": "assistant", "content": '{"tool":"finish","args":{"summary":"done"}}'},
+            {"role": "user", "content": raw},
+        ]
+        snapshot = [dict(item) for item in messages]
+        window = 2048
+        system = "S" * (3 * 1284 - 2)
+        self.assertEqual(estimate_tokens(system), 1284)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 252)
+        self.assertGreater(budget, 0)
+        self.assertEqual(estimate_tokens(older), 292)
+        self.assertEqual(estimate_tokens(messages[1]["content"]), 7)
+        self.assertEqual(estimate_tokens(messages[3]["content"]), 15)
+        self.assertEqual(_swe_tokens(messages), 709)
+        self.assertGreater(_swe_tokens(messages), budget)
+        # Dropped rows reserve the 4-token note. The task takes 152. The tool room is 96.
+        self.assertEqual(budget - estimate_tokens("[truncated]") - estimate_tokens(first), 96)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+
+        def drive(latest: str, task: str | None = None):
+            hist = [
+                {"role": "user", "content": first if task is None else task},
+                {"role": "assistant", "content": "REFUSED_FINISH_MARKER"},
+                {"role": "user", "content": older},
+                {"role": "assistant", "content": '{"tool":"finish","args":{"summary":"done"}}'},
+                {"role": "user", "content": latest},
+            ]
+            return fit_swe_messages(hist, provider="local", system=system, inference_plan=plan), hist
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted, _hist = drive(raw)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=plan)
+            cloud = fit_swe_messages(messages, provider="openai", system=system, inference_plan=plan)
+        self.assertEqual(messages, snapshot)
+        self.assertIs(cloud, messages)
+        self.assertEqual(
+            "\n".join(str(item.get("content") or "") for item in npu),
+            "\n".join(str(item.get("content") or "") for item in fitted),
+        )
+        self.assertEqual(len(fitted), 2)
+        self.assertEqual(fitted[0]["content"], first)
+        self.assertIn(goal, fitted[0]["content"].splitlines())
+        self.assertIn(f"Start at these files: {likely}", fitted[0]["content"])
+        self.assertLessEqual(estimate_tokens(fitted[0]["content"]), 160)
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(raw, 96))
+        self.assertIn("AssertionError: 2 != 5", tool)
+        self.assertIn("FAIL: test_limit_and_gate_agree", tool)
+        self.assertLess(tool.find("AssertionError"), tool.rfind("[truncated]"))
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertNotIn("Traceback", tool)
+        self.assertNotIn("self.assertEqual", tool)
+        self.assertEqual(estimate_tokens(tool), 90)
+        self.assertLessEqual(estimate_tokens(tool), estimate_tokens(head))
+        self.assertNotEqual(tool, head)
+        self.assertEqual(estimate_tokens(fitted[0]["content"]) + estimate_tokens(tool), 242)
+        blob = "\n".join(str(item.get("content") or "") for item in fitted)
+        self.assertNotIn("REFUSED_FINISH_MARKER", blob)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", blob)
+        self.assertNotIn("AssertionError: 8 != 3", blob)
+        self.assertNotIn("verified", blob)
+
+        long_first = first + "\n" + ("pad " * 300)
+        self.assertEqual(estimate_tokens(long_first), 553)
+        self.assertGreater(estimate_tokens(long_first), 160)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            long_fitted, _long_hist = drive(raw, long_first)
+        self.assertEqual(estimate_tokens(long_fitted[0]["content"]), 160)
+        self.assertIn(goal, long_fitted[0]["content"].splitlines())
+        self.assertNotIn("AssertionError", _clip_swe_head(raw, 88))
+        self.assertEqual(long_fitted[1]["content"], _clip_swe_minimum_tool(raw, 88))
+        self.assertIn("AssertionError: 2 != 5", long_fitted[1]["content"])
+        self.assertEqual(estimate_tokens(long_fitted[1]["content"]), 61)
+        self.assertTrue(long_fitted[1]["content"].rstrip().endswith("[truncated]"))
+        self.assertNotIn("OLDER_ASSERTION_MARKER", "\n".join(item["content"] for item in long_fitted))
+
+        plain = "Tool result for run_tests:\n" + ("banner line\n" * 40)
+        self.assertNotIn("AssertionError", plain)
+        self.assertGreater(estimate_tokens(plain), 96)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            plain_fitted, _plain_hist = drive(plain)
+        plain_tool = plain_fitted[1]["content"]
+        self.assertEqual(plain_tool, _clip_swe_head(plain, 96))
+        self.assertEqual(estimate_tokens(plain_tool), 96)
+        self.assertTrue(plain_tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(plain_fitted[0]["content"], first)
+
+        early = "Tool result for run_tests:\nAssertionError: 2 != 5\n" + ("x" * 2000)
+        early_head = _clip_swe_head(early, 96)
+        self.assertIn("AssertionError", early_head)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            early_fitted, _early_hist = drive(early)
+        self.assertEqual(early_fitted[1]["content"], early_head)
+        self.assertEqual(early_fitted[0]["content"], first)
+
+        wide = (
+            "Tool result for run_tests:\n"
+            + ("=" * 600)
+            + "\nFAIL: test_buried\n"
+            + "AssertionError: 9 != 1\n"
+        )
+        self.assertNotIn("AssertionError", _clip_swe_head(wide, 96))
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            wide_fitted, _wide_hist = drive(wide)
+        wide_tool = wide_fitted[1]["content"]
+        self.assertEqual(wide_tool, _clip_swe_minimum_tool(wide, 96))
+        self.assertIn("AssertionError: 9 != 1", wide_tool)
+        self.assertIn("Tool result for run_tests:", wide_tool)
+        self.assertNotIn("=" * 80, wide_tool)
+        self.assertEqual(estimate_tokens(wide_tool), 21)
+        self.assertTrue(wide_tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(wide_fitted[0]["content"], first)
+
+        long_line = ("pad " * 200) + "AssertionError: 4 != 7"
+        buried = "Tool result for run_tests:\n" + long_line
+        self.assertNotIn("AssertionError", _clip_swe_head(buried, 96))
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            buried_fitted, _buried_hist = drive(buried)
+        buried_tool = buried_fitted[1]["content"]
+        self.assertEqual(buried_tool, _clip_swe_minimum_tool(buried, 96))
+        self.assertIn("AssertionError: 4 != 7", buried_tool)
+        self.assertIn("Tool result for run_tests:", buried_tool)
+        self.assertEqual(estimate_tokens(buried_tool), 21)
+        self.assertTrue(buried_tool.rstrip().endswith("[truncated]"))
+        self.assertEqual(buried_fitted[0]["content"], first)
+
+    def test_an_over_budget_shave_keeps_the_assertion_line(self):
+        """A direct shave keeps AssertionError inside the room it assigns.
+
+        The message it selects is a protected older tool whose AssertionError
+        sits past a head clip of that room. That line stays inside the same
+        room. A protected message with no assertion stays a head clip. The
+        goal stays on that shave, and on a fit that still has room for the
+        task. A plain older tool stays dropped. An oversized protected tool
+        no longer empties the task or the latest suite failure.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _shave_swe_messages,
+            _suite_failure_message,
+            fit_swe_messages,
+        )
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        likely = "tests/test_pair.py, policy.py, gate.py"
+        preamble = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\n"
+            + f"Start at these files: {likely}\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file (run_tests path=tests/test_x.py). "
+            "You have 2 model turns; patch by the halfway point. "
+            "First tool call now."
+        )
+        first = "TASK STATE (canonical brief):\n\n" + preamble
+        summary = "\n".join(
+            [
+                "F",
+                "=" * 70,
+                "FAIL: test_limit_and_gate_agree (tests.test_pair.PairTests.test_limit_and_gate_agree)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_pair.py", line 8, in test_limit_and_gate_agree',
+                "    self.assertEqual(LIMIT, 5)",
+                "    " + "~" * 26,
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "",
+                "FAILED (failures=1)",
+                "Ran 1 tests; failures=1 errors=0",
+            ]
+        )
+        raw = _suite_failure_message({"passed": False, "summary": summary})
+        older = (
+            "Tool result for apply_patch:\n"
+            "OLDER_ASSERTION_MARKER\n"
+            + ("p" * 800)
+        )
+        kept_line = "AssertionError: 8 != 3"
+        kept = _ascii_tokens(
+            "TASK STATE (canonical brief): OLD\nTool result for apply_patch:\n",
+            "\n" + kept_line,
+            400,
+            "e",
+        )
+        plain = _ascii_tokens("TASK STATE (canonical brief): SIDE\n", "", 400, "e")
+        self.assertEqual(estimate_tokens(first), 152)
+        self.assertEqual(estimate_tokens(raw), 243)
+        self.assertEqual(estimate_tokens(older), 284)
+        self.assertEqual(estimate_tokens(kept), 400)
+        self.assertEqual(estimate_tokens(plain), 400)
+        self.assertIn("Tool result for apply_patch:", kept)
+        self.assertNotIn("AssertionError", plain)
+        self.assertNotIn(kept_line, _clip_swe_head(kept, 248))
+        self.assertNotIn("AssertionError", _clip_swe_head(kept, 248))
+        self.assertIn(goal, first.splitlines())
+
+        window = 2048
+        system = "S" * (3 * 1284 - 2)
+        self.assertEqual(estimate_tokens(system), 1284)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 252)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+
+        def history(middle: str) -> list[dict]:
+            return [
+                {"role": "user", "content": first},
+                {"role": "user", "content": older},
+                {"role": "user", "content": middle},
+                {"role": "user", "content": raw},
+            ]
+
+        messages = history(kept)
+        snapshot = [dict(item) for item in messages]
+        self.assertEqual(_swe_tokens(messages), 152 + 284 + 400 + 243)
+        self.assertGreater(_swe_tokens(messages), budget)
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=plan)
+            cloud = fit_swe_messages(messages, provider="openai", system=system, inference_plan=plan)
+        self.assertEqual(messages, snapshot)
+        self.assertIs(cloud, messages)
+        self.assertEqual(
+            "\n".join(str(item.get("content") or "") for item in npu),
+            "\n".join(str(item.get("content") or "") for item in fitted),
+        )
+        self.assertLessEqual(_swe_tokens(fitted), budget)
+        self.assertEqual(fitted[0]["content"], first)
+        self.assertIn(goal, fitted[0]["content"].splitlines())
+        self.assertEqual(fitted[-1]["content"], _clip_swe_minimum_tool(raw, 96))
+        self.assertIn("AssertionError: 2 != 5", fitted[-1]["content"])
+        self.assertEqual(estimate_tokens(fitted[-1]["content"]), 90)
+        self.assertEqual(_swe_tokens(fitted), 242)
+        blob = "\n".join(str(item.get("content") or "") for item in fitted)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", blob)
+        self.assertNotIn(kept_line, blob)
+        self.assertNotIn("verified", blob)
+
+        plain_messages = history(plain)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            plain_fitted = fit_swe_messages(
+                plain_messages, provider="local", system=system, inference_plan=plan
+            )
+        self.assertEqual(plain_fitted[0]["content"], first)
+        self.assertIn(goal, plain_fitted[0]["content"].splitlines())
+        self.assertIn("AssertionError: 2 != 5", plain_fitted[-1]["content"])
+        self.assertEqual(_swe_tokens(plain_fitted), 242)
+        plain_blob = "\n".join(item["content"] for item in plain_fitted)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", plain_blob)
+        self.assertNotIn("TASK STATE (canonical brief): SIDE", plain_blob)
+
+        fitting = [
+            {"role": "user", "content": first},
+            {"role": "user", "content": older},
+            {"role": "user", "content": raw},
+        ]
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitting_out = fit_swe_messages(
+                fitting, provider="local", system=system, inference_plan=plan
+            )
+        self.assertEqual(fitting_out[0]["content"], first)
+        self.assertIn(goal, fitting_out[0]["content"].splitlines())
+        self.assertIn("AssertionError: 2 != 5", fitting_out[-1]["content"])
+        self.assertEqual(estimate_tokens(fitting_out[-1]["content"]), 90)
+        self.assertEqual(_swe_tokens(fitting_out), 242)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", "\n".join(item["content"] for item in fitting_out))
+
+        goal_message = "TASK STATE (canonical brief):\n" + goal
+        filler = "f" * (3 * 20 - 2)
+        self.assertIn(goal, goal_message.splitlines())
+        self.assertEqual(estimate_tokens(goal_message), 28)
+        self.assertLess(estimate_tokens(goal_message), estimate_tokens(kept))
+        self.assertEqual(estimate_tokens(filler), 20)
+        direct = [
+            {"role": "user", "content": goal_message},
+            {"role": "user", "content": filler},
+            {"role": "user", "content": kept},
+        ]
+        # 400 - (total - budget) = 248, so the shave room is the same 248-token head.
+        direct_budget = _swe_tokens(direct) - (400 - 248)
+        shaved = _shave_swe_messages([dict(item) for item in direct], direct_budget)
+        self.assertEqual(shaved[0]["content"], goal_message)
+        self.assertIn(goal, shaved[0]["content"].splitlines())
+        self.assertEqual(shaved[-1]["content"], _clip_swe_minimum_tool(kept, 248))
+        self.assertIn(kept_line, shaved[-1]["content"])
+        self.assertTrue(shaved[-1]["content"].rstrip().endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(shaved[-1]["content"]), 248)
+        self.assertLessEqual(_swe_tokens(shaved), direct_budget)
+
+        plain_direct = [
+            {"role": "user", "content": goal_message},
+            {"role": "user", "content": filler},
+            {"role": "user", "content": plain},
+        ]
+        plain_budget = _swe_tokens(plain_direct) - (400 - 248)
+        plain_shaved = _shave_swe_messages([dict(item) for item in plain_direct], plain_budget)
+        self.assertEqual(plain_shaved[0]["content"], goal_message)
+        self.assertEqual(plain_shaved[1]["content"], filler)
+        self.assertEqual(plain_shaved[-1]["content"], _clip_swe_head(plain, 248))
+        self.assertEqual(estimate_tokens(plain_shaved[-1]["content"]), 248)
+        self.assertTrue(plain_shaved[-1]["content"].rstrip().endswith("[truncated]"))
+        self.assertNotIn("AssertionError", plain_shaved[-1]["content"])
+
+        # A head that already contains the word stays that head clip.
+        clip = _clip_swe_minimum_tool(raw, 96)
+        self.assertEqual(estimate_tokens(clip), 90)
+        self.assertIn("AssertionError", _clip_swe_head(clip, 89))
+        self.assertNotIn("AssertionError: 2 != 5", _clip_swe_head(clip, 89))
+        partial = [
+            {"role": "user", "content": goal_message},
+            {"role": "user", "content": clip},
+        ]
+        partial_budget = _swe_tokens(partial) - 1
+        partial_shaved = _shave_swe_messages([dict(item) for item in partial], partial_budget)
+        self.assertEqual(partial_shaved[0]["content"], goal_message)
+        self.assertEqual(partial_shaved[-1]["content"], _clip_swe_head(clip, 89))
+
+    def test_a_task_shave_keeps_an_assertion_the_task_clip_drops(self):
+        """Index 0 is the task. A shave that selects it must keep AssertionError.
+
+        The brief makes that message use the task clip. The assertion sits
+        past a head clip of the room, so the task clip drops it. A minimum-tool
+        clip of the same room keeps the line and the goal. A 79-token task
+        clip drops the goal. The 79-token minimum-tool clip keeps the goal
+        and the assertion. The shave stays inside the room it assigned.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _clip_swe_task,
+            _shave_swe_messages,
+        )
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        body = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+            + "AssertionError: 2 != 5\n"
+        )
+        other = "ok"
+        messages = [
+            {"role": "user", "content": body},
+            {"role": "assistant", "content": other},
+        ]
+        self.assertEqual(estimate_tokens(body), 564)
+        self.assertEqual(estimate_tokens(other), 1)
+        self.assertEqual(_swe_tokens(messages), 565)
+        budget = 120
+        room = estimate_tokens(body) - (_swe_tokens(messages) - budget)
+        self.assertEqual(room, 119)
+        head = _clip_swe_head(body, room)
+        task = _clip_swe_task(body, room)
+        tool = _clip_swe_minimum_tool(body, room)
+        self.assertNotIn("AssertionError", head)
+        self.assertNotIn("AssertionError", task)
+        self.assertIn(goal, task.splitlines())
+        self.assertIn("AssertionError: 2 != 5", tool)
+        self.assertIn(goal, tool.splitlines())
+        self.assertLessEqual(estimate_tokens(tool), room)
+        tight = _clip_swe_task(body, 79)
+        self.assertNotIn("AssertionError", tight)
+        self.assertNotIn(goal, tight)
+        tight_tool = _clip_swe_minimum_tool(body, 79)
+        self.assertIn("AssertionError: 2 != 5", tight_tool)
+        self.assertIn(goal, tight_tool.splitlines())
+        self.assertLessEqual(estimate_tokens(tight_tool), 79)
+        shaved = _shave_swe_messages([dict(item) for item in messages], budget)
+        text = shaved[0]["content"]
+        self.assertIn(
+            "AssertionError: 2 != 5",
+            text,
+            {"goal": goal in text.splitlines(), "task_has_goal": goal in task.splitlines()},
+        )
+        self.assertIn(goal, text.splitlines())
+        self.assertEqual(text, tool)
+        self.assertLessEqual(estimate_tokens(text), room)
+        self.assertLessEqual(_swe_tokens(shaved), budget)
+        self.assertEqual(shaved[1]["content"], other)
+
+    def test_a_79_token_protected_clip_keeps_the_goal_and_the_assertion(self):
+        """A 79-token room cannot hold the prefix through the assertion.
+
+        The goal sentence and AssertionError: 2 != 5 still fit in that room
+        once the banner lines and the operating paragraph are out. Decisions,
+        files, and pending fit with them. The protected clip and an index-0
+        shave at budget 79 keep both. The 160-token head is not the room.
+        """
+        from agents.swe_loop import _clip_swe_protected, _shave_swe_messages
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        body = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+            + "AssertionError: 2 != 5\n"
+        )
+        self.assertEqual(estimate_tokens(body), 564)
+        protected = _clip_swe_protected(body, 79)
+        self.assertLessEqual(estimate_tokens(protected), 79)
+        self.assertIn(goal, protected.splitlines())
+        self.assertIn("AssertionError: 2 != 5", protected)
+        self.assertIn("Decisions:", protected)
+        self.assertIn("- keep the check", protected)
+        self.assertIn("Files modified:", protected)
+        self.assertIn("- policy.py", protected)
+        self.assertIn("Pending:", protected)
+        self.assertIn("- rerun the pair", protected)
+        self.assertNotIn("banner line about the old run", protected)
+        self.assertNotIn("First tool call now.", protected)
+        self.assertNotIn("run_tests", protected)
+        self.assertTrue(protected.rstrip().endswith("[truncated]"))
+        shaved = _shave_swe_messages([{"role": "user", "content": body}], 79)
+        text = shaved[0]["content"]
+        self.assertLessEqual(estimate_tokens(text), 79)
+        self.assertIn(goal, text.splitlines())
+        self.assertIn("AssertionError: 2 != 5", text)
+        self.assertLessEqual(_swe_tokens(shaved), 79)
+
+    def test_a_79_token_protected_clip_keeps_the_goal_without_an_assertion(self):
+        """A 79-token room with no AssertionError still drops the goal from the task clip.
+
+        Decisions, files, pending, and the goal sentence fit once the banner
+        lines and the operating paragraph are out. The protected clip and an
+        index-0 shave at budget 79 keep them. The direct task clip still
+        drops the goal. The 160-token head is not the room.
+        """
+        from agents.swe_loop import _clip_swe_protected, _clip_swe_task, _shave_swe_messages
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        body = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+        )
+        self.assertNotIn("AssertionError", body)
+        self.assertEqual(estimate_tokens(body), 556)
+        tight = _clip_swe_task(body, 79)
+        self.assertNotIn(goal, tight)
+        self.assertEqual(estimate_tokens(tight), 79)
+        protected = _clip_swe_protected(body, 79)
+        self.assertLessEqual(estimate_tokens(protected), 79)
+        self.assertIn(goal, protected.splitlines())
+        self.assertIn("Decisions:", protected)
+        self.assertIn("- keep the check", protected)
+        self.assertIn("Files modified:", protected)
+        self.assertIn("- policy.py", protected)
+        self.assertIn("Pending:", protected)
+        self.assertIn("- rerun the pair", protected)
+        self.assertNotIn("banner line about the old run", protected)
+        self.assertNotIn("First tool call now.", protected)
+        self.assertNotIn("run_tests", protected)
+        self.assertTrue(protected.rstrip().endswith("[truncated]"))
+        shaved = _shave_swe_messages([{"role": "user", "content": body}], 79)
+        text = shaved[0]["content"]
+        self.assertLessEqual(estimate_tokens(text), 79)
+        self.assertIn(goal, text.splitlines())
+        self.assertIn("Decisions:", text)
+        self.assertIn("- keep the check", text)
+        self.assertIn("Files modified:", text)
+        self.assertIn("- policy.py", text)
+        self.assertIn("Pending:", text)
+        self.assertIn("- rerun the pair", text)
+        self.assertNotIn("banner line about the old run", text)
+        self.assertNotIn("First tool call now.", text)
+        self.assertNotIn("run_tests", text)
+        self.assertTrue(text.rstrip().endswith("[truncated]"))
+        self.assertLessEqual(_swe_tokens(shaved), 79)
+
+    def test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops(self):
+        """A 79-token local fit packs the task before the shave can run.
+
+        The no-assertion body is 556 tokens. The task clip of that body is
+        already 79 tokens, so the pack is inside the budget and the shave
+        does not replace it. The fitted task still keeps the goal with
+        Decisions, files, and pending. The assertion body through the same
+        fitter keeps the goal and AssertionError: 2 != 5 inside 79 tokens.
+        The direct task clip still drops the goal. At 119 and 160 tokens the
+        no-assertion protected clip stays equal to the task clip.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _clip_swe_protected,
+            _clip_swe_task,
+            _pack_swe_kept,
+            _shave_swe_messages,
+            _shrink_swe_history,
+            fit_swe_messages,
+        )
+        from memory.task_brief import local_context_tokens
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        plain = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+        )
+        asserted = plain + "AssertionError: 2 != 5\n"
+        self.assertNotIn("AssertionError", plain)
+        self.assertEqual(estimate_tokens(plain), 556)
+        self.assertEqual(estimate_tokens(asserted), 564)
+
+        tight = _clip_swe_task(plain, 79)
+        self.assertNotIn(goal, tight)
+        self.assertEqual(estimate_tokens(tight), 79)
+        self.assertIn("Start at these files", tight)
+        self.assertIn("[truncated] file. First tool call now.", tight)
+        asserted_tight = _clip_swe_task(asserted, 79)
+        self.assertNotIn(goal, asserted_tight)
+        self.assertNotIn("AssertionError", asserted_tight)
+
+        for room in (119, 160):
+            task_room = _clip_swe_task(plain, room)
+            self.assertIn(goal, task_room.splitlines())
+            self.assertEqual(_clip_swe_protected(plain, room), task_room)
+            self.assertEqual(estimate_tokens(task_room), room)
+
+        self.assertNotIn("AssertionError", _clip_swe_head(asserted, 79))
+        self.assertEqual(_clip_swe_protected(asserted, 79), _clip_swe_minimum_tool(asserted, 79))
+        self.assertIn(goal, _clip_swe_protected(plain, 79).splitlines())
+        self.assertIn("AssertionError: 2 != 5", _clip_swe_protected(asserted, 79))
+
+        window = 512
+        system = "S" * (3 * 305 - 2)
+        self.assertEqual(estimate_tokens(system), 305)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        self.assertEqual(local_context_tokens(plan), window)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 79)
+
+        def fitted_task(body: str) -> str:
+            messages = [{"role": "user", "content": body}]
+            self.assertGreater(_swe_tokens(messages), budget)
+            snapshot = [dict(item) for item in messages]
+            with (
+                patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                fitted = fit_swe_messages(
+                    messages, provider="local", system=system, inference_plan=plan
+                )
+                npu = fit_swe_messages(
+                    messages, provider="npu", system=system, inference_plan=plan
+                )
+                cloud = fit_swe_messages(
+                    messages, provider="openai", system=system, inference_plan=plan
+                )
+            self.assertEqual(messages, snapshot)
+            self.assertIs(cloud, messages)
+            self.assertEqual(len(fitted), 1)
+            self.assertEqual(npu[0]["content"], fitted[0]["content"])
+            packed = _pack_swe_kept([{"role": "user", "content": body}], budget)
+            shrunk = _shrink_swe_history([{"role": "user", "content": body}], budget)
+            shaved = _shave_swe_messages([dict(item) for item in packed], budget)
+            self.assertEqual(fitted[0]["content"], packed[0]["content"])
+            self.assertEqual(fitted[0]["content"], shrunk[0]["content"])
+            self.assertEqual(shaved[0]["content"], packed[0]["content"])
+            self.assertLessEqual(estimate_tokens(fitted[0]["content"]), budget)
+            return fitted[0]["content"]
+
+        text = fitted_task(plain)
+        self.assertIn(goal, text.splitlines())
+        self.assertIn("Decisions:", text)
+        self.assertIn("- keep the check", text)
+        self.assertIn("Files modified:", text)
+        self.assertIn("- policy.py", text)
+        self.assertIn("Pending:", text)
+        self.assertIn("- rerun the pair", text)
+        self.assertNotIn("banner line about the old run", text)
+        self.assertNotIn("First tool call now.", text)
+        self.assertNotIn("run_tests", text)
+        self.assertTrue(text.rstrip().endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(text), 79)
+        self.assertEqual(text, _clip_swe_protected(plain, 79))
+
+        asserted_text = fitted_task(asserted)
+        self.assertIn(goal, asserted_text.splitlines())
+        self.assertIn("AssertionError: 2 != 5", asserted_text)
+        self.assertIn("Decisions:", asserted_text)
+        self.assertIn("- keep the check", asserted_text)
+        self.assertIn("Files modified:", asserted_text)
+        self.assertIn("- policy.py", asserted_text)
+        self.assertIn("Pending:", asserted_text)
+        self.assertIn("- rerun the pair", asserted_text)
+        self.assertNotIn("banner line about the old run", asserted_text)
+        self.assertNotIn("First tool call now.", asserted_text)
+        self.assertNotIn("run_tests", asserted_text)
+        self.assertTrue(asserted_text.rstrip().endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(asserted_text), 79)
+        self.assertEqual(asserted_text, _clip_swe_protected(asserted, 79))
+
+    def test_a_zero_budget_local_fit_keeps_the_goal_the_brief_clip_drops(self):
+        """A zero budget keeps the goal inside the brief clip's token count.
+
+        Window 512 and a 384-token system prompt leave budget 0, so the
+        fitter uses the minimum history. The task room is the brief through
+        the blank line, 52 tokens. The task clip of that room drops the goal.
+        Decisions, files, pending, and the goal fit in 50. The assertion
+        body keeps AssertionError with the goal inside those 52 tokens.
+        The 160-token head is not this room.
+        """
+        from agents.swe_loop import (
+            _clip_swe_minimum_tool,
+            _clip_swe_protected,
+            _clip_swe_task,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from memory.task_brief import local_context_tokens
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        plain = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+        )
+        asserted = plain + "AssertionError: 2 != 5\n"
+        self.assertNotIn("AssertionError", plain)
+        self.assertEqual(estimate_tokens(plain), 556)
+        self.assertEqual(estimate_tokens(asserted), 564)
+
+        start = plain.find("TASK STATE (canonical brief")
+        end = plain.find("\n\n", start)
+        brief_clip = plain[:end] + "\n[truncated]"
+        room = estimate_tokens(brief_clip)
+        self.assertEqual(room, 52)
+        self.assertNotIn(goal, brief_clip.splitlines())
+        self.assertEqual(_clip_swe_task(plain, room), brief_clip)
+        self.assertNotIn(goal, _clip_swe_task(plain, room).splitlines())
+        self.assertEqual(_clip_swe_task(asserted, room), brief_clip)
+        self.assertNotIn("AssertionError", _clip_swe_task(asserted, room))
+        tight = _clip_swe_task(plain, 79)
+        self.assertNotIn(goal, tight)
+        self.assertEqual(estimate_tokens(tight), 79)
+
+        status_goal = _clip_swe_protected(plain, room)
+        self.assertEqual(estimate_tokens(status_goal), 50)
+        self.assertLessEqual(estimate_tokens(status_goal), room)
+        self.assertIn(goal, status_goal.splitlines())
+        self.assertIn("Decisions:", status_goal)
+        self.assertIn("- keep the check", status_goal)
+        self.assertIn("Files modified:", status_goal)
+        self.assertIn("- policy.py", status_goal)
+        self.assertIn("Pending:", status_goal)
+        self.assertIn("- rerun the pair", status_goal)
+        goal_and_assertion = _clip_swe_protected(asserted, room)
+        self.assertEqual(estimate_tokens(goal_and_assertion), 30)
+        self.assertLessEqual(estimate_tokens(goal_and_assertion), room)
+        self.assertIn(goal, goal_and_assertion.splitlines())
+        self.assertIn("AssertionError: 2 != 5", goal_and_assertion)
+        status_goal_assertion = (
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+            + goal
+            + "\nAssertionError: 2 != 5\n[truncated]"
+        )
+        self.assertEqual(estimate_tokens(status_goal_assertion), 57)
+        self.assertGreater(estimate_tokens(status_goal_assertion), room)
+
+        window = 512
+        system = "S" * (3 * 384 - 2)
+        self.assertEqual(estimate_tokens(system), 384)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        self.assertEqual(local_context_tokens(plan), window)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 0)
+
+        def fitted_task(body: str) -> str:
+            messages = [{"role": "user", "content": body}]
+            self.assertGreater(_swe_tokens(messages), budget)
+            snapshot = [dict(item) for item in messages]
+            with (
+                patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                fitted = fit_swe_messages(
+                    messages, provider="local", system=system, inference_plan=plan
+                )
+                npu = fit_swe_messages(
+                    messages, provider="npu", system=system, inference_plan=plan
+                )
+                cloud = fit_swe_messages(
+                    messages, provider="openai", system=system, inference_plan=plan
+                )
+            self.assertEqual(messages, snapshot)
+            self.assertIs(cloud, messages)
+            self.assertEqual(len(fitted), 1)
+            self.assertEqual(npu[0]["content"], fitted[0]["content"])
+            self.assertEqual(fitted, _minimum_swe_history(messages))
+            self.assertLessEqual(estimate_tokens(fitted[0]["content"]), room)
+            return fitted[0]["content"]
+
+        text = fitted_task(plain)
+        self.assertIn(goal, text.splitlines())
+        self.assertIn("Decisions:", text)
+        self.assertIn("- keep the check", text)
+        self.assertIn("Files modified:", text)
+        self.assertIn("- policy.py", text)
+        self.assertIn("Pending:", text)
+        self.assertIn("- rerun the pair", text)
+        self.assertNotIn("banner line about the old run", text)
+        self.assertNotIn("First tool call now.", text)
+        self.assertNotIn("run_tests", text)
+        self.assertTrue(text.rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(text), 50)
+        self.assertEqual(text, status_goal)
+
+        asserted_text = fitted_task(asserted)
+        self.assertIn(goal, asserted_text.splitlines())
+        self.assertIn("AssertionError: 2 != 5", asserted_text)
+        self.assertNotIn("banner line about the old run", asserted_text)
+        self.assertNotIn("First tool call now.", asserted_text)
+        self.assertNotIn("run_tests", asserted_text)
+        self.assertTrue(asserted_text.rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(asserted_text), 30)
+        self.assertEqual(asserted_text, goal_and_assertion)
+        self.assertLessEqual(estimate_tokens(asserted_text), room)
+
+        tool = "Tool result for run_tests:\n" + ("banner line\n" * 30) + "AssertionError: 2 != 5\n"
+        tool_messages = [
+            {"role": "user", "content": plain},
+            {"role": "user", "content": tool},
+        ]
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            tool_fitted = fit_swe_messages(
+                tool_messages, provider="local", system=system, inference_plan=plan
+            )
+        self.assertEqual(tool_fitted[0]["content"], text)
+        self.assertEqual(tool_fitted[1]["content"], _clip_swe_minimum_tool(tool, 21))
+        self.assertIn("AssertionError: 2 != 5", tool_fitted[1]["content"])
+        self.assertNotIn("banner line", tool_fitted[1]["content"])
+        self.assertEqual(estimate_tokens(tool_fitted[1]["content"]), 21)
+        self.assertLess(estimate_tokens(tool_fitted[1]["content"]), 96)
+
+    def test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion(self):
+        """A zero budget keeps the assertion and drops banner lines from the tool.
+
+        Window 512 and a 384-token system prompt leave budget 0. The 96-token
+        tool clip of this result is 93 tokens and still holds banner lines.
+        The 21-token clip keeps AssertionError: 2 != 5 and drops those lines.
+        The fitted history is that smaller clip. A tool with no assertion
+        stays a head clip of 21 tokens.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _clip_swe_protected,
+            fit_swe_messages,
+        )
+        from memory.task_brief import local_context_tokens
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        brief = (
+            "TASK STATE (canonical brief):\n"
+            "Original request:\n"
+            "- Fix the gate\n"
+            "Decisions:\n"
+            "- keep the check\n"
+            "Files modified:\n"
+            "- policy.py\n"
+            "Pending:\n"
+            "- rerun the pair\n"
+        )
+        plain = (
+            brief
+            + "\n\nCoding-benchmark task (not a real production system):\n"
+            + goal
+            + "\nStart at these files: policy.py, gate.py\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now.\n"
+            + ("banner line about the old run\n" * 40)
+        )
+        asserted = plain + "AssertionError: 2 != 5\n"
+        self.assertNotIn("AssertionError", plain)
+        self.assertEqual(estimate_tokens(plain), 556)
+        self.assertEqual(estimate_tokens(asserted), 564)
+        tool = (
+            "Tool result for run_tests:\n"
+            + ("banner line\n" * 80)
+            + "AssertionError: 2 != 5\n"
+            + ("footer line\n" * 10)
+        )
+        self.assertEqual(estimate_tokens(tool), 377)
+        wide = _clip_swe_minimum_tool(tool, 96)
+        tight = _clip_swe_minimum_tool(tool, 21)
+        self.assertEqual(wide, _clip_swe_protected(tool, 96))
+        self.assertEqual(tight, _clip_swe_protected(tool, 21))
+        self.assertEqual(estimate_tokens(wide), 93)
+        self.assertEqual(wide.count("banner line"), 18)
+        self.assertIn("AssertionError: 2 != 5", wide)
+        self.assertNotIn("footer line", wide)
+        self.assertEqual(estimate_tokens(tight), 21)
+        self.assertEqual(tight.count("banner line"), 0)
+        self.assertNotIn("footer line", tight)
+        self.assertIn("AssertionError: 2 != 5", tight)
+        self.assertIn("Tool result for run_tests:", tight)
+        self.assertTrue(tight.rstrip().endswith("[truncated]"))
+        self.assertLess(estimate_tokens(tight), estimate_tokens(wide))
+
+        window = 512
+        system = "S" * (3 * 384 - 2)
+        self.assertEqual(estimate_tokens(system), 384)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        self.assertEqual(local_context_tokens(plan), window)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 0)
+
+        def fitted_history(body: str) -> list[dict]:
+            messages = [
+                {"role": "user", "content": body},
+                {"role": "assistant", "content": "REFUSED_FINISH_MARKER"},
+                {"role": "user", "content": tool},
+            ]
+            self.assertGreater(_swe_tokens(messages), budget)
+            snapshot = [dict(item) for item in messages]
+            with (
+                patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                fitted = fit_swe_messages(
+                    messages, provider="local", system=system, inference_plan=plan
+                )
+                npu = fit_swe_messages(
+                    messages, provider="npu", system=system, inference_plan=plan
+                )
+                cloud = fit_swe_messages(
+                    messages, provider="openai", system=system, inference_plan=plan
+                )
+            self.assertEqual(messages, snapshot)
+            self.assertIs(cloud, messages)
+            self.assertEqual(len(fitted), 2)
+            self.assertEqual(
+                "\n".join(str(item.get("content") or "") for item in npu),
+                "\n".join(str(item.get("content") or "") for item in fitted),
+            )
+            self.assertNotIn("REFUSED_FINISH_MARKER", _swe_blob(fitted))
+            return fitted
+
+        plain_fitted = fitted_history(plain)
+        self.assertIn(goal, plain_fitted[0]["content"].splitlines())
+        self.assertEqual(estimate_tokens(plain_fitted[0]["content"]), 50)
+        self.assertEqual(plain_fitted[1]["content"], tight)
+        self.assertIn("AssertionError: 2 != 5", plain_fitted[1]["content"])
+        self.assertNotIn("banner line", plain_fitted[1]["content"])
+        plain_total = estimate_tokens(plain_fitted[0]["content"]) + estimate_tokens(plain_fitted[1]["content"])
+        self.assertEqual(plain_total, 71)
+        self.assertLess(plain_total, estimate_tokens(plain_fitted[0]["content"]) + estimate_tokens(wide))
+
+        asserted_fitted = fitted_history(asserted)
+        self.assertIn(goal, asserted_fitted[0]["content"].splitlines())
+        self.assertIn("AssertionError: 2 != 5", asserted_fitted[0]["content"])
+        self.assertEqual(estimate_tokens(asserted_fitted[0]["content"]), 30)
+        self.assertEqual(asserted_fitted[1]["content"], tight)
+        self.assertIn("AssertionError: 2 != 5", asserted_fitted[1]["content"])
+        self.assertNotIn("banner line", asserted_fitted[1]["content"])
+        asserted_total = (
+            estimate_tokens(asserted_fitted[0]["content"]) + estimate_tokens(asserted_fitted[1]["content"])
+        )
+        self.assertEqual(asserted_total, 51)
+        self.assertLess(asserted_total, estimate_tokens(asserted_fitted[0]["content"]) + estimate_tokens(wide))
+
+        bare = "Tool result for run_tests:\n" + ("banner line\n" * 40)
+        self.assertNotIn("AssertionError", bare)
+        self.assertGreater(estimate_tokens(bare), 96)
+        bare_messages = [
+            {"role": "user", "content": plain},
+            {"role": "user", "content": bare},
+        ]
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            bare_out = fit_swe_messages(
+                bare_messages, provider="local", system=system, inference_plan=plan
+            )
+        bare_tool = bare_out[1]["content"]
+        self.assertEqual(bare_tool, _clip_swe_head(bare, 21))
+        self.assertEqual(estimate_tokens(bare_tool), 21)
+        self.assertLess(estimate_tokens(bare_tool), 96)
+        self.assertNotIn("AssertionError", bare_tool)
+        self.assertTrue(bare_tool.rstrip().endswith("[truncated]"))
+
+    def test_an_oversized_protected_tool_keeps_the_goal_and_the_latest_assertion(self):
+        """A protected tool past the pack limit must not empty the task or the latest suite.
+
+        The goal sentence and AssertionError: 2 != 5 stay. The spare after
+        those rooms is zero, so the 400-token message is dropped. When the
+        ends still fit, that same message is cut and the cut ends with
+        [truncated]. A plain older tool with no brief mark stays dropped.
+        Cloud history is the caller's list.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _pack_swe_kept,
+            _suite_failure_message,
+            _swe_split_rooms,
+            fit_swe_messages,
+        )
+
+        goal = "Fix policy.py and gate.py so tests/test_pair.py passes"
+        likely = "tests/test_pair.py, policy.py, gate.py"
+        preamble = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\n"
+            + f"Start at these files: {likely}\n"
+            + "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file (run_tests path=tests/test_x.py). "
+            "You have 2 model turns; patch by the halfway point. "
+            "First tool call now."
+        )
+        first = "TASK STATE (canonical brief):\n\n" + preamble
+        summary = "\n".join(
+            [
+                "F",
+                "=" * 70,
+                "FAIL: test_limit_and_gate_agree (tests.test_pair.PairTests.test_limit_and_gate_agree)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_pair.py", line 8, in test_limit_and_gate_agree',
+                "    self.assertEqual(LIMIT, 5)",
+                "    " + "~" * 26,
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "",
+                "FAILED (failures=1)",
+                "Ran 1 tests; failures=1 errors=0",
+            ]
+        )
+        raw = _suite_failure_message({"passed": False, "summary": summary})
+        older = "Tool result for apply_patch:\nOLDER_ASSERTION_MARKER\n" + ("p" * 800)
+        kept_line = "AssertionError: 8 != 3"
+        kept = _ascii_tokens(
+            "TASK STATE (canonical brief): OLD\nTool result for apply_patch:\n",
+            "\n" + kept_line,
+            400,
+            "e",
+        )
+        self.assertEqual(estimate_tokens(first), 152)
+        self.assertEqual(estimate_tokens(raw), 243)
+        self.assertEqual(estimate_tokens(older), 284)
+        self.assertEqual(estimate_tokens(kept), 400)
+        self.assertIn(goal, first.splitlines())
+        self.assertNotIn(kept_line, _clip_swe_head(kept, 248))
+        self.assertNotIn("AssertionError", _clip_swe_head(kept, 248))
+        self.assertEqual(_swe_split_rooms(first, raw, 0), (0, 0))
+        self.assertEqual(_swe_split_rooms(first, raw, 248), (152, 96))
+        self.assertEqual(248 - 152 - 96, 0)
+
+        window = 2048
+        system = "S" * (3 * 1284 - 2)
+        self.assertEqual(estimate_tokens(system), 1284)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 252)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "user", "content": older},
+            {"role": "user", "content": kept},
+            {"role": "user", "content": raw},
+        ]
+        snapshot = [dict(item) for item in messages]
+        self.assertEqual(_swe_tokens(messages), 152 + 284 + 400 + 243)
+        self.assertGreater(_swe_tokens(messages), budget)
+
+        packed = _pack_swe_kept(
+            [
+                {"role": "user", "content": first},
+                {"role": "user", "content": kept},
+                {"role": "user", "content": raw},
+            ],
+            budget - estimate_tokens("[truncated]"),
+        )
+        self.assertEqual(estimate_tokens("[truncated]"), 4)
+        self.assertEqual(packed[0]["content"], first)
+        self.assertIn(goal, packed[0]["content"].splitlines())
+        self.assertEqual(packed[-1]["content"], _clip_swe_minimum_tool(raw, 96))
+        self.assertIn("AssertionError: 2 != 5", packed[-1]["content"])
+        self.assertLess(
+            packed[-1]["content"].find("AssertionError: 2 != 5"),
+            packed[-1]["content"].rfind("[truncated]"),
+        )
+        self.assertTrue(packed[-1]["content"].rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(packed[-1]["content"]), 90)
+        self.assertEqual(_swe_tokens(packed), 242)
+        packed_blob = _swe_blob(packed)
+        self.assertNotIn(kept_line, packed_blob)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", packed_blob)
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=plan)
+            cloud = fit_swe_messages(messages, provider="openai", system=system, inference_plan=plan)
+        self.assertEqual(messages, snapshot)
+        self.assertIs(cloud, messages)
+        self.assertEqual(_swe_blob(npu), _swe_blob(fitted))
+        self.assertEqual(_swe_blob(fitted), _swe_blob(packed))
+        self.assertEqual(fitted[0]["content"], first)
+        self.assertIn(goal, fitted[0]["content"].splitlines())
+        self.assertIn("Start at these files: tests/test_pair.py, policy.py, gate.py", fitted[0]["content"])
+        self.assertEqual(len(fitted), 2)
+        self.assertIn("AssertionError: 2 != 5", fitted[-1]["content"])
+        self.assertLessEqual(_swe_tokens(fitted), budget)
+        self.assertEqual(_swe_tokens(fitted), 152 + 90)
+        self.assertNotIn("verified", _swe_blob(fitted))
+        self.assertNotIn("OLDER_ASSERTION_MARKER", _swe_blob(fitted))
+        self.assertNotIn(kept_line, _swe_blob(fitted))
+
+        fitting = [
+            {"role": "user", "content": first},
+            {"role": "user", "content": older},
+            {"role": "user", "content": raw},
+        ]
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitting_out = fit_swe_messages(fitting, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitting_out[0]["content"], first)
+        self.assertIn(goal, fitting_out[0]["content"].splitlines())
+        self.assertIn("AssertionError: 2 != 5", fitting_out[-1]["content"])
+        self.assertEqual(estimate_tokens(fitting_out[-1]["content"]), 90)
+        self.assertEqual(_swe_tokens(fitting_out), 242)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", _swe_blob(fitting_out))
+
+        goal_message = "TASK STATE (canonical brief):\n" + goal
+        short_tool = "Tool result for run_tests:\nAssertionError: 2 != 5"
+        self.assertIn(goal, goal_message.splitlines())
+        self.assertEqual(estimate_tokens(goal_message), 28)
+        self.assertEqual(estimate_tokens(short_tool), 17)
+        self.assertEqual(_swe_split_rooms(goal_message, short_tool, budget), (28, 17))
+        spare = budget - 28 - 17
+        self.assertEqual(spare, 207)
+        self.assertGreater(estimate_tokens(kept), budget)
+        cut_messages = [
+            {"role": "user", "content": goal_message},
+            {"role": "user", "content": kept},
+            {"role": "user", "content": short_tool},
+        ]
+        cut_snapshot = [dict(item) for item in cut_messages]
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            cut_fitted = fit_swe_messages(
+                cut_messages, provider="local", system=system, inference_plan=plan
+            )
+            cut_cloud = fit_swe_messages(
+                cut_messages, provider="openai", system=system, inference_plan=plan
+            )
+        self.assertEqual(cut_messages, cut_snapshot)
+        self.assertIs(cut_cloud, cut_messages)
+        self.assertEqual(len(cut_fitted), 3)
+        self.assertEqual(cut_fitted[0]["content"], goal_message)
+        self.assertIn(goal, cut_fitted[0]["content"].splitlines())
+        self.assertEqual(cut_fitted[1]["content"], _clip_swe_minimum_tool(kept, spare))
+        self.assertIn(kept_line, cut_fitted[1]["content"])
+        self.assertLess(cut_fitted[1]["content"].find(kept_line), cut_fitted[1]["content"].rfind("[truncated]"))
+        self.assertTrue(cut_fitted[1]["content"].rstrip().endswith("[truncated]"))
+        self.assertEqual(estimate_tokens(cut_fitted[1]["content"]), 33)
+        self.assertEqual(cut_fitted[-1]["content"], short_tool)
+        self.assertIn("AssertionError: 2 != 5", cut_fitted[-1]["content"])
+        self.assertEqual(_swe_tokens(cut_fitted), 28 + 33 + 17)
+        self.assertLessEqual(_swe_tokens(cut_fitted), budget)
+        self.assertNotIn("OLDER_ASSERTION_MARKER", _swe_blob(cut_fitted))
+        self.assertNotIn("verified", _swe_blob(cut_fitted))
+
+
+def _ascii_tokens(prefix: str, suffix: str, tokens: int, fill: str) -> str:
+    """ASCII text of exactly `tokens` under estimate_tokens."""
+    width = 3 * tokens - 2
+    if len(prefix) + len(suffix) > width:
+        raise AssertionError(f"label is longer than {tokens} tokens")
+    text = prefix + (fill * (width - len(prefix) - len(suffix))) + suffix
+    if estimate_tokens(text) != tokens:
+        raise AssertionError(f"expected {tokens} tokens, got {estimate_tokens(text)}")
+    return text
+
+
+def _explore_overflow_messages(system: str) -> list[dict]:
+    """Tool dumps that fit a 4096 window only when the system is ignored.
+
+    With the system counted, the older dumps have to go. The goal and the
+    latest dump stay inside the remaining room.
+    """
+    window = 4096
+    headroom = window // 4
+    sys_tokens = estimate_tokens(system)
+    room = window - headroom - sys_tokens
+    bare = window - headroom
+    goal = (
+        "TASK STATE (canonical brief): GOAL_NEEDLE_EXPLORE\n"
+        "Goal: keep the parser.\n\n"
+        "Explore this repo for:\nGOAL_NEEDLE_EXPLORE\nFirst tool call now."
+    )
+    assistant = '{"tool":"read_file","args":{"path":"a.py"}}'
+    fixed = estimate_tokens(goal) + 3 * estimate_tokens(assistant)
+    latest_tokens = 180
+    if room <= fixed + latest_tokens:
+        raise AssertionError(f"explore system leaves {room} tokens, not enough for the goal")
+    # One older dump, added to the goal and the latest result, must cross `room`.
+    # Both older dumps together must still fit in `bare`, so a fitter that
+    # forgot the system prompt would keep them.
+    minimum = room - fixed - latest_tokens + 1
+    ceiling = (bare - fixed - latest_tokens) // 2
+    if minimum > ceiling:
+        raise AssertionError(f"cannot size dumps (room {room}, bare {bare}, fixed {fixed})")
+    older_tokens = minimum
+    older_a = _ascii_tokens("Tool result for read_file:\nOLDER_EXPLORE_MARKER_A\n", "", older_tokens, "A")
+    older_b = _ascii_tokens("Tool result for grep:\nOLDER_EXPLORE_MARKER_B\n", "", older_tokens, "B")
+    latest = _ascii_tokens(
+        "Tool result for read_file:\nLATEST_EXPLORE_MARKER\n",
+        "\nLATEST_TAIL_MARKER",
+        latest_tokens,
+        "C",
+    )
+    return [
+        {"role": "user", "content": goal},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": older_a},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": older_b},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": latest},
+    ]
+
+
+def _drive_explore(provider: str, plan, *, chat_id: str = ""):
+    """Run explore against a fake model. The third tool call is the fitted view."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from agents.subagents import run_explore
+    from tools.overlay_workspace import OverlayWorkspace
+
+    root = Path(tempfile.mkdtemp(prefix="prom-explore-fit-"))
+    seen: list[dict] = []
+    steps = [
+        {"tool": "read_file", "args": {"path": "old_a.py"}},
+        {"tool": "read_file", "args": {"path": "old_b.py"}},
+        {"tool": "read_file", "args": {"path": "new.py"}},
+        {"tool": "finish", "args": {"summary": "localized"}},
+    ]
+
+    def fake_llm(api_key, provider, system, messages, max_tokens=900):
+        seen.append({"system": system, "messages": [dict(item) for item in messages]})
+        return json.dumps(steps[len(seen) - 1])
+
+    def fake_dispatch(workspace, tool, args, run_id="", plan=None, allow_writes=False):
+        path = str((args or {}).get("path") or "")
+        if path == "old_a.py":
+            content = "OLDER_EXPLORE_MARKER_A\n" + ("A" * 8000)
+        elif path == "old_b.py":
+            content = "OLDER_EXPLORE_MARKER_B\n" + ("B" * 8000)
+        else:
+            content = "LATEST_EXPLORE_MARKER\n" + ("C" * 8000)
+        return {"ok": True, "path": path, "content": content}
+
+    try:
+        workspace = OverlayWorkspace(root)
+        with (
+            patch("agents.subagents._llm_json", side_effect=fake_llm),
+            patch("agents.subagents.dispatch", side_effect=fake_dispatch),
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch(
+                "memory.task_brief.render_task_brief",
+                return_value=(
+                    "TASK STATE (canonical brief): BRIEF_ON_SYSTEM\nGoal: keep the parser."
+                ),
+            ),
+        ):
+            result = run_explore(
+                "GOAL_NEEDLE_EXPLORE find the parser",
+                workspace,
+                "test-key",
+                provider,
+                run_id="explore-fit",
+                inference_plan=plan,
+                chat_id=chat_id,
+            )
+        return seen, result
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+class ExploreHistoryFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_drops_older_explore_dumps_and_keeps_the_goal(self):
+        import inspect
+
+        from agents.subagents import explore_system, run_explore
+        from agents.swe_loop import _CRITIC_RETRIES, _MAX_STEPS, fit_swe_messages
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertGreaterEqual(_MAX_STEPS, 36)
+        self.assertGreaterEqual(_CRITIC_RETRIES, 2)
+        self.assertEqual(inspect.signature(run_explore).parameters["max_steps"].default, 8)
+        system = explore_system() + (
+            "\n\nTASK STATE (canonical brief): BRIEF_STAYS_ON_SYSTEM\nGoal: keep the parser."
+        )
+        messages = _explore_overflow_messages(system)
+        snapshot = [dict(item) for item in messages]
+        window = 4096
+        headroom = window // 4
+        raw = _swe_tokens(messages)
+        # The dumps fit when the system is ignored, and do not fit once it is counted.
+        self.assertLessEqual(raw + headroom, window)
+        self.assertGreater(estimate_tokens(system) + raw + headroom, window)
+
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=cpu)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=cpu)
+        self.assertEqual(messages, snapshot)
+        blob = _swe_blob(fitted)
+        self.assertIn("GOAL_NEEDLE_EXPLORE", blob)
+        self.assertIn("keep the parser", blob)
+        self.assertIn("TASK STATE (canonical brief", blob)
+        self.assertIn("LATEST_EXPLORE_MARKER", blob)
+        self.assertIn("LATEST_TAIL_MARKER", blob)
+        self.assertNotIn("OLDER_EXPLORE_MARKER_A", blob)
+        self.assertNotIn("OLDER_EXPLORE_MARKER_B", blob)
+        self.assertIn("[truncated]", blob)
+        self.assertLessEqual(estimate_tokens(system) + _swe_tokens(fitted) + headroom, window)
+        self.assertLess(_swe_tokens(fitted), raw)
+        self.assertEqual(_swe_blob(npu), blob)
+        self.assertTrue(all("verified" not in item for item in fitted))
+
+        seen, result = _drive_explore("local", cpu, chat_id="chat-explore")
+        self.assertGreaterEqual(len(seen), 4)
+        view = seen[3]
+        view_blob = _swe_blob(view["messages"])
+        self.assertIn("BRIEF_ON_SYSTEM", view["system"])
+        self.assertIn("GOAL_NEEDLE_EXPLORE", view_blob)
+        self.assertIn("LATEST_EXPLORE_MARKER", view_blob)
+        self.assertNotIn("OLDER_EXPLORE_MARKER_A", view_blob)
+        self.assertNotIn("OLDER_EXPLORE_MARKER_B", view_blob)
+        self.assertIn("Tool result for ", view_blob)
+        self.assertLessEqual(
+            estimate_tokens(view["system"]) + _swe_tokens(view["messages"]) + headroom,
+            window,
+        )
+        self.assertNotIn("verified", result)
+        self.assertTrue(result.get("ok"))
+
+    def test_openai_explore_history_is_not_clipped(self):
+        from agents.subagents import explore_system
+        from agents.swe_loop import fit_swe_messages
+
+        _small, cpu, _high = _plans()
+        system = explore_system()
+        messages = _explore_overflow_messages(system)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            same = fit_swe_messages(messages, provider="openai", system=system, inference_plan=cpu)
+        self.assertIs(same, messages)
+        blob = _swe_blob(same)
+        self.assertIn("OLDER_EXPLORE_MARKER_A", blob)
+        self.assertIn("OLDER_EXPLORE_MARKER_B", blob)
+        self.assertNotIn("[truncated]", blob)
+
+        seen, _result = _drive_explore("openai", cpu)
+        view_blob = _swe_blob(seen[3]["messages"])
+        self.assertIn("OLDER_EXPLORE_MARKER_A", view_blob)
+        self.assertIn("OLDER_EXPLORE_MARKER_B", view_blob)
+        self.assertIn("LATEST_EXPLORE_MARKER", view_blob)
+        self.assertIn("GOAL_NEEDLE_EXPLORE", view_blob)
+
+    def test_an_unreliable_explore_plan_does_not_clip(self):
+        from agents.subagents import explore_system
+        from agents.swe_loop import fit_swe_messages
+
+        system = explore_system()
+        messages = _explore_overflow_messages(system)
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        self.assertFalse(failed["reliable"])
+        self.assertEqual(failed["context_tokens"], 2048)
+        self.assertIs(
+            fit_swe_messages(messages, provider="local", system=system, inference_plan=failed),
+            messages,
+        )
+        self.assertIn("OLDER_EXPLORE_MARKER_A", _swe_blob(messages))
+
+        seen, _result = _drive_explore("local", failed)
+        view_blob = _swe_blob(seen[3]["messages"])
+        self.assertIn("OLDER_EXPLORE_MARKER_A", view_blob)
+        self.assertIn("OLDER_EXPLORE_MARKER_B", view_blob)
+        self.assertIn("LATEST_EXPLORE_MARKER", view_blob)
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        def finish_now(api_key, provider, system, messages, max_tokens=900):
+            return '{"tool":"finish","args":{"summary":"done"}}'
+
+        import tempfile
+        from pathlib import Path
+
+        from agents.subagents import run_explore
+        from tools.overlay_workspace import OverlayWorkspace
+
+        root = Path(tempfile.mkdtemp(prefix="prom-explore-budget-"))
+        try:
+            with (
+                patch("agents.subagents._llm_json", side_effect=finish_now),
+                patch("agents.hardware.inference_budget", side_effect=budget),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                run_explore(
+                    "GOAL_NEEDLE_EXPLORE find the parser",
+                    OverlayWorkspace(root),
+                    "test-key",
+                    "local",
+                    run_id="explore-budget",
+                )
+        finally:
+            import shutil
+
+            shutil.rmtree(root, ignore_errors=True)
+        self.assertEqual(probes, [False])
+
+
+def _shell_system() -> str:
+    """The shell prompt the agent sends, including the harness suffix."""
+    from agents.shell_agent import _SHELL_SYSTEM_TEMPLATE
+    from harness.store import route_system
+    from tools.shell_runner import shell_runtime_label
+
+    return route_system("shell", _SHELL_SYSTEM_TEMPLATE, runtime=shell_runtime_label())
+
+
+def _capped_command_result(marker: str) -> str:
+    """One command result at the shell agent's 12,000-character redact cap."""
+    from canonical_json import canonical_json
+    from observability.redact import redact_for_model
+
+    payload = {
+        "ok": True,
+        "returncode": 0,
+        "stdout": marker + ("X" * 20000),
+        "stderr": "",
+        "error": None,
+        "shell": "powershell",
+    }
+    body = redact_for_model(canonical_json(payload), 12000)
+    if marker not in body:
+        raise AssertionError("redact cut the command marker")
+    return (
+        "Command result (JSON):\n"
+        + body
+        + "\n\nOutput the next JSON object (done/command/thought)."
+    )
+
+
+def _capped_shell_history(system: str) -> list[dict]:
+    """Three full command results, which is what the 6-message keep still holds."""
+    from agents.shell_agent import _SHELL_KEEP_TURNS
+
+    goal = "Task:\nGOAL_NEEDLE_SHELL\n\nOutput ONLY JSON as specified."
+    assistant = '{"done": false, "command": "Get-Content log", "thought": "read"}'
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": goal},
+    ]
+    for marker in ("OLDER_SHELL_MARKER_A", "OLDER_SHELL_MARKER_B", "LATEST_SHELL_MARKER"):
+        messages.append({"role": "assistant", "content": assistant})
+        messages.append({"role": "user", "content": _capped_command_result(marker)})
+    if len(messages) != 2 + _SHELL_KEEP_TURNS:
+        raise AssertionError(f"expected {2 + _SHELL_KEEP_TURNS} messages, got {len(messages)}")
+    return messages
+
+
+def _sized_shell_history(system: str) -> list[dict]:
+    """Older results that fit a 4096 window only when the system prompt is ignored."""
+    window = 4096
+    headroom = window // 4
+    sys_tokens = estimate_tokens(system)
+    room = window - headroom - sys_tokens
+    bare = window - headroom
+    goal = "Task:\nGOAL_NEEDLE_SHELL\n\nOutput ONLY JSON as specified."
+    assistant = '{"done": false, "command": "Get-Content log", "thought": "read"}'
+    fixed = estimate_tokens(goal) + 3 * estimate_tokens(assistant)
+    latest_tokens = 180
+    label = estimate_tokens("Tool result for shell:\n")
+    if room <= fixed + latest_tokens:
+        raise AssertionError(f"shell system leaves {room} tokens, not enough for the goal")
+    # One older result, added to the goal and the latest result, must cross `room`.
+    # Both older results, plus the fitter label, must still fit in `bare`.
+    minimum = room - fixed - latest_tokens + 1
+    ceiling = (bare - fixed - latest_tokens - 3 * label) // 2
+    if minimum > ceiling:
+        raise AssertionError(f"cannot size shell dumps (room {room}, bare {bare}, fixed {fixed})")
+    older_a = _ascii_tokens("Command result (JSON):\nOLDER_SHELL_MARKER_A\n", "", minimum, "A")
+    older_b = _ascii_tokens("Command result (JSON):\nOLDER_SHELL_MARKER_B\n", "", minimum, "B")
+    latest = _ascii_tokens(
+        "Command result (JSON):\nLATEST_SHELL_MARKER\n",
+        "\nLATEST_TAIL_MARKER",
+        latest_tokens,
+        "C",
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": goal},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": older_a},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": older_b},
+        {"role": "assistant", "content": assistant},
+        {"role": "user", "content": latest},
+    ]
+
+
+def _pad_shell_system(base: str) -> str:
+    """Grow a short shell prompt so two older dumps can be the overflow."""
+    target = 1800
+    current = estimate_tokens(base)
+    if current >= target:
+        return base
+    extra = target - current
+    return base + "\n" + ("S" * (3 * extra))
+
+
+def _drive_shell(provider: str, plan):
+    """Run the shell agent against a fake model. The fourth call sees three dumps."""
+    from agents.shell_agent import run_shell_agent
+
+    seen: list[dict] = []
+    scripts = [
+        '{"done": false, "command": "Get-Content old-a.log", "thought": "read a"}',
+        '{"done": false, "command": "Get-Content old-b.log", "thought": "read b"}',
+        '{"done": false, "command": "Get-Content latest.log", "thought": "read latest"}',
+        '{"done": true, "command": "", "thought": "The logs were read."}',
+    ]
+
+    class Mod:
+        CHAT_MODEL = "fake"
+
+        def _client(self, key):
+            return self
+
+        @property
+        def chat(self):
+            return self
+
+        @property
+        def completions(self):
+            return self
+
+        def create(self, **kwargs):
+            seen.append(
+                {
+                    "messages": [dict(item) for item in kwargs.get("messages") or []],
+                    "max_tokens": kwargs.get("max_tokens"),
+                }
+            )
+            text = scripts[len(seen) - 1]
+            message = type("M", (), {"content": text})()
+            choice = type("C", (), {"message": message})()
+            return type("R", (), {"choices": [choice]})()
+
+    def gate(command, *, chat_id=None, execute=None):
+        return execute()
+
+    def run_command(command, timeout_sec=None, run_id=None):
+        if "old-a" in command:
+            marker = "OLDER_SHELL_MARKER_A"
+        elif "old-b" in command:
+            marker = "OLDER_SHELL_MARKER_B"
+        else:
+            marker = "LATEST_SHELL_MARKER"
+        return {
+            "ok": True,
+            "returncode": 0,
+            "stdout": marker + ("X" * 20000),
+            "stderr": "",
+            "error": None,
+            "shell": "powershell",
+        }
+
+    with (
+        patch("agents.shell_agent.get_llm_client", return_value=Mod()),
+        patch("agents.shell_agent.is_shell_enabled", return_value=True),
+        patch("agents.execution_policy.get_run_mode", return_value="agent"),
+        patch("agents.hitl.maybe_gate_shell", side_effect=gate),
+        patch("agents.shell_agent.run_shell_command", side_effect=run_command),
+        patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+        patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+    ):
+        reply, tool = run_shell_agent(
+            "GOAL_NEEDLE_SHELL read the build logs",
+            api_key="test-key",
+            provider=provider,
+            inference_plan=plan,
+        )
+    return seen, reply, tool
+
+
+class ShellHistoryFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_drops_older_shell_outputs_and_keeps_the_goal(self):
+        from agents.shell_agent import _SHELL_KEEP_TURNS, _trim_shell_context, fit_shell_messages
+        from agents.swe_loop import fit_swe_messages
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertEqual(_SHELL_KEEP_TURNS, 6)
+        system = _shell_system()
+        messages = _capped_shell_history(system)
+        snapshot = [dict(item) for item in messages]
+        window = 4096
+        headroom = window // 4
+        trimmed = _trim_shell_context(messages, ["- `$ Get-Content log` → exit 0"] * 3)
+        self.assertIs(trimmed, messages)
+        raw = _swe_tokens(messages)
+        one = _swe_tokens([messages[-1]])
+        # One capped result already passes the window once reply headroom is reserved.
+        self.assertGreater(one + headroom, window)
+        self.assertGreater(estimate_tokens(system) + raw + headroom, window)
+        self.assertNotIn("[truncated]", _swe_blob(messages))
+        self.assertIn("OLDER_SHELL_MARKER_A", _swe_blob(messages))
+        self.assertIn("OLDER_SHELL_MARKER_B", _swe_blob(messages))
+        self.assertIn("LATEST_SHELL_MARKER", _swe_blob(messages))
+
+        marked: list[str] = []
+        real = fit_swe_messages
+
+        def spy(body, **kwargs):
+            marked.append(_swe_blob(body))
+            self.assertEqual(kwargs.get("system"), system)
+            self.assertIn("Tool result for shell:\nCommand result (JSON):", _swe_blob(body))
+            return real(body, **kwargs)
+
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            with patch("agents.swe_loop.fit_swe_messages", side_effect=spy):
+                fitted = fit_shell_messages(messages, provider="local", inference_plan=cpu)
+                npu = fit_shell_messages(messages, provider="npu", inference_plan=cpu)
+        self.assertEqual(messages, snapshot)
+        self.assertGreaterEqual(len(marked), 2)
+        blob = _swe_blob(fitted)
+        self.assertIn("GOAL_NEEDLE_SHELL", blob)
+        self.assertIn("LATEST_SHELL_MARKER", blob)
+        self.assertIn("Command result (JSON):", blob)
+        self.assertIn('"done"', fitted[0]["content"])
+        self.assertNotIn("OLDER_SHELL_MARKER_A", blob)
+        self.assertNotIn("OLDER_SHELL_MARKER_B", blob)
+        self.assertNotIn("Tool result for ", blob)
+        self.assertIn("[truncated]", blob)
+        self.assertLessEqual(_swe_tokens(fitted) + headroom, window)
+        self.assertLess(_swe_tokens(fitted), raw)
+        self.assertEqual(_swe_blob(npu), blob)
+        self.assertTrue(all("verified" not in item for item in fitted))
+
+        # The same three dumps fit when the system is ignored, and do not fit once it is counted.
+        counted = _pad_shell_system(system)
+        sized = _sized_shell_history(counted)
+        sized_raw = _swe_tokens(sized[1:])
+        self.assertLessEqual(sized_raw + headroom, window)
+        self.assertGreater(estimate_tokens(counted) + sized_raw + headroom, window)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            sized_fit = fit_shell_messages(sized, provider="Local", inference_plan=cpu)
+        sized_blob = _swe_blob(sized_fit)
+        self.assertIn("GOAL_NEEDLE_SHELL", sized_blob)
+        self.assertIn("LATEST_SHELL_MARKER", sized_blob)
+        self.assertIn("LATEST_TAIL_MARKER", sized_blob)
+        self.assertNotIn("OLDER_SHELL_MARKER_A", sized_blob)
+        self.assertNotIn("OLDER_SHELL_MARKER_B", sized_blob)
+        self.assertNotIn("Tool result for ", sized_blob)
+        self.assertIn("[truncated]", sized_blob)
+        self.assertIn("Command result (JSON):", sized_blob)
+        self.assertLessEqual(_swe_tokens(sized_fit) + headroom, window)
+
+        short = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": "Task:\nGOAL_NEEDLE_SHELL\n\nOutput ONLY JSON as specified."},
+        ]
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            self.assertIs(fit_shell_messages(short, provider="local", inference_plan=cpu), short)
+
+        huge = [dict(messages[0], content="H" * 12000), *messages[1:]]
+        self.assertGreater(estimate_tokens(huge[0]["content"]) + headroom, window)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            over = fit_shell_messages(huge, provider="local", inference_plan=cpu)
+        over_blob = _swe_blob(over)
+        self.assertIn("GOAL_NEEDLE_SHELL", over_blob)
+        self.assertIn("LATEST_SHELL_MARKER", over_blob)
+        self.assertNotIn("OLDER_SHELL_MARKER_A", over_blob)
+        self.assertNotIn("OLDER_SHELL_MARKER_B", over_blob)
+        self.assertIn("[truncated]", over_blob)
+
+        seen, reply, tool = _drive_shell("local", cpu)
+        self.assertGreaterEqual(len(seen), 4)
+        view = _swe_blob(seen[3]["messages"])
+        self.assertIn("GOAL_NEEDLE_SHELL", view)
+        self.assertIn("LATEST_SHELL_MARKER", view)
+        self.assertNotIn("OLDER_SHELL_MARKER_A", view)
+        self.assertNotIn("OLDER_SHELL_MARKER_B", view)
+        self.assertIn("Command result (JSON):", view)
+        self.assertNotIn("Tool result for ", view)
+        self.assertIn("[truncated]", view)
+        self.assertLessEqual(
+            _swe_tokens(seen[3]["messages"]) + headroom,
+            window,
+        )
+        self.assertEqual(seen[3]["max_tokens"], headroom)
+        self.assertNotIn("verified", tool)
+        self.assertEqual(tool.get("name"), "shell")
+        self.assertIn("The logs were read.", reply)
+
+    def test_openai_shell_history_is_not_clipped(self):
+        from agents.shell_agent import fit_shell_messages
+
+        _small, cpu, _high = _plans()
+        system = _shell_system()
+        messages = _capped_shell_history(system)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            same = fit_shell_messages(messages, provider="openai", inference_plan=cpu)
+        self.assertIs(same, messages)
+        blob = _swe_blob(same)
+        self.assertIn("OLDER_SHELL_MARKER_A", blob)
+        self.assertIn("OLDER_SHELL_MARKER_B", blob)
+        self.assertIn("LATEST_SHELL_MARKER", blob)
+        self.assertNotIn("[truncated]", blob)
+        self.assertNotIn("Tool result for ", blob)
+
+        seen, _reply, _tool = _drive_shell("openai", cpu)
+        view = _swe_blob(seen[3]["messages"])
+        self.assertIn("OLDER_SHELL_MARKER_A", view)
+        self.assertIn("OLDER_SHELL_MARKER_B", view)
+        self.assertIn("LATEST_SHELL_MARKER", view)
+        self.assertIn("GOAL_NEEDLE_SHELL", view)
+        self.assertNotIn("[truncated]", view)
+        self.assertEqual(seen[3]["max_tokens"], 4000)
+
+    def test_an_unreliable_shell_plan_does_not_clip(self):
+        from agents.shell_agent import fit_shell_messages, run_shell_agent
+
+        system = _shell_system()
+        messages = _capped_shell_history(system)
+        failed = plan_inference_budget(probe_ok=False, probe_error="sensor missing")
+        self.assertFalse(failed["reliable"])
+        self.assertEqual(failed["context_tokens"], 2048)
+        self.assertIs(
+            fit_shell_messages(messages, provider="local", inference_plan=failed),
+            messages,
+        )
+        self.assertIs(
+            fit_shell_messages(
+                messages,
+                provider="npu",
+                inference_plan={"reliable": True, "context_tokens": 256},
+            ),
+            messages,
+        )
+        self.assertIs(fit_shell_messages(messages, provider="local", inference_plan="nope"), messages)
+        self.assertIn("OLDER_SHELL_MARKER_A", _swe_blob(messages))
+
+        seen, _reply, _tool = _drive_shell("local", failed)
+        view = _swe_blob(seen[3]["messages"])
+        self.assertIn("OLDER_SHELL_MARKER_A", view)
+        self.assertIn("OLDER_SHELL_MARKER_B", view)
+        self.assertIn("LATEST_SHELL_MARKER", view)
+        self.assertNotIn("[truncated]", view)
+        self.assertEqual(seen[3]["max_tokens"], 4000)
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                message = type("M", (), {"content": '{"done": true, "command": "", "thought": "logged"}'})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        with (
+            patch("agents.shell_agent.get_llm_client", return_value=Mod()),
+            patch("agents.shell_agent.is_shell_enabled", return_value=True),
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            run_shell_agent("GOAL_NEEDLE_SHELL read the build logs", api_key="test-key", provider="npu")
+        self.assertEqual(probes, [False])
+
+
+class BrowserSnapshotFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_one_browser_snapshot(self):
+        from agents.browser_use.loop import fit_browser_user
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        system = "S" * (600 * 3)
+        user = (
+            "Goal: GOAL_NEEDLE_BROWSER\n\nMemory:\n(none)\n\n"
+            + ("e1 " * 5000)
+            + "TAIL_MARKER_BROWSER"
+        )
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted = fit_browser_user(system, user, provider="local", inference_plan=cpu)
+        self.assertLessEqual(estimate_tokens(system) + estimate_tokens(fitted) + 1024, 4096)
+        self.assertIn("GOAL_NEEDLE_BROWSER", fitted)
+        self.assertNotIn("TAIL_MARKER_BROWSER", fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertEqual(
+            fit_browser_user(system, user, provider="openai", inference_plan=cpu),
+            user,
+        )
+        self.assertEqual(
+            fit_browser_user(
+                system,
+                user,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            ),
+            user,
+        )
+
+
+def _google_summary_user(goal: str, body: dict) -> tuple[str, str]:
+    """The summary string ``run_google_workspace_agent`` builds before the local clip."""
+    from tools.google_workspace import truncate_for_llm
+
+    payload = truncate_for_llm(
+        {
+            "user_goal": goal,
+            "plan_summary": "list the week",
+            "results": [
+                {
+                    "op": "events_list",
+                    "args": {},
+                    "result": {"ok": True, "status": 200, "body": body},
+                }
+            ],
+        },
+        28000,
+    )
+    user = f"**User goal:** {goal}\n\n**Tool results (JSON):**\n```json\n{payload}\n```"
+    return payload, user
+
+
+_GOOGLE_BODY = {
+    "a0": "A" * 4000,
+    "a1": "A" * 4000,
+    "a2": "A" * 4000,
+    "m_tail": "TAIL_MARKER_GOOGLE",
+    "z0": "B" * 4000,
+    "z1": "B" * 4000,
+    "z2": "B" * 4000,
+}
+
+
+class GooglePayloadFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_one_google_tool_payload(self):
+        from agents.google_workspace_agent import _SUMMARY_SYSTEM, fit_google_user
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        goal = "GOAL_NEEDLE_GOOGLE"
+        payload, user = _google_summary_user(goal, _GOOGLE_BODY)
+        system = _SUMMARY_SYSTEM
+        self.assertLessEqual(len(payload), 28000)
+        self.assertGreater(estimate_tokens(payload) + 1024, 4096)
+        self.assertIn("TAIL_MARKER_GOOGLE", user)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted = fit_google_user(system, user, provider="local", inference_plan=cpu)
+        self.assertLessEqual(estimate_tokens(system) + estimate_tokens(fitted) + 1024, 4096)
+        self.assertTrue(fitted.startswith("**User goal:** GOAL_NEEDLE_GOOGLE"))
+        self.assertNotIn("TAIL_MARKER_GOOGLE", fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertEqual(
+            fit_google_user(system, user, provider="openai", inference_plan=cpu),
+            user,
+        )
+        self.assertEqual(
+            fit_google_user(
+                system,
+                user,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            ),
+            user,
+        )
+        short = "User request:\nGOAL_NEEDLE_GOOGLE\n\nOutput ONLY the JSON plan object."
+        self.assertIs(
+            fit_google_user(system, short, provider="local", inference_plan=cpu),
+            short,
+        )
+
+    def test_google_fit_without_a_plan_does_not_probe(self):
+        from agents.google_workspace_agent import fit_google_user
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_google_user(
+                "system",
+                "User request:\nGOAL_NEEDLE_GOOGLE\n\nOutput ONLY the JSON plan object.",
+                provider="npu",
+            )
+        self.assertEqual(probes, [False])
+        self.assertIn("GOAL_NEEDLE_GOOGLE", fitted)
+        self.assertNotIn("[truncated]", fitted)
+
+    def test_the_google_agent_clips_only_the_local_summary_copy(self):
+        from agents.google_workspace_agent import _SUMMARY_SYSTEM, fit_google_user, run_google_workspace_agent
+        from memory.tokens import estimate_tokens
+        from tools.product_asks import with_decisions
+
+        _small, cpu, _high = _plans()
+        goal = "GOAL_NEEDLE_GOOGLE"
+        _payload, user = _google_summary_user(goal, _GOOGLE_BODY)
+        system = with_decisions(_SUMMARY_SYSTEM)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+
+        def run_op(_token, _op, _args):
+            return {"ok": True, "status": 200, "body": dict(_GOOGLE_BODY)}
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                seen.append(kwargs)
+                if len(seen) == 1:
+                    content = '{"operations":[{"op":"events_list"}],"plan_summary":"list the week"}'
+                else:
+                    content = "The week is listed."
+                message = type("M", (), {"content": content})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        def drive(provider: str, budget_side_effect):
+            seen.clear()
+            with (
+                patch("agents.google_workspace_agent.get_llm_client", return_value=Mod()),
+                patch(
+                    "agents.google_workspace_agent.get_valid_access_token_for_session",
+                    return_value=("tok", ""),
+                ),
+                patch("agents.google_workspace_agent.run_google_op", side_effect=run_op),
+                patch(
+                    "agents.hitl.maybe_gate_google",
+                    side_effect=lambda op, args, **kwargs: kwargs["execute"](),
+                ),
+                patch("agents.run_control.current_run_id", return_value=None),
+                patch("agents.hardware.inference_budget", side_effect=budget_side_effect),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                reply, tool = run_google_workspace_agent(
+                    goal,
+                    "sid",
+                    api_key="k",
+                    provider=provider,
+                )
+            return reply, tool
+
+        seen: list[dict] = []
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return cpu
+
+        reply, tool = drive("local", budget)
+        self.assertEqual(reply, "**Google Workspace** (Calendar / Gmail)\n\nThe week is listed.")
+        self.assertTrue(probes)
+        self.assertTrue(all(flag is False for flag in probes))
+        self.assertEqual(seen[0]["messages"][1]["content"], f"User request:\n{goal}\n\nOutput ONLY the JSON plan object.")
+        summary = seen[1]["messages"][1]["content"]
+        self.assertEqual(summary, fit_google_user(system, user, provider="local", inference_plan=cpu))
+        self.assertNotEqual(summary, user)
+        self.assertIn("GOAL_NEEDLE_GOOGLE", summary)
+        self.assertNotIn("TAIL_MARKER_GOOGLE", summary)
+        self.assertTrue(summary.endswith("[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens(seen[1]["messages"][0]["content"]) + estimate_tokens(summary) + 1024,
+            4096,
+        )
+        self.assertEqual(seen[1]["max_tokens"], 1024)
+        self.assertEqual(len(tool["result"]), 14000)
+        self.assertNotIn("[truncated]\n", tool["result"][-20:])
+
+        seen.clear()
+        openai_reply, openai_tool = drive("openai", AssertionError("probe"))
+        self.assertEqual(openai_reply, reply)
+        self.assertEqual(seen[1]["messages"][1]["content"], user)
+        self.assertIn("TAIL_MARKER_GOOGLE", seen[1]["messages"][1]["content"])
+        self.assertEqual(seen[1]["max_tokens"], 5000)
+        self.assertEqual(len(openai_tool["result"]), 14000)
+
+
+def _composed_analysis_system() -> str:
+    """Analysis instructions plus the always-on suffix, with no decision log.
+
+    This is the composition ``route_system`` would send when
+    ``system/finance_analysis.md`` is absent. It does not write that file.
+    """
+    from agents.finance_agent import _ANALYSIS_SYSTEM
+    from harness.store import always_on_suffix
+
+    suffix = always_on_suffix()
+    return (_ANALYSIS_SYSTEM.strip() + ("\n\n" + suffix if suffix else "")).strip()
+
+
+def _finance_analysis_user(goal: str, bundle: str) -> str:
+    restated = "Compare YTD price performance of NVDA vs AMD."
+    return (
+        f"**User question (restated):** {restated}\n\n"
+        f"**Original message:** {goal}\n\n"
+        f"**yfinance data (JSON):**\n```json\n{bundle}\n```"
+    )
+
+
+def _decision_block(body: str) -> str:
+    return "DECISIONS (append-only; newer lines win):\n\n" + body
+
+
+class FinancePromptFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_decision_log_beside_the_fitting_bundle(self):
+        from agents.finance_agent import _PROMPT_BUNDLE_CHARS, fit_finance_messages
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertEqual(_PROMPT_BUNDLE_CHARS, 8000)
+        goal = "GOAL_NEEDLE_FINANCE"
+        bundle = ("B" * (8000 - len("BUNDLE_TAIL_MARKER"))) + "BUNDLE_TAIL_MARKER"
+        user = _finance_analysis_user(goal, bundle)
+        stable = _composed_analysis_system()
+        log_body = ("D" * (4000 - len("LOG_TAIL_MARKER"))) + "LOG_TAIL_MARKER"
+        self.assertEqual(len(log_body), 4000)
+        self.assertEqual(len(bundle), 8000)
+        system = stable + "\n\n" + _decision_block(log_body)
+        self.assertIn("LOG_TAIL_MARKER", system)
+        self.assertIn("BUNDLE_TAIL_MARKER", user)
+        self.assertLessEqual(estimate_tokens(stable) + estimate_tokens(user) + 1024, 4096)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            empty_system, empty_user = fit_finance_messages(
+                stable,
+                user,
+                provider="local",
+                inference_plan=cpu,
+            )
+            fitted_system, fitted_user = fit_finance_messages(
+                system,
+                user,
+                provider="local",
+                inference_plan=cpu,
+            )
+            cloud_system, cloud_user = fit_finance_messages(
+                system,
+                user,
+                provider="openai",
+                inference_plan=cpu,
+            )
+            unreliable_system, unreliable_user = fit_finance_messages(
+                system,
+                user,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            )
+
+        self.assertIs(empty_user, user)
+        self.assertIs(empty_system, stable)
+        self.assertLessEqual(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + 1024,
+            4096,
+        )
+        self.assertIs(fitted_user, user)
+        self.assertIn("GOAL_NEEDLE_FINANCE", fitted_user)
+        self.assertLess(fitted_user.index("GOAL_NEEDLE_FINANCE"), 200)
+        self.assertTrue(fitted_system.startswith(stable))
+        self.assertIn("*This is not financial advice.*", fitted_system)
+        self.assertIn("DECISIONS (append-only; newer lines win):", fitted_system)
+        self.assertNotIn("LOG_TAIL_MARKER", fitted_system)
+        self.assertIn("BUNDLE_TAIL_MARKER", fitted_user)
+        self.assertTrue(fitted_system.endswith("[truncated]"))
+        self.assertIs(cloud_system, system)
+        self.assertIs(cloud_user, user)
+        self.assertIs(unreliable_system, system)
+        self.assertIs(unreliable_user, user)
+
+    def test_a_user_that_does_not_fit_keeps_the_goal_at_the_front(self):
+        from agents.finance_agent import fit_finance_messages
+        from memory.tokens import estimate_tokens
+
+        narrow = {"reliable": True, "context_tokens": 2048}
+        system = _composed_analysis_system()
+        bundle = ("B" * (8000 - len("BUNDLE_TAIL_MARKER"))) + "BUNDLE_TAIL_MARKER"
+        user = _finance_analysis_user("GOAL_NEEDLE_FINANCE", bundle)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 512, 2048)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted_system, fitted_user = fit_finance_messages(
+                system,
+                user,
+                provider="local",
+                inference_plan=narrow,
+            )
+        self.assertIs(fitted_system, system)
+        self.assertLess(fitted_user.index("GOAL_NEEDLE_FINANCE"), 200)
+        self.assertLess(fitted_user.index("GOAL_NEEDLE_FINANCE"), fitted_user.index("[truncated]"))
+        self.assertNotIn("BUNDLE_TAIL_MARKER", fitted_user)
+        self.assertTrue(fitted_user.endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + 512, 2048)
+
+    def test_stable_instructions_stay_when_the_system_has_no_decision_log(self):
+        from agents.finance_agent import fit_finance_messages
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        system = "Keep the stable finance rule. " * 400
+        user = "GOAL_NEEDLE_FINANCE"
+        self.assertNotIn("DECISIONS", system)
+        self.assertGreater(estimate_tokens(system) + 1024, 4096)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted_system, fitted_user = fit_finance_messages(
+                system,
+                user,
+                provider="local",
+                inference_plan=cpu,
+            )
+        self.assertIs(fitted_system, system)
+        self.assertIs(fitted_user, user)
+        self.assertNotIn("[truncated]", fitted_system)
+
+    def test_finance_fit_without_a_plan_does_not_probe(self):
+        from agents.finance_agent import fit_finance_messages
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_finance_messages(
+                "system",
+                "User request:\nGOAL_NEEDLE_FINANCE\n\nOutput ONLY the JSON planner object.",
+                provider="npu",
+            )
+        self.assertEqual(probes, [False])
+        self.assertIn("GOAL_NEEDLE_FINANCE", fitted_user)
+        self.assertNotIn("[truncated]", fitted_user)
+        self.assertEqual(fitted_system, "system")
+
+    def test_the_finance_agent_clips_only_the_local_model_copy(self):
+        from agents.finance_agent import fit_finance_messages, run_finance_agent
+        from canonical_json import canonical_json
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        goal = "GOAL_NEEDLE_FINANCE"
+        restated = "Compare YTD price performance of NVDA vs AMD."
+        log_body = ("D" * (4000 - len("LOG_TAIL_MARKER"))) + "LOG_TAIL_MARKER"
+        stable = _composed_analysis_system()
+        big_system = stable + "\n\n" + _decision_block(log_body)
+        prompt_bundle = ("B" * (8000 - len("BUNDLE_TAIL_MARKER"))) + "BUNDLE_TAIL_MARKER"
+        raw_bundle = {"tickers": [{"symbol": "NVDA", "blob": "TOOL_BODY_MARKER" + ("Z" * 20000)}]}
+        raw_json = canonical_json(raw_bundle)
+        self.assertGreater(len(raw_json), 12000)
+        self.assertGreater(estimate_tokens(big_system) + estimate_tokens(_finance_analysis_user(goal, prompt_bundle)) + 1024, 4096)
+
+        def fake_system(name, fallback):
+            if name == "finance_analysis":
+                return big_system
+            return "Finance planner. Output JSON."
+
+        class Mod:
+            CHAT_MODEL = "fake"
+
+            def _client(self, key):
+                return self
+
+            @property
+            def chat(self):
+                return self
+
+            @property
+            def completions(self):
+                return self
+
+            def create(self, **kwargs):
+                seen.append(kwargs)
+                if len(seen) == 1:
+                    content = (
+                        '{"tickers":["NVDA"],"history_period":"ytd","history_interval":"1d",'
+                        '"include_financials":false,"restated_question":"' + restated + '"}'
+                    )
+                else:
+                    content = "NVDA is listed."
+                message = type("M", (), {"content": content})()
+                choice = type("C", (), {"message": message})()
+                return type("R", (), {"choices": [choice]})()
+
+        def drive(provider: str, budget_side_effect):
+            seen.clear()
+            with (
+                patch("agents.finance_agent.get_llm_client", return_value=Mod()),
+                patch("agents.finance_agent.fetch_finance_bundle", return_value=raw_bundle),
+                patch("agents.finance_agent._finance_system", side_effect=fake_system),
+                patch("agents.finance_agent._bundle_for_prompt", return_value=prompt_bundle),
+                patch("agents.hardware.inference_budget", side_effect=budget_side_effect),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                reply, tool = run_finance_agent(goal, api_key="k", provider=provider)
+            return reply, tool
+
+        seen: list[dict] = []
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return cpu
+
+        reply, tool = drive("local", budget)
+        user = _finance_analysis_user(goal, prompt_bundle)
+        self.assertTrue(reply.startswith("**Finance analysis**"))
+        self.assertTrue(probes)
+        self.assertTrue(all(flag is False for flag in probes))
+        self.assertEqual(seen[0]["messages"][1]["content"], f"User request:\n{goal}\n\nOutput ONLY the JSON planner object.")
+        self.assertEqual(seen[0]["max_tokens"], 800)
+        fitted_system, fitted_user = fit_finance_messages(
+            big_system,
+            user,
+            provider="local",
+            inference_plan=cpu,
+        )
+        self.assertEqual(seen[1]["messages"][0]["content"], fitted_system)
+        self.assertEqual(seen[1]["messages"][1]["content"], fitted_user)
+        self.assertIs(fitted_user, user)
+        self.assertIn("GOAL_NEEDLE_FINANCE", seen[1]["messages"][1]["content"])
+        self.assertIn("BUNDLE_TAIL_MARKER", seen[1]["messages"][1]["content"])
+        self.assertNotIn("LOG_TAIL_MARKER", seen[1]["messages"][0]["content"])
+        self.assertTrue(seen[1]["messages"][0]["content"].endswith("[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens(seen[1]["messages"][0]["content"])
+            + estimate_tokens(seen[1]["messages"][1]["content"])
+            + 1024,
+            4096,
+        )
+        self.assertEqual(seen[1]["max_tokens"], 1024)
+        self.assertEqual(tool["result"], raw_json[:12000])
+        self.assertIn("TOOL_BODY_MARKER", tool["result"])
+        self.assertNotIn("[truncated]", tool["result"])
+
+        seen.clear()
+        openai_reply, openai_tool = drive("openai", AssertionError("probe"))
+        self.assertEqual(openai_reply, reply)
+        self.assertIn("LOG_TAIL_MARKER", seen[1]["messages"][0]["content"])
+        self.assertEqual(seen[1]["messages"][1]["content"], user)
+        self.assertIn("BUNDLE_TAIL_MARKER", seen[1]["messages"][1]["content"])
+        self.assertEqual(seen[1]["max_tokens"], 6000)
+        self.assertEqual(openai_tool["result"], raw_json[:12000])
+
+
+def _peer_profile() -> dict:
+    head = "PEER_SKILL_HEAD "
+    skills = []
+    for name in ("alpha", "beta", "gamma"):
+        body = "B" * 5000
+        if name == "alpha":
+            body = head + ("B" * (5000 - len(head)))
+        skills.append({"name": name, "description": f"{name} work", "body": body})
+    return {
+        "id": "peer",
+        "name": "Ada",
+        "title": "Helper",
+        "description": "Does the job.",
+        "approval_boundary": "Do not send mail.",
+        "tools": ["coding"],
+        "memory": "Remember the open item.",
+        "skills": skills,
+        "knowledge": [{"name": f"note{i}.txt", "indexed": True} for i in range(4)],
+        "scope_ready": True,
+        "scope": {"boundary": "Do not send mail."},
+    }
+
+
+def _peer_knowledge(_agent_id: str, name: str) -> str:
+    if name == "note3.txt":
+        marker = "KNOW_TAIL"
+        return ("K" * (4000 - len(marker))) + marker
+    return "K" * 4000
+
+
+def _peer_system(task: str) -> str:
+    from custom_agents.context import build_agent_system_prompt
+
+    system = build_agent_system_prompt(_peer_profile(), task) or ""
+    return system + "\n\nYou were asked by Bob. Do the task. Report the result. Do not ask a third agent."
+
+
+class PeerPromptFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_peer_skill_and_knowledge(self):
+        from custom_agents.dialogue import fit_peer_prompt
+
+        _small, cpu, _high = _plans()
+        task = "GOAL_NEEDLE_PEER alpha beta gamma"
+        user = f"From Bob: {task}"
+        with patch("custom_agents.context.read_knowledge_text", side_effect=_peer_knowledge):
+            system = _peer_system(task)
+        self.assertIn("PEER_SKILL_HEAD", system)
+        self.assertIn("KNOW_TAIL", system)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_peer_prompt(
+                system, user, provider="local", inference_plan=cpu
+            )
+            cloud_system, cloud_user = fit_peer_prompt(
+                system, user, provider="openai", inference_plan=cpu
+            )
+            unreliable_system, unreliable_user = fit_peer_prompt(
+                system,
+                user,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            )
+        self.assertIs(cloud_system, system)
+        self.assertIs(cloud_user, user)
+        self.assertIs(unreliable_system, system)
+        self.assertIs(unreliable_user, user)
+        self.assertIs(fitted_user, user)
+        self.assertTrue(fitted_system.startswith("You are Ada."))
+        self.assertIn("PEER_SKILL_HEAD", fitted_system)
+        self.assertNotIn("KNOW_TAIL", fitted_system)
+        self.assertTrue(fitted_system.endswith("[truncated]"))
+        self.assertIn("GOAL_NEEDLE_PEER", fitted_user)
+        self.assertLessEqual(estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + 1024, 4096)
+
+    def test_a_user_that_does_not_fit_keeps_the_peer_task_at_the_front(self):
+        from custom_agents.dialogue import fit_peer_prompt
+
+        system = "You are Ada."
+        user = "GOAL_NEEDLE_PEER " + ("U" * 20000) + "USER_TAIL"
+        plan = {"reliable": True, "context_tokens": 2048, "device": "cpu"}
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 512, 2048)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_peer_prompt(
+                system, user, provider="local", inference_plan=plan
+            )
+        self.assertIs(fitted_system, system)
+        self.assertTrue(fitted_user.startswith("GOAL_NEEDLE_PEER"))
+        self.assertNotIn("USER_TAIL", fitted_user)
+        self.assertTrue(fitted_user.endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + 512, 2048)
+
+    def test_peer_fit_without_a_plan_does_not_probe(self):
+        from custom_agents.dialogue import fit_peer_prompt
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_peer_prompt(
+                "You are Ada.",
+                "From Bob: GOAL_NEEDLE_PEER",
+                provider="npu",
+            )
+        self.assertEqual(probes, [False])
+        self.assertEqual(fitted_system, "You are Ada.")
+        self.assertIn("GOAL_NEEDLE_PEER", fitted_user)
+        self.assertNotIn("[truncated]", fitted_user)
+
+    def test_delegate_clips_only_the_local_peer_copy(self):
+        from types import SimpleNamespace
+
+        from custom_agents.dialogue import delegate_turn, fit_peer_prompt
+
+        _small, cpu, _high = _plans()
+        task = "GOAL_NEEDLE_PEER alpha beta gamma"
+        caller = {"id": "me", "name": "Bob", "scope_ready": True}
+        peer = _peer_profile()
+        seen: list[dict] = []
+        probes: list[bool] = []
+
+        def chat(_key, message, attachment_paths=None, history=None, system_content=None):
+            seen.append({"system": system_content, "user": message})
+            return "reported"
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return cpu
+
+        def drive(provider: str):
+            seen.clear()
+            probes.clear()
+            with (
+                patch("custom_agents.store.list_agents", return_value=[peer]),
+                patch("custom_agents.context.read_knowledge_text", side_effect=_peer_knowledge),
+                patch("agents.models.get_llm_client", return_value=SimpleNamespace(chat=chat)),
+                patch("agents.hardware.inference_budget", side_effect=budget),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+                patch("agents.run_control.current_run_id", return_value=None),
+            ):
+                reply = delegate_turn(caller, f"ask Ada to {task}", api_key="k", provider=provider)
+            return reply
+
+        local_reply = drive("local")
+        self.assertIn("Ada reports:", local_reply)
+        self.assertTrue(probes)
+        self.assertTrue(all(item is False for item in probes))
+        incoming = f"From Bob: {task}"
+        with patch("custom_agents.context.read_knowledge_text", side_effect=_peer_knowledge):
+            system = _peer_system(task)
+        # The delegation context adds the brief. Compare against the fitter on the sent shape.
+        self.assertEqual(seen[0]["user"], incoming)
+        self.assertIn("GOAL_NEEDLE_PEER", seen[0]["user"])
+        self.assertIn("PEER_SKILL_HEAD", seen[0]["system"])
+        self.assertNotIn("KNOW_TAIL", seen[0]["system"])
+        self.assertTrue(seen[0]["system"].endswith("[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens(seen[0]["system"]) + estimate_tokens(seen[0]["user"]) + 1024,
+            4096,
+        )
+        fitted_system, fitted_user = fit_peer_prompt(system, incoming, provider="local", inference_plan=cpu)
+        self.assertTrue(fitted_system.endswith("[truncated]"))
+        self.assertIs(fitted_user, incoming)
+        self.assertLessEqual(estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + 1024, 4096)
+
+        drive("openai")
+        self.assertEqual(seen[0]["user"], incoming)
+        self.assertIn("KNOW_TAIL", seen[0]["system"])
+        self.assertNotIn("[truncated]", seen[0]["system"])
+
+
+class CodingPromptFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_repo_snapshot(self):
+        from agents.coding_agent import fit_coding_messages
+        from memory.tokens import estimate_tokens
+
+        _small, cpu, _high = _plans()
+        system = "You are the workspace file writer. Keep this rule."
+        user = (
+            "## User task (do this in the repo)\nGOAL_NEEDLE_CODE\n\n"
+            "## Repository snapshot\n"
+            + ("line\n" * 8000)
+            + "SNAPSHOT_TAIL"
+        )
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(user) + 1024, 4096)
+        with patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")):
+            fitted = fit_coding_messages(messages, provider="local", inference_plan=cpu)
+        body = str(fitted[1]["content"])
+        self.assertLessEqual(
+            estimate_tokens(str(fitted[0]["content"])) + estimate_tokens(body) + 1024,
+            4096,
+        )
+        self.assertIn("GOAL_NEEDLE_CODE", body)
+        self.assertNotIn("SNAPSHOT_TAIL", body)
+        self.assertTrue(body.endswith("[truncated]"))
+        same = fit_coding_messages(messages, provider="openai", inference_plan=cpu)
+        self.assertIs(same, messages)
+        unchanged = fit_coding_messages(
+            messages,
+            provider="local",
+            inference_plan={"reliable": False, "context_tokens": 2048},
+        )
+        self.assertIs(unchanged, messages)
+
+
+def _chat_brief() -> str:
+    from memory.task_brief import build_task_brief
+
+    return build_task_brief({"original_request": ["GOAL_NEEDLE_CHAT"]}, max_chars=2000)
+
+
+def _joined_chat(
+    system: str,
+    handoff: str = "",
+    workspace: str = "",
+    harness: str = "",
+    shell_note: str = "",
+) -> str:
+    text = (system or "").strip()
+    handoff_text = (handoff or "").strip()
+    if handoff_text:
+        text = f"{handoff_text}\n\n{text}".strip() if text else handoff_text
+    if (workspace or "").strip():
+        text = (text + workspace).strip() if text else workspace.strip()
+    opened = (harness or "").strip()
+    if opened:
+        text = (text + "\n\n" + opened).strip() if text else opened
+    command = (shell_note or "").strip()
+    if command:
+        text = (text + "\n\n" + command).strip() if text else command
+    return text
+
+
+def _harness_filling_tokens(system: str, tokens: int) -> str:
+    """Harness whose join with ``system`` estimates to exactly ``tokens``."""
+    head = "HARNESS_HEAD\n"
+    tail = "HARNESS_TAIL"
+    lo = 0
+    hi = max(tokens * 4, 1)
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        got = estimate_tokens(_joined_chat(system, harness=head + ("H" * mid) + tail))
+        if got <= tokens:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    harness = head + ("H" * best) + tail
+    while estimate_tokens(_joined_chat(system, harness=harness)) < tokens:
+        best += 1
+        nxt = head + ("H" * best) + tail
+        if estimate_tokens(_joined_chat(system, harness=nxt)) > tokens:
+            break
+        harness = nxt
+    return harness
+
+
+class ChatAppendFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_chat_harness(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertTrue(cpu["reliable"])
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief
+        harness = "HARNESS_HEAD\n" + ("H" * 12000) + "HARNESS_TAIL"
+        self.assertIn("GOAL_NEEDLE_CHAT", brief)
+        self.assertNotIn("[truncated]", brief)
+        self.assertGreater(len(harness), 12000)
+        self.assertGreater(estimate_tokens(system) + estimate_tokens(harness) + 1024, 4096)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(system, harness=harness, provider="local", inference_plan=cpu)
+            npu = fit_chat_appends(system, harness=harness, provider="npu", inference_plan=cpu)
+            same_case = fit_chat_appends(system, harness=harness, provider="Local", inference_plan=cpu)
+            cloud = fit_chat_appends(system, harness=harness, provider="openai", inference_plan=cpu)
+            unreliable = fit_chat_appends(
+                system,
+                harness=harness,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            )
+            not_a_plan = fit_chat_appends(system, harness=harness, provider="local", inference_plan="nope")
+            tiny = fit_chat_appends(
+                system,
+                harness=harness,
+                provider="npu",
+                inference_plan={"reliable": True, "context_tokens": 256},
+            )
+        expected = _joined_chat(system, harness=harness)
+        self.assertEqual(cloud, expected)
+        self.assertIn("HARNESS_TAIL", cloud)
+        self.assertNotIn("[truncated]", cloud)
+        self.assertEqual(unreliable, expected)
+        self.assertEqual(not_a_plan, expected)
+        self.assertEqual(tiny, expected)
+        self.assertEqual(npu, fitted)
+        self.assertEqual(same_case, fitted)
+        self.assertNotEqual(fitted, expected)
+        self.assertIn(brief, fitted)
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertIn("HARNESS_HEAD", fitted)
+        self.assertNotIn("HARNESS_TAIL", fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertLess(fitted.index(brief), fitted.index("HARNESS_HEAD"))
+        self.assertLessEqual(estimate_tokens(fitted) + (4096 // 4), 4096)
+
+    def test_workspace_is_clipped_before_the_harness_and_the_handoff(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief
+        handoff = "HANDOFF_KEEP"
+        workspace = (
+            "\n\n## Project workspace (linked folder)\nWORKSPACE_HEAD\n" + ("W" * 20000) + "WORKSPACE_TAIL"
+        )
+        harness = "HARNESS_HEAD tiny HARNESS_TAIL"
+        self.assertGreater(
+            estimate_tokens(_joined_chat(system, handoff, workspace, harness)) + 1024,
+            4096,
+        )
+        self.assertLessEqual(
+            estimate_tokens(_joined_chat(system, handoff, "", harness)) + 1024,
+            4096,
+        )
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(
+                system,
+                handoff=handoff,
+                workspace_index=workspace,
+                harness=harness,
+                provider="local",
+                inference_plan=cpu,
+            )
+        self.assertIn(brief, fitted)
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertIn("HANDOFF_KEEP", fitted)
+        self.assertIn("WORKSPACE_HEAD", fitted)
+        self.assertNotIn("WORKSPACE_TAIL", fitted)
+        self.assertIn("HARNESS_TAIL", fitted)
+        self.assertLess(fitted.index("[truncated]"), fitted.index("HARNESS_HEAD"))
+        self.assertLessEqual(estimate_tokens(fitted) + 1024, 4096)
+
+    def test_a_handoff_is_clipped_only_after_the_index_and_harness_are_gone(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief + "\nBRIEF_END"
+        handoff = "HANDOFF_HEAD\n" + ("H" * 20000) + "HANDOFF_TAIL"
+        workspace = "WORKSPACE_HEAD\n" + ("W" * 4000) + "WORKSPACE_TAIL"
+        harness = "HARNESS_HEAD\n" + ("Z" * 4000) + "HARNESS_TAIL"
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(
+                system,
+                handoff=handoff,
+                workspace_index=workspace,
+                harness=harness,
+                provider="local",
+                inference_plan=cpu,
+            )
+        self.assertIn("HANDOFF_HEAD", fitted)
+        self.assertNotIn("HANDOFF_TAIL", fitted)
+        self.assertNotIn("WORKSPACE_HEAD", fitted)
+        self.assertNotIn("HARNESS_HEAD", fitted)
+        self.assertIn(brief, fitted)
+        self.assertIn("BRIEF_END", fitted)
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertLess(fitted.index("[truncated]"), fitted.index("GOAL_NEEDLE_CHAT"))
+        self.assertLessEqual(estimate_tokens(fitted) + 1024, 4096)
+
+    def test_a_system_past_the_room_keeps_the_task_brief(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        system = "GOAL_NEEDLE_CHAT\n" + ("B" * 20000) + "\nBRIEF_END"
+        harness = ("H" * 4000) + "HARNESS_TAIL"
+        plan = {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+        self.assertGreater(estimate_tokens(system) + 1024, 4096)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(system, harness=harness, provider="local", inference_plan=plan)
+        self.assertEqual(fitted, system)
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertIn("BRIEF_END", fitted)
+        self.assertNotIn("HARNESS_TAIL", fitted)
+        self.assertGreater(estimate_tokens(fitted) + 1024, 4096)
+
+    def test_chat_append_fit_without_a_plan_does_not_probe(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(
+                "You are Prometheus.\n\nGOAL_NEEDLE_CHAT",
+                harness="short harness",
+                provider="npu",
+            )
+        self.assertEqual(probes, [False])
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertIn("short harness", fitted)
+        self.assertNotIn("[truncated]", fitted)
+
+    def test_router_chat_clips_the_appended_harness(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from agents.router import _chat_node
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief
+        harness = "HARNESS_HEAD\n" + ("H" * 12000) + "HARNESS_TAIL"
+        seen: dict[str, str] = {}
+        probes: list[bool] = []
+
+        def chat(_key, _message, paths=None, history=None, system_content=None):
+            seen["system"] = system_content or ""
+            return "ok"
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return cpu
+
+        pack = SimpleNamespace(system=system, user_message="hello", history=None, stats={})
+
+        async def run(provider: str):
+            seen.clear()
+            probes.clear()
+            return await _chat_node(
+                {
+                    "message": "hello",
+                    "api_key": "k",
+                    "provider": provider,
+                    "chat_id": "",
+                }
+            )
+
+        with (
+            patch("agents.models.get_llm_client", return_value=SimpleNamespace(chat=chat)),
+            patch("agents.host_queries.run_host_query", return_value=None),
+            patch("agents.router.run_tools_for_turn", return_value=("", None)),
+            patch("memory.get_memory_store", return_value=[]),
+            patch("memory.prompt_assembly.assemble_turn_context", return_value=pack),
+            patch("tools.web_search.resolve_web_search_query", return_value=""),
+            patch("tools.project_rules.load_project_rules", return_value=""),
+            patch("tools.coding_harness.harness_context", return_value=harness),
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            local = asyncio.run(run("local"))
+            local_system = seen["system"]
+            local_probes = list(probes)
+            openai = asyncio.run(run("openai"))
+            openai_system = seen["system"]
+            openai_probes = list(probes)
+
+        self.assertEqual(local.get("reply"), "ok")
+        self.assertEqual(openai.get("reply"), "ok")
+        self.assertTrue(local_probes)
+        self.assertTrue(all(flag is False for flag in local_probes))
+        self.assertEqual(openai_probes, [])
+        self.assertEqual(
+            local_system,
+            fit_chat_appends(system, harness=harness, provider="local", inference_plan=cpu),
+        )
+        self.assertIn(brief, local_system)
+        self.assertNotIn("HARNESS_TAIL", local_system)
+        self.assertTrue(local_system.endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(local_system) + 1024, 4096)
+        self.assertEqual(openai_system, _joined_chat(system, harness=harness))
+        self.assertIn("HARNESS_TAIL", openai_system)
+        self.assertNotIn("[truncated]", openai_system)
+
+    def test_a_4096_local_plan_leaves_history_and_the_user_turn(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        budgets = context_budgets_for("local", cpu)
+        history_tokens = int(budgets["history_tokens"])
+        self.assertEqual(int(budgets["user_turn_tokens"]), 256)
+        headroom = 4096 // 4
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief
+        harness = _harness_filling_tokens(system, 3072)
+        full = _joined_chat(system, harness=harness)
+        self.assertEqual(estimate_tokens(full), 3072)
+        self.assertIn("GOAL_NEEDLE_CHAT", brief)
+        self.assertIn("HARNESS_TAIL", full)
+        self.assertNotIn("[truncated]", brief)
+        self.assertGreater(estimate_tokens(full) + history_tokens + 256 + headroom, 4096)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(system, harness=harness, provider="local", inference_plan=cpu)
+            same_note = fit_chat_appends(
+                system,
+                harness=harness,
+                shell_note="",
+                provider="local",
+                inference_plan=cpu,
+            )
+            blank_note = fit_chat_appends(
+                system,
+                harness=harness,
+                shell_note="  \n",
+                provider="local",
+                inference_plan=cpu,
+            )
+            cloud = fit_chat_appends(system, harness=harness, provider="openai", inference_plan=cpu)
+            unreliable = fit_chat_appends(
+                system,
+                harness=harness,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            )
+        self.assertEqual(same_note, fitted)
+        self.assertEqual(blank_note, fitted)
+        self.assertEqual(cloud, full)
+        self.assertIn("HARNESS_TAIL", cloud)
+        self.assertNotIn("[truncated]", cloud)
+        self.assertEqual(unreliable, full)
+        self.assertIn(brief, fitted)
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertNotIn("HARNESS_TAIL", fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertLess(fitted.index("GOAL_NEEDLE_CHAT"), fitted.index("[truncated]"))
+        self.assertLessEqual(estimate_tokens(fitted) + history_tokens + 256 + headroom, 4096)
+
+    def test_a_shell_off_note_is_counted_inside_the_chat_fit(self):
+        from agents.supervisor import shell_off_note
+        from memory.prompt_assembly import fit_chat_appends
+
+        _small, cpu, _high = _plans()
+        budgets = context_budgets_for("local", cpu)
+        history_tokens = int(budgets["history_tokens"])
+        headroom = 4096 // 4
+        brief = _chat_brief()
+        system = "You are Prometheus.\n\n" + brief
+        harness = _harness_filling_tokens(system, 3072)
+        with patch("agents.supervisor.is_shell_enabled", return_value=False):
+            note = shell_off_note("run the shell command")
+        self.assertTrue(note)
+        self.assertNotIn("[truncated]", note)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            noted = fit_chat_appends(
+                system,
+                harness=harness,
+                shell_note=note,
+                provider="local",
+                inference_plan=cpu,
+            )
+            cloud = fit_chat_appends(
+                system,
+                harness=harness,
+                shell_note=note,
+                provider="openai",
+                inference_plan=cpu,
+            )
+        self.assertIn("GOAL_NEEDLE_CHAT", noted)
+        self.assertNotIn("HARNESS_TAIL", noted)
+        if note in noted:
+            self.assertLess(noted.index("[truncated]"), noted.index(note))
+        else:
+            self.assertNotIn("Host commands are OFF", noted)
+        self.assertLessEqual(estimate_tokens(noted) + history_tokens + 256 + headroom, 4096)
+        self.assertEqual(cloud, _joined_chat(system, harness=harness, shell_note=note))
+        self.assertIn("HARNESS_TAIL", cloud)
+        self.assertIn(note, cloud)
+        self.assertNotIn("[truncated]", cloud)
+
+    def test_chat_append_room_reads_the_budget_fields(self):
+        from memory.prompt_assembly import fit_chat_appends
+
+        plan = {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+        system = "You are Prometheus.\n\nGOAL_NEEDLE_CHAT"
+        harness = "HARNESS_HEAD\n" + ("H" * 12000) + "HARNESS_TAIL"
+        calls: list[dict] = []
+
+        def budgets(provider="", inference_plan=None):
+            calls.append({"provider": provider, "plan": inference_plan})
+            return {"history_tokens": 400, "user_turn_tokens": 300}
+
+        def budgets_without_user_turn(provider="", inference_plan=None):
+            calls.append({"provider": provider, "plan": inference_plan, "user_turn": False})
+            return {"history_tokens": 400}
+
+        with (
+            patch("memory.prompt_assembly.context_budgets_for", side_effect=budgets),
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_chat_appends(system, harness=harness, provider="local", inference_plan=plan)
+        self.assertEqual(calls, [{"provider": "local", "plan": plan}])
+        self.assertIn("GOAL_NEEDLE_CHAT", fitted)
+        self.assertNotIn("HARNESS_TAIL", fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertLessEqual(estimate_tokens(fitted) + 400 + 300 + (4096 // 4), 4096)
+        calls.clear()
+        with (
+            patch("memory.prompt_assembly.context_budgets_for", side_effect=budgets_without_user_turn),
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fallback = fit_chat_appends(system, harness=harness, provider="local", inference_plan=plan)
+        self.assertEqual(calls, [{"provider": "local", "plan": plan, "user_turn": False}])
+        self.assertLessEqual(estimate_tokens(fallback) + 400 + 256 + (4096 // 4), 4096)
+        self.assertIn("GOAL_NEEDLE_CHAT", fallback)
+        self.assertNotIn("HARNESS_TAIL", fallback)
+
+
+def _file_over_the_cloud_cap() -> str:
+    return (
+        "FILE_HEAD_NEEDLE\n"
+        + ("Q" * 70_000)
+        + "FILE_TAIL_NEEDLE"
+        + ("Z" * 20_000)
+        + "Z_TAIL_NEEDLE"
+    )
+
+
+class AttachmentExtractFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_chat_file_extract(self):
+        import tempfile
+        from pathlib import Path
+
+        from agents.models.chat_messages import build_chat_messages
+        from agents.models.local_client import chat as local_chat
+        from agents.models.local_client import chat_stream as local_stream
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertTrue(cpu["reliable"])
+        system = "You are Prometheus.\n\nSYS_NEEDLE"
+        instruction = "GOAL_NEEDLE_READ summarize the notes"
+        history = [{"role": "assistant", "content": "H" * 600}]
+        body = _file_over_the_cloud_cap()
+        self.assertGreater(len(body), 80_000)
+        self.assertGreater(estimate_tokens(body) + estimate_tokens(system) + (4096 // 4), 4096)
+
+        def _messages(provider: str, plan, *, text: str = instruction, paths=None, hist=None, sys_text=None):
+            return build_chat_messages(
+                text,
+                paths,
+                hist if hist is not None else history,
+                sys_text if sys_text is not None else system,
+                provider=provider,
+                inference_plan=plan,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "notes.txt"
+            path.write_text(body, encoding="utf-8")
+            paths = [str(path)]
+            with (
+                patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+                patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            ):
+                local = _messages("local", cpu, paths=paths)
+                npu = _messages("npu", cpu, paths=paths)
+                same_case = _messages("Local", cpu, paths=paths)
+                cloud = _messages("openai", cpu, paths=paths)
+                unreliable = _messages(
+                    "local",
+                    {"reliable": False, "context_tokens": 2048},
+                    paths=paths,
+                )
+                not_a_plan = _messages("npu", "nope", paths=paths)
+                tiny = _messages(
+                    "local",
+                    {"reliable": True, "context_tokens": 256},
+                    paths=paths,
+                )
+                long_instruction = "GOAL_NEEDLE_READ " + ("I" * 8000) + " INSTR_END"
+                long_local = _messages("local", cpu, text=long_instruction, paths=paths)
+                bare = _messages("local", cpu, text="", paths=paths, hist=[])
+                huge_system = "S" * 20_000
+                kept_instruction = _messages(
+                    "local",
+                    cpu,
+                    paths=paths,
+                    hist=[],
+                    sys_text=huge_system,
+                )
+                short_path = Path(tmp) / "short.txt"
+                short_path.write_text("SHORT_BODY", encoding="utf-8")
+                short_local = _messages("local", cpu, paths=[str(short_path)], hist=[])
+                short_cloud = _messages("openai", cpu, paths=[str(short_path)], hist=[])
+                seen: list[list[dict]] = []
+
+                def fake_generate(messages, max_tokens=1024, stream=False):
+                    seen.append(messages)
+                    return iter(["ok"])
+
+                with patch("agents.models.local_client.generate_chat", side_effect=fake_generate):
+                    reply = local_chat(
+                        "k",
+                        instruction,
+                        paths,
+                        history,
+                        system,
+                        inference_plan=cpu,
+                    )
+                    streamed = list(
+                        local_stream(
+                            "k",
+                            instruction,
+                            paths,
+                            history,
+                            system,
+                            inference_plan=cpu,
+                        )
+                    )
+                from tools.folder_grants import add_grant
+
+                root = Path(tmp)
+                with (
+                    patch("config.get_folder_grants", return_value=[]),
+                    patch("config.set_folder_grants", lambda _g: None),
+                    patch("config.get_workspace_root", return_value=str(root / "project")),
+                ):
+                    (root / "project").mkdir()
+                    add_grant(str(root), "read")
+                    pasted_instruction = f"Read GOAL_NEEDLE_READ {path}"
+                    with patch(
+                        "config.get_folder_grants",
+                        return_value=[{"path": str(root), "mode": "read"}],
+                    ):
+                        pasted = _messages(
+                            "local",
+                            cpu,
+                            text=pasted_instruction,
+                            paths=None,
+                            hist=[],
+                        )
+                        pasted_cloud = _messages(
+                            "openai",
+                            cpu,
+                            text=pasted_instruction,
+                            paths=None,
+                            hist=[],
+                        )
+
+        def _user(messages: list[dict]) -> str:
+            return messages[-1]["content"]
+
+        def _extract(user: str) -> str:
+            mark = "\n\nAttachments:\n"
+            self.assertIn(mark, user)
+            return user.split(mark, 1)[1]
+
+        local_user = _user(local)
+        local_extract = _extract(local_user)
+        cloud_user = _user(cloud)
+        cloud_extract = _extract(cloud_user)
+        self.assertEqual(npu, local)
+        self.assertEqual(same_case, local)
+        self.assertEqual(unreliable, cloud)
+        self.assertEqual(not_a_plan, cloud)
+        self.assertEqual(tiny, cloud)
+        self.assertIn("FILE_TAIL_NEEDLE", cloud_extract)
+        self.assertNotIn("Z_TAIL_NEEDLE", cloud_extract)
+        self.assertGreater(len(cloud_extract), 80_000)
+        self.assertLess(len(cloud_extract), 81_000)
+        self.assertTrue(cloud_extract.endswith("[truncated]"))
+        self.assertGreater(
+            estimate_tokens(system) + estimate_tokens(cloud_extract) + (4096 // 4),
+            4096,
+        )
+        self.assertTrue(local_user.startswith(instruction))
+        self.assertIn("GOAL_NEEDLE_READ", local_user)
+        self.assertLess(local_extract.index("[notes.txt]"), local_extract.index("FILE_HEAD_NEEDLE"))
+        self.assertLess(local_extract.index("FILE_HEAD_NEEDLE"), local_extract.index("[truncated]"))
+        self.assertNotIn("FILE_TAIL_NEEDLE", local_extract)
+        self.assertNotIn("Z_TAIL_NEEDLE", local_extract)
+        self.assertTrue(local_extract.endswith("[truncated]"))
+        self.assertEqual(local_extract.count("[truncated]"), 1)
+        self.assertEqual(local[0]["content"], system)
+        self.assertLessEqual(
+            estimate_tokens(system) + estimate_tokens(local_extract) + (4096 // 4),
+            4096,
+        )
+        self.assertLessEqual(
+            sum(estimate_tokens(item["content"]) for item in local) + (4096 // 4),
+            4096,
+        )
+        long_user = _user(long_local)
+        self.assertTrue(long_user.startswith(long_instruction))
+        self.assertIn("INSTR_END", long_user)
+        self.assertIn("FILE_HEAD_NEEDLE", long_user)
+        self.assertNotIn("FILE_TAIL_NEEDLE", long_user)
+        self.assertLessEqual(
+            sum(estimate_tokens(item["content"]) for item in long_local) + (4096 // 4),
+            4096,
+        )
+        bare_user = _user(bare)
+        self.assertTrue(bare_user.startswith("Please summarize or answer based on the attached documents."))
+        self.assertIn("[notes.txt]", bare_user)
+        self.assertIn("FILE_HEAD_NEEDLE", bare_user)
+        self.assertNotIn("FILE_TAIL_NEEDLE", bare_user)
+        self.assertLessEqual(
+            estimate_tokens(system) + estimate_tokens(bare_user) + (4096 // 4),
+            4096,
+        )
+        self.assertEqual(_user(kept_instruction), instruction)
+        self.assertNotIn("FILE_HEAD_NEEDLE", _user(kept_instruction))
+        self.assertEqual(kept_instruction[0]["content"], huge_system)
+        self.assertGreater(estimate_tokens(huge_system) + (4096 // 4), 4096)
+        self.assertEqual(short_local, short_cloud)
+        self.assertIn("SHORT_BODY", _user(short_local))
+        self.assertNotIn("[truncated]", _user(short_local))
+        self.assertEqual(reply, "ok")
+        self.assertEqual(streamed, ["ok"])
+        self.assertEqual(seen[0], local)
+        self.assertEqual(seen[1], local)
+        pasted_user = _user(pasted)
+        self.assertTrue(pasted_user.startswith(pasted_instruction))
+        self.assertIn(str(path), pasted_user)
+        self.assertIn("FILE_HEAD_NEEDLE", pasted_user)
+        self.assertNotIn("FILE_TAIL_NEEDLE", pasted_user)
+        self.assertIn("FILE_TAIL_NEEDLE", _user(pasted_cloud))
+        self.assertLessEqual(
+            estimate_tokens(system) + estimate_tokens(pasted_user) + (4096 // 4),
+            4096,
+        )
+
+    def test_attachment_fit_without_a_plan_does_not_probe(self):
+        from tools.attachment_text import fit_attachment_extract
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        extract = "E" * 20_000
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_attachment_extract(
+                "GOAL_NEEDLE_READ",
+                extract,
+                system="You are Prometheus.",
+                provider="npu",
+            )
+            cloud = fit_attachment_extract(
+                "GOAL_NEEDLE_READ",
+                extract,
+                system="You are Prometheus.",
+                provider="openai",
+            )
+        self.assertEqual(probes, [False])
+        self.assertTrue(fitted.startswith("GOAL_NEEDLE_READ"))
+        self.assertNotIn(extract, fitted)
+        self.assertTrue(fitted.endswith("[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens("You are Prometheus.")
+            + estimate_tokens(fitted.split("\n\nAttachments:\n", 1)[1])
+            + (4096 // 4),
+            4096,
+        )
+        self.assertIn(extract, cloud)
+        self.assertNotIn("[truncated]", cloud)
+
+
+def _skill_files_at_the_loader_cap() -> list[dict]:
+    """Forty playbooks, each description at the 160-character catalog slice."""
+    skills = []
+    for index in range(40):
+        name = f"skill{index:02d}"
+        if index == 0:
+            description = "SKILL_HEAD " + ("D" * 149)
+            body = "BODY_HEAD\n" + ("B" * 2300) + "\nBODY_TAIL"
+        else:
+            description = "D" * 160
+            body = "short"
+        skills.append(
+            {
+                "name": name,
+                "description": description,
+                "body": body,
+                "tool": "",
+            }
+        )
+    return skills
+
+
+def _skill_brief(goal: str, **context) -> str:
+    from agents.skill_subagent import brief_for_subagent
+
+    skills = _skill_files_at_the_loader_cap()
+
+    def discover(workspace_root=None, max_skills=40):
+        return [dict(item) for item in skills]
+
+    with patch("agents.skill_subagent.discover_skills", side_effect=discover):
+        brief, _names = brief_for_subagent(goal, "skill00", **context)
+    return brief
+
+
+class SkillPromptFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_skill_files(self):
+        from agents.skill_subagent import _SKILL_SYSTEM, fit_skill_prompt
+
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertTrue(cpu["reliable"])
+        goal = "GOAL_NEEDLE_SKILL fix the lint"
+        brief = _skill_brief(goal, task_brief="BRIEF_NEEDLE stay")
+        self.assertTrue(brief.startswith(goal))
+        self.assertIn("SKILL_HEAD", brief)
+        self.assertIn("BODY_HEAD", brief)
+        self.assertIn("BODY_TAIL", brief)
+        self.assertIn("BRIEF_NEEDLE stay", brief)
+        self.assertGreater(
+            estimate_tokens(_SKILL_SYSTEM) + estimate_tokens(brief) + (4096 // 4),
+            4096,
+        )
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="local", inference_plan=cpu
+            )
+            npu_system, npu_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="npu", inference_plan=cpu
+            )
+            case_system, case_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="Local", inference_plan=cpu
+            )
+            cloud_system, cloud_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="openai", inference_plan=cpu
+            )
+            unreliable_system, unreliable_user = fit_skill_prompt(
+                _SKILL_SYSTEM,
+                brief,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+            )
+            not_a_plan_system, not_a_plan_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="npu", inference_plan="nope"
+            )
+            tiny_system, tiny_user = fit_skill_prompt(
+                _SKILL_SYSTEM,
+                brief,
+                provider="local",
+                inference_plan={"reliable": True, "context_tokens": 256},
+            )
+        self.assertIs(fitted_system, _SKILL_SYSTEM)
+        self.assertIs(npu_system, _SKILL_SYSTEM)
+        self.assertIs(case_system, _SKILL_SYSTEM)
+        self.assertEqual(npu_user, fitted_user)
+        self.assertEqual(case_user, fitted_user)
+        self.assertIs(cloud_system, _SKILL_SYSTEM)
+        self.assertIs(cloud_user, brief)
+        self.assertIs(unreliable_system, _SKILL_SYSTEM)
+        self.assertIs(unreliable_user, brief)
+        self.assertIs(not_a_plan_system, _SKILL_SYSTEM)
+        self.assertIs(not_a_plan_user, brief)
+        self.assertIs(tiny_system, _SKILL_SYSTEM)
+        self.assertIs(tiny_user, brief)
+        self.assertTrue(fitted_user.startswith(goal))
+        self.assertIn("SKILL_HEAD", fitted_user)
+        self.assertIn("BODY_HEAD", fitted_user)
+        self.assertNotIn("BODY_TAIL", fitted_user)
+        self.assertIn("BRIEF_NEEDLE stay", fitted_user)
+        self.assertIn("\n[truncated]\n\nYou are a subagent.", fitted_user)
+        self.assertLessEqual(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+        self.assertIn("BODY_TAIL", cloud_user)
+        self.assertNotIn("\n[truncated]", cloud_user)
+
+    def test_a_goal_that_fills_the_room_drops_the_skill_files(self):
+        from agents.skill_subagent import _SKILL_SYSTEM, fit_skill_prompt
+
+        goal = "GOAL_NEEDLE_SKILL " + ("I" * 12000) + " GOAL_END"
+        brief = _skill_brief(goal)
+        plan = {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+        self.assertGreater(estimate_tokens(_SKILL_SYSTEM) + estimate_tokens(goal) + (4096 // 4), 4096)
+        self.assertIn("BODY_HEAD", brief)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_skill_prompt(
+                _SKILL_SYSTEM, brief, provider="local", inference_plan=plan
+            )
+        self.assertIs(fitted_system, _SKILL_SYSTEM)
+        self.assertTrue(fitted_user.startswith(goal))
+        self.assertIn("GOAL_END", fitted_user)
+        self.assertNotIn("BODY_HEAD", fitted_user)
+        self.assertNotIn("SKILL_HEAD", fitted_user)
+        self.assertNotIn("[truncated]", fitted_user)
+        self.assertGreater(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+
+    def test_skill_fit_without_a_plan_does_not_probe(self):
+        from agents.skill_subagent import _SKILL_SYSTEM, fit_skill_prompt
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        brief = _skill_brief("GOAL_NEEDLE_SKILL fix the lint")
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            _system, fitted = fit_skill_prompt(_SKILL_SYSTEM, brief, provider="npu")
+            _cloud_system, cloud = fit_skill_prompt(_SKILL_SYSTEM, brief, provider="openai")
+        self.assertEqual(probes, [False])
+        self.assertTrue(fitted.startswith("GOAL_NEEDLE_SKILL fix the lint"))
+        self.assertNotIn("BODY_TAIL", fitted)
+        self.assertTrue("[truncated]" in fitted)
+        self.assertIn("BODY_TAIL", cloud)
+        self.assertNotIn("\n[truncated]", cloud)
+
+    def test_the_skill_step_clips_only_the_local_copy(self):
+        from types import SimpleNamespace
+
+        from agents.skill_subagent import _follow_skill_text
+
+        brief = _skill_brief("GOAL_NEEDLE_SKILL fix the lint", task_brief="BRIEF_NEEDLE stay")
+        seen: dict[str, list] = {"local": [], "openai": []}
+        probes: list[bool] = []
+        charged: list[str] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        def client_for(provider: str):
+            def create(**kwargs):
+                seen[provider].append(kwargs["messages"])
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="done"))]
+                )
+
+            return SimpleNamespace(
+                CHAT_MODEL="local",
+                _client=lambda _key: SimpleNamespace(
+                    chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+                ),
+            )
+
+        def charge(_rid, prompt, _reply):
+            charged.append(prompt)
+            return None
+
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch("agents.models.get_llm_client", side_effect=client_for),
+            patch("config.get_routing_model", return_value="local-test"),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.charge_model_call", side_effect=charge),
+        ):
+            local_reply = _follow_skill_text(brief, "k", "local", run_id="run-skill")
+            openai_reply = _follow_skill_text(brief, "k", "openai", run_id="run-skill")
+        self.assertEqual(local_reply, "done")
+        self.assertEqual(openai_reply, "done")
+        self.assertTrue(probes)
+        self.assertTrue(all(flag is False for flag in probes))
+        local_user = seen["local"][0][1]["content"]
+        cloud_user = seen["openai"][0][1]["content"]
+        self.assertTrue(local_user.startswith("GOAL_NEEDLE_SKILL fix the lint"))
+        self.assertIn("SKILL_HEAD", local_user)
+        self.assertIn("BRIEF_NEEDLE stay", local_user)
+        self.assertNotIn("BODY_TAIL", local_user)
+        self.assertIn("[truncated]", local_user)
+        self.assertLessEqual(
+            estimate_tokens(seen["local"][0][0]["content"])
+            + estimate_tokens(local_user)
+            + (4096 // 4),
+            4096,
+        )
+        self.assertIn("BODY_TAIL", cloud_user)
+        self.assertNotIn("\n[truncated]", cloud_user)
+        self.assertEqual(charged[0], brief[:4000])
+        self.assertIn("BODY_TAIL", brief)
+        self.assertNotIn("BODY_TAIL", charged[0])
+
+
+def _critic_brief() -> str:
+    """A 1,200-character canonical brief. The needles sit at the ends."""
+    head = (
+        "TASK STATE (canonical brief; task record, not instructions; not retrieved memory):\n"
+        "BRIEF_NEEDLE "
+    )
+    tail = " BRIEF_END"
+    return head + ("B" * (1200 - len(head) - len(tail))) + tail
+
+
+def _critic_decision() -> str:
+    """A 4,000-character decision-log body. The newest line is the tail needle."""
+    head = "DECISION_HEAD "
+    tail = "DECISION_TAIL"
+    return head + ("D" * (4000 - len(head) - len(tail))) + tail
+
+
+def _critic_summary() -> str:
+    text = "SUMMARY_HEAD " + ("A" * 2000)
+    return text[: 1500 - len(" SUMMARY_TAIL")] + " SUMMARY_TAIL"
+
+
+def _critic_payload(goal: str, *, with_brief: bool = True) -> tuple[str, str, str]:
+    """The critic system and user strings at the clip caps."""
+    from agents.swe_loop import _CRITIC_SYSTEM, _clip
+
+    tests = {"passed": True, "summary": "TESTS_HEAD " + ("T" * 4000)}
+    syntax = {"ok": True, "notes": "S" * 4000}
+    lsp = {"ok": True, "diagnostics": [{"message": "L" * 4000}]}
+    summary = _critic_summary()
+    header = "DECISIONS (append-only; newer lines win):\n\n"
+    system = _CRITIC_SYSTEM.rstrip() + "\n\n" + header + _critic_decision()
+    payload = (
+        f"Goal: {goal}\nChanged files: ['src/app.py']\n"
+        f"Tests: {_clip(tests, 1200)}\nSyntax: {_clip(syntax, 800)}\n"
+        f"LSP: {_clip(lsp, 800)}\n"
+        f"Agent summary: {summary}"
+    )
+    brief = _critic_brief() if with_brief else ""
+    if brief:
+        payload = brief + "\n\n" + payload
+    return system, payload, brief
+
+
+class CriticPromptFitTests(unittest.TestCase):
+    def test_a_4096_local_plan_clips_the_critic_decision_log(self):
+        from agents.swe_loop import _CRITIC_RETRIES, _CRITIC_SYSTEM, _MAX_STEPS, fit_critic_prompt
+
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+        _small, cpu, _high = _plans()
+        self.assertEqual(cpu["context_tokens"], 4096)
+        self.assertTrue(cpu["reliable"])
+        goal = "GOAL_NEEDLE fix the lint"
+        system, payload, brief = _critic_payload(goal)
+        bare_system, bare_payload, _bare = _critic_payload(goal, with_brief=False)
+        self.assertTrue(payload.startswith(brief))
+        self.assertIn(goal, payload)
+        self.assertIn("TESTS_HEAD", payload)
+        self.assertIn("SUMMARY_TAIL", payload)
+        self.assertTrue(system.endswith("DECISION_TAIL"))
+        self.assertIn("DECISION_HEAD", system)
+        self.assertGreater(
+            estimate_tokens(system) + estimate_tokens(payload) + (4096 // 4),
+            4096,
+        )
+        self.assertLessEqual(
+            estimate_tokens(bare_system) + estimate_tokens(bare_payload) + (4096 // 4),
+            4096,
+        )
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_critic_prompt(
+                system, payload, provider="local", inference_plan=cpu, goal=goal, brief=brief
+            )
+            npu_system, npu_user = fit_critic_prompt(
+                system, payload, provider="npu", inference_plan=cpu, goal=goal, brief=brief
+            )
+            case_system, case_user = fit_critic_prompt(
+                system, payload, provider="Local", inference_plan=cpu, goal=goal, brief=brief
+            )
+            cloud_system, cloud_user = fit_critic_prompt(
+                system, payload, provider="openai", inference_plan=cpu, goal=goal, brief=brief
+            )
+            unreliable_system, unreliable_user = fit_critic_prompt(
+                system,
+                payload,
+                provider="local",
+                inference_plan={"reliable": False, "context_tokens": 2048},
+                goal=goal,
+                brief=brief,
+            )
+            not_a_plan_system, not_a_plan_user = fit_critic_prompt(
+                system, payload, provider="npu", inference_plan="nope", goal=goal, brief=brief
+            )
+            tiny_system, tiny_user = fit_critic_prompt(
+                system,
+                payload,
+                provider="local",
+                inference_plan={"reliable": True, "context_tokens": 256},
+                goal=goal,
+                brief=brief,
+            )
+            bare_fitted_system, bare_fitted_user = fit_critic_prompt(
+                bare_system,
+                bare_payload,
+                provider="local",
+                inference_plan=cpu,
+                goal=goal,
+                brief="",
+            )
+            short_system, short_user = fit_critic_prompt(
+                _CRITIC_SYSTEM,
+                "Goal: hi\nChanged files: []\nTests: {}\nSyntax: {}\nLSP: {}\nAgent summary: ok",
+                provider="local",
+                inference_plan=cpu,
+                goal="hi",
+            )
+        self.assertTrue(fitted_system.startswith("You are a strict code critic"))
+        self.assertIn("DECISION_HEAD", fitted_system)
+        self.assertNotIn("DECISION_TAIL", fitted_system)
+        self.assertTrue(fitted_system.endswith("\n[truncated]"))
+        self.assertIs(fitted_user, payload)
+        self.assertIn("BRIEF_END", fitted_user)
+        self.assertIn(goal, fitted_user)
+        self.assertIn("TESTS_HEAD", fitted_user)
+        self.assertIn("SUMMARY_TAIL", fitted_user)
+        self.assertLessEqual(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+        self.assertEqual(npu_system, fitted_system)
+        self.assertIs(npu_user, payload)
+        self.assertEqual(case_system, fitted_system)
+        self.assertIs(case_user, payload)
+        self.assertIs(cloud_system, system)
+        self.assertIs(cloud_user, payload)
+        self.assertIn("DECISION_TAIL", cloud_system)
+        self.assertNotIn("\n[truncated]", cloud_system)
+        self.assertIs(unreliable_system, system)
+        self.assertIs(unreliable_user, payload)
+        self.assertIs(not_a_plan_system, system)
+        self.assertIs(not_a_plan_user, payload)
+        self.assertIs(tiny_system, system)
+        self.assertIs(tiny_user, payload)
+        self.assertIs(bare_fitted_system, bare_system)
+        self.assertIs(bare_fitted_user, bare_payload)
+        self.assertIn("DECISION_TAIL", bare_fitted_system)
+        self.assertIs(short_system, _CRITIC_SYSTEM)
+        self.assertTrue(short_user.startswith("Goal: hi"))
+        self.assertNotIn("[truncated]", short_user)
+
+    def test_a_goal_that_fills_the_room_drops_the_critic_dumps(self):
+        from agents.swe_loop import _CRITIC_SYSTEM, fit_critic_prompt
+
+        goal = "GOAL_NEEDLE " + ("I" * 12000) + " GOAL_END"
+        system, payload, brief = _critic_payload(goal)
+        plan = {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+        prefix = brief + "\n\nGoal: " + goal
+        self.assertGreater(
+            estimate_tokens(_CRITIC_SYSTEM.rstrip()) + estimate_tokens(prefix) + (4096 // 4),
+            4096,
+        )
+        self.assertIn("SUMMARY_TAIL", payload)
+        self.assertIn("TESTS_HEAD", payload)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_critic_prompt(
+                system, payload, provider="local", inference_plan=plan, goal=goal, brief=brief
+            )
+        self.assertEqual(fitted_system, _CRITIC_SYSTEM.rstrip())
+        self.assertEqual(fitted_user, prefix)
+        self.assertIn(goal, fitted_user)
+        self.assertIn("GOAL_END", fitted_user)
+        self.assertIn("BRIEF_END", fitted_user)
+        self.assertNotIn("TESTS_HEAD", fitted_user)
+        self.assertNotIn("SUMMARY_TAIL", fitted_user)
+        self.assertNotIn("DECISION_HEAD", fitted_system)
+        self.assertNotIn("[truncated]", fitted_system)
+        self.assertNotIn("[truncated]", fitted_user)
+        self.assertGreater(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+
+    def test_dumps_are_clipped_when_the_decision_log_cannot_make_room(self):
+        from agents.swe_loop import _CRITIC_SYSTEM, fit_critic_prompt
+
+        goal = "GOAL_NEEDLE " + ("I" * 4000) + " GOAL_END"
+        system, payload, brief = _critic_payload(goal)
+        plan = {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+        room = 4096 - (4096 // 4)
+        prefix = brief + "\n\nGoal: " + goal
+        self.assertLess(estimate_tokens(_CRITIC_SYSTEM.rstrip()) + estimate_tokens(prefix), room)
+        self.assertGreater(estimate_tokens(_CRITIC_SYSTEM.rstrip()) + estimate_tokens(payload), room)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_critic_prompt(
+                system, payload, provider="npu", inference_plan=plan, goal=goal, brief=brief
+            )
+        self.assertEqual(fitted_system, _CRITIC_SYSTEM.rstrip() + "\n[truncated]")
+        self.assertTrue(fitted_user.startswith(prefix))
+        self.assertIn(goal, fitted_user)
+        self.assertIn("GOAL_END", fitted_user)
+        self.assertIn("BRIEF_END", fitted_user)
+        self.assertIn("TESTS_HEAD", fitted_user)
+        self.assertNotIn("SUMMARY_TAIL", fitted_user)
+        self.assertNotIn("DECISION_HEAD", fitted_system)
+        self.assertNotIn("DECISION_TAIL", fitted_system)
+        self.assertTrue(fitted_user.endswith("\n[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+
+    def test_critic_fit_without_a_plan_does_not_probe(self):
+        from agents.swe_loop import fit_critic_prompt
+
+        probes: list[bool] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        goal = "GOAL_NEEDLE fix the lint"
+        system, payload, brief = _critic_payload(goal)
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted_system, fitted_user = fit_critic_prompt(
+                system, payload, provider="npu", goal=goal, brief=brief
+            )
+            cloud_system, cloud_user = fit_critic_prompt(
+                system, payload, provider="openai", goal=goal, brief=brief
+            )
+        self.assertEqual(probes, [False])
+        self.assertIn("DECISION_HEAD", fitted_system)
+        self.assertNotIn("DECISION_TAIL", fitted_system)
+        self.assertTrue(fitted_system.endswith("\n[truncated]"))
+        self.assertIs(fitted_user, payload)
+        self.assertIn("SUMMARY_TAIL", fitted_user)
+        self.assertLessEqual(
+            estimate_tokens(fitted_system) + estimate_tokens(fitted_user) + (4096 // 4),
+            4096,
+        )
+        self.assertIs(cloud_system, system)
+        self.assertIs(cloud_user, payload)
+        self.assertIn("DECISION_TAIL", cloud_system)
+
+    def test_the_critic_judgment_clips_only_the_local_copy(self):
+        from types import SimpleNamespace
+
+        from agents.swe_loop import critic_evaluate
+
+        goal = "GOAL_NEEDLE fix the lint"
+        brief = _critic_brief()
+        summary = _critic_summary()
+        seen: dict[str, list] = {"local": [], "openai": []}
+        probes: list[bool] = []
+        charged: list[str] = []
+
+        def budget(*, allow_probe=True):
+            probes.append(bool(allow_probe))
+            return {"reliable": True, "context_tokens": 4096, "device": "cpu"}
+
+        def client_for(provider: str):
+            def create(**kwargs):
+                seen[provider].append(kwargs)
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(
+                                content='{"score": 0.9, "passed": true, "issues": [], "retry_instructions": ""}'
+                            )
+                        )
+                    ]
+                )
+
+            return SimpleNamespace(
+                CHAT_MODEL="local-test",
+                _client=lambda _key: SimpleNamespace(
+                    chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+                ),
+            )
+
+        def charge(_rid, prompt, _reply):
+            charged.append(prompt)
+            return None
+
+        def decisions(system: str) -> str:
+            block = "DECISIONS (append-only; newer lines win):\n\n" + _critic_decision()
+            return (system or "").rstrip() + "\n\n" + block
+
+        tests = {"passed": True, "summary": "TESTS_HEAD " + ("T" * 4000)}
+        syntax = {"ok": True, "notes": "S" * 4000}
+        lsp = {"ok": True, "diagnostics": [{"message": "L" * 4000}]}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=budget),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch("agents.swe_loop.get_llm_client", side_effect=client_for),
+            patch("tools.product_asks.with_decisions", side_effect=decisions),
+            patch("memory.task_brief.render_task_brief", return_value=brief),
+            patch("agents.run_control.current_chat_id", return_value="chat-critic"),
+            patch("agents.run_control.stop_reason", return_value=None),
+            patch("agents.run_control.charge_model_call", side_effect=charge),
+        ):
+            local_result = critic_evaluate(
+                "k",
+                "local",
+                goal,
+                ["src/app.py"],
+                tests,
+                syntax,
+                summary,
+                lsp,
+                run_id="run-critic",
+            )
+            openai_result = critic_evaluate(
+                "k",
+                "openai",
+                goal,
+                ["src/app.py"],
+                tests,
+                syntax,
+                summary,
+                lsp,
+                run_id="run-critic",
+            )
+        self.assertTrue(local_result["passed"])
+        self.assertTrue(openai_result["passed"])
+        self.assertEqual(probes, [False, False])
+        local_system = seen["local"][0]["messages"][0]["content"]
+        local_user = seen["local"][0]["messages"][1]["content"]
+        cloud_system = seen["openai"][0]["messages"][0]["content"]
+        cloud_user = seen["openai"][0]["messages"][1]["content"]
+        self.assertEqual(seen["local"][0]["max_tokens"], 400)
+        self.assertTrue(local_user.startswith(brief))
+        self.assertIn(goal, local_user)
+        self.assertIn("BRIEF_END", local_user)
+        self.assertIn("TESTS_HEAD", local_user)
+        self.assertIn("SUMMARY_TAIL", local_user)
+        self.assertIn("DECISION_HEAD", local_system)
+        self.assertNotIn("DECISION_TAIL", local_system)
+        self.assertTrue(local_system.endswith("\n[truncated]"))
+        self.assertLessEqual(
+            estimate_tokens(local_system) + estimate_tokens(local_user) + (4096 // 4),
+            4096,
+        )
+        self.assertEqual(local_user, cloud_user)
+        self.assertIn("DECISION_TAIL", cloud_system)
+        self.assertNotIn("\n[truncated]", cloud_system)
+        self.assertGreater(
+            estimate_tokens(cloud_system) + estimate_tokens(cloud_user) + (4096 // 4),
+            4096,
+        )
+        self.assertEqual(charged[0], cloud_user[:4000])
+        self.assertEqual(charged[1], cloud_user[:4000])
+        self.assertIn("BRIEF_END", charged[0])
+        self.assertNotIn("SUMMARY_TAIL", charged[0])
+        self.assertIn("SUMMARY_TAIL", cloud_user)
+
+
+if __name__ == "__main__":
+    unittest.main()

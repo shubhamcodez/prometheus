@@ -128,6 +128,37 @@ def _active_run_id(run_id: Optional[str]) -> Optional[str]:
         return None
 
 
+def fit_browser_user(
+    system: str,
+    user: str,
+    *,
+    provider: str,
+    inference_plan: dict | None = None,
+) -> str:
+    """Clip the one browser user message on a reliable local or NPU window.
+
+    The planner already replaces the snapshot every step, so there is no older
+    page to drop. The goal stays at the front. A cut ends with ``[truncated]``.
+    Cloud and an unreliable plan return ``user`` unchanged. A passed plan does
+    not call ``inference_budget``.
+    """
+    if (provider or "").strip().lower() not in {"local", "npu"}:
+        return user or ""
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return user or ""
+    text = user or ""
+    budget = window - (window // 4) - estimate_tokens(system or "")
+    if estimate_tokens(text) <= budget and budget > 0:
+        return text
+    if budget < 32:
+        budget = max(32, window // 8)
+    return clip_to_tokens(text, budget, suffix="\n[truncated]")
+
+
 def model_planner(api_key: str, provider: str, run_id: Optional[str] = None) -> Planner:
     """Text-only planner. The snapshot is the only page view, and it is replaced every step."""
 
@@ -149,6 +180,7 @@ def model_planner(api_key: str, provider: str, run_id: Optional[str] = None) -> 
         model = get_routing_model(provider) or getattr(mod, "CHAT_MODEL", "gpt-4o")
         system = browser_instructions()
         user = f"Goal: {goal}\n\nMemory:\n{memory or '(none)'}\n\n{snapshot_text}"
+        user = fit_browser_user(system, user, provider=provider)
         resp = client.chat.completions.create(
             model=model,
             messages=[

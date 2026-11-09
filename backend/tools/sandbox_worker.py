@@ -785,6 +785,149 @@ def _open_is_write(mode, flags) -> bool:
     return isinstance(flags, int) and bool(flags & _WRITE_FLAGS)
 
 
+def _plain_path_key(text: str) -> str:
+    """Compare paths with the ``\\\\?\\`` prefix removed and the case folded."""
+    key = os.path.normcase(os.path.abspath(text))
+    folded = key.lower() if os.name == "nt" else key
+    if folded.startswith("\\\\?\\unc\\"):
+        key = os.path.normcase("\\\\" + key[8:])
+    elif folded.startswith("\\\\?\\"):
+        key = os.path.normcase(key[4:])
+    return key
+
+
+def _interpreter_read_roots() -> tuple[str, ...]:
+    """Stdlib and site-packages. The user profile and the repo are not roots."""
+    found: list[str] = []
+    try:
+        import sysconfig
+
+        for name in ("stdlib", "platstdlib", "purelib", "platlib"):
+            raw = sysconfig.get_path(name)
+            if raw:
+                found.append(raw)
+    except Exception:
+        pass
+    for raw in (getattr(sys, "base_prefix", ""), getattr(sys, "prefix", "")):
+        if raw:
+            found.append(raw)
+    exe = getattr(sys, "executable", "") or ""
+    if exe:
+        found.append(os.path.dirname(exe))
+    roots: list[str] = []
+    for raw in found:
+        try:
+            key = _plain_path_key(raw)
+        except OSError:
+            continue
+        if key and key not in roots:
+            roots.append(key)
+    return tuple(roots)
+
+
+# Computed at import, before any audit hook. A later open must not rebuild this
+# by reading the interpreter tree from inside the hook.
+_INTERPRETER_READ_ROOTS = _interpreter_read_roots()
+
+
+def _under_root(key: str, root: str) -> bool:
+    if key == root:
+        return True
+    prefix = root if root.endswith(("\\", "/")) else root + "\\"
+    return key.startswith(prefix) or key.startswith(root + "/")
+
+
+# Import still opens these. A new ``.txt`` under site-packages is not one of them.
+_MODULE_READ_SUFFIXES = (".py", ".pyc", ".pyo", ".pyd")
+
+
+def _module_suffix(key: str) -> bool:
+    return key.endswith(_MODULE_READ_SUFFIXES)
+
+
+def _package_read_root(module_file: str) -> str | None:
+    """Directory of one installed package, not the whole prefix or site-packages.
+
+    A top-level module such as ``gzip.py`` has no package directory. Its folder
+    is the stdlib root, and that root must not become a read root of its own.
+    """
+    try:
+        key = _plain_path_key(module_file)
+    except OSError:
+        return None
+    bases = [root for root in _INTERPRETER_READ_ROOTS if _under_root(key, root)]
+    if not bases:
+        return None
+    base = max(bases, key=len)
+    boundary = base if base.endswith(("\\", "/")) else base + "\\"
+    if key.startswith(boundary):
+        rel = key[len(boundary):]
+    elif key.startswith(base + "/"):
+        rel = key[len(base) + 1:]
+    else:
+        return None
+    parts = [part for part in rel.replace("/", "\\").split("\\") if part]
+    if len(parts) < 2 or not parts[0]:
+        return None
+    return boundary + parts[0]
+
+
+def _opener_package_allows(key: str) -> bool:
+    """True when the library doing this open owns the file's package directory.
+
+    Importlib frames are skipped so ``certifi`` can still reach its own data
+    through ``importlib.resources``. ``pathlib`` and ``gzip`` do not own a
+    file that was only dropped in site-packages.
+    """
+    frame = sys._getframe(1)
+    while frame is not None:
+        if _skip_frame(frame):
+            frame = frame.f_back
+            continue
+        if frame.f_code.co_filename in _USER_CODE_FRAMES:
+            return False
+        if _frame_is_library(frame):
+            g = frame.f_globals
+            file = g.get("__file__") if isinstance(g, dict) else None
+            if isinstance(file, str):
+                root = _package_read_root(file)
+                if root is not None and _under_root(key, root):
+                    return True
+            return False
+        return False
+    return False
+
+
+def _read_blocked(file) -> bool:
+    """True when a read must be refused.
+
+    Inside the scratch directory is allowed. A resolved path outside the
+    interpreter prefix and outside site-packages is refused. A file that only
+    sits under those roots is refused unless it is a module the importer
+    opens, or data inside the package that is reading it.
+    """
+    if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
+        return True
+    if not _outside_scratch(file):
+        return False
+    try:
+        raw = os.fsdecode(file)
+        target = Path(raw)
+        if not target.is_absolute():
+            root = _SCRATCH_ROOT
+            if root is None:
+                return True
+            target = root / target
+        key = _plain_path_key(str(target.resolve()))
+    except OSError:
+        return True
+    if not any(_under_root(key, root) for root in _INTERPRETER_READ_ROOTS):
+        return True
+    if _module_suffix(key):
+        return False
+    return not _opener_package_allows(key)
+
+
 def _outside_scratch(file) -> bool:
     root = _SCRATCH_ROOT
     if root is None:
@@ -845,9 +988,12 @@ def _audit(event, args) -> None:
     path = args[0] if args else None
     mode = args[1] if len(args) > 1 else None
     flags = args[2] if len(args) > 2 else 0
-    if not _open_is_write(mode, flags):
+    writing = _open_is_write(mode, flags)
+    if not writing and not _read_blocked(path):
         return
-    if isinstance(path, int) or not isinstance(path, (str, bytes, os.PathLike)) or _outside_scratch(path):
+    if isinstance(path, int) or not isinstance(path, (str, bytes, os.PathLike)) or (
+        writing and _outside_scratch(path)
+    ) or (not writing and _read_blocked(path)):
         raise PermissionError("sandbox file access stays inside the scratch directory")
 
 
@@ -932,6 +1078,7 @@ def _sealed_audit_hook(root: Path | None):
     if nt is not None:
         final = getattr(nt, "_getfinalpathname", None)
     norm = os.path.normcase
+    normpath = os.path.normpath
     join = os.path.join
     dirname = os.path.dirname
     basename = os.path.basename
@@ -943,6 +1090,7 @@ def _sealed_audit_hook(root: Path | None):
     except OSError:
         root_real = root_text
     root_key = norm(root_real)
+    read_roots = tuple(_INTERPRETER_READ_ROOTS)
     allowed = ALLOWED_MODULES
     user_frames = _USER_CODE_FRAMES
     worker_file = _WORKER_FILE
@@ -955,12 +1103,25 @@ def _sealed_audit_hook(root: Path | None):
     win_existing = _WIN_OPEN_EXISTING
     net_prefixes = _NETWORK_PREFIXES
 
-    def outside(file) -> bool:
+    def _plain(key: str) -> str:
+        text = norm(key)
+        folded = text.lower() if os.name == "nt" else text
+        if folded.startswith("\\\\?\\unc\\"):
+            text = norm("\\\\" + text[8:])
+        elif folded.startswith("\\\\?\\"):
+            text = norm(text[4:])
+        # ``\\?\`` skips Win32 ``..`` collapsing. After the prefix is removed,
+        # a path that only starts with the interpreter root must not stay allowed.
+        return norm(normpath(text))
+
+    scratch_key = _plain(root_key)
+
+    def resolved_key(file) -> str | None:
         if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
-            return True
+            return None
         raw = fsdecode(file)
         if raw == "":
-            return True
+            return None
         if not isabs(raw):
             raw = join(root_text, raw)
         probe = raw
@@ -973,17 +1134,75 @@ def _sealed_audit_hook(root: Path | None):
             except OSError:
                 parent = dirname(probe)
                 if parent == probe:
-                    return True
+                    return None
                 tail.append(basename(probe))
                 probe = parent
         for part in reversed(tail):
             resolved = join(resolved, part)
-        key = norm(resolved)
-        if key == root_key:
+        return _plain(resolved)
+
+    def under(key: str, root: str) -> bool:
+        if key == root:
+            return True
+        prefix = root if root.endswith(("\\", "/")) else root + "\\"
+        return key.startswith(prefix) or key.startswith(root + "/")
+
+    def outside(file) -> bool:
+        key = resolved_key(file)
+        if key is None:
+            return True
+        return not under(key, scratch_key)
+
+    def owned(key: str, module_file: str) -> bool:
+        # No ``final()`` here. That opens the module file and re-enters this hook.
+        lib = _plain(module_file)
+        bases = [root for root in read_roots if under(lib, root)]
+        if not bases:
             return False
-        prefix = root_key if root_key.endswith(("\\", "/")) else root_key + "\\"
-        alt = root_key + "/"
-        return not (key.startswith(prefix) or key.startswith(alt))
+        base = max(bases, key=len)
+        boundary = base if base.endswith(("\\", "/")) else base + "\\"
+        if lib.startswith(boundary):
+            rel = lib[len(boundary):]
+        elif lib.startswith(base + "/"):
+            rel = lib[len(base) + 1:]
+        else:
+            return False
+        parts = [part for part in rel.replace("/", "\\").split("\\") if part]
+        if len(parts) < 2 or not parts[0]:
+            return False
+        return under(key, boundary + parts[0])
+
+    def package_data(key: str) -> bool:
+        frame = sys._getframe(1)
+        while frame is not None:
+            if skip_mod(frame):
+                frame = frame.f_back
+                continue
+            if frame.f_code.co_filename in user_frames:
+                return False
+            if is_library(frame):
+                g = frame.f_globals
+                file = g.get("__file__") if isinstance(g, dict) else None
+                if isinstance(file, str) and owned(key, file):
+                    return True
+                return False
+            return False
+        return False
+
+    def read_blocked(file) -> bool:
+        # Closed over the interpreter roots. Rebinding sys.prefix does not widen this.
+        # A resolved path outside those roots is refused. So is a non-module file
+        # under them when the opener is the snippet, pathlib, or gzip.
+        key = resolved_key(file)
+        if key is None:
+            return True
+        if under(key, scratch_key):
+            return False
+        if not any(under(key, root) for root in read_roots):
+            return True
+        if key.endswith((".py", ".pyc", ".pyo", ".pyd")):
+            return False
+        return not package_data(key)
 
     def is_snippet(frame, prefixes: tuple[str, ...] = ()) -> bool:
         # Deliberately ignores _IMPORT_DEPTH. The snippet can set that global.
@@ -1092,6 +1311,8 @@ def _sealed_audit_hook(root: Path | None):
             if isinstance(flags, int) and flags & write_flags:
                 writing = True
             if writing and outside(path):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            if not writing and read_blocked(path):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         return

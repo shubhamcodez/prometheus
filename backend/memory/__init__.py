@@ -10,6 +10,7 @@ from .chat_log import (
 from .ingest import ingest_chat
 from .prompt_assembly import assemble_turn_context, inject_memory_into_user_message
 from .retrieval import run_retrieval_pipeline
+from .task_brief import build_task_brief, render_task_brief
 from .writeback import schedule_write_back, write_back_turn
 from .schemas import Chunk, SearchResult, WorkingState
 from .store import MemoryStore
@@ -41,6 +42,8 @@ __all__ = [
     "add_fact",
     "append_chat_log",
     "assemble_turn_context",
+    "build_task_brief",
+    "render_task_brief",
     "Chunk",
     "clear_current_chat",
     "format_identity_for_prompt",

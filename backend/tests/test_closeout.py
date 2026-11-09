@@ -2569,7 +2569,7 @@ class StoppedWorkTests(unittest.TestCase):
 
         seen: dict = {}
 
-        def finish_child(_rid, _child, status):
+        def finish_child(_rid, _child, status, **_kwargs):
             seen["status"] = status
 
         def fake_loop(*_args, **_kwargs):

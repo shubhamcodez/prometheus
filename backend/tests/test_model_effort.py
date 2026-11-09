@@ -67,9 +67,19 @@ class ModelEffortTests(unittest.TestCase):
     def test_local_has_neither(self):
         cap = capability("local")
         self.assertEqual(cap["efforts"], [])
-        self.assertEqual(cap["context_tokens"], 4096)
         self.assertFalse(cap["fast"])
         self.assertEqual(generation_kwargs("local", effort="high", fast=True), {})
+        from agents.hardware import inference_budget
+
+        window = cap["context_tokens"]
+        plan = inference_budget(allow_probe=False)
+        if isinstance(plan, dict) and plan.get("reliable") is True:
+            cap_tokens = int(plan.get("context_tokens") or 0)
+            if cap_tokens >= 512:
+                self.assertLessEqual(window, cap_tokens)
+                self.assertGreater(window, 0)
+                return
+        self.assertGreater(window, 2048)
 
 
 if __name__ == "__main__":

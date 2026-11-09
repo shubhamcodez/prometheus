@@ -171,6 +171,68 @@ def _likely_repo_edit_without_sandbox(goal: str) -> bool:
     )
 
 
+def fit_coding_messages(
+    messages: list[dict] | None,
+    *,
+    provider: str,
+    inference_plan: dict | None = None,
+) -> list[dict]:
+    """Clip a local or NPU coding chat so the text fits beside reply headroom.
+
+    The first user message keeps its task at the front. Later follow-ups are
+    dropped oldest-first, then clipped. A cut ends with ``[truncated]``.
+    Cloud and an unreliable plan return the same list. A passed plan does not
+    call ``inference_budget``.
+    """
+    if (provider or "").strip().lower() not in {"local", "npu"}:
+        return messages or []
+    if not messages:
+        return messages or []
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return messages
+    budget = window - (window // 4)
+    work = [dict(item) for item in messages]
+
+    def total() -> int:
+        return sum(estimate_tokens(str(item.get("content") or "")) for item in work)
+
+    if total() <= budget:
+        return messages
+    first_user = next((i for i, item in enumerate(work) if item.get("role") == "user"), None)
+    while total() > budget and len(work) > (2 if first_user == 1 else 1):
+        drop_at = 2 if first_user == 1 and len(work) > 3 else len(work) - 1
+        if drop_at <= (first_user or 0):
+            break
+        if len(work) <= drop_at:
+            break
+        # Drop the oldest follow-up, never the system or the first user message.
+        if first_user == 1 and len(work) > 3:
+            work.pop(2)
+        else:
+            break
+    if total() <= budget:
+        return work
+    # Clip from the last message backward, leaving the first user task at the front.
+    for index in range(len(work) - 1, -1, -1):
+        if total() <= budget:
+            break
+        if index == 0 and work[0].get("role") == "system":
+            continue
+        content = str(work[index].get("content") or "")
+        others = total() - estimate_tokens(content)
+        room = budget - others
+        if room < 32:
+            room = 32
+        work[index]["content"] = clip_to_tokens(content, room, suffix="\n[truncated]")
+        if total() <= budget:
+            break
+    return work
+
+
 def _propose_workspace_file_fences(
     goal: str,
     project_context: str,
@@ -234,7 +296,10 @@ def _propose_workspace_file_fences(
     )
     create_kw: dict = {
         "model": model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "messages": fit_coding_messages(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            provider=provider,
+        ),
         **chat_completion_limit_kwargs(provider, model, 24000),
     }
     if not should_omit_temperature(provider, model):
@@ -426,6 +491,23 @@ def _use_swe_loop(goal: str, workspace_root: str, project_context: str) -> bool:
     return True
 
 
+def _coding_completion(*, executed: bool, verified: bool, verification: str) -> dict:
+    """Same completion fields the SWE loop puts on its result object."""
+    if verified:
+        completion = "verified"
+    elif executed:
+        completion = "executed"
+    else:
+        completion = "attempted"
+    return {
+        "attempted": True,
+        "executed": executed,
+        "verified": verified,
+        "completion": completion,
+        "verification": verification,
+    }
+
+
 def run_coding_agent(
     goal: str,
     on_step: Optional[Callable] = None,
@@ -571,17 +653,28 @@ def run_coding_agent(
                         True,
                         screenshot_base64=None,
                     )
+                ran_ok = bool(runs) and all(item.get("ok") for item in runs)
                 payload = {
                     "name": "coding_harness",
                     "input": user_goal[:500],
                     "result": ", ".join(paths),
+                    **_coding_completion(
+                        executed=True,
+                        verified=ran_ok and not still_failing,
+                        verification="script_ok" if ran_ok and not still_failing else ("script_failed" if runs else "direct_edit"),
+                    ),
                 }
                 if runs:
                     payload["runs"] = [terminal_record(item) for item in runs]
                 return reply, payload
         if edited and not edited.get("ok"):
             reply = str(edited.get("error") or "Could not edit that file.")
-            return reply, {"name": "coding_harness", "input": user_goal[:500], "result": reply}
+            return reply, {
+                "name": "coding_harness",
+                "input": user_goal[:500],
+                "result": reply,
+                **_coding_completion(executed=False, verified=False, verification="edit_failed"),
+            }
         if runs:
             reply = "\n\n".join(format_script_run(item) for item in runs)
             if repairs:
@@ -602,11 +695,17 @@ def run_coding_agent(
                 if on_step:
                     on_step(1, reply[:500], "run", "run", terminal_runs_json(runs), True, screenshot_base64=None)
                 ran = ", ".join(str(item.get("path") or "") for item in runs)
+                ran_ok = all(item.get("ok") for item in runs)
                 return reply, {
                     "name": "coding_harness",
                     "input": user_goal[:500],
                     "result": ran,
                     "runs": [terminal_record(item) for item in runs],
+                    **_coding_completion(
+                        executed=True,
+                        verified=ran_ok and not still_failing,
+                        verification="script_ok" if ran_ok and not still_failing else "script_failed",
+                    ),
                 }
     from agents.lifecycles.coding import CodingRoute, classify_coding_route
 
@@ -670,6 +769,11 @@ def run_coding_agent(
             "name": "workspace_file_proposal",
             "input": goal[:4000],
             "result": "prometheus-file proposals" if extra else "NO_EDITS",
+            **_coding_completion(
+                executed=bool(extra),
+                verified=False,
+                verification="proposal" if extra else "no_edits",
+            ),
         }
 
     mod = get_llm_client(provider)
@@ -702,6 +806,7 @@ def run_coding_agent(
         ]
         if follow_ups:
             messages.extend(follow_ups)
+        messages = fit_coding_messages(messages, provider=provider)
         create_kw: dict = {
             "model": model,
             "messages": messages,
@@ -775,7 +880,12 @@ def run_coding_agent(
             "I could not extract valid sandbox code from the model output. Raw response (truncated):\n"
             f"{raw[:1500]}"
         )
-        tool_used = {"name": "python_sandbox", "input": goal[:500], "result": raw[:2000]}
+        tool_used = {
+            "name": "python_sandbox",
+            "input": goal[:500],
+            "result": raw[:2000],
+            **_coding_completion(executed=False, verified=False, verification="no_code"),
+        }
         extra = ""
         if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE:
             extra = _workspace_proposals_append(
@@ -927,7 +1037,7 @@ def run_coding_agent(
                         else ""
                     )
                 ),
-                "error" if office_failed else "done",
+                "error",
                 err,
                 None,
                 not office_failed,
@@ -952,5 +1062,13 @@ def run_coding_agent(
     shutil.rmtree(office_dir, ignore_errors=True)
     if office_note:
         reply += office_note
+    verified = bool(result.get("ok")) and not office_failed
+    if verified:
+        verification = "sandbox_exit_0"
+    elif office_failed:
+        verification = "office_failed"
+    else:
+        verification = "sandbox_failed"
+    tool_used.update(_coding_completion(executed=True, verified=verified, verification=verification))
 
     return reply, tool_used

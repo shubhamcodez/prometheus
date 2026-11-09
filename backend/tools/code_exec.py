@@ -65,7 +65,9 @@ _DENIED_INTERPRETERS = frozenset(
     }
 )
 
+_JOB_LIMIT_ACTIVE_PROCESS = 0x00000008
 _JOB_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JOB_LIMIT_JOB_MEMORY = 0x00000200
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 
 if sys.platform == "win32":
@@ -180,48 +182,90 @@ def node_executable() -> str | None:
     return shutil.which("node")
 
 
+# The only extra Node flag the workspace Run path may add. Permission-widening
+# flags are dropped even if a caller passes them.
+_NODE_EXTRA_ALLOW = frozenset({"--experimental-strip-types"})
+
+
+def _node_extra(extra: list[str] | None) -> list[str]:
+    kept: list[str] = []
+    for arg in extra or []:
+        text = str(arg).strip()
+        if text in _NODE_EXTRA_ALLOW:
+            kept.append(text)
+    return kept
+
+
 def node_argv(script: Path, jail: Path, extra: list[str] | None = None) -> list[str]:
     """
     Node with the permission system enabled.
 
     Filesystem read/write are limited to jail. Network and child processes
-    stay denied because --allow-net and --allow-child-process are omitted.
+    stay denied: --allow-net, --allow-child-process, and any other extra flag
+    except ``--experimental-strip-types`` are not passed.
     """
+    jail_r = Path(jail).resolve()
+    script_r = Path(script).resolve()
+    if script_r != jail_r and jail_r not in script_r.parents:
+        raise ValueError("script escapes the sandbox directory")
     node = node_executable()
     if not node:
         raise FileNotFoundError("Node.js is not on PATH. Install Node to run JavaScript.")
-    jail_s = str(Path(jail).resolve())
-    script_s = str(Path(script).resolve())
+    jail_s = str(jail_r)
+    script_s = str(script_r)
     argv = [
         node,
         "--permission",
         f"--allow-fs-read={jail_s}",
         f"--allow-fs-write={jail_s}",
     ]
-    if extra:
-        argv.extend(extra)
+    argv.extend(_node_extra(extra))
     argv.append(script_s)
     return argv
 
 
-def _open_kill_job():
+def _open_kill_job(*, active_process_limit: int | None = None, job_memory_bytes: int | None = None):
+    """Job that ends the process tree when the handle closes.
+
+    An optional active-process cap and job memory cap are resource limits.
+    They do not restrict files, the registry, or the network. If the extra
+    limits are rejected, the kill-on-close job is kept.
+    """
     if _kernel32 is None or _ExtendedLimit is None:
         return None
     job = _kernel32.CreateJobObjectW(None, None)
     if not job:
         return None
-    info = _ExtendedLimit()
-    info.BasicLimitInformation.LimitFlags = _JOB_LIMIT_KILL_ON_JOB_CLOSE
-    ok = _kernel32.SetInformationJobObject(
-        job,
-        _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-        ctypes.byref(info),
-        ctypes.sizeof(info),
-    )
-    if not ok:
-        _kernel32.CloseHandle(job)
-        return None
-    return job
+
+    def _apply(flags: int, processes: int, memory: int) -> bool:
+        info = _ExtendedLimit()
+        info.BasicLimitInformation.LimitFlags = flags
+        info.BasicLimitInformation.ActiveProcessLimit = processes
+        info.JobMemoryLimit = memory
+        return bool(
+            _kernel32.SetInformationJobObject(
+                job,
+                _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                ctypes.byref(info),
+                ctypes.sizeof(info),
+            )
+        )
+
+    flags = _JOB_LIMIT_KILL_ON_JOB_CLOSE
+    processes = 0
+    memory = 0
+    if active_process_limit and int(active_process_limit) > 0:
+        flags |= _JOB_LIMIT_ACTIVE_PROCESS
+        processes = int(active_process_limit)
+    if job_memory_bytes and int(job_memory_bytes) > 0:
+        flags |= _JOB_LIMIT_JOB_MEMORY
+        memory = int(job_memory_bytes)
+    if _apply(flags, processes, memory):
+        return job
+    if flags != _JOB_LIMIT_KILL_ON_JOB_CLOSE and _apply(_JOB_LIMIT_KILL_ON_JOB_CLOSE, 0, 0):
+        return job
+    _kernel32.CloseHandle(job)
+    return None
 
 
 def _assign_job(job, proc: subprocess.Popen) -> bool:
@@ -256,12 +300,23 @@ def _kill_proc(proc: subprocess.Popen) -> None:
 
 
 def _cancelled(run_id: Optional[str]) -> bool:
-    if not run_id:
-        return False
-    try:
-        from agents.run_control import is_cancelled
+    """True when this spawn's latch is set.
 
-        return bool(is_cancelled(run_id))
+    An explicit run id and the current run are both checked. No id at all
+    is not a stop: a missing argument does not cancel the child.
+    """
+    ids: list[str] = []
+    if run_id:
+        ids.append(run_id)
+    try:
+        from agents.run_control import current_run_id, is_cancelled
+
+        current = current_run_id()
+        if current and current not in ids:
+            ids.append(current)
+        if not ids:
+            return False
+        return any(bool(is_cancelled(rid)) for rid in ids)
     except Exception:
         return False
 
@@ -299,6 +354,8 @@ def spawn_limited(
     stdin_text: str | None = None,
     run_id: Optional[str] = None,
     max_output: int = 2_000_000,
+    active_process_limit: int | None = None,
+    job_memory_bytes: int | None = None,
 ) -> dict[str, Any]:
     """
     Run argv with cwd, a stripped env supplied by the caller, and a timeout.
@@ -318,9 +375,19 @@ def spawn_limited(
             "error": halt,
             "containment": "none",
         }
-    job = _open_kill_job()
+    job = _open_kill_job(
+        active_process_limit=active_process_limit,
+        job_memory_bytes=job_memory_bytes,
+    )
     containment = "job" if job else "subprocess"
     proc: subprocess.Popen | None = None
+
+    def _release_job() -> None:
+        nonlocal job
+        held = job
+        job = None
+        _close_job(held)
+
     try:
         proc = popen_hidden(
             argv,
@@ -379,45 +446,44 @@ def spawn_limited(
         err_thread = threading.Thread(target=_read_capped, args=(proc.stderr, stderr_parts, "stderr"), daemon=True)
         out_thread.start()
         err_thread.start()
+        timed_out = False
+        cancelled = False
+        poll_error = ""
         try:
             while proc.poll() is None:
                 if _cancelled(run_id):
+                    cancelled = True
+                    # Close the job before pipe teardown. TerminateProcess on a
+                    # shell leaves the process it started, and that grandchild
+                    # holds the stdout pipe until it exits.
+                    _release_job()
                     _kill_proc(proc)
-                    return {
-                        "ok": False,
-                        "error": "Stopped by user.",
-                        "stdout": "",
-                        "stderr": "",
-                        "returncode": -1,
-                        "timed_out": False,
-                        "cancelled": True,
-                        "containment": containment,
-                    }
+                    break
                 if time.monotonic() >= deadline:
+                    timed_out = True
+                    # Close the job before pipe teardown. TerminateProcess on a
+                    # shell leaves the process it started, and that grandchild
+                    # can still write after the deadline. This is a timeout:
+                    # cancelled stays false.
+                    _release_job()
                     _kill_proc(proc)
-                    return {
-                        "ok": False,
-                        "error": f"timeout after {timeout_sec}s",
-                        "stdout": "",
-                        "stderr": "",
-                        "returncode": -1,
-                        "timed_out": True,
-                        "cancelled": False,
-                        "containment": containment,
-                    }
+                    break
                 time.sleep(0.05)
         except Exception as e:
+            poll_error = f"subprocess failed: {type(e).__name__}: {e}"
+            # Close the job before pipe teardown. TerminateProcess on a
+            # shell leaves the process it started, and that grandchild
+            # holds the stdout pipe until it exits. This is a poll error:
+            # timed_out and cancelled stay false.
+            _release_job()
             _kill_proc(proc)
-            return {
-                "ok": False,
-                "error": f"subprocess failed: {type(e).__name__}: {e}",
-                "stdout": "",
-                "stderr": "",
-                "returncode": -1,
-                "timed_out": False,
-                "cancelled": False,
-                "containment": containment,
-            }
+        # A child can exit 0 in the same slice that Stop latches. That exit
+        # is not a success. Kill only if this call's process is still alive.
+        if not cancelled and not timed_out and not poll_error and _cancelled(run_id):
+            cancelled = True
+            _release_job()
+            if proc.poll() is None:
+                _kill_proc(proc)
         out_thread.join(timeout=2)
         err_thread.join(timeout=2)
         for stream in (proc.stdout, proc.stderr, proc.stdin):
@@ -437,6 +503,23 @@ def spawn_limited(
 
         stdout = _bounded(stdout_parts, truncated["stdout"])
         stderr = _bounded(stderr_parts, truncated["stderr"])
+        if poll_error or cancelled or timed_out:
+            if cancelled:
+                error = "Stopped by user."
+            elif timed_out:
+                error = f"timeout after {timeout_sec}s"
+            else:
+                error = poll_error
+            return {
+                "ok": False,
+                "error": error,
+                "stdout": stdout,
+                "stderr": stderr,
+                "returncode": -1,
+                "timed_out": timed_out,
+                "cancelled": cancelled,
+                "containment": containment,
+            }
         code = int(proc.returncode if proc.returncode is not None else -1)
         return {
             "ok": code == 0,
@@ -541,6 +624,9 @@ def run_sandboxed_code(
             env=_minimal_env(scratch),
             timeout_sec=t,
             run_id=run_id,
+            # Resource caps for one snippet. Not a filesystem or network sandbox.
+            active_process_limit=8,
+            job_memory_bytes=512 * 1024 * 1024,
         )
         from tools.office_check import harvest_office_files
 

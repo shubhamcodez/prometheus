@@ -63,6 +63,100 @@ def _bundle_for_prompt(bundle: dict, cap: int = _PROMPT_BUNDLE_CHARS) -> str:
             return text
     return text[:cap]
 
+
+_FINANCE_FIT_PROVIDERS = {"local", "npu"}
+_DECISION_HEADER = "DECISIONS (append-only; newer lines win):"
+_FIT_SUFFIX = "\n[truncated]"
+
+
+def _clip_decision_tail(system: str, budget: int) -> str:
+    """Shorten the decision-log tail. The instructions in front of it stay.
+
+    A cut ends with ``[truncated]``. No decision log means ``system`` comes
+    back unchanged, including when that string is already over ``budget``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if not system or estimate_tokens(system) <= budget:
+        return system
+    idx = system.rfind(_DECISION_HEADER)
+    if idx < 0:
+        return system
+    stable = system[:idx]
+    tail = system[idx:]
+    if budget <= 0 or estimate_tokens(stable) > budget:
+        return stable.rstrip() + _FIT_SUFFIX
+    lo, hi = 0, len(tail)
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(stable + tail[:mid] + _FIT_SUFFIX) <= budget:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best <= 0:
+        marked = stable.rstrip() + _FIT_SUFFIX
+        if estimate_tokens(marked) <= budget:
+            return marked
+        return stable
+    return stable + tail[:best] + _FIT_SUFFIX
+
+
+def fit_finance_messages(
+    system: str,
+    user: str,
+    *,
+    provider: str,
+    inference_plan: dict | None = None,
+) -> tuple[str, str]:
+    """Clip the finance model-call copy on a reliable local or NPU window.
+
+    Reply headroom is ``context_tokens // 4``. The planner call and the
+    analysis call each send one system string and one user string. The user
+    goal stays at the front of the user string. When the system prompt is
+    what overflowed, the decision-log tail of that copy is clipped and the
+    stable instructions stay. A cut ends with ``[truncated]``.
+
+    Cloud and an unreliable or missing plan return the original strings. A
+    passed plan does not call ``inference_budget``. No plan uses
+    ``inference_budget(allow_probe=False)`` and does not load a model. A
+    call that already fits returns the same user string.
+    """
+    if (provider or "").strip().lower() not in _FINANCE_FIT_PROVIDERS:
+        return system, user
+    from memory.task_brief import local_context_tokens
+    from memory.tokens import clip_to_tokens, estimate_tokens
+
+    window = local_context_tokens(inference_plan)
+    if window <= 0:
+        return system, user
+    sys_text = system or ""
+    user_text = user or ""
+    room = window - (window // 4)
+    sys_tokens = estimate_tokens(sys_text)
+    user_tokens = estimate_tokens(user_text)
+    if sys_tokens + user_tokens <= room:
+        return system, user
+
+    fitted_system = sys_text
+    # The system is the overflow when it does not fit beside a user that
+    # itself fits, or when the system alone is already past the room.
+    if sys_tokens > room or user_tokens <= room:
+        if user_tokens <= room:
+            system_budget = room - user_tokens
+        else:
+            reserve = min(user_tokens, max(32, room // 8))
+            system_budget = room - reserve
+        if sys_tokens > system_budget:
+            fitted_system = _clip_decision_tail(sys_text, system_budget)
+
+    user_budget = room - estimate_tokens(fitted_system)
+    if user_tokens <= user_budget or user_budget <= 0:
+        return fitted_system, user
+    return fitted_system, clip_to_tokens(user_text, user_budget, suffix=_FIT_SUFFIX)
+
+
 def _finance_system(name: str, fallback: str) -> str:
     from harness.store import route_system
 
@@ -137,12 +231,18 @@ def run_finance_agent(
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")
 
+    plan_system = _finance_system("finance", _PLAN_SYSTEM)
     plan_msg = f"User request:\n{goal}\n\nOutput ONLY the JSON planner object."
+    plan_system_for_model, plan_for_model = fit_finance_messages(
+        plan_system,
+        plan_msg,
+        provider=provider,
+    )
     create_kw_plan: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _finance_system("finance", _PLAN_SYSTEM)},
-            {"role": "user", "content": plan_msg},
+            {"role": "system", "content": plan_system_for_model},
+            {"role": "user", "content": plan_for_model},
         ],
         **chat_completion_limit_kwargs(provider, model, 800),
     }
@@ -222,16 +322,22 @@ def run_finance_agent(
         except Exception:
             pass
 
+    analysis_system = _finance_system("finance_analysis", _ANALYSIS_SYSTEM)
     user_analysis = (
         f"**User question (restated):** {restated}\n\n"
         f"**Original message:** {goal}\n\n"
         f"**yfinance data (JSON):**\n```json\n{_bundle_for_prompt(bundle)}\n```"
     )
+    analysis_system_for_model, analysis_for_model = fit_finance_messages(
+        analysis_system,
+        user_analysis,
+        provider=provider,
+    )
     create_kw2: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _finance_system("finance_analysis", _ANALYSIS_SYSTEM)},
-            {"role": "user", "content": user_analysis},
+            {"role": "system", "content": analysis_system_for_model},
+            {"role": "user", "content": analysis_for_model},
         ],
         **chat_completion_limit_kwargs(provider, model, 6000),
     }

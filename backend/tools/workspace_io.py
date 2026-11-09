@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -281,17 +282,24 @@ def linked_dir(path: str) -> bool:
 
 
 def skip_linked_names(directory: str, names: list[str]) -> set[str]:
-    """Names in ``names`` that are a file symlink, a symlink directory, or a Windows junction.
+    """Names in ``names`` that copytree must not open.
 
-    ``shutil.copytree`` defaults to ``symlinks=False`` and follows a file symlink,
-    writing the target bytes into the destination as a normal file. Skipping the
-    name leaves those bytes out. Callers do not pass ``symlinks=True``.
+    A file symlink, a symlink directory, or a Windows junction is skipped.
+    A file with ``st_nlink`` greater than 1 is skipped. ``shutil.copytree``
+    defaults to ``symlinks=False`` and would write either target's bytes into
+    the destination as a normal file. A hard link is not ``os.path.islink``.
+    A directory is not skipped for its link count. Callers do not pass
+    ``symlinks=True``.
     """
     skipped: set[str] = set()
     for name in names:
         path = os.path.join(directory, name)
         try:
             if os.path.islink(path) or (os.path.isdir(path) and linked_dir(path)):
+                skipped.add(name)
+                continue
+            info = os.lstat(path)
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
                 skipped.add(name)
         except OSError:
             skipped.add(name)

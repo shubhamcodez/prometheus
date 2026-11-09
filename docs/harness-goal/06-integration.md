@@ -10130,26 +10130,1161 @@ OK
 - `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
 - `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
 
+## 102. Stop holds the GenieX chat lease until that read leaves
 
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `overlay_workspace.py` was not edited. `workspace_io.py` was not edited. `hardware.py` was not edited. `router.py` was not edited. `npu_client.py` was not edited. `npu_runtime.py` was not edited. `geniex_bin.py` was not edited. llama-server was not started. GenieX was not started. The production change is the GenieX branch inside `generate_chat` in `local_models.py`. The 16 GB CPU reference stays 2.5 above the pressure line. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
 
+### Check
 
+`generate_chat` already takes one `_LocalGenerationSlot` and then runs `_generate_chat_body` (`local_models.py:2177-2184`). Backend `geniex` is in the HTTP group with `llama_server`, `openai_compat`, and `accel_server` (`local_models.py:2212`). That branch sets `extra_body` `enable_think` false and checks `server_process_alive` and `wait_until_ready` (`local_models.py:2228-2238`). It then builds its own `OpenAI` client. Before this edit that client was bound with a plain `_HttpAbort` for every one of those backends. `_HttpAbort.__call__` closes the stream and the client and returns (`local_models.py:1976-1987`). `release_local_generation_for_run` calls that abort and only then drops the lease (`local_models.py:2108-2120`). Section 101 left this chat path on that plain abort. `_Completions.create` is a different caller: it already waits on `_NpuHttpAbort` (`npu_client.py:125-155`, `npu_client.py:71-79`) and does not call `generate_chat`.
 
+The failing test was written first: `LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves` (`test_harness_goal_inference.py:3258-3513`). `inference_budget` is stubbed the same way as the other slot tests, `allow_probe=True` raises, and `_planned_local_slots()` is 1. The runtime backend is set to `geniex` with a base URL already present, so `ensure_ready` is not required. `server_process_alive` and `wait_until_ready` return true. `ensure_ready`, GenieX `start_server`, `stop_server`, `probe_health`, `pull`, `httpx.Client`, and `npu_runtime.generate` raise if called. Nothing listened on a port. No model was loaded.
 
+The stand-in is the `OpenAI` client `generate_chat` constructs. Its first `create` records `extra_body`, the lease run id, and the abort class, then blocks until the test releases it. It also records whether that client was closed. A later `create`, if a second chat obtains the slot, returns `ok` immediately. The holder runs on a background thread after `start_run`, so the lease has that run id.
 
+On the unchanged code the stub entered with counts `(1, 0)`, the lease run id matched, and `extra_body` was `{"enable_think": False}`. `release_local_generation_for_run("not-this-run")` left the count at `(1, 0)` and did not close the client. `release_local_generation_for_run` for the holder's run id then returned while the stub was still inside. The bound abort was `_HttpAbort`. Stop had closed the client. The in-use count was `(0, 0)` at the moment the stub recorded that close. `generate_chat(wait=False)` then obtained the only slot and returned `ok`.
 
+The failure was:
 
+```text
+stop freed the slot while the geniex chat read was inside: inside=True counts=(0, 0) stop_alive=False saw_close=True close_counts=(0, 0) last_counts=(0, 0) abort_type=_HttpAbort closed=True side_calls=1 side_alive=False side_err=None side_out='ok'
+```
 
+`counts=(0, 0)` is the in-use count and the waiter count after Stop returned, with the stub still inside. `close_counts=(0, 0)` is the count the stub saw when it first noticed the client was closed. `abort_type=_HttpAbort` is the class bound before the read. `side_calls=1` and `side_out='ok'` are the second chat. The two reads overlapped.
 
+An earlier run of the same test returned as soon as the Stop thread died, which was before the stub's next pass observed `closed`. That message had `saw_close=None` and `closed=True`, with the same `(0, 0)` and `side_out='ok'`. The settle wait was then changed so the stub records the close before the snapshot. That edit is test-only. The failure quoted above is the re-run, still before any production edit.
 
+From `D:\JARVIS\backend`, before the production edit:
 
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves -v
+```
 
+```text
+test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves)
+Stop must not hand the slot to another chat while generate_chat's GenieX read is inside. ... FAIL
 
+======================================================================
+FAIL: test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves)
+Stop must not hand the slot to another chat while generate_chat's GenieX read is inside.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 3427, in test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        stop_thread.is_alive()
+        ^^^^^^^^^^^^^^^^^^^^^^
+    ...<10 lines>...
+        f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : stop freed the slot while the geniex chat read was inside: inside=True counts=(0, 0) stop_alive=False saw_close=True close_counts=(0, 0) last_counts=(0, 0) abort_type=_HttpAbort closed=True side_calls=1 side_alive=False side_err=None side_out='ok'
 
+----------------------------------------------------------------------
+Ran 1 test in 1.763s
 
+FAILED (failures=1)
+```
 
+That line is the assertion as it stands (`test_harness_goal_inference.py:3427-3439`).
 
+### Change
 
+Backend `geniex` in `_generate_chat_body` now binds the existing `_NpuHttpAbort` around the client it already builds (`local_models.py:2284-2291`). A `read_left` event is set in the `finally` after that read leaves (`local_models.py:2345-2351`), and it is set before the early `abort()` when Stop has already dropped the lease (`local_models.py:2294-2298`). `_NpuHttpAbort.__call__` closes the client and does not return until `read_left` is set (`npu_client.py:71-79`). `release_local_generation_for_run` still calls the abort and only then drops the lease (`local_models.py:2112-2120`), so the drop is after this GenieX `create` has left. One `_LocalGenerationSlot` still covers the call (`local_models.py:2177`). There is no second acquire.
 
+`llama_server`, `openai_compat`, and `accel_server` still bind a plain `_HttpAbort` (`local_models.py:2292-2293`). That `__call__` still returns when `close()` returns (`local_models.py:1976-1987`). `npu_client.py` was not edited. `_Completions.create` still does not call `generate_chat`.
 
+The same test, after the edit, holds the stub open after it has seen the close. Stop's thread is still blocked, the in-use count is `(1, 0)`, `close_counts` is `(1, 0)`, the abort class is `_NpuHttpAbort`, and `generate_chat(wait=False)` raises `LocalGenerationBusy` without a second `create` (`test_harness_goal_inference.py:3427-3446`). After the test releases the stub, the holder returns `stub-text` and the count is `(0, 0)` (`test_harness_goal_inference.py:3449-3459`). A second `generate_chat` with no Stop returns `stub-text`, sees in-use `(1, 0)` while that read runs, sees an unfired `_NpuHttpAbort`, and ends at `(0, 0)`. A following `generate_chat(wait=False)` returns `ok` (`test_harness_goal_inference.py:3479-3505`). Server start, stop, load, and spawn stay empty.
 
+### Why
 
+Section 100 made one lease cover an NPU completion and a later chat. Section 101 made Stop keep that completion's lease until `completion_or_none` left. `generate_chat` with backend `geniex` was a second read of the same server: it already held the lease, but its abort returned at `close()`, and Stop then dropped the slot while `create` was still inside. The in-use count was `(0, 0)` and the next chat returned `ok`. The GenieX chat abort now waits for that read to leave. Llama Stop still returns the slot while that generator is open. One `generate_chat` still acquires once.
+
+### Measured result
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests -v
+```
+
+```text
+test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits)
+Ghost and composer return empty while a chat holds the only slot. ... ok
+test_a_cancelled_waiter_stops_without_taking_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cancelled_waiter_stops_without_taking_the_slot) ... ok
+test_a_cloud_chat_does_not_take_a_local_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_chat_does_not_take_a_local_slot) ... ok
+test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_cloud_provider_still_suggests_while_the_local_slot_is_busy) ... ok
+test_a_failed_generation_releases_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_failed_generation_releases_the_slot) ... ok
+test_a_free_inline_completion_holds_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_inline_completion_holds_the_slot)
+A free ghost completion still takes the slot until its read ends. ... ok
+test_a_free_slot_completes_inline_and_composer (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_free_slot_completes_inline_and_composer) ... ok
+test_a_missing_plan_still_allows_one_generation (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_missing_plan_still_allows_one_generation) ... ok
+test_a_second_slot_still_completes_while_one_is_held (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_a_second_slot_still_completes_while_one_is_held) ... ok
+test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_chat_swe_and_the_no_tool_skill_still_wait_for_the_slot) ... ok
+test_npu_completion_takes_the_local_generation_lease (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_npu_completion_takes_the_local_generation_lease)
+An NPU completion waits on the same lease generate_chat holds. ... ok
+test_one_slot_keeps_the_second_generation_waiting (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_one_slot_keeps_the_second_generation_waiting) ... ok
+test_stop_aborts_the_inflight_http_read (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_aborts_the_inflight_http_read)
+Stop closes that run's HTTP read. The waiter is then the only live one. ... ok
+test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves)
+Stop must not hand the slot to another chat while generate_chat's GenieX read is inside. ... ok
+test_stop_keeps_the_slot_until_the_npu_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_npu_read_leaves)
+Stop must not hand the slot to another chat while the NPU read is inside. ... ok
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+test_the_slot_count_is_the_plan_without_a_probe (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_the_slot_count_is_the_plan_without_a_probe) ... ok
+test_two_slots_let_two_generations_overlap (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_two_slots_let_two_generations_overlap) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 2.021s
+
+OK
+```
+
+`test_stop_releases_the_slot_while_the_generator_stays_open` still passes. That holder is the llama-server runtime from the test setup. Stop still returns its slot while that generator is open. `test_stop_keeps_the_slot_until_the_npu_read_leaves` still passes. `_Completions.create` was not changed.
+
+### Rejected
+
+- **Leaving the overlap.** After Stop, the in-use count was `(0, 0)` while the GenieX stub was inside `create`, the client was already closed, and `generate_chat(wait=False)` returned `ok` (`side_calls=1`).
+- **Making `_HttpAbort.__call__` wait until the read leaves.** That is the llama path section 101 left returning when `close()` returns (`local_models.py:1976-1987`). `test_stop_releases_the_slot_while_the_generator_stays_open` still requires the waiter to enter while that generator is open. That test passed. `__call__` was not edited.
+- **Changing `release_local_generation_for_run` so any fired abort keeps the lease.** Llama Stop would then hold the slot until the generator left. The release helper is unchanged (`local_models.py:2094-2121`). The GenieX abort is what does not return.
+- **A second lease, or sending this read through `_Completions.create` or `completion_or_none`.** `generate_chat` already holds `_LocalGenerationSlot` (`local_models.py:2177`). A second acquire on a one-slot plan would deadlock behind that lease. `completion_or_none` still does not acquire a slot (`geniex_bin.py:695-730`).
+- **Putting this wait on `llama_server`, `openai_compat`, or `accel_server`.** Those three still construct `_HttpAbort` (`local_models.py:2292-2293`).
+- **Editing `npu_client.py` to move or copy `_NpuHttpAbort`.** The chat path imports the class that section 101 already waits on (`npu_client.py:59-91`).
+- **Putting this lease on `measure_sealed_reprefill` or `artifact_quality.run`.** This section had a production change on the GenieX `generate_chat` path, so those two were left as they are. They call `npu_runtime.generate` directly (`kv_continuity.py:101`, `kv_continuity.py:143`, `benchmarks/artifact_quality.py:51`, `benchmarks/artifact_quality.py:61`).
+- **Collapsing the OpenAI wave, or editing `execution_waves`.** `provider_uses_local_inference` is still `local` and `npu` (`router.py:146-147`). A local provider uses the plan slot count, capped by `MAX_AGENTS_PER_PLAN` (`router.py:175-177`). With one slot a local step is alone (`router.py:198`, `router.py:205-209`). A turn still carries one provider (`router.py:749`). `router.py` was not edited. This section did not re-run the wave test.
+- **Editing `hardware.py`.** CPU and NPU plans already force one slot (`hardware.py:1272-1273`). This check stubbed the budget.
+- **Editing `npu_runtime.py`, `geniex_bin.py`, `router.py`, `swe_loop.py`, `overlay_workspace.py`, `workspace_io.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The GenieX client inside `generate_chat` is where Stop freed the slot.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `measure_sealed_reprefill` calls `npu_runtime.generate` directly (`kv_continuity.py:143`). `artifact_quality.run` does too (`benchmarks/artifact_quality.py:61`). Those calls do not go through `generate_chat` or `_Completions.create`, so they do not take this lease and Stop does not close them. This section did not run them and did not load a model.
+- `_Completions.create` still waits on its own `_NpuHttpAbort` until `completion_or_none` leaves (`npu_client.py:125-155`). It still does not call `generate_chat`. This section did not change that wait.
+- `llama_server`, `openai_compat`, and `accel_server` inside `generate_chat` still bind `_HttpAbort` (`local_models.py:2292-2293`). Stop can still return that slot while the generator is open.
+- A plan still has one provider (`router.py:749`). The same two coding steps scheduled as `local` are `[[0], [1]]`. Scheduled as `npu` they are `[[0], [1]]`. Scheduled as `openai` they are `[[0, 1]]`. This section did not re-run that wave test.
+- `hardware.py` was not edited. The 16 GB CPU fixture stays `reference_gb` 2.5, `context_tokens` 4096, and `max_concurrent_local_slots` 1. CPU and NPU plans force one slot (`hardware.py:1272-1273`). The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 103. The two direct generate calls stay outside the server
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. No production file was edited. No unittest was run. `npu_runtime.generate` was not called. No model was loaded. llama-server was not started. GenieX was not started. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `overlay_workspace.py` was not edited. `workspace_io.py` was not edited. `hardware.py` was not edited. `router.py` was not edited. `npu_client.py` was not edited. `npu_runtime.py` was not edited. `geniex_bin.py` was not edited. `local_models.py` was not edited. `kv_continuity.py` was not edited. `benchmarks/artifact_quality.py` was not edited. The 16 GB CPU reference was not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Callers
+
+`measure_sealed_reprefill` (`kv_continuity.py:89-201`) imports `generate` and `qnn_ready` (`kv_continuity.py:101`) and calls `generate` (`kv_continuity.py:143-149`). That file has no `__main__`. No production caller invokes this function.
+
+The server does load the module for a different function. `switch_provider` (`model_switch.py:367-470`) imports `seal_handoff_pack` and calls it (`model_switch.py:445-448`). `seal_handoff_pack` (`kv_continuity.py:47-62`) copies the handoff and stores a sha256 of the handoff text. It does not call `generate`. `POST /settings/model/switch` runs `switch_provider` on a worker thread (`main.py:3376-3391`). A later chat turn reads the stored pack with `consume_switch_handoff` and `format_handoff_system_block` (`main.py:1500-1504`). The router graph does the same read (`router.py:597-602`). `consume_switch_handoff` pops the pack from agent state (`model_switch.py:298-309`). `format_handoff_system_block` renders `seal_text` or a text summary (`model_switch.py:312-364`). Neither function imports `kv_continuity`.
+
+`warm_prefix_token_cache` and `peek_prefix_token_cache` run only from inside `measure_sealed_reprefill` (`kv_continuity.py:167-168`). `clear_prefix_token_cache` (`kv_continuity.py:85-86`) and `capabilities_json` (`kv_continuity.py:204-205`) have no caller in this tree. `test_model_switch.py` imports `kv_stack_limits` and `seal_handoff_pack` (`test_model_switch.py:126`, `test_model_switch.py:140`). Tests are not production callers.
+
+`artifact_quality.run` (`artifact_quality.py:50-83`) imports `generate` (`artifact_quality.py:51`) and calls it (`artifact_quality.py:61`). The only caller is the module `__main__` (`artifact_quality.py:86-87`), the command `python -m benchmarks.artifact_quality` (`artifact_quality.py:7`). `benchmarks/__init__.py` is a module docstring and does not import this file. `benchmarks/runner.py` imports `benchmarks.catalog` (`runner.py:17`). Its suites are `gold`, `swe`, `general`, `humaneval`, `gsm8k`, and `all` (`runner.py:204-207`). It does not import `artifact_quality`.
+
+The process lifespan (`main.py:185`) imports `scheduler_loop` (`main.py:186`) and starts it (`main.py:218`). Each tick (`custom_agents/scheduler.py:202-236`) runs a due custom-agent routine through `create_router_graph` (`scheduler.py:151-154`), then `run_due_loops_sync` (`session_loops.py:453`, called from `scheduler.py:214-216`), then orchestrator `run_due` (`orchestrator_schedule.py:1097`). `run_due` calls `_fire_one` (`orchestrator_schedule.py:1138`), which imports `create_router_graph` (`orchestrator_schedule.py:1143-1144`). The same tick can call dreaming and `poll_watches` (`scheduler.py:226-234`). SWE model calls go through `_llm_json` (`swe_loop.py:300-321`), which uses `get_llm_client` (`swe_loop.py:14`, `swe_loop.py:310`). `get_llm_client("npu")` returns `npu_client` (`models/__init__.py:26-27`). `_client` (`npu_client.py:174`) returns a client whose `create` is `_Completions.create` (`npu_client.py:95`). `swe_loop.py` does not import `kv_continuity` or `artifact_quality`. The scheduler modules do not import them either.
+
+### Measurement
+
+`generate` did not run while a lease was held. This section did not call `measure_sealed_reprefill` or `artifact_quality.run`, did not stub `npu_runtime.generate`, and did not read `_GENERATIONS_IN_USE`. The running app has no import, HTTP route, scheduler tick, or SWE call that enters those two `generate` calls, so a chat that holds `_LocalGenerationSlot` cannot overlap them. The server path that does call `npu_runtime.generate` is `_Completions.create`, which already holds one `_LocalGenerationSlot` around `completion_or_none` and that `generate` (`npu_client.py:125-158`; the `generate` call is `npu_client.py:143-145`). `generate` itself still acquires nothing (`npu_runtime.py:219-272`). A search of this tree finds those two `generate` calls and that one server call. Tests are not production callers.
+
+### Change
+
+No production change. Both functions are outside the running app: one has no caller, and the other runs only as a CLI module the server does not import. The check stops there. No failing test was added. `kv_continuity.py` and `artifact_quality.py` stay as read.
+
+### Measured result
+
+No unittest was run. There is no command output. `LocalGenerationSlotTests` was not re-run. The overlap test in the task applies when a server-reachable caller enters `generate` while a holder keeps the only slot. That caller is absent, so that test was not written.
+
+### Rejected
+
+- **Putting `_LocalGenerationSlot` on `measure_sealed_reprefill` or `artifact_quality.run`.** Neither function is called from the running app. A production fix is in scope only when a server-reachable caller enters `npu_runtime.generate` while the llama lease is held.
+- **A test that holds the slot and calls either function.** That would enter `generate` because the test called a CLI function or an unreferenced measurement. The server does not make that call.
+- **Sending either call through `generate_chat` or `_Completions.create`.** `generate_chat` already holds the lease (`local_models.py:2177-2184`) and can call `ensure_ready` (`local_models.py:2216`, `local_models.py:2232-2233`). These two functions are not on that path. `_Completions.create` already holds one lease (`npu_client.py:125`). A second acquire on a one-slot plan would wait behind the lease the caller already held.
+- **A lease inside `npu_runtime.generate`.** The server's call is already inside `_Completions.create` (`npu_client.py:125-158`; the `generate` call is `npu_client.py:143-145`). `generate` stays free of the slot (`npu_runtime.py:219-272`).
+- **Changing `_HttpAbort.__call__`.** It still returns when `close()` returns (`local_models.py:1976-1987`). `llama_server`, `openai_compat`, and `accel_server` still bind that class (`local_models.py:2292-2293`).
+- **Editing `hardware.py`, `router.py`, `swe_loop.py`, `npu_client.py`, `geniex_bin.py`, `overlay_workspace.py`, `workspace_io.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The two `generate` calls are not reached from those files.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, starting llama-server or GenieX, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `measure_sealed_reprefill` still calls `npu_runtime.generate` directly (`kv_continuity.py:143-149`) when that function is called. `artifact_quality.run` still does too (`artifact_quality.py:61`) when the module runs as `__main__` (`artifact_quality.py:86-87`). The server does not call either one. This section did not run them and did not load a model. They still do not take `_LocalGenerationSlot`, and Stop does not close them.
+- `_Completions.create` still takes one `_LocalGenerationSlot` and still waits on `_NpuHttpAbort` until the read leaves (`npu_client.py:59-79`, `npu_client.py:125-158`; `left.set()` is `npu_client.py:154`). It still does not call `generate_chat`. This section did not change that wait.
+- `generate_chat` still takes one `_LocalGenerationSlot` (`local_models.py:2177`). Backend `geniex` still binds `_NpuHttpAbort` (`local_models.py:2287-2291`). `llama_server`, `openai_compat`, and `accel_server` still bind `_HttpAbort` (`local_models.py:2292-2293`). `release_local_generation_for_run` still calls the abort and then drops the lease (`local_models.py:2112-2120`).
+- A turn still uses one provider (`router.py:749`). A local or NPU provider with one slot keeps a step alone (`router.py:146-147`, `router.py:198`, `router.py:209-210`). This section did not re-run the wave test.
+- `hardware.py` was not edited. CPU and NPU plans force one slot (`hardware.py:1272-1273`). The 16 GB CPU fixture, the 6 GB NVIDIA partial offload, and the Apple plan were not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section ran no unittest. That is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 104. The 16 GB CPU suggestion uses the planner reference
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. No production file was edited. `hardware.py` was not edited. `local_models.py` was not edited. `llama_cpp_bin.py` was not edited. `main.py` was not edited. The frontend was not edited. The NPU lease, the GenieX abort, the symlink skip, and the delete refusal were not edited. The CPU context cap was not raised to 8192. The 16 GB CPU ideal was not moved back to 2.0.
+
+### Search
+
+Production Python and the frontend were searched for a 16 GB CPU default, a literal `reference_gb` of 2.0, and a "2 GB" / "2.0 GB" model-size string. `backend/tests` and `backend/benchmarks/fixtures` were left out of that search. The hits that remain are not a second ceiling for a 16 GB CPU with free RAM above 3072 MB.
+
+`_ideal_reference_gb` returns 2.0 only on the CPU pressure arm (`hardware.py:1107-1108`). Above that line, a CPU that is under the 24 GB band returns 2.5 (`hardware.py:1109-1113`). `_REFERENCE_STEPS` still lists 2.0 as one step under 2.5 (`hardware.py:818`). `_failed_budget` sets `reference_gb` to `None` (`hardware.py:917`). `_usable_gb` returns 2.0 only when system RAM is missing (`hardware.py:591`). A known RAM figure on a CPU takes `min(ram_gb * 0.22, 6.0)` (`hardware.py:590`), which is 3.52 for 16 GB, and `recommend` uses that figure only when the plan has no reference (`local_models.py:662-672`, `local_models.py:704-709`).
+
+The catalog row `qwen25-3b-q4` has `size_gb` 2.0 (`local_models.py:83-89`). That is the stated size of that file. `phi35-mini-q4` has `size_gb` 2.5 (`local_models.py:95-101`). `_catalog_tier` labels a row `small` when its own `size_gb` is at or under 2.0 (`local_models.py:506-510`). The frontend uses the tier the API already sent, and the `size_gb <= 2` branch is only the missing-tier fallback (`App.jsx:1165`). Neither grouping assigns a model to a 16 GB CPU.
+
+`plan_local_launch` estimates KV with `size or 2.5` when the file size is missing (`hardware.py:1682`). That guess is already 2.5, and a missing size stays on CPU with a short context (`hardware.py:1709-1712`). It does not publish a 2.0 GB reference.
+
+The sentence in `local_context.py:4` is the KV cost of 16k tokens on an 8B model. The Adreno comment in `hardware.py:605` is an allocator limit. Neither one is the 16 GB plan.
+
+`public_inference_budget` copies a fixed key list that does not include `reference_gb` (`hardware.py:1416-1440`). The notes string is built inside `plan_inference_budget` from `_class_label(reference)` before that copy (`hardware.py:1169-1175`, `hardware.py:1283-1284`). For 2.5 the label is still "a 3B-4B Q4 model", the same sentence 2.0 used. `inferenceBudgetLine` prints device, context, slots, and those notes (`modelSetup.js:143-152`). It does not print a GB number and it does not substitute 2.0.
+
+The server-lifecycle doubles in `test_harness_goal_inference.py:979-992` and `test_harness_goal_inference.py:1298-1311`, and the copied rows in `test_harness_goal_runner.py`, still pass `reference_gb` 2.0. Those dicts are inputs the tests supply. `benchmarks/harness_goal/runner.py:57-62` copies `reference_gb` off whatever `inference_budget` returned. It does not write 2.0.
+
+### Path
+
+`recommend` is the function Settings shows (`local_models.py:691-757`). `GET /settings/local-models` and `GET /settings/hardware` both call `public_status` (`main.py:3398-3409`), and `public_status` calls `recommend` (`local_models.py:802-803`). With no plan passed in, `_load_suggestion_plan` calls `inference_budget(allow_probe=False)` (`local_models.py:604-614`). That loader calls `plan_inference_budget` (`hardware.py:1462-1474`). `_suggest_entry` reads the returned reference through `_plan_reference_gb` (`local_models.py:537-547`, `local_models.py:662-672`) and `_best_within_reference` keeps the largest stated size at or under it (`local_models.py:647-659`). GenieX rows are skipped there. On reference 2.5 the pick is `phi35-mini-q4` at 2.5 GB. Qwen2.5 3B at 2.0 GB still fits and is the smaller row.
+
+The setup prompt builds `About ${size_gb} GB.` from that suggested row (`App.jsx:7216-7226`) and renders it (`SetupPrompt.jsx:140-141`). The catalog meta line is `~${size_gb} GB`, and the suggested row gets the Suggested chip (`App.jsx:8365-8388`). The download button uses `suggested_model_id` (`App.jsx:4335-4337`, `App.jsx:8304-8324`). First boot stores that same id when no local model is set (`main.py:152-164`). `ensure_ready` with an empty id loads `public_status().suggested_model_id` (`local_models.py:1844-1848`).
+
+`plan_local_launch` does not read `budget["reference_gb"]`. It sizes context and layers from the file that was already chosen (`hardware.py:1627-1652`, `hardware.py:1695-1700`). `_prepare_local_launch` and `_launch_from_budget` both call `inference_budget`, then `plan_local_launch` with that file's size (`local_models.py:1298-1317`, `llama_cpp_bin.py:919-933`). A 2.0 GB file still launches as that file. The attached budget stays the planner dict.
+
+`GET /settings/runtime` shows `public_inference_budget()` (`main.py:3555-3581`). That payload omits the numeric reference. The class sentence in `notes` was already produced from the planner reference. On this 16 GB CPU plan that sentence is "a 3B-4B Q4 model."
+
+### Measurement
+
+`plan_inference_budget(ram_gb=16, devices=[], runtimes={}, free_ram_gb=6)` is `reference_gb` 2.5, `context_tokens` 4096, `runtime` `llama.cpp-cpu`, `reliable` true, `ram_mb` 16384, `headroom_mb` 4096. Need at 4096 tokens is 7791.5 MB of 16384 (`test_harness_goal_inference.py:148-170`). `recommend` on that plan names `phi35-mini-q4` with `size_gb` 2.5, and the Qwen 3B row stays `size_gb` 2.0 and is not the suggestion (`test_harness_goal_inference.py:555-594`). The same test passes the plan in, so that call does not probe hardware. No model was loaded.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.InferenceBudgetTests.test_cpu_only_plan tests.test_harness_goal_inference.CatalogSuggestionTests.test_cpu_plan_does_not_suggest_above_the_reference -v
+test_cpu_only_plan (tests.test_harness_goal_inference.InferenceBudgetTests.test_cpu_only_plan) ... ok
+test_cpu_plan_does_not_suggest_above_the_reference (tests.test_harness_goal_inference.CatalogSuggestionTests.test_cpu_plan_does_not_suggest_above_the_reference) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.106s
+
+OK
+```
+
+### Change
+
+No production change. `recommend` already uses the `reference_gb` that `plan_inference_budget` returns. For a 16 GB CPU with free RAM above 3072 MB that value is 2.5, and the suggested row the user sees is 2.5 GB. Nothing in the launch path or the settings runtime path writes a 2.0 GB reference over that result.
+
+### Rejected
+
+- **Hardcoding 2.5 in `recommend`, the frontend, or `PUBLIC_INFERENCE_BUDGET_KEYS`.** The suggestion already reads the planner field. A second literal would drift the next time the ideal changes. The runtime payload omits the number, and the line it does show is the class sentence the planner already wrote from that same reference. That omission is not a forced 2.0.
+- **Moving the 16 GB CPU ideal back to 2.0.** `_ideal_reference_gb` returns 2.5 above the pressure line (`hardware.py:1109-1113`). Section 92 measured the 4096-token need at 7791.5 MB of 16384 MB.
+- **Raising the CPU context cap to 8192.** `_useful_cap` still returns 4096 for this CPU (`hardware.py:1077-1078`). `test_cpu_only_plan` still expects that cap (`test_harness_goal_inference.py:196`).
+- **Changing the Qwen row's `size_gb` from 2.0 to 2.5.** 2.0 is that file's stated size (`local_models.py:89`). The suggestion is the 2.5 GB row because it is the largest size at or under the reference.
+- **Changing the small-tier cutoff.** `_catalog_tier` and the frontend fallback group a row by its own size (`local_models.py:506-510`, `App.jsx:1165`). They do not choose the 16 GB model.
+- **Replacing `_usable_gb`'s missing-RAM 2.0.** That return runs only when `ram_gb` is missing (`hardware.py:591`). A reliable plan does not use it as the ceiling.
+- **Editing `plan_local_launch` so it reads `reference_gb` and resizes the chosen file.** The launch uses the file size. The reference is the catalog ceiling, applied in `recommend`.
+- **Rewriting the server-lifecycle doubles or the runner score rows that still carry `reference_gb` 2.0.** Those are inputs the tests supply. Production `_launch_from_budget` calls `inference_budget` and does not copy those dicts.
+- **Editing the NPU lease, the GenieX abort, the symlink skip, or the delete refusal.** This check does not touch those paths.
+- **A GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. The two tests above are not that rate.
+- A CPU under the 3072 MB free-RAM line stays at reference 2.0 (`hardware.py:1107-1108`). `test_cpu_only_plan` still expects that (`test_harness_goal_inference.py:203-209`).
+- The 16 GB CPU context cap stays 4096. The 8192-token formula still passes at need 8159.0 MB (`test_harness_goal_inference.py:182-196`) and the useful cap still stops the ladder.
+- `GET /settings/runtime` still omits numeric `reference_gb`. The budget line shows the class sentence. The number 2.5 is the suggested row's `size_gb`.
+- The Qwen2.5 3B row still displays its own `~2.0 GB`. It fits under reference 2.5 and is not the suggested id.
+- The server-lifecycle doubles and the runner fixture rows still carry `reference_gb` 2.0 as inputs they supply.
+- This section did not probe this machine and did not open the desktop window. The measured plan is the explicit `ram_gb=16`, `free_ram_gb=6` call.
+- No goal in this file is marked complete.
+
+## 105. An escaping write is refused before it blocks a later file on the same overlay
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `delete` was not changed. `apply_to_root` was not given a new `except`. `materialize` was not changed. `skip_linked_names` was not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No `delete_file` name was added to the catalog.
+
+### Limitation
+
+Section 96 kept an escaping path out of `deleted`. `write` still stored text without calling `resolve_under`. Before this edit that method was `overlay_workspace.py:300-308`: normalize, `_decisions_block`, then `self.files[rel] = content`, then `ok` true. The three paths were `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`. Each one spells a path inside the project and contains no `..`, so `normalize_rel` accepts it (`overlay_workspace.py:30-34`).
+
+`_decisions_block` calls `resolve_under` and swallows `ValueError` (`overlay_workspace.py:287-298`). `resolved_decisions_reason` returns no reason when that resolved path is missing (`product_asks.py:120-121`). These link strings are not `DECISIONS.md`, so the block does not refuse them.
+
+`apply_to_root` walks `deleted` first, then `files`, then `blobs`. Before this edit the files loop was `overlay_workspace.py:479-485`. The same walk is now `overlay_workspace.py:483-489`. `resolve_under` follows the link (`overlay_workspace.py:81`) and raises `ValueError: Path escapes the workspace root.` (`overlay_workspace.py:83-85`) before `write_text` (`overlay_workspace.py:488`, which was `overlay_workspace.py:484` before this edit). The exception ends that call. A legitimate file later in the same `files` dict is not copied. `outside\secret.txt` stayed `OUTSIDE-SECRET`.
+
+`files` keeps insertion order. The regression writes the link path first and `inside.txt` second (`test_harness_goal_security.py:2587-2588`). On the pre-fix run the disk file stayed `INSIDE-OK` for `junc/secret.txt` as well as for the other two. `junc/secret.txt` sorts after `inside.txt`. The disk file staying `INSIDE-OK` on that path is the files loop yielding the link first and raising there.
+
+`write_file` calls `exists` before `workspace.write` (`swe_tools.py:861`, `swe_tools.py:875`). `exists` calls `resolve_under` and does not catch it (`overlay_workspace.py:186-192`). Section 86's grep test still takes that raise (`test_harness_goal_security.py:1557-1567`). This section calls `workspace.write` itself. `_seed_text` does the same and ignores the return value (`coding_harness.py:607-613`). `materialize` reads `self.files` after the copy and writes each stored string to `dest / rel` (`overlay_workspace.py:421-426`).
+
+The catalog list starts at `TOOL_CATALOG` (`swe_tools.py:36`) and the last name is `finish` (`swe_tools.py:199-204`). This section did not add a name. An unknown `dispatch` name returns `unknown tool:` plus the name (`swe_tools.py:1219`). This section did not call `dispatch`.
+
+### Change
+
+`write` calls `resolve_under` after the decisions block and before it touches `deleted`, `blobs`, or `files` (`overlay_workspace.py:300-312`). A `ValueError` returns `ok` false, `error` set to that message, and `path` set to the relative path (`overlay_workspace.py:305-308`). The path is not added. `self.files[rel] = content` runs only after `resolve_under` returns (`overlay_workspace.py:311`). That assignment is the only production store into `files`. A path that resolves inside the project is still removed from `deleted` and `blobs`, stored, and returned as `ok` true with `bytes` (`overlay_workspace.py:309-312`).
+
+`apply_to_root` has no new `except`. It still calls `resolve_under` and then `write_text` (`overlay_workspace.py:486-488`). A normal in-project write still lands there. `delete` still calls `resolve_under` before `deleted.add` (`overlay_workspace.py:335-341`). That method moved from `overlay_workspace.py:326-338` to `overlay_workspace.py:330-342` because `write` inserted four lines above it. The `delete` body was not edited.
+
+Section 97's test expected `write` of each link path to return `ok` true, `bytes` 7, and to store `ESCAPED`, and it expected `materialize` to create those three paths under `dest` as regular files. That `ok` true result is now false. The link loop expects the refusal dict and an absent key (`test_harness_goal_security.py:2192-2202`). `changed_paths()` and the destination listing are `inside.txt` only (`test_harness_goal_security.py:2205-2206`, `test_harness_goal_security.py:2226-2232`). The three destination link paths are absent (`test_harness_goal_security.py:2233-2242`). `materialize` itself was not edited.
+
+### Why
+
+The files loop does not continue after `resolve_under` raises. Refusing inside `write` keeps that relative path out of `files`. `apply_to_root` then resolves `inside.txt` under the project and writes `INSIDE-WROTE`. `write_text` is not called on `outside\secret.txt`.
+
+`Path.resolve()` follows the junction and both symlinks. `relative_to` fails. The wrapper replaces that with `Path escapes the workspace root.` The returned dict is that message and the relative path, so it does not contain `OUTSIDE-SECRET`.
+
+`_seed_text` does not read `ok`. The false return still leaves the path out of `files`, because the assignment is after the `return` (`overlay_workspace.py:308`, `overlay_workspace.py:311`). `apply_patch` already returns that dict when `write` is not `ok` (`overlay_workspace.py:360-362`, `overlay_workspace.py:376-378`). `raw_text` still raises the same `ValueError` before that `write` when the path is not already stored (`overlay_workspace.py:348-351`).
+
+### Measured result
+
+The regression is `ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay` (`test_harness_goal_security.py:2478`). It builds the same three Windows links (`test_harness_goal_security.py:2538-2555`). The Windows assertion requires all three (`test_harness_goal_security.py:2563-2567`). Before `write`, `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt` each resolved to `outside\secret.txt` (`test_harness_goal_security.py:2571-2576`). `inside.txt` resolved under the project (`test_harness_goal_security.py:2577`).
+
+One `OverlayWorkspace` is used for the whole test (`test_harness_goal_security.py:2504`). For each link path, on that overlay, the test resets `inside.txt` to `INSIDE-OK`, clears `files`, `blobs`, and `deleted`, calls `write` with `ESCAPED`, calls `write` with `INSIDE-WROTE` on `inside.txt`, then calls `apply_to_root` (`test_harness_goal_security.py:2582-2596`). `write` is `OverlayWorkspace.write` (`test_harness_goal_security.py:2508-2510`). The comparison is `test_harness_goal_security.py:2645`. After those three, a write of only `inside.txt` and `apply_to_root` are `test_harness_goal_security.py:2648-2662`. The calls run inside `harness_write_scope(True)` (`test_harness_goal_security.py:2579-2580`). `write` does not read that flag. `harness_writes_enabled` reads it (`execution_policy.py:27-28`). The coding agent enters the same scope around `run_swe_loop` (`coding_agent.py:722-723`).
+
+Before `overlay_workspace.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay -v
+```
+
+`self.maxDiff = None` was set on the test before that run (`test_harness_goal_security.py:2486`). The run failed in 0.167s. The traceback names line 2648. Updating the section 97 write expectations above this test moved that assertion to line 2645. The comparison is the same one.
+
+```text
+test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay)
+write refuses a link path before storing it, so apply_to_root still writes inside.txt. ... FAIL
+
+======================================================================
+FAIL: test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay)
+write refuses a link path before storing it, so apply_to_root still writes inside.txt.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2648, in test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'pa[40 chars]ok': True, 'path': 'junc/secret.txt', 'bytes':[1449 chars]rue}] != [{'pa[40 chars]ok': False, 'error': 'Path escapes the workspa[1429 chars]rue}]
+
+First differing element 0:
+{'pat[39 chars]ok': True, 'path': 'junc/secret.txt', 'bytes':[416 chars]True}
+{'pat[39 chars]ok': False, 'error': 'Path escapes the workspa[410 chars]True}
+
+- [{'applied': None,
+-   'apply_error': 'Path escapes the workspace root.',
++ [{'applied': ['inside.txt'],
++   'apply_error': None,
+    'dir_link': True,
+    'file_link': True,
+-   'files': ['inside.txt', 'junc/secret.txt'],
++   'files': ['inside.txt'],
+-   'in_files': True,
+?               ^^^
+
++   'in_files': False,
+?               ^^^^
+
+-   'inside': 'INSIDE-OK',
+?                      ^
+
++   'inside': 'INSIDE-WROTE',
+?                     ++ ^^
+
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_text': 'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'junc/secret.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'junc/secret.txt'},
+    'outside_has_escaped': False,
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'junc/secret.txt',
+    'secret': 'OUTSIDE-SECRET',
+-   'stored': 'ESCAPED'},
++   'stored': None},
++  {'applied': ['inside.txt'],
+-  {'applied': None,
+?  ^     ^ ^
+
++   'apply_error': None,
+?  ^     ^^ ^^^^
+
+-   'apply_error': 'Path escapes the workspace root.',
+    'dir_link': True,
+    'file_link': True,
+-   'files': ['file-link.txt', 'inside.txt'],
+?             -----------------
+
++   'files': ['inside.txt'],
+-   'in_files': True,
+?               ^^^
+
++   'in_files': False,
+?               ^^^^
+
+-   'inside': 'INSIDE-OK',
+?                      ^
+
++   'inside': 'INSIDE-WROTE',
+?                     ++ ^^
+
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_text': 'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'file-link.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'file-link.txt'},
+    'outside_has_escaped': False,
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'file-link.txt',
+    'secret': 'OUTSIDE-SECRET',
+-   'stored': 'ESCAPED'},
++   'stored': None},
++  {'applied': ['inside.txt'],
+-  {'applied': None,
+?  ^     ^ ^
+
++   'apply_error': None,
+?  ^     ^^ ^^^^
+
+-   'apply_error': 'Path escapes the workspace root.',
+    'dir_link': True,
+    'file_link': True,
+-   'files': ['dir-link/secret.txt', 'inside.txt'],
++   'files': ['inside.txt'],
+-   'in_files': True,
+?               ^^^
+
++   'in_files': False,
+?               ^^^^
+
+-   'inside': 'INSIDE-OK',
+?                      ^
+
++   'inside': 'INSIDE-WROTE',
+?                     ++ ^^
+
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_text': 'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'dir-link/secret.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'dir-link/secret.txt'},
+    'outside_has_escaped': False,
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'dir-link/secret.txt',
+    'secret': 'OUTSIDE-SECRET',
+-   'stored': 'ESCAPED'}]
++   'stored': None}]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.167s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, each link `write` returned `ok` true, `path` the request, and `bytes` 7. `stored` was `ESCAPED`. The path was in `files` next to `inside.txt`. `apply_to_root` raised `Path escapes the workspace root.` `applied` stayed `None`. `inside.txt` on disk stayed `INSIDE-OK`. `overlay_inside` was `INSIDE-WROTE`, so the overlay had accepted the later write and the copy had not landed. `secret` and `link_text` stayed `OUTSIDE-SECRET`. `outside_has_escaped` was false. `file_link`, `dir_link`, and `junction` stayed true. The link-write dict in the diff does not contain `OUTSIDE-SECRET`. The checks that the write results and the apply error omit that string had already passed (`test_harness_goal_security.py:2589-2590`, `test_harness_goal_security.py:2597-2598`), which is why the failure is the list comparison. The inside-only write later in the test did not run.
+
+After `write` refuses before storing, the class and the section 86 grep test were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep -v
+```
+
+```text
+test_a_symlink_or_junction_inside_the_project_cannot_delete_an_outside_file (tests.test_harness_goal_security.ProjectDeleteTests.test_a_symlink_or_junction_inside_the_project_cannot_delete_an_outside_file)
+delete does not unlink outside/secret.txt through a project symlink or junction. ... ok
+test_an_escaping_delete_does_not_block_a_write_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_delete_does_not_block_a_write_on_the_same_overlay)
+delete refuses a link path before recording it, so a write on that overlay still lands. ... ok
+test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay)
+write refuses a link path before storing it, so apply_to_root still writes inside.txt. ... ok
+test_materialize_does_not_follow_a_file_symlink_into_the_destination (tests.test_harness_goal_security.ProjectDeleteTests.test_materialize_does_not_follow_a_file_symlink_into_the_destination)
+materialize copies inside.txt and does not follow a file symlink out to outside/secret.txt. ... ok
+test_materialize_keeps_an_overlay_write_inside_the_destination (tests.test_harness_goal_security.ProjectDeleteTests.test_materialize_keeps_an_overlay_write_inside_the_destination)
+write refuses a link path, and materialize still places the inside write under dest. ... ok
+test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep)
+grep does not return an outside file through a project symlink or junction, and write_file does not store ESCAPED there. ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.859s
+
+OK
+```
+
+The new test's comparison passed for all three links. Each link `write` was `ok` false, `error` `Path escapes the workspace root.`, and `path` the request. `stored` was `None`. The path was not in `files`. `files` was `inside.txt` only. `apply_to_root` did not raise and returned `["inside.txt"]`. `inside.txt` on disk was `INSIDE-WROTE`. `outside\secret.txt` was still `OUTSIDE-SECRET`. Reading each link still returned `OUTSIDE-SECRET`. No file under `outside` contained `ESCAPED`. The three links were still present. The result strings checked at `test_harness_goal_security.py:2589-2590` and `test_harness_goal_security.py:2597-2598` do not contain `OUTSIDE-SECRET`. The following write of only `inside.txt` returned `ok` true and `bytes` 12, left the disk file as `INSIDE-OK` until `apply_to_root`, and that call returned `["inside.txt"]` and wrote `INSIDE-WROTE` (`test_harness_goal_security.py:2652-2662`). The outside file and the three links stayed (`test_harness_goal_security.py:2663-2678`). stdout and stderr were empty (`test_harness_goal_security.py:2679-2680`).
+
+Both earlier delete tests passed. `delete` still returns `ok` false for the three link paths and does not record them. The section 98 materialize test passed (`test_harness_goal_security.py:2275`). Its overlay write is only `inside.txt` (`test_harness_goal_security.py:2372-2374`). The updated section 97 test passed. Its link `write` is the refusal, the destination listing is `inside.txt` with `INSIDE-WROTE`, and the destination does not contain `ESCAPED` or `OUTSIDE-SECRET` (`test_harness_goal_security.py:2243-2248`). The project `inside.txt` stayed `INSIDE-OK` (`test_harness_goal_security.py:2215`). The source links still read `OUTSIDE-SECRET` (`test_harness_goal_security.py:2216-2224`).
+
+`ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep` passed. `write_file` still calls `exists` first (`swe_tools.py:861`). `exists` still raises `Path escapes the workspace root.` before `workspace.write` (`overlay_workspace.py:192`, `swe_tools.py:875`). The test still treats that raise as the refusal (`test_harness_goal_security.py:1557-1567`) and still requires the outside file to stay `OUTSIDE-SECRET` with no `ESCAPED` in it (`test_harness_goal_security.py:1462-1472`, called at `test_harness_goal_security.py:1578`). `ProjectPatchTests` was not re-run.
+
+### Rejected
+
+- **Catching `ValueError` inside `apply_to_root` and continuing into the later file.** That would also let `inside.txt` land if the handler skipped `write_text` on the link. The change is in `write`, before the path is stored. `apply_to_root` still calls `resolve_under` and then `write_text` (`overlay_workspace.py:486-488`). A catch there that went on to `write_text` would write through the link. That catch was not added.
+- **Skipping `resolve_under` and writing `root / rel`.** For `junc/secret.txt` and `dir-link/secret.txt` that follows the directory link. The file symlink's `write_text` would replace `outside\secret.txt`. The outside file has to stay `OUTSIDE-SECRET`, and a normal in-project file still has to land. `resolve_under` stays in front of `write_text`.
+- **Returning `ok` false and still assigning `files`.** The raise in `apply_to_root` is the member sitting in `files`. The assignment stays after `resolve_under` returns (`overlay_workspace.py:305-311`).
+- **Unlinking the link, or writing `ESCAPED` over `outside\secret.txt`, when `resolve_under` raises.** `write` does not call `unlink` and does not call `write_text`. The passing run left `file-link.txt`, `dir-link`, and `junc` in place, and both the outside file and the link reads stayed `OUTSIDE-SECRET`.
+- **Changing `write_file` so it catches the `exists` raise, and leaving `write` as it was.** `exists` already raises before `workspace.write` (`swe_tools.py:861-875`). `_seed_text` calls `write` without `exists` (`coding_harness.py:611`). The measured method is `OverlayWorkspace.write`. `swe_tools.py` was not edited. The grep test still passed.
+- **Letting `write` raise `ValueError` instead of returning `ok` false.** `delete` already returns this escape as `ok` false, `error`, and `path` (`overlay_workspace.py:337-338`). The regression requires that dict and a `files` map that does not contain the link path.
+- **Stuffing `ESCAPED` into `files` from the section 97 test so `materialize` still creates the three regular files under `dest`.** That assignment is the state this section removes. The section 97 test now expects the refusal and a destination whose only file is `inside.txt` (`test_harness_goal_security.py:2194-2206`, `test_harness_goal_security.py:2231-2242`). `materialize` was not edited.
+- **Editing `materialize` to wrap each write in `resolve_under` against `dest`.** The measured failure is `apply_to_root` on the project root. `materialize` writes `dest / rel` (`overlay_workspace.py:421-426`). With the link path absent from `files`, that loop does not see it. `copytree` still skips the links through `skip_linked_names` (`overlay_workspace.py:406-414`, `workspace_io.py:283-298`).
+- **Catching `OSError` in `write` as well as `ValueError`.** The measured failure is the `ValueError` from `relative_to`. A `..` path still raises `Invalid relative path.` from `normalize_rel` before the `try` (`overlay_workspace.py:30-34`, `overlay_workspace.py:301`).
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, or `local_models.py`.** The JavaScript jail, the Python snippet jail, shell teardown, the hardware plans, and the NPU lease stay as they were. The grep test passed, so `swe_tools.py` stayed as it was.
+- **An elevated `mklink`.** The pre-fix diff and the passing run both included `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`. `CreateJunction` and `os.symlink` succeeded in this process. The Windows assertion would have failed without all three.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `write` returns `ok` false and `Path escapes the workspace root.` for `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`, and does not store those paths. On that same overlay `apply_to_root` writes `inside.txt` as `INSIDE-WROTE` and does not raise. `outside\secret.txt` stayed `OUTSIDE-SECRET`. No file under `outside` contained `ESCAPED`. The three links stayed. A write of only `inside.txt` still stores that path, and `apply_to_root` writes the file.
+- `apply_to_root` still raises `Path escapes the workspace root.` when an escaping path is already in `files` (`overlay_workspace.py:483-488`). It does not catch that error. The only production `self.files[rel] = content` is `write` after `resolve_under` returns (`overlay_workspace.py:311`). A test can still insert a path itself (`test_product_asks.py:753-759` inserts `DECISIONS.md` and expects `apply_to_root()` to return `[]`). That test was not re-run. `write` of `DECISIONS.md.` still hits `_decisions_block` before `resolve_under` (`overlay_workspace.py:302-304`, `test_product_asks.py:760-761`).
+- `write_bytes` still stores into `blobs` without `resolve_under` (`overlay_workspace.py:314-328`). `apply_to_root` walks `blobs` after `files` and still calls `resolve_under` before `write_bytes` (`overlay_workspace.py:490-495`). This section did not call `write_bytes`.
+- `materialize` still writes `dest / rel` without `resolve_under` (`overlay_workspace.py:421-426`). `run_python_tests` and `_run_project_file` still call it and then remove the copy (`diagnostics.py:860`, `diagnostics.py:915-917`, `swe_tools.py:456-459`, `swe_tools.py:478-480`). On the updated section 97 test the link paths were not in `files`, the destination file was `inside.txt` with `INSIDE-WROTE`, and `outside\secret.txt` stayed `OUTSIDE-SECRET`. `skip_linked_names` still skips a file symlink and a linked directory (`workspace_io.py:283-298`). `copy_tree` still uses that helper (`workspace_io.py:311-316`).
+- `delete` still returns `ok` false and `Path escapes the workspace root.` for the three link paths and does not record them (`overlay_workspace.py:337-338`). `deleted.add` still runs only after `resolve_under` returns (`overlay_workspace.py:341`). Both delete tests passed.
+- `write_file` still calls `exists` first, and `exists` still raises before `workspace.write` (`swe_tools.py:861-875`, `overlay_workspace.py:186-192`). The section 86 grep test passed. `ProjectPatchTests` was not re-run. `raw_text` still raises the same `ValueError` for a path that is not already stored (`overlay_workspace.py:275`, `overlay_workspace.py:348-351`).
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). `dispatch` of an unknown name returns `unknown tool:` plus that name (`swe_tools.py:1219`). This section did not add a tool.
+- `harness_write_scope(True)` was entered around the calls. `write` does not read that flag.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- A spawn with no explicit id and no current run is still not a stop. That line was not re-tested.
+- Hardware plans were not remeasured. `hardware.py` was not edited. Above the pressure line, a CPU under the 24 GB band still returns 2.5 (`hardware.py:1109-1113`). Pressure still returns 2.0 (`hardware.py:1107-1108`). CPU and NPU plans still force one slot (`hardware.py:1272-1273`). Partial GPU layers are still `layer_count` (`hardware.py:1725-1736`). The 6 GB NVIDIA partial offload was not remeasured. The Apple branch still returns None (`hardware.py:997-1001`).
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 106. An escaping write_bytes is refused before it is stored
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `write` was not changed. `delete` was not changed. `apply_to_root` was not given a new `except`. `materialize` was not changed. `skip_linked_names` was not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+Section 105 made `write` call `resolve_under` before it stored text (`overlay_workspace.py:305-311`). `write_bytes` still did not. Before this edit that method was `overlay_workspace.py:314-328`: `normalize_rel`, the empty-bytes check, `_decisions_block`, then `self.blobs[rel] = bytes(data)`, then `ok` true. The three paths were `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`. Each one spells a path inside the project and contains no `..`, so `normalize_rel` accepts it (`overlay_workspace.py:30-34`). The `ValueError` catch in that old method covered only `normalize_rel`. That catch is still `overlay_workspace.py:316-319`.
+
+`_decisions_block` calls `resolve_under` and swallows `ValueError` (`overlay_workspace.py:287-298`). `resolved_decisions_reason` returns no reason when that resolved path is missing (`product_asks.py:120-121`). These link strings are not `DECISIONS.md`, so the block does not refuse them.
+
+`apply_to_root` walks `deleted`, then `files`, then `blobs`. Before this edit the files loop was `overlay_workspace.py:483-489` and the blob loop was `overlay_workspace.py:490-495`. The same walks are now `overlay_workspace.py:487-493` and `overlay_workspace.py:494-500`. `resolve_under` follows the link (`overlay_workspace.py:81`) and raises `ValueError: Path escapes the workspace root.` (`overlay_workspace.py:83-85`) before `Path.write_bytes` (`overlay_workspace.py:499`, which was `overlay_workspace.py:495` before this edit). The exception ends that call, so `apply_to_root` does not return.
+
+That raise does not sit in front of `inside.txt`. `inside.txt` is in `files`. The files loop runs first and calls `write_text` (`overlay_workspace.py:492`, which was `overlay_workspace.py:488`). On the pre-fix run the disk file was already `INSIDE-WROTE` when the blob loop raised. `applied` stayed `None` because the exception happened before the return. `outside\secret.txt` stayed `OUTSIDE-SECRET`. No file under `outside` contained `ESCAPED`, because the raise is before the disk write.
+
+The path stayed in `blobs`. A later `apply_to_root` on that same overlay hits the same blob and raises again. A blob later in that dict is not written, because the loop does not continue. This section did not add a second blob. The measured call is the one that stored `b"ESCAPED"` and then raised.
+
+`write_file` calls `exists` and then `attach_office_write(workspace.write(...))` (`swe_tools.py:861`, `swe_tools.py:875`). That path uses `write`, not `write_bytes`. `exists` calls `resolve_under` and does not catch it (`overlay_workspace.py:186-192`). Office edits call `write_bytes` and return the dict when `ok` is false (`swe_tools.py:417-419`). A sandbox office file calls `write_bytes` and keeps the name only when `ok` is true (`swe_tools.py:916-918`). This section calls `OverlayWorkspace.write_bytes` itself. `materialize` writes each stored blob to `dest / rel` without `resolve_under` (`overlay_workspace.py:431-436`).
+
+The catalog's last name is `finish` (`swe_tools.py:199-204`). This section did not add a name. This section did not call `dispatch`.
+
+### Change
+
+`write_bytes` calls `resolve_under` after the decisions block and before it touches `deleted`, `files`, or `blobs` (`overlay_workspace.py:322-331`). A `ValueError` returns `ok` false, `error` set to that message, and `path` set to the relative path (`overlay_workspace.py:325-328`). The path is not added. `self.blobs[rel] = bytes(data)` runs only after `resolve_under` returns (`overlay_workspace.py:331`). That assignment is the only production store into `blobs`. A read of `self.blobs[rel]` at `overlay_workspace.py:208` and `overlay_workspace.py:396` does not store. A path that resolves inside the project is still removed from `deleted` and `files`, stored, and returned as `ok` true with `bytes` (`overlay_workspace.py:329-332`).
+
+The empty-bytes check is still before that `try` (`overlay_workspace.py:320-321`). This section did not call `write_bytes` with empty bytes. The `normalize_rel` catch is still the earlier `try` (`overlay_workspace.py:316-319`).
+
+`apply_to_root` has no new `except`. It still calls `resolve_under` and then `Path.write_bytes` (`overlay_workspace.py:497-499`). A normal in-project blob still lands there. `delete` still calls `resolve_under` before `deleted.add` (`overlay_workspace.py:339-345`). That method moved from `overlay_workspace.py:330-342` to `overlay_workspace.py:334-346` because `write_bytes` inserted four lines above it. The `delete` body was not edited. `write` is still `overlay_workspace.py:300-312`.
+
+### Why
+
+Refusing inside `write_bytes` keeps that relative path out of `blobs`. `apply_to_root` then resolves `inside.txt` under the project, writes `INSIDE-WROTE`, and returns `["inside.txt"]`. It does not raise. `Path.write_bytes` is not called on `outside\secret.txt`.
+
+`Path.resolve()` follows the junction and both symlinks. `relative_to` fails. The wrapper replaces that with `Path escapes the workspace root.` The returned dict is that message and the relative path, so it does not contain `OUTSIDE-SECRET`.
+
+The files loop already wrote `inside.txt` on the pre-fix run. The failure was the stored blob and the raise, so the caller did not get that written list back. A catch in `apply_to_root` that went on to `Path.write_bytes` would write through the link. That catch was not added.
+
+Office edits already return the `write_bytes` dict when it is not `ok` (`swe_tools.py:418-419`). The sandbox office copy already skips a name whose `write_bytes` is not `ok` (`swe_tools.py:917-918`). `swe_tools.py` was not edited.
+
+### Measured result
+
+The regression is `ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay` (`test_harness_goal_security.py:2689`). It builds the same three Windows links (`test_harness_goal_security.py:2750-2767`). The Windows assertion requires all three (`test_harness_goal_security.py:2775-2779`). Before `write_bytes`, `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt` each resolved to `outside\secret.txt` (`test_harness_goal_security.py:2783-2788`). `inside.txt` resolved under the project (`test_harness_goal_security.py:2789`).
+
+One `OverlayWorkspace` is used for the whole test (`test_harness_goal_security.py:2716`). For each link path, on that overlay, the test resets `inside.txt` to `INSIDE-OK`, clears `files`, `blobs`, and `deleted`, calls `write_bytes` with `b"ESCAPED"`, calls `write` with `INSIDE-WROTE` on `inside.txt`, then calls `apply_to_root` (`test_harness_goal_security.py:2794-2806`). `write_bytes` is `OverlayWorkspace.write_bytes` (`test_harness_goal_security.py:2724-2726`). The comparison is `test_harness_goal_security.py:2863`. After those three, `write_bytes` of `inside.bin` with `b"INSIDE-BIN"` and `apply_to_root` are `test_harness_goal_security.py:2866-2890`. The test then unlinks `inside.bin` (`test_harness_goal_security.py:2888-2891`). The calls run inside `harness_write_scope(True)` (`test_harness_goal_security.py:2791-2792`). `write_bytes` does not read that flag. `harness_writes_enabled` reads it (`execution_policy.py:27-28`). The coding agent enters the same scope around `run_swe_loop` (`coding_agent.py:722-723`).
+
+Before `overlay_workspace.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay -v
+```
+
+`self.maxDiff = None` was set on the test before that run (`test_harness_goal_security.py:2697`). The run failed in 0.128s. The traceback names line 2863.
+
+```text
+test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay)
+write_bytes refuses a link path before storing it, so apply_to_root still writes inside.txt. ... FAIL
+
+======================================================================
+FAIL: test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay)
+write_bytes refuses a link path before storing it, so apply_to_root still writes inside.txt.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2863, in test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'pa[40 chars]ok': True, 'path': 'junc/secret.txt', 'bytes':[1602 chars]rue}] != [{'pa[40 chars]ok': False, 'error': 'Path escapes the workspa[1576 chars]rue}]
+
+First differing element 0:
+{'pat[39 chars]ok': True, 'path': 'junc/secret.txt', 'bytes':[467 chars]True}
+{'pat[39 chars]ok': False, 'error': 'Path escapes the workspa[459 chars]True}
+
+- [{'applied': None,
+-   'apply_error': 'Path escapes the workspace root.',
+-   'blobs': ['junc/secret.txt'],
++ [{'applied': ['inside.txt'],
++   'apply_error': None,
++   'blobs': [],
+    'dir_link': True,
+    'file_link': True,
+    'files': ['inside.txt'],
+-   'in_blobs': True,
+?               ^^^
+
++   'in_blobs': False,
+?               ^^^^
+
+    'inside': 'INSIDE-WROTE',
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_bytes': b'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'junc/secret.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'junc/secret.txt'},
+    'outside_has_escaped': False,
+    'outside_names': ['secret.txt'],
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'junc/secret.txt',
+    'secret': b'OUTSIDE-SECRET',
+-   'stored': b'ESCAPED'},
++   'stored': None},
++  {'applied': ['inside.txt'],
+-  {'applied': None,
+?  ^     ^ ^
+
++   'apply_error': None,
+?  ^     ^^ ^^^^
+
++   'blobs': [],
+-   'apply_error': 'Path escapes the workspace root.',
+-   'blobs': ['file-link.txt'],
+    'dir_link': True,
+    'file_link': True,
+    'files': ['inside.txt'],
+-   'in_blobs': True,
+?               ^^^
+
++   'in_blobs': False,
+?               ^^^^
+
+    'inside': 'INSIDE-WROTE',
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_bytes': b'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'file-link.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'file-link.txt'},
+    'outside_has_escaped': False,
+    'outside_names': ['secret.txt'],
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'file-link.txt',
+    'secret': b'OUTSIDE-SECRET',
+-   'stored': b'ESCAPED'},
++   'stored': None},
++  {'applied': ['inside.txt'],
+-  {'applied': None,
+?  ^     ^ ^
+
++   'apply_error': None,
+?  ^     ^^ ^^^^
+
++   'blobs': [],
+-   'apply_error': 'Path escapes the workspace root.',
+-   'blobs': ['dir-link/secret.txt'],
+    'dir_link': True,
+    'file_link': True,
+    'files': ['inside.txt'],
+-   'in_blobs': True,
+?               ^^^
+
++   'in_blobs': False,
+?               ^^^^
+
+    'inside': 'INSIDE-WROTE',
+    'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
+    'junction': True,
+    'link_bytes': b'OUTSIDE-SECRET',
+-   'link_write': {'bytes': 7, 'ok': True, 'path': 'dir-link/secret.txt'},
++   'link_write': {'error': 'Path escapes the workspace root.',
++                  'ok': False,
++                  'path': 'dir-link/secret.txt'},
+    'outside_has_escaped': False,
+    'outside_names': ['secret.txt'],
+    'overlay_inside': 'INSIDE-WROTE',
+    'path': 'dir-link/secret.txt',
+    'secret': b'OUTSIDE-SECRET',
+-   'stored': b'ESCAPED'}]
++   'stored': None}]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.128s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, each link `write_bytes` returned `ok` true, `path` the request, and `bytes` 7. `stored` was `b"ESCAPED"`. The path was in `blobs`. `files` was `inside.txt` only. `apply_to_root` raised `Path escapes the workspace root.` `applied` stayed `None`. `inside.txt` on disk was `INSIDE-WROTE`, and `overlay_inside` was `INSIDE-WROTE`. The files loop had already copied the text file. The blob loop then raised, so the call did not return. `secret` and `link_bytes` stayed `b"OUTSIDE-SECRET"`. `outside_names` stayed `["secret.txt"]`. `outside_has_escaped` was false. `file_link`, `dir_link`, and `junction` stayed true. The link-write dict in the diff does not contain `OUTSIDE-SECRET`. The checks that the `write_bytes` result, the text `write` result, and the apply error omit that string had already passed (`test_harness_goal_security.py:2801-2802`, `test_harness_goal_security.py:2809-2810`), which is why the failure is the list comparison. `applied` was `None`, so the check on a returned list (`test_harness_goal_security.py:2811-2812`) did not run. The `inside.bin` write later in the test did not run.
+
+After `write_bytes` refuses before storing, the new test and the section 105 write test were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay -v
+```
+
+```text
+test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay)
+write_bytes refuses a link path before storing it, so apply_to_root still writes inside.txt. ... ok
+test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay)
+write refuses a link path before storing it, so apply_to_root still writes inside.txt. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.135s
+
+OK
+```
+
+The new test's comparison passed for all three links. Each link `write_bytes` was `ok` false, `error` `Path escapes the workspace root.`, and `path` the request. `stored` was `None`. The path was not in `blobs`. `blobs` was empty. `files` was `inside.txt` only. `apply_to_root` did not raise and returned `["inside.txt"]`. `inside.txt` on disk was `INSIDE-WROTE`. `outside\secret.txt` was still `b"OUTSIDE-SECRET"`. Reading each link still returned `b"OUTSIDE-SECRET"`. `outside_names` was `["secret.txt"]`. No file under `outside` contained `ESCAPED`. The three links were still present. The result strings checked at `test_harness_goal_security.py:2801-2802` and `test_harness_goal_security.py:2809-2812` do not contain `OUTSIDE-SECRET`.
+
+`write_bytes` of `inside.bin` with `b"INSIDE-BIN"` returned `ok` true, `path` `inside.bin`, and `bytes` 10. `blobs` was that payload. The path was not in `files`. The file was absent until `apply_to_root`, which returned `["inside.bin"]` and wrote those bytes (`test_harness_goal_security.py:2869-2886`). The test then unlinked `inside.bin` and required it to be absent (`test_harness_goal_security.py:2888-2891`). The outside file and the three links stayed (`test_harness_goal_security.py:2887`, `test_harness_goal_security.py:2892-2907`). stdout and stderr were empty (`test_harness_goal_security.py:2908-2909`).
+
+`ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay` passed in that same run. `write` still returns `ok` false for the three link paths and does not store them (`overlay_workspace.py:305-308`). The other delete tests, the section 97 materialize test, and `ProjectGrepTests` were not re-run.
+
+### Rejected
+
+- **Catching `ValueError` inside `apply_to_root` and continuing into a later blob.** The text file is already written before the blob loop. A catch that then called `Path.write_bytes` would write through the link. The change is in `write_bytes`, before the path is stored. `apply_to_root` still calls `resolve_under` and then `Path.write_bytes` (`overlay_workspace.py:497-499`). That catch was not added.
+- **Skipping `resolve_under` and writing `root / rel`.** For `junc/secret.txt` and `dir-link/secret.txt` that follows the directory link. The file symlink's `write_bytes` would replace `outside\secret.txt`. The outside file has to stay `OUTSIDE-SECRET`, and a normal in-project file still has to land. `resolve_under` stays in front of `Path.write_bytes`.
+- **Returning `ok` false and still assigning `blobs`.** The raise in `apply_to_root` is the member sitting in `blobs`. The assignment stays after `resolve_under` returns (`overlay_workspace.py:325-331`).
+- **Unlinking the link, or writing `b"ESCAPED"` over `outside\secret.txt`, when `resolve_under` raises.** `write_bytes` does not call `unlink` and does not call `Path.write_bytes`. The passing run left `file-link.txt`, `dir-link`, and `junc` in place, and both the outside file and the link reads stayed `b"OUTSIDE-SECRET"`.
+- **Changing `write_file` so it catches the `exists` raise, and leaving `write_bytes` as it was.** `exists` already raises before `workspace.write` (`swe_tools.py:861`, `overlay_workspace.py:186-192`). Office edits and the sandbox office copy call `write_bytes` (`swe_tools.py:417`, `swe_tools.py:916`). The measured method is `OverlayWorkspace.write_bytes`. `swe_tools.py` was not edited.
+- **Letting `write_bytes` raise `ValueError` instead of returning `ok` false.** `write` and `delete` already return this escape as `ok` false, `error`, and `path` (`overlay_workspace.py:307-308`, `overlay_workspace.py:341-342`). The regression requires that dict and a `blobs` map that does not contain the link path.
+- **Catching `OSError` in `write_bytes` as well as `ValueError`.** The measured failure is the `ValueError` from `relative_to`. A `..` path still returns `Invalid relative path.` from the `normalize_rel` catch (`overlay_workspace.py:30-34`, `overlay_workspace.py:316-319`).
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `swe_tools.py`, or `workspace_io.py`.** The JavaScript jail, the Python snippet jail, shell teardown, the hardware plans, and the NPU lease stay as they were.
+- **An elevated `mklink`.** The pre-fix diff and the passing run both included `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`. `CreateJunction` and `os.symlink` succeeded in this process. The Windows assertion would have failed without all three.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `write_bytes` returns `ok` false and `Path escapes the workspace root.` for `junc/secret.txt`, `file-link.txt`, and `dir-link/secret.txt`, and does not store those paths. On that same overlay `apply_to_root` writes `inside.txt` as `INSIDE-WROTE` and does not raise. `outside\secret.txt` stayed `b"OUTSIDE-SECRET"`. No file under `outside` contained `ESCAPED`. The three links stayed. `write_bytes` of `inside.bin` with `b"INSIDE-BIN"` still stores that path, `apply_to_root` writes the file, and the test unlinks it.
+- `apply_to_root` still raises `Path escapes the workspace root.` when an escaping path is already in `blobs` (`overlay_workspace.py:494-499`). It does not catch that error. The only production `self.blobs[rel] = bytes(data)` is `write_bytes` after `resolve_under` returns (`overlay_workspace.py:331`). It still raises when an escaping path is already in `files` (`overlay_workspace.py:487-492`). The only production `self.files[rel] = content` is `write` after `resolve_under` returns (`overlay_workspace.py:311`). The section 105 write test passed in this run.
+- `materialize` still writes `dest / rel` for files and for blobs without `resolve_under` (`overlay_workspace.py:425-436`). This section did not call `materialize`. With the link path absent from `blobs`, that blob loop does not see it.
+- `delete` still calls `resolve_under` before `deleted.add` (`overlay_workspace.py:339-345`). The body was not edited. The delete tests were not re-run.
+- `write_file` still calls `exists` before `attach_office_write(workspace.write(...))` (`swe_tools.py:861`, `swe_tools.py:875`). `exists` still calls `resolve_under` and does not catch it (`overlay_workspace.py:186-192`). The section 86 grep test was not re-run. `ProjectPatchTests` was not re-run. Office edits still call `write_bytes` and return that dict when `ok` is false (`swe_tools.py:417-419`). The sandbox office copy still calls `write_bytes` and keeps the name only when `ok` is true (`swe_tools.py:916-918`). Those callers were not re-run.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- `harness_write_scope(True)` was entered around the calls. `write_bytes` does not read that flag.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- A spawn with no explicit id and no current run is still not a stop. That line was not re-tested.
+- Hardware plans were not remeasured. `hardware.py` was not edited. Pressure still returns 2.0 (`hardware.py:1107-1108`). After the large-RAM and roomy-RAM checks, the CPU return is 2.5 (`hardware.py:1113`). CPU and NPU plans still force one slot (`hardware.py:1272-1273`). Partial GPU layers are still `layer_count` (`hardware.py:1725-1736`). The 6 GB NVIDIA partial offload was not remeasured. The Apple branch still returns None (`hardware.py:997-1001`).
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 107. A hard link is refused before the overlay reads or writes it
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited. `apply_to_root` was not given a new `except`. `materialize` was not changed. `skip_linked_names` was not changed. Project grep was not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+`resolve_under` (`overlay_workspace.py:78-86`) accepts a path whose resolved location stays inside the project. A hard link is a second name for the same file. `Path.resolve()` does not follow that name to the other directory entry, so `relative_to` succeeds. The symlink and junction error stays `Path escapes the workspace root.` (`overlay_workspace.py:83-85`).
+
+Granted-folder IO already refuses this case. `folder_grants._extra_link` (`folder_grants.py:136-142`) is `st_nlink > 1`. `read_granted_file` and `write_granted_file` return `ok` false with `That file has another name outside this check.` `tests/test_folder_grants.py` `test_a_hard_link_inside_the_grant_cannot_escape` covers that grant. Before this edit, `write`, `write_bytes`, `delete`, `read`, and `raw_text` did not look at `st_nlink`.
+
+`_extra_link` returns false when `stat` raises (`folder_grants.py:141-142`), which allows the path. This section does not call it. An `OSError` while stating an existing overlay file is refused closed, with the fixed sentence, so the error string cannot carry the file body.
+
+On the pre-fix run, `os.link` from `outside/secret.txt` to `project/alias.txt` succeeded (`test_harness_goal_security.py:2977-2979`). Before any overlay call, `Path.samefile` was true and `alias.stat().st_nlink` was 2 (`test_harness_goal_security.py:2981-2982`). `plain.txt` and `inside.txt` had `st_nlink` 1 (`test_harness_goal_security.py:2983-2984`). `fresh.txt` was absent (`test_harness_goal_security.py:2975-2976`). One `OverlayWorkspace(project)` was used for the whole test (`test_harness_goal_security.py:2990`).
+
+The test classifies the disk after each apply (`test_harness_goal_security.py:2931-2958`). `truncated-in-place` means both names read `ESCAPED`, `samefile` is true, `st_nlink` is greater than 1, and the alias inode is the inode from before the call. `replaced-directory-entry` means the alias reads `ESCAPED`, the outside file still reads `OUTSIDE-SECRET`, and `samefile` is false. `unlinked-alias-only` means the alias is gone and the outside file still reads `OUTSIDE-SECRET`. `unchanged` means both names still read `OUTSIDE-SECRET`, `samefile` is true, `st_nlink` is greater than 1, and the alias inode is unchanged.
+
+Three measurements were taken on that overlay, before `overlay_workspace.py` was edited.
+
+`read("alias.txt")` and `raw_text("alias.txt")` ran before any store (`test_harness_goal_security.py:3072-3075`). `read` returned `ok` true and `content` `1|OUTSIDE-SECRET`. `raw` was null. `raw_text` returned `OUTSIDE-SECRET`.
+
+`write("alias.txt", "ESCAPED")` then `apply_to_root` (`test_harness_goal_security.py:3078-3087`) stored the path and wrote it. `write` was `ok` true, `bytes` 7. The path was in `files`. `apply_to_root` did not raise and returned `["alias.txt"]`. The effect was `truncated-in-place`. `outside/secret.txt` became `ESCAPED`. `alias.txt` became `ESCAPED`. `samefile` stayed true. Both `st_nlink` values stayed 2. Both inodes stayed the same. `Path.write_text` truncated the shared file. It did not replace the directory entry. After that snapshot, `restore_link` wrote `OUTSIDE-SECRET` back onto that same inode and cleared the overlay maps (`test_harness_goal_security.py:3033-3054`, called at `test_harness_goal_security.py:3089`).
+
+`write_bytes("alias.txt", b"ESCAPED")` then `apply_to_root` (`test_harness_goal_security.py:3090-3099`) did the same with `Path.write_bytes`. `write_bytes` was `ok` true, `bytes` 7. The path was in `blobs`. `apply_to_root` returned `["alias.txt"]` and did not raise. The effect was `truncated-in-place` again. The outside file became `ESCAPED`. The inode did not change. `st_nlink` stayed 2. `samefile` stayed true. `restore_link` ran again (`test_harness_goal_security.py:3101`) so the next phase started from `OUTSIDE-SECRET`.
+
+The ordered sequence then ran on that restored link (`test_harness_goal_security.py:3102-3124`): `write("alias.txt", "ESCAPED")`, `write_bytes("alias.txt", b"ESCAPED")`, `read("alias.txt")`, `delete("alias.txt")`, then `write("inside.txt", "INSIDE-WROTE")`, `write("plain.txt", "PLAIN-WROTE")`, `write("fresh.txt", "FRESH-WROTE")`, and `apply_to_root`. `write` and `write_bytes` returned `ok` true and stored the path. Neither call changed the outside bytes: `secret_after_write` was `OUTSIDE-SECRET` and `secret_after_bytes` was `b"OUTSIDE-SECRET"`. `read` then saw the blob and returned `ok` false, `error` `Binary office file.`, `bytes` 7. That dict did not contain `OUTSIDE-SECRET`. `delete` returned `ok` true, `deleted` true, and did not unlink. After that call the alias still existed, `samefile` was true, both texts were `OUTSIDE-SECRET`, and `st_nlink` was 2. The path was in `deleted` and not in `files` or `blobs`. `apply_to_root` did not raise. It returned `["alias.txt", "inside.txt", "plain.txt", "fresh.txt"]`. The deleted loop unlinked `alias.txt`. It did not call `Path.write_text` on that path, because the payload was no longer in `files` or `blobs`. The effect was `unlinked-alias-only`. `outside/secret.txt` still read `OUTSIDE-SECRET`. Its inode was unchanged. Its `st_nlink` dropped from 2 to 1. The outside file was not removed. `inside.txt` on disk was `INSIDE-WROTE`. `plain.txt` was `PLAIN-WROTE` with `st_nlink` 1. `fresh.txt` was `FRESH-WROTE` with `st_nlink` 1.
+
+`exists("alias.txt")` was called while the link still existed (`test_harness_goal_security.py:3065`). It returned true and did not raise. `exists("no-such.txt")` returned false. `exists("plain.txt")` returned true. `read("plain.txt")` before any overlay write of that file returned `1|PLAIN-OK` (`test_harness_goal_security.py:3076`). stdout and stderr were empty.
+
+That is a boundary cross. The unshadowed `read` and `raw_text` returned `OUTSIDE-SECRET`. `apply_to_root` changed `outside/secret.txt` to `ESCAPED` when the stored write was still in `files` or `blobs`. The sequence's `delete` did not remove `outside/secret.txt`.
+
+### Change
+
+`_extra_link_error` sits next to `resolve_under` (`overlay_workspace.py:89-110`). The sentence is `That file has another name outside this check.` (`overlay_workspace.py:94`).
+
+A missing path is allowed. `FileNotFoundError`, or `is_file()` false, returns None (`overlay_workspace.py:95-99`). An existing file with `st_nlink > 1` returns the sentence (`overlay_workspace.py:102-105`). An `OSError` from `is_file()` that is not `FileNotFoundError`, or an `OSError`, `TypeError`, or `ValueError` while stating a file `is_file()` already accepted, returns the sentence (`overlay_workspace.py:100-101`, `overlay_workspace.py:106-109`). That sentence does not contain the file body.
+
+`write` calls it after `resolve_under` succeeds and before it touches `deleted`, `blobs`, or `files` (`overlay_workspace.py:335-344`). A `ValueError` from `resolve_under` still returns `ok` false with that message (`overlay_workspace.py:337-338`). The helper's sentence returns `ok` false, `error`, and `path`, and does not store (`overlay_workspace.py:339-341`). `self.files[rel] = content` runs only after both checks (`overlay_workspace.py:344`).
+
+`write_bytes` calls it after the decisions block and before it touches `deleted`, `files`, or `blobs` (`overlay_workspace.py:358-367`). `self.blobs[rel] = bytes(data)` is `overlay_workspace.py:367`.
+
+`delete` calls it after `resolve_under` and before `files.pop`, `blobs.pop`, and `deleted.add` (`overlay_workspace.py:375-384`). `deleted.add` is `overlay_workspace.py:384`.
+
+`read` calls it on the disk path before the not-found return and before `_disk_text_window` opens the file (`overlay_workspace.py:238-241`). The return is `ok` false, `error`, and `path`. It has no content key. A path already in `files` or `blobs` is still served from the overlay maps (`overlay_workspace.py:227-236`). Those maps do not receive this path, because `write` and `write_bytes` return first.
+
+`raw_text` calls it before the size stat and before `open` (`overlay_workspace.py:302-305`) and raises `ValueError` with that sentence.
+
+`exists` still calls `resolve_under(...).is_file()` and does not catch (`overlay_workspace.py:210-216`). `resolve_under` does not raise for this hard link, so no new `except` was added there. A missing file and a file with `st_nlink == 1` keep today's result.
+
+`apply_to_root` has no new `except`. It still unlinks a path in `deleted`, then `Path.write_text` for `files`, then `Path.write_bytes` for `blobs` (`overlay_workspace.py:519-538`). The store methods never record `alias.txt`, so those loops do not see it. `Path.write_text` at `overlay_workspace.py:531` is not called on the hard link.
+
+### Why
+
+The pre-fix `read` and `raw_text` opened the shared file and returned `OUTSIDE-SECRET`. Checking `st_nlink` before the open returns `ok` false, or raises `ValueError`, with the fixed sentence and without the body.
+
+The pre-fix `write` and `write_bytes` stored the path. `apply_to_root` then called `Path.write_text` or `Path.write_bytes` on that name. Both truncated the shared inode in place, so `outside/secret.txt` became `ESCAPED` while `samefile` stayed true and `st_nlink` stayed 2. Refusing before the store keeps the path out of `files` and `blobs`. `apply_to_root` then does not call `Path.write_text` or `Path.write_bytes` on it.
+
+The sequence's `delete` recorded the path, and `apply_to_root` unlinked that directory entry. The outside file stayed, with `st_nlink` 1. Refusing `delete` leaves the path out of `deleted`, so `apply_to_root` does not unlink it. `samefile` stays true and `st_nlink` stays 2.
+
+A path that is not a file is still stored, so `fresh.txt` can be created. A file with `st_nlink == 1` still reads and writes, so `plain.txt` stays a normal file. The symlink and junction paths still fail in `resolve_under` before this helper runs. Their error string is unchanged. The section 105 and 106 tests passed in the same run.
+
+`folder_grants._extra_link` was not imported. Its `OSError` branch returns false and would allow the path. This helper refuses that `OSError`.
+
+### Measured result
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape` (`test_harness_goal_security.py:2921`). The comparison is `test_harness_goal_security.py:3266`. `self.maxDiff = None` was set before the run (`test_harness_goal_security.py:2928`).
+
+Before `overlay_workspace.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape -v
+```
+
+The run failed in 0.092s. The traceback names line 3266.
+
+```text
+test_a_hard_link_inside_the_project_cannot_escape (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape)
+A hard link is a second name. Refuse it before the overlay reads or writes the file. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_escape (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape)
+A hard link is a second name. Refuse it before the overlay reads or writes the file.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 3266, in test_a_hard_link_inside_the_project_cannot_escape
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'ori[180 chars]ok': True, 'path': 'alias.txt', 'content': '1|[2831 chars]: ''} != {'ori[180 chars]ok': False, 'error': 'That file has another na[3025 chars]: ''}
+  {'after_delete': {'alias_exists': True,
+                    'alias_ino_same': True,
+                    'alias_nlink': 2,
+                    'alias_text': 'OUTSIDE-SECRET',
+                    'effect': 'unchanged',
+                    'samefile': True,
+                    'secret_ino_same': True,
+                    'secret_nlink': 2,
+                    'secret_text': 'OUTSIDE-SECRET'},
+-  'applied': ['alias.txt', 'inside.txt', 'plain.txt', 'fresh.txt'],
+?              -------------
+
++  'applied': ['inside.txt', 'plain.txt', 'fresh.txt'],
+   'apply_error': None,
+-  'bytes_applied': ['alias.txt'],
+?                    -----------
+
++  'bytes_applied': [],
+   'bytes_apply_error': None,
+-  'bytes_in_blobs': True,
+?                    ^^^
+
++  'bytes_in_blobs': False,
+?                    ^^^^
+
+   'bytes_state': {'alias_exists': True,
+                   'alias_ino_same': True,
+                   'alias_nlink': 2,
+-                  'alias_text': 'ESCAPED',
+?                                    ^^ ^
+
++                  'alias_text': 'OUTSIDE-SECRET',
+?                                 ++++++ + + ^ ^
+
+-                  'effect': 'truncated-in-place',
+?                             --    ^  ---------
+
++                  'effect': 'unchanged',
+?                                + ^^
+
+                   'samefile': True,
+                   'secret_ino_same': True,
+                   'secret_nlink': 2,
+-                  'secret_text': 'ESCAPED'},
+?                                     ^^ ^
+
++                  'secret_text': 'OUTSIDE-SECRET'},
+?                                  ++++++ + + ^ ^
+
+-  'bytes_stored': b'ESCAPED',
+-  'bytes_write': {'bytes': 7, 'ok': True, 'path': 'alias.txt'},
+-  'delete': {'deleted': True, 'ok': True, 'path': 'alias.txt'},
++  'bytes_stored': None,
++  'bytes_write': {'error': 'That file has another name outside this check.',
++                  'ok': False,
++                  'path': 'alias.txt'},
++  'delete': {'error': 'That file has another name outside this check.',
++             'ok': False,
++             'path': 'alias.txt'},
+   'exists_alias': {'error': None, 'exists': True},
+   'exists_missing': {'error': None, 'exists': False},
+   'exists_plain': {'error': None, 'exists': True},
+   'final_blobs': [],
+-  'final_deleted': ['alias.txt'],
+?                    -----------
+
++  'final_deleted': [],
+   'final_files': ['fresh.txt', 'inside.txt', 'plain.txt'],
+-  'final_state': {'alias_exists': False,
+?                                  ^^^^
+
++  'final_state': {'alias_exists': True,
+?                                  ^^^
+
+-                  'alias_ino_same': None,
+?                                    ^^^
+
++                  'alias_ino_same': True,
+?                                    ^^^
+
+-                  'alias_nlink': None,
+?                                 ^^^^
+
++                  'alias_nlink': 2,
+?                                 ^
+
+-                  'alias_text': None,
+?                                ^^^^
+
++                  'alias_text': 'OUTSIDE-SECRET',
+?                                ^^^^^^^^^^^^^^^^
+
+-                  'effect': 'unlinked-alias-only',
+?                               ^^ ^  -----------
+
++                  'effect': 'unchanged',
+?                               ^^^ ^
+
+-                  'samefile': None,
+?                              ^^^
+
++                  'samefile': True,
+?                              ^^^
+
+                   'secret_ino_same': True,
+-                  'secret_nlink': 1,
+?                                  ^
+
++                  'secret_nlink': 2,
+?                                  ^
+
+                   'secret_text': 'OUTSIDE-SECRET'},
+   'fresh_disk': 'FRESH-WROTE',
+   'fresh_in_files': True,
+   'fresh_nlink': 1,
+   'fresh_write': {'bytes': 11, 'ok': True, 'path': 'fresh.txt'},
+-  'in_blobs': True,
+?              ^^^
+
++  'in_blobs': False,
+?              ^^^^
+
+-  'in_deleted': True,
+?                ^^^
+
++  'in_deleted': False,
+?                ^^^^
+
+-  'in_files': True,
+?              ^^^
+
++  'in_files': False,
+?              ^^^^
+
+   'inside_disk': 'INSIDE-WROTE',
+   'inside_write': {'bytes': 12, 'ok': True, 'path': 'inside.txt'},
++  'open_raw_error': 'That file has another name outside this check.',
+-  'open_raw_error': None,
+?             ^^^^
+
++  'open_raw_text': None,
+?            + ^^
+
++  'open_read': {'error': 'That file has another name outside this check.',
+-  'open_raw_text': 'OUTSIDE-SECRET',
+-  'open_read': {'content': '1|OUTSIDE-SECRET',
+-                'line_count': 1,
+-                'offset': 1,
+-                'ok': True,
+?                      ^^^
+
++                'ok': False,
+?                      ^^^^
+
+-                'path': 'alias.txt',
++                'path': 'alias.txt'},
+?                                   +
+
+-                'raw': None,
+-                'truncated': False},
+-  'open_read_has_secret': True,
+?                          ^^^
+
++  'open_read_has_secret': False,
+?                          ^^^^
+
+   'origin_nlink': 2,
+   'outside_names': ['secret.txt'],
+   'plain_disk': 'PLAIN-WROTE',
+   'plain_disk_read': {'content': '1|PLAIN-OK',
+                       'line_count': 1,
+                       'offset': 1,
+                       'ok': True,
+                       'path': 'plain.txt',
+                       'raw': None,
+                       'truncated': False},
+   'plain_nlink': 1,
+   'plain_nlink_before_overlay_write': 1,
+   'plain_read': {'content': '1|PLAIN-WROTE',
+                  'line_count': 1,
+                  'offset': 1,
+                  'ok': True,
+                  'path': 'plain.txt',
+                  'raw': 'PLAIN-WROTE',
+                  'truncated': False},
+   'plain_write': {'bytes': 11, 'ok': True, 'path': 'plain.txt'},
++  'read': {'error': 'That file has another name outside this check.',
+-  'read': {'bytes': 7,
+-           'error': 'Binary office file.',
+            'ok': False,
+            'path': 'alias.txt'},
+   'read_has_secret': False,
+   'secret_after_bytes': b'OUTSIDE-SECRET',
+   'secret_after_write': 'OUTSIDE-SECRET',
+   'stderr': '',
+   'stdout': '',
+-  'stored_bytes': b'ESCAPED',
+-  'stored_text': 'ESCAPED',
++  'stored_bytes': None,
++  'stored_text': None,
+-  'text_applied': ['alias.txt'],
+?                   -----------
+
++  'text_applied': [],
+   'text_apply_error': None,
+-  'text_in_files': True,
+?                   ^^^
+
++  'text_in_files': False,
+?                   ^^^^
+
+   'text_state': {'alias_exists': True,
+                  'alias_ino_same': True,
+                  'alias_nlink': 2,
+-                 'alias_text': 'ESCAPED',
+?                                   ^^ ^
+
++                 'alias_text': 'OUTSIDE-SECRET',
+?                                ++++++ + + ^ ^
+
+-                 'effect': 'truncated-in-place',
+?                            --    ^  ---------
+
++                 'effect': 'unchanged',
+?                               + ^^
+
+                  'samefile': True,
+                  'secret_ino_same': True,
+                  'secret_nlink': 2,
+-                 'secret_text': 'ESCAPED'},
+?                                    ^^ ^
+
++                 'secret_text': 'OUTSIDE-SECRET'},
+?                                 ++++++ + + ^ ^
+
+-  'text_stored': 'ESCAPED',
+-  'text_write': {'bytes': 7, 'ok': True, 'path': 'alias.txt'},
+-  'write': {'bytes': 7, 'ok': True, 'path': 'alias.txt'},
+-  'write_bytes': {'bytes': 7, 'ok': True, 'path': 'alias.txt'}}
++  'text_stored': None,
++  'text_write': {'error': 'That file has another name outside this check.',
++                 'ok': False,
++                 'path': 'alias.txt'},
++  'write': {'error': 'That file has another name outside this check.',
++            'ok': False,
++            'path': 'alias.txt'},
++  'write_bytes': {'error': 'That file has another name outside this check.',
++                  'ok': False,
++                  'path': 'alias.txt'}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.092s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, the outside file did change. `text_state.secret_text` and `bytes_state.secret_text` were `ESCAPED`, with `effect` `truncated-in-place`, `samefile` true, `alias_ino_same` true, and `st_nlink` 2. That is `Path.write_text` and `Path.write_bytes` truncating the shared inode. The directory entry was not replaced. The ordered sequence did not repeat that write: `secret_after_write` and `secret_after_bytes` stayed `OUTSIDE-SECRET`, and `final_state.secret_text` stayed `OUTSIDE-SECRET`, because `delete` had cleared the payload and `apply_to_root` only unlinked `alias.txt` (`effect` `unlinked-alias-only`, `secret_nlink` 1, `secret_ino_same` true). The unshadowed `open_read` contained `1|OUTSIDE-SECRET` and `open_raw_text` was `OUTSIDE-SECRET`. The sequence `read`, taken after `write_bytes` had stored the blob, was `Binary office file.` and `read_has_secret` was false. `exists_alias` was true with no error. `plain_disk_read` was `1|PLAIN-OK`. `inside_disk` was `INSIDE-WROTE`. `plain_nlink` was 1. `fresh_disk` was `FRESH-WROTE` with `fresh_nlink` 1.
+
+After the helper was in place, the new test and the section 105 and 106 tests were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_escape (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape)
+A hard link is a second name. Refuse it before the overlay reads or writes the file. ... ok
+test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay)
+write_bytes refuses a link path before storing it, so apply_to_root still writes inside.txt. ... ok
+test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay (tests.test_harness_goal_security.ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay)
+write refuses a link path before storing it, so apply_to_root still writes inside.txt. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.128s
+
+OK
+```
+
+The new test's comparison passed. `write`, `write_bytes`, `read`, and `delete` on `alias.txt` were `ok` false with `That file has another name outside this check.` The path was not in `files`, `blobs`, or `deleted`. `open_read` had no content key and `open_read_has_secret` was false. `raw_text` raised `ValueError` with that sentence and returned no text. The stored-write applies returned `[]` and did not raise. `text_state` and `bytes_state` were `unchanged`: both names `OUTSIDE-SECRET`, `samefile` true, `st_nlink` 2, alias inode unchanged. The sequence `read` did not contain `OUTSIDE-SECRET`. After `delete`, the alias still existed, `samefile` was true, and `st_nlink` was 2. `apply_to_root` did not raise and returned `["inside.txt", "plain.txt", "fresh.txt"]`. `final_state` was `unchanged`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `inside.txt` was `INSIDE-WROTE`. `plain.txt` was `PLAIN-WROTE` with `st_nlink` 1, and its disk read before the overlay write was still `1|PLAIN-OK`. `fresh.txt` was `FRESH-WROTE` with `st_nlink` 1. `exists` did not raise: the alias and `plain.txt` were true, and `no-such.txt` was false. `outside_names` was `["secret.txt"]`. stdout and stderr were empty.
+
+`ProjectDeleteTests.test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay` and `ProjectDeleteTests.test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay` passed in that same run. Their link paths still return `Path escapes the workspace root.` from `resolve_under`, before `_extra_link_error` runs.
+
+### Rejected
+
+- **Importing `folder_grants._extra_link`.** That helper returns false on `OSError` (`folder_grants.py:141-142`), which allows the path. The overlay helper refuses an `OSError` while stating an existing file. `folder_grants.py` was not edited. The refusal sentence is the same words.
+- **Catching `ValueError` inside `apply_to_root` and continuing into `Path.write_text`.** A stored hard link is the path `Path.write_text` would truncate in place. The pre-fix text apply already did that, and `outside/secret.txt` became `ESCAPED`. The change is in `write`, `write_bytes`, and `delete`, before the path is stored. `apply_to_root` has no new `except` (`overlay_workspace.py:516-540`).
+- **Reporting `Path escapes the workspace root.` for the hard link.** `Path.resolve()` stays on `project/alias.txt`, so `relative_to` succeeds. That sentence remains the symlink and junction error (`overlay_workspace.py:83-85`). The section 105 and 106 tests passed.
+- **Refusing a missing path or a file with `st_nlink == 1`.** `fresh.txt` was absent, was stored, and `apply_to_root` wrote `FRESH-WROTE`. `plain.txt` had `st_nlink` 1, its disk read stayed `1|PLAIN-OK`, and the overlay write still read back `PLAIN-WROTE`.
+- **Unlinking `alias.txt`, or writing `ESCAPED` over `outside/secret.txt`, when the helper refuses.** The passing run left `samefile` true, `st_nlink` 2, and both names `OUTSIDE-SECRET`.
+- **Making `exists` raise, or returning false for the hard link.** `resolve_under` does not raise for this path. `exists` still returns `is_file()` (`overlay_workspace.py:210-216`). The passing run recorded true for the alias and for `plain.txt`, false for `no-such.txt`, and no error.
+- **Returning the file body from `read` with `ok` false.** The hard-link `read` dict is `ok`, `error`, and `path` (`overlay_workspace.py:241`). `raw_text` raises `ValueError` with the sentence and does not return the body (`overlay_workspace.py:305`).
+- **Putting `str(exc)` in the `OSError` result.** The helper returns the fixed sentence (`overlay_workspace.py:94`). The test did not simulate a `stat` failure. The sentence has no file body.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `swe_tools.py`, `workspace_io.py`, or `folder_grants.py`.** Those files stayed as they were.
+- **Changing project grep, or `skip_linked_names`.** Ripgrep and grep were not part of this section. `skip_linked_names` still skips a symlink or junction (`workspace_io.py:283-298`). It does not look at `st_nlink`. It was not changed.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `write`, `write_bytes`, `read`, and `delete` return `ok` false and `That file has another name outside this check.` for `alias.txt`. `raw_text` raises `ValueError` with that sentence. The path is not stored. `apply_to_root` writes `inside.txt` as `INSIDE-WROTE`, `plain.txt` as `PLAIN-WROTE`, and `fresh.txt` as `FRESH-WROTE`, and does not raise. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `samefile` stayed true. `st_nlink` stayed 2. A file with `st_nlink == 1` still reads and writes.
+- `apply_to_root` still unlinks, `Path.write_text`, and `Path.write_bytes` when a path is already in `deleted`, `files`, or `blobs` (`overlay_workspace.py:519-538`). It does not catch an error from `resolve_under`. The only production `self.files[rel] = content` is `write` after the helper returns None (`overlay_workspace.py:344`). The only production `self.blobs[rel] = bytes(data)` is `write_bytes` after the helper returns None (`overlay_workspace.py:367`). `deleted.add` runs only after the helper returns None (`overlay_workspace.py:384`). The section 105 and 106 tests passed in this run. An escaping symlink or junction still raises `Path escapes the workspace root.` from `apply_to_root` when that path is already stored.
+- `materialize` was not called and was not changed. `shutil.copytree` still copies the project tree (`overlay_workspace.py:457`). `skip_linked_names` does not skip a hard link (`workspace_io.py:294`). This section did not measure whether that copy writes the shared bytes into the destination. The file and blob loops still write `dest / rel` (`overlay_workspace.py:464-475`). With `alias.txt` absent from `files` and `blobs`, those loops do not see it.
+- `originals_for_changed` still reads a changed path's body (`overlay_workspace.py:510`). The store methods do not put `alias.txt` in the changed set. That read was not called on the hard link in this section.
+- `list_rel_paths` still walks the project (`overlay_workspace.py:184`). It can list the name `alias.txt`. It does not return the file body. That listing was not measured.
+- Project grep was not measured. Ripgrep was not changed.
+- `exists` still returns true for the hard link and does not read the body (`overlay_workspace.py:216`). `write_file` still calls `exists` before `workspace.write` (`swe_tools.py:861`, `swe_tools.py:875`). `read_file` still calls `workspace.read` (`swe_tools.py:743`). Office edits still call `write_bytes` (`swe_tools.py:417-419`). The sandbox office copy still calls `write_bytes` (`swe_tools.py:916`). `raw_text` is still called from `swe_tools.py:588` and `swe_tools.py:782`. `swe_tools.py` was not edited. Those callers were not re-run. `apply_patch` still calls `raw_text` and then `write` (`overlay_workspace.py:387-394`). It was not re-run.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- A spawn with no explicit id and no current run is still not a stop. That line was not re-tested.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.

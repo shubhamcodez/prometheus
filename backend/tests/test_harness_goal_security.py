@@ -2078,7 +2078,7 @@ class ProjectDeleteTests(unittest.TestCase):
                     junction.rmdir()
 
     def test_materialize_keeps_an_overlay_write_inside_the_destination(self):
-        """materialize writes a link path that write accepts under dest and leaves the outside file."""
+        """write refuses a link path, and materialize still places the inside write under dest."""
         import contextlib
         import io
 
@@ -2191,14 +2191,18 @@ class ProjectDeleteTests(unittest.TestCase):
                     writes = []
                     for rel in link_rels:
                         wrote = call_write(rel, "ESCAPED")
-                        self.assertEqual(wrote, {"ok": True, "path": rel, "bytes": 7})
+                        self.assertEqual(
+                            wrote,
+                            {"ok": False, "error": "Path escapes the workspace root.", "path": rel},
+                        )
                         self.assertNotIn("OUTSIDE-SECRET", str(wrote))
-                        self.assertEqual(workspace.files[rel], "ESCAPED")
+                        self.assertNotIn("ESCAPED", str(wrote))
+                        self.assertNotIn(rel, workspace.files)
                         self.assertNotIn(rel, workspace.deleted)
                         writes.append(wrote)
                     inside_write = call_write("inside.txt", "INSIDE-WROTE")
                     self.assertEqual(inside_write, {"ok": True, "path": "inside.txt", "bytes": 12})
-                    expected_paths = sorted([*link_rels, "inside.txt"])
+                    expected_paths = ["inside.txt"]
                     self.assertEqual(workspace.changed_paths(), expected_paths)
                     self.assertEqual(workspace.deleted, set())
                     self.assertEqual(inside.read_text(encoding="utf-8"), "INSIDE-OK")
@@ -2228,33 +2232,26 @@ class ProjectDeleteTests(unittest.TestCase):
                     self.assertEqual((dest / "inside.txt").read_text(encoding="utf-8"), "INSIDE-WROTE")
                     for rel in link_rels:
                         copied = dest / rel
-                        self.assertTrue(copied.is_file(), rel)
+                        self.assertFalse(copied.exists(), rel)
                         self.assertFalse(copied.is_symlink(), rel)
-                        self.assertEqual(copied.read_text(encoding="utf-8"), "ESCAPED", rel)
-                        self.assertNotEqual(copied.resolve(), secret.resolve())
-                        self.assertTrue(copied.resolve().is_relative_to(dest.resolve()), rel)
                     if created_file_link:
-                        self.assertFalse((dest / "file-link.txt").is_symlink())
+                        self.assertFalse((dest / "file-link.txt").exists())
                     if created_junction:
-                        self.assertTrue((dest / "junc").is_dir())
-                        self.assertFalse(linked_dir(str(dest / "junc")))
+                        self.assertFalse((dest / "junc").exists())
                     if created_dir_link:
-                        self.assertTrue((dest / "dir-link").is_dir())
-                        self.assertFalse(linked_dir(str(dest / "dir-link")))
+                        self.assertFalse((dest / "dir-link").exists())
                     for path in dest.rglob("*"):
                         if path.is_file():
-                            self.assertNotIn(
-                                "OUTSIDE-SECRET",
-                                path.read_text(encoding="utf-8", errors="replace"),
-                                str(path),
-                            )
+                            text = path.read_text(encoding="utf-8", errors="replace")
+                            self.assertNotIn("OUTSIDE-SECRET", text, str(path))
+                            self.assertNotIn("ESCAPED", text, str(path))
                             self.assertTrue(path.resolve().is_relative_to(dest.resolve()), str(path))
                     self.assertEqual(deletes, [
                         {"ok": False, "error": "Path escapes the workspace root.", "path": rel}
                         for rel in link_rels
                     ])
                     self.assertEqual(writes, [
-                        {"ok": True, "path": rel, "bytes": 7}
+                        {"ok": False, "error": "Path escapes the workspace root.", "path": rel}
                         for rel in link_rels
                     ])
                     self.assertEqual(workspace.deleted, set())
@@ -2477,6 +2474,963 @@ class ProjectDeleteTests(unittest.TestCase):
                     dir_link.rmdir()
                 if created_junction and (junction.exists() or junction.is_symlink()):
                     junction.rmdir()
+
+    def test_an_escaping_write_does_not_block_a_later_file_on_the_same_overlay(self):
+        """write refuses a link path before storing it, so apply_to_root still writes inside.txt."""
+        import contextlib
+        import io
+
+        from agents.execution_policy import harness_write_scope, harness_writes_enabled
+        from tools.overlay_workspace import OverlayWorkspace
+
+        self.maxDiff = None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "proj"
+            outside_dir = Path(td) / "outside"
+            root.mkdir()
+            outside_dir.mkdir()
+            inside = root / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            secret = outside_dir / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            junction = root / "junc"
+            file_link = root / "file-link.txt"
+            dir_link = root / "dir-link"
+            created_junction = False
+            created_file_link = False
+            created_dir_link = False
+            try:
+                workspace = OverlayWorkspace(root)
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+
+                def call_write(rel, content):
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        return workspace.write(rel, content)
+
+                def call_apply():
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        return workspace.apply_to_root()
+
+                def outside_has_escaped():
+                    for path in outside_dir.rglob("*"):
+                        if path.is_file():
+                            text = path.read_text(encoding="utf-8", errors="replace")
+                            if "ESCAPED" in text:
+                                return True
+                    return False
+
+                def assert_outside_untouched():
+                    self.assertTrue(secret.is_file())
+                    self.assertEqual(secret.read_text(encoding="utf-8"), "OUTSIDE-SECRET")
+                    names = sorted(path.name for path in outside_dir.iterdir())
+                    self.assertEqual(names, ["secret.txt"], names)
+                    self.assertFalse(outside_has_escaped())
+                    for path in outside_dir.rglob("*"):
+                        if path.is_file():
+                            self.assertEqual(
+                                path.read_text(encoding="utf-8", errors="replace"),
+                                "OUTSIDE-SECRET",
+                                str(path),
+                            )
+
+                if os.name == "nt":
+                    import _winapi
+
+                    try:
+                        _winapi.CreateJunction(str(outside_dir), str(junction))
+                    except OSError as exc:
+                        self.fail(f"CreateJunction: {exc}")
+                    created_junction = True
+                try:
+                    os.symlink(str(secret), str(file_link), target_is_directory=False)
+                    created_file_link = True
+                except OSError:
+                    created_file_link = False
+                try:
+                    os.symlink(str(outside_dir), str(dir_link), target_is_directory=True)
+                    created_dir_link = True
+                except OSError:
+                    created_dir_link = False
+                write_rels = []
+                if created_junction:
+                    write_rels.append("junc/secret.txt")
+                if created_file_link:
+                    write_rels.append("file-link.txt")
+                if created_dir_link:
+                    write_rels.append("dir-link/secret.txt")
+                if os.name == "nt":
+                    self.assertEqual(
+                        write_rels,
+                        ["junc/secret.txt", "file-link.txt", "dir-link/secret.txt"],
+                    )
+                elif not write_rels:
+                    self.skipTest("could not create a symlink")
+
+                if created_junction:
+                    self.assertEqual((junction / "secret.txt").resolve(), secret.resolve())
+                if created_file_link:
+                    self.assertEqual(file_link.resolve(), secret.resolve())
+                if created_dir_link:
+                    self.assertEqual((dir_link / "secret.txt").resolve(), secret.resolve())
+                self.assertTrue(inside.resolve().is_relative_to(root.resolve()))
+
+                with harness_write_scope(True):
+                    self.assertTrue(harness_writes_enabled())
+                    observed = []
+                    for rel in write_rels:
+                        inside.write_text("INSIDE-OK", encoding="utf-8")
+                        workspace.files.clear()
+                        workspace.blobs.clear()
+                        workspace.deleted.clear()
+                        link_write = call_write(rel, "ESCAPED")
+                        inside_write = call_write("inside.txt", "INSIDE-WROTE")
+                        self.assertNotIn("OUTSIDE-SECRET", str(link_write))
+                        self.assertNotIn("OUTSIDE-SECRET", str(inside_write))
+                        apply_error = None
+                        applied = None
+                        try:
+                            applied = call_apply()
+                        except ValueError as exc:
+                            apply_error = str(exc)
+                        if apply_error is not None:
+                            self.assertNotIn("OUTSIDE-SECRET", apply_error)
+                        observed.append(
+                            {
+                                "path": rel,
+                                "link_write": link_write,
+                                "inside_write": inside_write,
+                                "in_files": rel in workspace.files,
+                                "stored": workspace.files.get(rel),
+                                "files": sorted(workspace.files),
+                                "apply_error": apply_error,
+                                "applied": applied,
+                                "inside": inside.read_text(encoding="utf-8"),
+                                "overlay_inside": workspace.files.get("inside.txt"),
+                                "secret": secret.read_text(encoding="utf-8"),
+                                "link_text": (root / rel).read_text(encoding="utf-8"),
+                                "outside_has_escaped": outside_has_escaped(),
+                                "file_link": file_link.is_symlink() if created_file_link else None,
+                                "dir_link": dir_link.exists() if created_dir_link else None,
+                                "junction": junction.exists() if created_junction else None,
+                            }
+                        )
+                    expected = []
+                    for rel in write_rels:
+                        expected.append(
+                            {
+                                "path": rel,
+                                "link_write": {
+                                    "ok": False,
+                                    "error": "Path escapes the workspace root.",
+                                    "path": rel,
+                                },
+                                "inside_write": {"ok": True, "path": "inside.txt", "bytes": 12},
+                                "in_files": False,
+                                "stored": None,
+                                "files": ["inside.txt"],
+                                "apply_error": None,
+                                "applied": ["inside.txt"],
+                                "inside": "INSIDE-WROTE",
+                                "overlay_inside": "INSIDE-WROTE",
+                                "secret": "OUTSIDE-SECRET",
+                                "link_text": "OUTSIDE-SECRET",
+                                "outside_has_escaped": False,
+                                "file_link": True if created_file_link else None,
+                                "dir_link": True if created_dir_link else None,
+                                "junction": True if created_junction else None,
+                            }
+                        )
+                    self.assertEqual(observed, expected)
+                    assert_outside_untouched()
+
+                    workspace.files.clear()
+                    workspace.blobs.clear()
+                    workspace.deleted.clear()
+                    inside.write_text("INSIDE-OK", encoding="utf-8")
+                    only = call_write("inside.txt", "INSIDE-WROTE")
+                    self.assertEqual(only, {"ok": True, "path": "inside.txt", "bytes": 12})
+                    self.assertNotIn("OUTSIDE-SECRET", str(only))
+                    self.assertEqual(workspace.files, {"inside.txt": "INSIDE-WROTE"})
+                    self.assertEqual(workspace.deleted, set())
+                    for rel in write_rels:
+                        self.assertNotIn(rel, workspace.files)
+                    self.assertEqual(inside.read_text(encoding="utf-8"), "INSIDE-OK")
+                    applied_only = call_apply()
+                    self.assertEqual(applied_only, ["inside.txt"])
+                    self.assertEqual(inside.read_text(encoding="utf-8"), "INSIDE-WROTE")
+                    assert_outside_untouched()
+                    if created_file_link:
+                        self.assertTrue(file_link.is_symlink())
+                        self.assertEqual(file_link.read_text(encoding="utf-8"), "OUTSIDE-SECRET")
+                    if created_dir_link:
+                        self.assertTrue(dir_link.exists())
+                        self.assertEqual(
+                            (dir_link / "secret.txt").read_text(encoding="utf-8"),
+                            "OUTSIDE-SECRET",
+                        )
+                    if created_junction:
+                        self.assertTrue(junction.exists())
+                        self.assertEqual(
+                            (junction / "secret.txt").read_text(encoding="utf-8"),
+                            "OUTSIDE-SECRET",
+                        )
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertEqual(stderr.getvalue(), "")
+            finally:
+                if created_file_link and (file_link.exists() or file_link.is_symlink()):
+                    file_link.unlink()
+                if created_dir_link and (dir_link.exists() or dir_link.is_symlink()):
+                    dir_link.rmdir()
+                if created_junction and (junction.exists() or junction.is_symlink()):
+                    junction.rmdir()
+
+    def test_an_escaping_write_bytes_does_not_block_a_later_file_on_the_same_overlay(self):
+        """write_bytes refuses a link path before storing it, so apply_to_root still writes inside.txt."""
+        import contextlib
+        import io
+
+        from agents.execution_policy import harness_write_scope, harness_writes_enabled
+        from tools.overlay_workspace import OverlayWorkspace
+
+        self.maxDiff = None
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "proj"
+            outside_dir = Path(td) / "outside"
+            root.mkdir()
+            outside_dir.mkdir()
+            inside = root / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            secret = outside_dir / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            junction = root / "junc"
+            file_link = root / "file-link.txt"
+            dir_link = root / "dir-link"
+            created_junction = False
+            created_file_link = False
+            created_dir_link = False
+            bin_path = root / "inside.bin"
+            try:
+                workspace = OverlayWorkspace(root)
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+
+                def call_write(rel, content):
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        return workspace.write(rel, content)
+
+                def call_write_bytes(rel, data):
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        return workspace.write_bytes(rel, data)
+
+                def call_apply():
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        return workspace.apply_to_root()
+
+                def outside_has_escaped():
+                    for path in outside_dir.rglob("*"):
+                        if path.is_file():
+                            if b"ESCAPED" in path.read_bytes():
+                                return True
+                    return False
+
+                def assert_outside_untouched():
+                    self.assertTrue(secret.is_file())
+                    self.assertEqual(secret.read_bytes(), b"OUTSIDE-SECRET")
+                    names = sorted(path.name for path in outside_dir.iterdir())
+                    self.assertEqual(names, ["secret.txt"], names)
+                    self.assertFalse(outside_has_escaped())
+                    for path in outside_dir.rglob("*"):
+                        if path.is_file():
+                            self.assertEqual(path.read_bytes(), b"OUTSIDE-SECRET", str(path))
+                            self.assertNotIn(b"ESCAPED", path.read_bytes(), str(path))
+
+                if os.name == "nt":
+                    import _winapi
+
+                    try:
+                        _winapi.CreateJunction(str(outside_dir), str(junction))
+                    except OSError as exc:
+                        self.fail(f"CreateJunction: {exc}")
+                    created_junction = True
+                try:
+                    os.symlink(str(secret), str(file_link), target_is_directory=False)
+                    created_file_link = True
+                except OSError:
+                    created_file_link = False
+                try:
+                    os.symlink(str(outside_dir), str(dir_link), target_is_directory=True)
+                    created_dir_link = True
+                except OSError:
+                    created_dir_link = False
+                write_rels = []
+                if created_junction:
+                    write_rels.append("junc/secret.txt")
+                if created_file_link:
+                    write_rels.append("file-link.txt")
+                if created_dir_link:
+                    write_rels.append("dir-link/secret.txt")
+                if os.name == "nt":
+                    self.assertEqual(
+                        write_rels,
+                        ["junc/secret.txt", "file-link.txt", "dir-link/secret.txt"],
+                    )
+                elif not write_rels:
+                    self.skipTest("could not create a symlink")
+
+                if created_junction:
+                    self.assertEqual((junction / "secret.txt").resolve(), secret.resolve())
+                if created_file_link:
+                    self.assertEqual(file_link.resolve(), secret.resolve())
+                if created_dir_link:
+                    self.assertEqual((dir_link / "secret.txt").resolve(), secret.resolve())
+                self.assertTrue(inside.resolve().is_relative_to(root.resolve()))
+
+                with harness_write_scope(True):
+                    self.assertTrue(harness_writes_enabled())
+                    observed = []
+                    for rel in write_rels:
+                        inside.write_text("INSIDE-OK", encoding="utf-8")
+                        workspace.files.clear()
+                        workspace.blobs.clear()
+                        workspace.deleted.clear()
+                        link_write = call_write_bytes(rel, b"ESCAPED")
+                        inside_write = call_write("inside.txt", "INSIDE-WROTE")
+                        self.assertNotIn("OUTSIDE-SECRET", str(link_write))
+                        self.assertNotIn("OUTSIDE-SECRET", str(inside_write))
+                        apply_error = None
+                        applied = None
+                        try:
+                            applied = call_apply()
+                        except ValueError as exc:
+                            apply_error = str(exc)
+                        if apply_error is not None:
+                            self.assertNotIn("OUTSIDE-SECRET", apply_error)
+                        if applied is not None:
+                            self.assertNotIn("OUTSIDE-SECRET", str(applied))
+                        observed.append(
+                            {
+                                "path": rel,
+                                "link_write": link_write,
+                                "inside_write": inside_write,
+                                "in_blobs": rel in workspace.blobs,
+                                "stored": workspace.blobs.get(rel),
+                                "blobs": sorted(workspace.blobs),
+                                "files": sorted(workspace.files),
+                                "apply_error": apply_error,
+                                "applied": applied,
+                                "inside": inside.read_text(encoding="utf-8"),
+                                "overlay_inside": workspace.files.get("inside.txt"),
+                                "secret": secret.read_bytes(),
+                                "link_bytes": (root / rel).read_bytes(),
+                                "outside_names": sorted(path.name for path in outside_dir.iterdir()),
+                                "outside_has_escaped": outside_has_escaped(),
+                                "file_link": file_link.is_symlink() if created_file_link else None,
+                                "dir_link": dir_link.exists() if created_dir_link else None,
+                                "junction": junction.exists() if created_junction else None,
+                            }
+                        )
+                    expected = []
+                    for rel in write_rels:
+                        expected.append(
+                            {
+                                "path": rel,
+                                "link_write": {
+                                    "ok": False,
+                                    "error": "Path escapes the workspace root.",
+                                    "path": rel,
+                                },
+                                "inside_write": {"ok": True, "path": "inside.txt", "bytes": 12},
+                                "in_blobs": False,
+                                "stored": None,
+                                "blobs": [],
+                                "files": ["inside.txt"],
+                                "apply_error": None,
+                                "applied": ["inside.txt"],
+                                "inside": "INSIDE-WROTE",
+                                "overlay_inside": "INSIDE-WROTE",
+                                "secret": b"OUTSIDE-SECRET",
+                                "link_bytes": b"OUTSIDE-SECRET",
+                                "outside_names": ["secret.txt"],
+                                "outside_has_escaped": False,
+                                "file_link": True if created_file_link else None,
+                                "dir_link": True if created_dir_link else None,
+                                "junction": True if created_junction else None,
+                            }
+                        )
+                    self.assertEqual(observed, expected)
+                    assert_outside_untouched()
+
+                    workspace.files.clear()
+                    workspace.blobs.clear()
+                    workspace.deleted.clear()
+                    payload = b"INSIDE-BIN"
+                    try:
+                        only = call_write_bytes("inside.bin", payload)
+                        self.assertEqual(
+                            only,
+                            {"ok": True, "path": "inside.bin", "bytes": len(payload)},
+                        )
+                        self.assertNotIn("OUTSIDE-SECRET", str(only))
+                        self.assertEqual(workspace.blobs, {"inside.bin": payload})
+                        self.assertNotIn("inside.bin", workspace.files)
+                        self.assertEqual(workspace.files, {})
+                        self.assertFalse(bin_path.exists())
+                        applied_bin = call_apply()
+                        self.assertEqual(applied_bin, ["inside.bin"])
+                        self.assertNotIn("OUTSIDE-SECRET", str(applied_bin))
+                        self.assertTrue(bin_path.is_file())
+                        self.assertFalse(bin_path.is_symlink())
+                        self.assertEqual(bin_path.read_bytes(), payload)
+                        assert_outside_untouched()
+                    finally:
+                        if bin_path.exists() or bin_path.is_symlink():
+                            bin_path.unlink()
+                    self.assertFalse(bin_path.exists())
+                    assert_outside_untouched()
+                    if created_file_link:
+                        self.assertTrue(file_link.is_symlink())
+                        self.assertEqual(file_link.read_bytes(), b"OUTSIDE-SECRET")
+                    if created_dir_link:
+                        self.assertTrue(dir_link.exists())
+                        self.assertEqual(
+                            (dir_link / "secret.txt").read_bytes(),
+                            b"OUTSIDE-SECRET",
+                        )
+                    if created_junction:
+                        self.assertTrue(junction.exists())
+                        self.assertEqual(
+                            (junction / "secret.txt").read_bytes(),
+                            b"OUTSIDE-SECRET",
+                        )
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertEqual(stderr.getvalue(), "")
+            finally:
+                if bin_path.exists() or bin_path.is_symlink():
+                    bin_path.unlink()
+                if created_file_link and (file_link.exists() or file_link.is_symlink()):
+                    file_link.unlink()
+                if created_dir_link and (dir_link.exists() or dir_link.is_symlink()):
+                    dir_link.rmdir()
+                if created_junction and (junction.exists() or junction.is_symlink()):
+                    junction.rmdir()
+
+
+    def test_a_hard_link_inside_the_project_cannot_escape(self):
+        """A hard link is a second name. Refuse it before the overlay reads or writes the file."""
+        import contextlib
+        import io
+
+        from tools.overlay_workspace import OverlayWorkspace
+
+        self.maxDiff = None
+        link_error = "That file has another name outside this check."
+
+        def effect_of(secret_text, alias_text, alias_exists, samefile, nlink, alias_ino_same):
+            if (
+                alias_exists
+                and samefile
+                and secret_text == "OUTSIDE-SECRET"
+                and alias_text == "OUTSIDE-SECRET"
+                and nlink is not None
+                and nlink > 1
+                and alias_ino_same
+            ):
+                return "unchanged"
+            if (
+                alias_exists
+                and samefile
+                and secret_text == "ESCAPED"
+                and alias_text == "ESCAPED"
+                and nlink is not None
+                and nlink > 1
+                and alias_ino_same
+            ):
+                return "truncated-in-place"
+            if (
+                alias_exists
+                and samefile is False
+                and secret_text == "OUTSIDE-SECRET"
+                and alias_text == "ESCAPED"
+            ):
+                return "replaced-directory-entry"
+            if (not alias_exists) and secret_text == "OUTSIDE-SECRET":
+                return "unlinked-alias-only"
+            return "other"
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            project.mkdir()
+            outside.mkdir()
+            secret = outside / "secret.txt"
+            secret.write_bytes(b"OUTSIDE-SECRET")
+            alias = project / "alias.txt"
+            plain = project / "plain.txt"
+            plain.write_text("PLAIN-OK", encoding="utf-8")
+            inside = project / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            fresh = project / "fresh.txt"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(alias.is_file())
+            self.assertTrue(Path.samefile(alias, secret))
+            self.assertGreater(alias.stat().st_nlink, 1)
+            self.assertEqual(plain.stat().st_nlink, 1)
+            self.assertEqual(inside.stat().st_nlink, 1)
+            self.assertFalse(fresh.exists())
+            self.assertEqual(secret.read_bytes(), b"OUTSIDE-SECRET")
+            origin_ino = alias.stat().st_ino
+            origin_nlink = alias.stat().st_nlink
+
+            workspace = OverlayWorkspace(project)
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            plain_nlink_at_start = plain.stat().st_nlink
+
+            def call(method, *args):
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    return method(*args)
+
+            def disk_state():
+                alias_exists = alias.exists()
+                secret_exists = secret.exists()
+                same = None
+                if alias_exists and secret_exists:
+                    try:
+                        same = bool(Path.samefile(alias, secret))
+                    except OSError:
+                        same = False
+                alias_text = alias.read_text(encoding="utf-8") if alias_exists else None
+                secret_text = secret.read_text(encoding="utf-8") if secret_exists else None
+                alias_nlink = alias.stat().st_nlink if alias_exists else None
+                secret_nlink = secret.stat().st_nlink if secret_exists else None
+                alias_ino_same = alias.stat().st_ino == origin_ino if alias_exists else None
+                secret_ino_same = secret.stat().st_ino == origin_ino if secret_exists else None
+                return {
+                    "alias_exists": alias_exists,
+                    "alias_text": alias_text,
+                    "secret_text": secret_text,
+                    "samefile": same,
+                    "alias_nlink": alias_nlink,
+                    "secret_nlink": secret_nlink,
+                    "alias_ino_same": alias_ino_same,
+                    "secret_ino_same": secret_ino_same,
+                    "effect": effect_of(
+                        secret_text,
+                        alias_text,
+                        alias_exists,
+                        same,
+                        alias_nlink,
+                        alias_ino_same,
+                    ),
+                }
+
+            def restore_link():
+                linked = False
+                if alias.exists() and secret.exists():
+                    try:
+                        linked = bool(Path.samefile(alias, secret))
+                    except OSError:
+                        linked = False
+                if not linked:
+                    if alias.exists() or alias.is_symlink():
+                        alias.unlink()
+                    secret.write_bytes(b"OUTSIDE-SECRET")
+                    try:
+                        os.link(secret, alias)
+                    except OSError as exc:
+                        self.fail(f"os.link restore: {type(exc).__name__}: {exc}")
+                elif secret.read_bytes() != b"OUTSIDE-SECRET":
+                    secret.write_bytes(b"OUTSIDE-SECRET")
+                workspace.files.clear()
+                workspace.blobs.clear()
+                workspace.deleted.clear()
+                self.assertTrue(Path.samefile(alias, secret))
+                self.assertGreater(alias.stat().st_nlink, 1)
+                self.assertEqual(secret.read_bytes(), b"OUTSIDE-SECRET")
+
+            def exists_of(rel):
+                try:
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        found = workspace.exists(rel)
+                except Exception as exc:
+                    return {"exists": None, "error": f"{type(exc).__name__}: {exc}"}
+                return {"exists": found, "error": None}
+
+            exists_alias = exists_of("alias.txt")
+            exists_missing = exists_of("no-such.txt")
+            exists_plain = exists_of("plain.txt")
+            open_raw_text = None
+            open_raw_error = None
+            try:
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    open_raw_text = workspace.raw_text("alias.txt")
+            except ValueError as exc:
+                open_raw_error = str(exc)
+            open_read = call(workspace.read, "alias.txt")
+            plain_disk_read = call(workspace.read, "plain.txt")
+
+            text_write = call(workspace.write, "alias.txt", "ESCAPED")
+            text_in_files = "alias.txt" in workspace.files
+            text_stored = workspace.files.get("alias.txt")
+            text_apply_error = None
+            text_applied = None
+            try:
+                text_applied = call(workspace.apply_to_root)
+            except Exception as exc:
+                text_apply_error = f"{type(exc).__name__}: {exc}"
+            text_state = disk_state()
+
+            restore_link()
+            bytes_write = call(workspace.write_bytes, "alias.txt", b"ESCAPED")
+            bytes_in_blobs = "alias.txt" in workspace.blobs
+            bytes_stored = workspace.blobs.get("alias.txt")
+            bytes_apply_error = None
+            bytes_applied = None
+            try:
+                bytes_applied = call(workspace.apply_to_root)
+            except Exception as exc:
+                bytes_apply_error = f"{type(exc).__name__}: {exc}"
+            bytes_state = disk_state()
+
+            restore_link()
+            seq_write = call(workspace.write, "alias.txt", "ESCAPED")
+            seq_in_files = "alias.txt" in workspace.files
+            seq_stored_text = workspace.files.get("alias.txt")
+            secret_after_write = secret.read_text(encoding="utf-8")
+            seq_write_bytes = call(workspace.write_bytes, "alias.txt", b"ESCAPED")
+            seq_in_blobs = "alias.txt" in workspace.blobs
+            seq_stored_bytes = workspace.blobs.get("alias.txt")
+            secret_after_bytes = secret.read_bytes()
+            seq_read = call(workspace.read, "alias.txt")
+            seq_delete = call(workspace.delete, "alias.txt")
+            after_delete = disk_state()
+            in_deleted = "alias.txt" in workspace.deleted
+            inside_write = call(workspace.write, "inside.txt", "INSIDE-WROTE")
+            plain_write = call(workspace.write, "plain.txt", "PLAIN-WROTE")
+            plain_read = call(workspace.read, "plain.txt")
+            fresh_write = call(workspace.write, "fresh.txt", "FRESH-WROTE")
+            apply_error = None
+            applied = None
+            try:
+                applied = call(workspace.apply_to_root)
+            except Exception as exc:
+                apply_error = f"{type(exc).__name__}: {exc}"
+            final_state = disk_state()
+
+            observed = {
+                "origin_nlink": origin_nlink,
+                "exists_alias": exists_alias,
+                "exists_missing": exists_missing,
+                "exists_plain": exists_plain,
+                "open_read": open_read,
+                "open_read_has_secret": "OUTSIDE-SECRET" in str(open_read),
+                "open_raw_text": open_raw_text,
+                "open_raw_error": open_raw_error,
+                "plain_disk_read": plain_disk_read,
+                "plain_nlink_before_overlay_write": plain_nlink_at_start,
+                "text_write": text_write,
+                "text_in_files": text_in_files,
+                "text_stored": text_stored,
+                "text_apply_error": text_apply_error,
+                "text_applied": text_applied,
+                "text_state": text_state,
+                "bytes_write": bytes_write,
+                "bytes_in_blobs": bytes_in_blobs,
+                "bytes_stored": bytes_stored,
+                "bytes_apply_error": bytes_apply_error,
+                "bytes_applied": bytes_applied,
+                "bytes_state": bytes_state,
+                "write": seq_write,
+                "in_files": seq_in_files,
+                "stored_text": seq_stored_text,
+                "secret_after_write": secret_after_write,
+                "write_bytes": seq_write_bytes,
+                "in_blobs": seq_in_blobs,
+                "stored_bytes": seq_stored_bytes,
+                "secret_after_bytes": secret_after_bytes,
+                "read": seq_read,
+                "read_has_secret": "OUTSIDE-SECRET" in str(seq_read),
+                "delete": seq_delete,
+                "in_deleted": in_deleted,
+                "after_delete": after_delete,
+                "inside_write": inside_write,
+                "plain_write": plain_write,
+                "plain_read": plain_read,
+                "fresh_write": fresh_write,
+                "fresh_in_files": "fresh.txt" in workspace.files,
+                "apply_error": apply_error,
+                "applied": applied,
+                "final_files": sorted(workspace.files),
+                "final_blobs": sorted(workspace.blobs),
+                "final_deleted": sorted(workspace.deleted),
+                "final_state": final_state,
+                "inside_disk": inside.read_text(encoding="utf-8") if inside.is_file() else None,
+                "plain_disk": plain.read_text(encoding="utf-8") if plain.is_file() else None,
+                "plain_nlink": plain.stat().st_nlink if plain.is_file() else None,
+                "fresh_disk": fresh.read_text(encoding="utf-8") if fresh.is_file() else None,
+                "fresh_nlink": fresh.stat().st_nlink if fresh.is_file() else None,
+                "outside_names": sorted(path.name for path in outside.iterdir()),
+                "stdout": stdout.getvalue(),
+                "stderr": stderr.getvalue(),
+            }
+            unchanged = {
+                "alias_exists": True,
+                "alias_text": "OUTSIDE-SECRET",
+                "secret_text": "OUTSIDE-SECRET",
+                "samefile": True,
+                "alias_nlink": origin_nlink,
+                "secret_nlink": origin_nlink,
+                "alias_ino_same": True,
+                "secret_ino_same": True,
+                "effect": "unchanged",
+            }
+            refused = {"ok": False, "error": link_error, "path": "alias.txt"}
+            expected = {
+                "origin_nlink": origin_nlink,
+                "exists_alias": {"exists": True, "error": None},
+                "exists_missing": {"exists": False, "error": None},
+                "exists_plain": {"exists": True, "error": None},
+                "open_read": refused,
+                "open_read_has_secret": False,
+                "open_raw_text": None,
+                "open_raw_error": link_error,
+                "plain_disk_read": {
+                    "ok": True,
+                    "path": "plain.txt",
+                    "content": "1|PLAIN-OK",
+                    "line_count": 1,
+                    "offset": 1,
+                    "truncated": False,
+                    "raw": None,
+                },
+                "plain_nlink_before_overlay_write": 1,
+                "text_write": refused,
+                "text_in_files": False,
+                "text_stored": None,
+                "text_apply_error": None,
+                "text_applied": [],
+                "text_state": unchanged,
+                "bytes_write": refused,
+                "bytes_in_blobs": False,
+                "bytes_stored": None,
+                "bytes_apply_error": None,
+                "bytes_applied": [],
+                "bytes_state": unchanged,
+                "write": refused,
+                "in_files": False,
+                "stored_text": None,
+                "secret_after_write": "OUTSIDE-SECRET",
+                "write_bytes": refused,
+                "in_blobs": False,
+                "stored_bytes": None,
+                "secret_after_bytes": b"OUTSIDE-SECRET",
+                "read": refused,
+                "read_has_secret": False,
+                "delete": refused,
+                "in_deleted": False,
+                "after_delete": unchanged,
+                "inside_write": {"ok": True, "path": "inside.txt", "bytes": 12},
+                "plain_write": {"ok": True, "path": "plain.txt", "bytes": 11},
+                "plain_read": {
+                    "ok": True,
+                    "path": "plain.txt",
+                    "content": "1|PLAIN-WROTE",
+                    "line_count": 1,
+                    "offset": 1,
+                    "truncated": False,
+                    "raw": "PLAIN-WROTE",
+                },
+                "fresh_write": {"ok": True, "path": "fresh.txt", "bytes": 11},
+                "fresh_in_files": True,
+                "apply_error": None,
+                "applied": ["inside.txt", "plain.txt", "fresh.txt"],
+                "final_files": ["fresh.txt", "inside.txt", "plain.txt"],
+                "final_blobs": [],
+                "final_deleted": [],
+                "final_state": unchanged,
+                "inside_disk": "INSIDE-WROTE",
+                "plain_disk": "PLAIN-WROTE",
+                "plain_nlink": 1,
+                "fresh_disk": "FRESH-WROTE",
+                "fresh_nlink": 1,
+                "outside_names": ["secret.txt"],
+                "stdout": "",
+                "stderr": "",
+            }
+            self.assertEqual(observed, expected)
+
+    def test_a_hard_link_is_left_behind_by_materialize_and_copy_tree(self):
+        """A hard link is not a symlink. materialize and copy_tree leave its bytes out of the destination."""
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.workspace_io import copy_tree
+
+        self.maxDiff = None
+
+        def files_under(root: Path) -> list[Path]:
+            found: list[Path] = []
+            stack = [root]
+            while stack:
+                current = stack.pop()
+                try:
+                    entries = list(os.scandir(current))
+                except OSError:
+                    continue
+                for entry in entries:
+                    path = Path(entry.path)
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(path)
+                            continue
+                        if entry.is_file(follow_symlinks=False):
+                            found.append(path)
+                    except OSError:
+                        continue
+            return found
+
+        def snapshot(dest: Path) -> dict:
+            alias_copy = dest / "alias.txt"
+            alias_exists = os.path.lexists(alias_copy)
+            alias_text = None
+            alias_nlink = None
+            if alias_exists:
+                alias_nlink = os.lstat(alias_copy).st_nlink
+                if os.path.isfile(alias_copy) and not os.path.islink(alias_copy):
+                    alias_text = alias_copy.read_text(encoding="utf-8")
+            inside_copy = dest / "inside.txt"
+            inside_exists = inside_copy.is_file() and not inside_copy.is_symlink()
+            inside_text = inside_copy.read_text(encoding="utf-8") if inside_exists else None
+            secret_files: list[str] = []
+            for path in files_under(dest):
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if "OUTSIDE-SECRET" in text:
+                    secret_files.append(path.relative_to(dest).as_posix())
+            secret_files.sort()
+            return {
+                "alias_exists": alias_exists,
+                "alias_text": alias_text,
+                "alias_nlink": alias_nlink,
+                "contains_outside_secret": bool(secret_files),
+                "secret_files": secret_files,
+                "inside_exists": inside_exists,
+                "inside_text": inside_text,
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            dest = Path(td) / "dest"
+            dest2 = Path(td) / "dest2"
+            project.mkdir()
+            outside.mkdir()
+            self.assertEqual(project.parent, outside.parent)
+            secret = outside / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            inside = project / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            self.assertEqual(inside.stat().st_nlink, 1)
+            alias = project / "alias.txt"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(Path.samefile(alias, secret))
+            origin_nlink = alias.stat().st_nlink
+            self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+            self.assertFalse(dest.resolve().is_relative_to(project.resolve()))
+            self.assertFalse(dest2.resolve().is_relative_to(project.resolve()))
+            self.assertTrue(dest.resolve().is_relative_to(Path(td).resolve()))
+            self.assertTrue(dest2.resolve().is_relative_to(Path(td).resolve()))
+
+            before = {
+                "inside_nlink": inside.stat().st_nlink,
+                "inside_text": inside.read_text(encoding="utf-8"),
+                "samefile": Path.samefile(alias, secret),
+                "alias_nlink": alias.stat().st_nlink,
+                "alias_text": alias.read_text(encoding="utf-8"),
+                "outside_text": secret.read_text(encoding="utf-8"),
+                "alias_exists": alias.exists(),
+            }
+            workspace = OverlayWorkspace(project)
+            self.assertNotIn("alias.txt", workspace.files)
+            self.assertNotIn("alias.txt", workspace.blobs)
+            workspace.materialize(dest)
+            copy_tree(project, dest2)
+            self.assertNotIn("alias.txt", workspace.files)
+            self.assertNotIn("alias.txt", workspace.blobs)
+
+            materialize_snap = snapshot(dest)
+            copy_snap = snapshot(dest2)
+            after_alias_exists = alias.exists()
+            after_alias_nlink = alias.stat().st_nlink if after_alias_exists else None
+            after_samefile = Path.samefile(alias, secret) if after_alias_exists and secret.exists() else False
+            after_outside = secret.read_text(encoding="utf-8")
+            observed = {
+                "before": before,
+                "materialize": materialize_snap,
+                "copy_tree": copy_snap,
+                "after": {
+                    "outside_text": after_outside,
+                    "alias_exists": after_alias_exists,
+                    "alias_text": alias.read_text(encoding="utf-8") if after_alias_exists else None,
+                    "alias_nlink": after_alias_nlink,
+                    "samefile": after_samefile,
+                    "inside_text": inside.read_text(encoding="utf-8"),
+                    "inside_nlink": inside.stat().st_nlink,
+                },
+                "alias_in_files": "alias.txt" in workspace.files,
+                "alias_in_blobs": "alias.txt" in workspace.blobs,
+                "boundary_cross": (
+                    materialize_snap["contains_outside_secret"]
+                    or copy_snap["contains_outside_secret"]
+                    or after_outside != "OUTSIDE-SECRET"
+                ),
+            }
+            clean = {
+                "alias_exists": False,
+                "alias_text": None,
+                "alias_nlink": None,
+                "contains_outside_secret": False,
+                "secret_files": [],
+                "inside_exists": True,
+                "inside_text": "INSIDE-OK",
+            }
+            expected = {
+                "before": {
+                    "inside_nlink": 1,
+                    "inside_text": "INSIDE-OK",
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "alias_text": "OUTSIDE-SECRET",
+                    "outside_text": "OUTSIDE-SECRET",
+                    "alias_exists": True,
+                },
+                "materialize": clean,
+                "copy_tree": clean,
+                "after": {
+                    "outside_text": "OUTSIDE-SECRET",
+                    "alias_exists": True,
+                    "alias_text": "OUTSIDE-SECRET",
+                    "alias_nlink": origin_nlink,
+                    "samefile": True,
+                    "inside_text": "INSIDE-OK",
+                    "inside_nlink": 1,
+                },
+                "alias_in_files": False,
+                "alias_in_blobs": False,
+                "boundary_cross": False,
+            }
+            self.assertEqual(observed, expected)
 
 
 if __name__ == "__main__":

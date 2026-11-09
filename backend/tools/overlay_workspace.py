@@ -86,6 +86,30 @@ def resolve_under(root: Path, rel_path: str) -> Path:
     return target
 
 
+def _extra_link_error(target: Path) -> str | None:
+    """A second directory entry can name this file outside the project.
+
+    A missing path is allowed so a new in-project file can still be stored.
+    """
+    message = "That file has another name outside this check."
+    try:
+        if not target.is_file():
+            return None
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return message
+    try:
+        nlink = getattr(target.stat(), "st_nlink", 1)
+        if int(nlink) > 1:
+            return message
+    except FileNotFoundError:
+        return None
+    except (OSError, TypeError, ValueError):
+        return message
+    return None
+
+
 def _disk_text_window(target: Path, *, start: int, cap: int, max_bytes: int, size: int) -> dict[str, Any]:
     """Lines in the requested window. Bytes past the window stay unread when the file continues."""
     chunk: list[str] = []
@@ -212,6 +236,9 @@ class OverlayWorkspace:
             bounded = False
         else:
             target = resolve_under(self.root, rel)
+            linked = _extra_link_error(target)
+            if linked:
+                return {"ok": False, "error": linked, "path": rel}
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel}
             try:
@@ -273,6 +300,9 @@ class OverlayWorkspace:
         if rel in self.files:
             return self.files[rel]
         target = resolve_under(self.root, rel)
+        linked = _extra_link_error(target)
+        if linked:
+            raise ValueError(linked)
         try:
             size = target.stat().st_size
         except OSError:
@@ -302,6 +332,13 @@ class OverlayWorkspace:
         blocked = self._decisions_block(rel)
         if blocked:
             return blocked
+        try:
+            target = resolve_under(self.root, rel)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "path": rel}
+        linked = _extra_link_error(target)
+        if linked:
+            return {"ok": False, "error": linked, "path": rel}
         self.deleted.discard(rel)
         self.blobs.pop(rel, None)
         self.files[rel] = content if isinstance(content, str) else str(content or "")
@@ -318,6 +355,13 @@ class OverlayWorkspace:
         blocked = self._decisions_block(rel)
         if blocked:
             return blocked
+        try:
+            target = resolve_under(self.root, rel)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "path": rel}
+        linked = _extra_link_error(target)
+        if linked:
+            return {"ok": False, "error": linked, "path": rel}
         self.deleted.discard(rel)
         self.files.pop(rel, None)
         self.blobs[rel] = bytes(data)
@@ -329,9 +373,12 @@ class OverlayWorkspace:
         if blocked:
             return blocked
         try:
-            resolve_under(self.root, rel)
+            target = resolve_under(self.root, rel)
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "path": rel}
+        linked = _extra_link_error(target)
+        if linked:
+            return {"ok": False, "error": linked, "path": rel}
         self.files.pop(rel, None)
         self.blobs.pop(rel, None)
         self.deleted.add(rel)

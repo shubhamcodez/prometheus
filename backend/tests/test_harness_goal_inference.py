@@ -3254,6 +3254,264 @@ class LocalGenerationSlotTests(unittest.TestCase):
             set_current_ids(run_id="")
             self._close(box, workers)
 
+    def test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves(self):
+        """Stop must not hand the slot to another chat while generate_chat's GenieX read is inside.
+
+        The stand-in is the OpenAI client ``generate_chat`` builds for backend
+        ``geniex``. It blocks until this test releases it and records whether
+        Stop closed that client. A normal finish, with no Stop, still returns
+        that text and leaves the in-use count at 0.
+        """
+        from agents.run_control import set_current_ids, start_run
+
+        release_read = threading.Event()
+        saw_close = threading.Event()
+        call_lock = threading.Lock()
+        clients = []
+        phase = {"inside": False, "calls": 0, "side_calls": 0}
+        holder = {}
+        io_calls = []
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            io_calls.append("io")
+            raise AssertionError("geniex chat measurement performed io")
+
+        class _GeniexChatClient:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.entered = threading.Event()
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+                clients.append(self)
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **kwargs):
+                with call_lock:
+                    phase["calls"] += 1
+                    call_no = phase["calls"]
+                if call_no != 1:
+                    phase["side_calls"] = phase.get("side_calls", 0) + 1
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+                    )
+                phase["extra_body"] = kwargs.get("extra_body")
+                phase["inside"] = True
+                lease = host.lm._ACTIVE_LEASE.get()
+                abort = getattr(lease, "abort", None) if lease is not None else None
+                phase["abort_type"] = type(abort).__name__ if abort is not None else None
+                phase["lease_run"] = getattr(lease, "run_id", None)
+                phase["entry_counts"] = host._counts()
+                self.entered.set()
+                deadline = time.monotonic() + 8
+                try:
+                    while not release_read.is_set():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("geniex chat read")
+                        fired = bool(getattr(abort, "fired", False))
+                        if fired or self.closed:
+                            phase["saw_close"] = True
+                            phase["close_counts"] = host._counts()
+                            saw_close.set()
+                        phase["last_counts"] = host._counts()
+                        release_read.wait(0.01)
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                    )
+                finally:
+                    phase["inside"] = False
+                    phase["left_counts"] = host._counts()
+
+        box = self._open(slots=1, client_factory=_GeniexChatClient)
+        # The side chat, if it obtains the slot, is a later create on this
+        # same client and returns immediately. The first read has its own gate.
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "geniex"
+            self.lm._RUNTIME["remote_model"] = "phi-test"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="geniex-chat-read")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with (
+                patch("agents.geniex_bin.server_process_alive", lambda: True),
+                patch("agents.geniex_bin.wait_until_ready", lambda **_k: True),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("agents.geniex_bin.stop_server", refuse),
+                patch("agents.geniex_bin.probe_health", refuse),
+                patch("agents.geniex_bin.pull", refuse),
+                patch.object(self.lm, "ensure_ready", refuse),
+                patch("httpx.Client", refuse),
+                patch("agents.npu_runtime.generate", refuse),
+                patch("agents.npu_runtime._sessions", refuse),
+            ):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: bool(clients) and clients[0].entered.is_set()),
+                    "geniex chat read did not start",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(phase.get("extra_body"), {"enable_think": False})
+                self.assertTrue(phase["inside"])
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(clients[0].closed)
+                self.assertEqual(io_calls, [])
+
+                self.lm.release_local_generation_for_run("not-this-run")
+                self.assertFalse(saw_close.is_set(), "a different run closed the geniex chat read")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(holder_thread.is_alive())
+
+                def run_stop():
+                    self.lm.release_local_generation_for_run(holder["run_id"])
+
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                held_samples = {"n": 0}
+
+                def stop_settled():
+                    if not phase["inside"]:
+                        return True
+                    if saw_close.is_set() and stop_thread.is_alive() and self._counts() == (1, 0):
+                        held_samples["n"] += 1
+                        return held_samples["n"] >= 5
+                    held_samples["n"] = 0
+                    # Stop has returned. The stub records the close on its
+                    # next pass, which is the count while that read is inside.
+                    if not stop_thread.is_alive() and saw_close.is_set():
+                        return True
+                    return False
+
+                self.assertTrue(
+                    self._poll(stop_settled, timeout=1.5),
+                    f"stop did not settle: inside={phase['inside']} "
+                    f"counts={self._counts()} stop_alive={stop_thread.is_alive()} "
+                    f"saw_close={phase.get('saw_close')}",
+                )
+                snap_counts = self._counts()
+                snap_inside = phase["inside"]
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(2)
+                self.assertTrue(
+                    stop_thread.is_alive()
+                    and snap_inside
+                    and snap_counts == (1, 0)
+                    and phase.get("side_calls", 0) == 0
+                    and isinstance(side_box.get("err"), self.lm.LocalGenerationBusy),
+                    "stop freed the slot while the geniex chat read was inside: "
+                    f"inside={snap_inside} counts={snap_counts} "
+                    f"stop_alive={stop_thread.is_alive()} saw_close={phase.get('saw_close')} "
+                    f"close_counts={phase.get('close_counts')} last_counts={phase.get('last_counts')} "
+                    f"abort_type={phase.get('abort_type')} closed={clients[0].closed} "
+                    f"side_calls={phase.get('side_calls', 0)} side_alive={side_thread.is_alive()} "
+                    f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+                )
+                self.assertTrue(phase.get("saw_close"), "stop did not close the geniex chat client")
+                self.assertTrue(clients[0].closed)
+                self.assertEqual(phase.get("close_counts"), (1, 0))
+                self.assertEqual(phase.get("abort_type"), "_NpuHttpAbort")
+                self.assertTrue(holder_thread.is_alive(), "the geniex chat read left before the test released it")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertEqual(io_calls, [])
+
+                release_read.set()
+                holder_thread.join(4)
+                stop_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertFalse(stop_thread.is_alive(), "stop stayed blocked after the geniex chat read left")
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertFalse(side_thread.is_alive(), side_box)
+                self.assertEqual(phase.get("side_calls", 0), 0)
+                self.assertEqual(phase.get("calls"), 1)
+
+                class _Quick:
+                    def __init__(self, *args, **kwargs):
+                        self.closed = False
+                        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+                    def close(self):
+                        self.closed = True
+
+                    def _create(self, **_kwargs):
+                        lease = host.lm._ACTIVE_LEASE.get()
+                        abort = getattr(lease, "abort", None) if lease is not None else None
+                        phase["normal_in_use"] = host._counts()
+                        phase["normal_abort_type"] = type(abort).__name__ if abort is not None else None
+                        phase["normal_fired"] = bool(getattr(abort, "fired", False))
+                        return SimpleNamespace(
+                            choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                        )
+
+                with patch("openai.OpenAI", _Quick):
+                    normal = "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "hi"}],
+                            max_tokens=32,
+                            stream=False,
+                        )
+                    )
+                self.assertEqual(normal, "stub-text")
+                self.assertEqual(phase.get("normal_in_use"), (1, 0))
+                self.assertEqual(phase.get("normal_abort_type"), "_NpuHttpAbort")
+                self.assertFalse(phase.get("normal_fired"))
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(
+                    "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "after"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    ),
+                    "ok",
+                )
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(phase.get("side_calls", 0), 1)
+                self.assertEqual(phase.get("calls"), 2)
+                self.assertEqual(io_calls, [])
+
+            self._assert_server_untouched(box)
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
 
 class SixGigabytePlanTests(unittest.TestCase):
     """16 GB RAM and a 6 GB GPU. The device dict is explicit. No live probe.

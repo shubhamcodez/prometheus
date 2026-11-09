@@ -2282,9 +2282,19 @@ def _generate_chat_body(
             )
 
         client = OpenAI(api_key="local", base_url=llm["base_url"])
-        abort = _HttpAbort(client)
+        # GenieX Stop waits until this read leaves. Llama still returns when close() returns.
+        read_left = None
+        if backend == "geniex":
+            from agents.models.npu_client import _NpuHttpAbort
+
+            read_left = threading.Event()
+            abort = _NpuHttpAbort(client, read_left)
+        else:
+            abort = _HttpAbort(client)
         if not _bind_http_abort(abort):
             # Stop already returned this lease. Do not open another read.
+            if read_left is not None:
+                read_left.set()
             abort()
             return
         last_exc: BaseException | None = None
@@ -2335,7 +2345,10 @@ def _generate_chat_body(
         finally:
             # A poll can leave the read before Stop takes the lease. Close
             # once here as well. A normal finish is not a cancel, so this
-            # does not drop the server.
+            # does not drop the server. GenieX Stop is still inside abort()
+            # until this read sets read_left.
+            if read_left is not None:
+                read_left.set()
             if _generation_cancelled():
                 try:
                     abort()

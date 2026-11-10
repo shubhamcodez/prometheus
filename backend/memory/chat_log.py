@@ -1328,21 +1328,40 @@ def export_chat_markdown(chat_id: str) -> dict:
 
 
 def _prefix_clip(text: str, limit: int = 180) -> str:
-    """`limit` characters, or `limit` starting at ``GOAL:`` when the marker sits past that cut.
+    """`limit` characters, or a finished goal sentence and a later last word.
 
-    A line whose first `limit` characters already contain ``GOAL:`` stays ``text[:limit]``.
-    A goal sentence that already fits in `limit` stays ``text[mark:mark + limit]``.
-    A longer sentence keeps its opening and its last word inside that same `limit`.
-    Callers that omit `limit` stay on 180 characters.
+    When ``GOAL:`` is already in the first `limit` characters and that sentence
+    runs past `limit`, the clip keeps the opening and the last word inside the
+    same `limit`. When that sentence ends at or before `limit` and the message
+    runs past `limit`, a last word that is not already in the head stays with
+    the whole sentence inside the same `limit`, and the middle is dropped.
+    When that last word is already in the head, or the message does not extend
+    past `limit`, the line stays ``text[:limit]``. When the marker sits past
+    the cut, a sentence that fits in `limit` stays ``text[mark:mark + limit]``.
+    A longer sentence keeps its opening and its last word. Callers that omit
+    `limit` stay on 180 characters.
     """
     head = text[:limit]
-    if "GOAL:" in head or "GOAL:" not in text:
+    if "GOAL:" not in text:
         return head
+    from memory.compaction import (
+        _clip_goal_sentence_and_later_word,
+        _clip_goal_sentence_ends,
+        _goal_sentence,
+    )
+
     mark = text.find("GOAL:")
     tail = text[mark:]
-    from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
-
     sentence = _goal_sentence(tail)
+    if "GOAL:" in head:
+        rel = tail.find(sentence)
+        if rel >= 0 and mark + rel + len(sentence) > limit:
+            return _clip_goal_sentence_ends(sentence, limit)
+        if rel >= 0:
+            kept = _clip_goal_sentence_and_later_word(text, sentence, limit)
+            if kept is not None:
+                return kept
+        return head
     if len(sentence) <= limit:
         return tail[:limit]
     return _clip_goal_sentence_ends(sentence, limit)

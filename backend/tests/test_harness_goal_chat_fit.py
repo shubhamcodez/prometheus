@@ -2482,7 +2482,7 @@ class ChatHistoryFitTests(unittest.TestCase):
         from unittest.mock import patch
 
         import memory.chat_log as cl
-        from memory.compaction import dialogue_prefix_summary
+        from memory.compaction import _clip_goal_sentence_ends, dialogue_prefix_summary
 
         preamble = (f"{_PREAMBLE_WORD} " * 16).strip()
         self.assertGreater(len(preamble), 180)
@@ -2561,8 +2561,15 @@ class ChatHistoryFitTests(unittest.TestCase):
         self.assertGreater(summary[0], 0)
         self.assertNotIn(recent_word, summary[1])
         self.assertNotIn(recent_word, checkpoint[1])
-        self.assertIn(visible[:180], summary[1])
-        self.assertNotIn("PASTCAP", summary[1])
+        kept_visible = _clip_goal_sentence_ends(visible, 180)
+        self.assertLessEqual(len(kept_visible), 180)
+        self.assertTrue(kept_visible.endswith("PASTCAP"))
+        self.assertIn("GOAL: already in the opening", kept_visible)
+        self.assertLess(kept_visible.count("VISIBLEWORD"), visible.count("VISIBLEWORD"))
+        self.assertNotEqual(kept_visible, visible[:180])
+        self.assertIn(kept_visible, summary[1])
+        self.assertIn("PASTCAP", summary[1])
+        self.assertNotIn(visible[:180], summary[1])
         self.assertIn(
             GOAL,
             summary[1],
@@ -2585,6 +2592,7 @@ class ChatHistoryFitTests(unittest.TestCase):
         from unittest.mock import patch
 
         import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
 
         preamble = (f"{_PREAMBLE_WORD} " * 16).strip()
         self.assertGreater(len(preamble), 180)
@@ -2598,6 +2606,13 @@ class ChatHistoryFitTests(unittest.TestCase):
         self.assertTrue(flat.endswith(GOAL))
         lead = "LEADWORD "
         visible = lead + "GOAL: already in the opening " + ("VISIBLEWORD " * 30) + "PASTCAP"
+        kept_visible = _clip_goal_sentence_ends(_goal_sentence(visible[visible.find("GOAL:") :]), 180)
+        self.assertLessEqual(len(kept_visible), 180)
+        self.assertTrue(kept_visible.startswith("GOAL:"))
+        self.assertTrue(kept_visible.endswith("PASTCAP"))
+        self.assertNotIn(lead.strip(), kept_visible)
+        self.assertLess(kept_visible.count("VISIBLEWORD"), visible.count("VISIBLEWORD"))
+        self.assertNotEqual(kept_visible, visible[:180])
         self.assertIn("GOAL:", visible[:180])
         self.assertIn(lead.strip(), visible[:180])
         self.assertNotIn(GOAL, visible)
@@ -2630,9 +2645,10 @@ class ChatHistoryFitTests(unittest.TestCase):
             self.assertNotIn(recent_word, older, label)
             self.assertIn(recent_word, recent_text, label)
             self.assertNotIn(GOAL, recent_text, label)
-            self.assertIn(visible[:180], older, label)
-            self.assertIn(lead.strip(), older, label)
-            self.assertNotIn("PASTCAP", older, label)
+            self.assertIn(kept_visible, older, label)
+            self.assertNotIn(lead.strip(), older, label)
+            self.assertIn("PASTCAP", older, label)
+            self.assertNotIn(visible[:180], older, label)
             self.assertIn(
                 GOAL,
                 older,
@@ -2676,6 +2692,7 @@ class ChatHistoryFitTests(unittest.TestCase):
         from unittest.mock import patch
 
         import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
 
         preamble = (f"{_PREAMBLE_WORD} " * 31).strip()
         self.assertGreater(len(preamble), 400)
@@ -2701,6 +2718,13 @@ class ChatHistoryFitTests(unittest.TestCase):
         self.assertNotIn("PASTCAP", visible[:400])
         self.assertGreater(visible.find("PASTCAP"), 400)
         self.assertGreater(len(visible), 400)
+        kept_visible = _clip_goal_sentence_ends(_goal_sentence(visible[visible.find("GOAL:") :]), 400)
+        self.assertLessEqual(len(kept_visible), 400)
+        self.assertTrue(kept_visible.startswith("GOAL:"))
+        self.assertTrue(kept_visible.endswith("PASTCAP"))
+        self.assertNotIn(lead.strip(), kept_visible)
+        self.assertNotEqual(kept_visible, visible[:400])
+        self.assertLess(kept_visible.count("VISIBLEWORD"), visible.count("VISIBLEWORD"))
         rows = []
         for index in range(4):
             role = "user" if index % 2 == 0 else "assistant"
@@ -2736,12 +2760,14 @@ class ChatHistoryFitTests(unittest.TestCase):
             self.assertNotIn(lead.strip(), older, label)
             shown = parts["recent"][0]
             self.assertEqual(shown[0], "user", label)
-            self.assertEqual(shown[1], visible[:400], label)
-            self.assertEqual(len(shown[1]), 400, label)
-            self.assertTrue(shown[1].startswith(lead.strip()), label)
+            self.assertEqual(shown[1], kept_visible, label)
+            self.assertLessEqual(len(shown[1]), 400, label)
+            self.assertTrue(shown[1].startswith("GOAL:"), label)
+            self.assertNotIn(lead.strip(), shown[1], label)
             self.assertIn("GOAL:", shown[1], label)
             self.assertNotIn(GOAL, shown[1], label)
-            self.assertNotIn("PASTCAP", shown[1], label)
+            self.assertIn("PASTCAP", shown[1], label)
+            self.assertNotEqual(shown[1], visible[:400], label)
             earlier = "\n".join(text for _role, text in parts["recent"][:-1])
             self.assertNotIn(GOAL, earlier, label)
             self.assertEqual(parts["recent"][-1][0], "user", label)
@@ -2791,6 +2817,7 @@ class ChatHistoryFitTests(unittest.TestCase):
         from unittest.mock import patch
 
         import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
 
         preamble = (f"{_PREAMBLE_WORD} " * 31).strip()
         self.assertGreaterEqual(len(preamble), 400)
@@ -2829,7 +2856,14 @@ class ChatHistoryFitTests(unittest.TestCase):
         inside = "LEADWORD " + GOAL + " " + ((_MID_WORD + " ") * 40)
         self.assertIn("GOAL:", inside[:180])
         self.assertGreater(len(inside), 180)
-        self.assertEqual(cl._prefix_clip(inside), inside[:180])
+        inside_kept = _clip_goal_sentence_ends(_goal_sentence(inside[inside.find("GOAL:") :]), 180)
+        self.assertNotEqual(inside_kept, inside[:180])
+        self.assertTrue(inside_kept.startswith("GOAL:"))
+        self.assertTrue(inside_kept.endswith(_MID_WORD))
+        self.assertLessEqual(len(inside_kept), 180)
+        self.assertNotIn("LEADWORD", inside_kept)
+        self.assertLess(inside_kept.count(_MID_WORD), inside.count(_MID_WORD))
+        self.assertEqual(cl._prefix_clip(inside), inside_kept)
         self.assertEqual(cl._prefix_clip(inside), cl._prefix_clip(inside, 180))
         self.assertEqual(cl._prefix_clip(hidden), cl._prefix_clip(hidden, 180))
         self.assertLessEqual(len(cl._prefix_clip(hidden)), 180)
@@ -2892,3 +2926,1409 @@ class ChatHistoryFitTests(unittest.TestCase):
             finally:
                 cl._CHAT_DATA_CACHE.clear()
                 cl._JSONL_SCAN.clear()
+
+    def test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end(self):
+        """An older /compact line keeps the last word of a goal sentence longer than 180 characters."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+
+        preamble = (f"{_PREAMBLE_WORD} " * 16).strip()
+        self.assertGreater(len(preamble), 180)
+        self.assertNotIn("GOAL:", preamble)
+        self.assertNotIn("GOAL:", preamble[:180])
+        self.assertIn(_PREAMBLE_WORD, preamble[:180])
+        opening = "GOAL: keep the login bug fixed "
+        sentence = f"{opening}{(_MID_WORD + ' ') * 50}{_END_WORD}"
+        self.assertGreater(len(sentence), 180)
+        self.assertNotIn(".!?", sentence)
+        self.assertFalse(any(ch in sentence for ch in ".!?"))
+        self.assertTrue(sentence.endswith(_END_WORD))
+        self.assertGreater(sentence.count(_MID_WORD), 0)
+        hidden = f"{preamble} {sentence}"
+        self.assertNotIn("\n", hidden)
+        self.assertNotIn("\r", hidden)
+        self.assertEqual(hidden.splitlines(), [hidden])
+        mark = hidden.find("GOAL:")
+        self.assertGreaterEqual(mark, 180)
+        self.assertNotIn("GOAL:", hidden[:180])
+        self.assertIn(_PREAMBLE_WORD, hidden[:180])
+        naive = hidden[mark : mark + 180]
+        self.assertEqual(len(naive), 180)
+        self.assertNotIn(_END_WORD, naive)
+        self.assertEqual(hidden[mark:], sentence)
+
+        fits = f"{preamble} {GOAL}"
+        fits_mark = fits.find("GOAL:")
+        self.assertGreaterEqual(fits_mark, 180)
+        self.assertLessEqual(len(GOAL), 180)
+        self.assertEqual(cl._prefix_clip(fits), fits[fits_mark : fits_mark + 180])
+        self.assertEqual(cl._prefix_clip(fits), GOAL)
+        self.assertEqual(cl._prefix_clip(fits), cl._prefix_clip(fits, 180))
+
+        recent_word = "RECENTWORD"
+        rows = [("user", hidden)]
+        for index in range(1, 11):
+            role = "assistant" if index % 2 else "user"
+            rows.append((role, f"filler-{index}"))
+        rows.append(("assistant", recent_word))
+        self.assertEqual(len(rows), 12)
+        self.assertGreater(len(rows), 8)
+        self.assertEqual(rows[0], ("user", hidden))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-8:])
+        self.assertNotIn(_END_WORD, recent_source)
+        self.assertNotIn("GOAL:", recent_source)
+        self.assertNotIn(hidden, recent_source)
+
+        pairs = 25
+        checkpoint_rows = []
+        for index in range(pairs):
+            user = hidden if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            checkpoint_rows.append(("user", user))
+            checkpoint_rows.append(("assistant", assistant))
+        self.assertEqual(len(checkpoint_rows), pairs * 2)
+        self.assertGreater(len(checkpoint_rows), 20)
+        self.assertEqual(checkpoint_rows[0], ("user", hidden))
+        self.assertEqual(checkpoint_rows[-1], ("assistant", recent_word))
+
+        def expect_compact(parts, label):
+            older = "\n".join(parts["older_lines"])
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(rows) - 8, label)
+            self.assertEqual(parts["omitted"], 0, label)
+            self.assertEqual(len(parts["older_lines"]), len(rows) - 8, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(len(parts["recent"]), 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            self.assertNotIn(recent_word, older, label)
+            self.assertNotIn(_END_WORD, recent_text, label)
+            self.assertNotIn("GOAL:", recent_text, label)
+            self.assertNotIn(_PREAMBLE_WORD, recent_text, label)
+            shown = parts["older_lines"][0]
+            prefix = "- **user:** "
+            self.assertTrue(shown.startswith(prefix), label)
+            body = shown[len(prefix) :]
+            self.assertEqual(body, cl._prefix_clip(hidden), label)
+            self.assertEqual(body, cl._prefix_clip(hidden, 180), label)
+            self.assertNotEqual(body, naive, label)
+            self.assertTrue(body.startswith("GOAL:"), label)
+            self.assertTrue(body.endswith(_END_WORD), label)
+            self.assertLessEqual(len(body), 180, label)
+            self.assertIn(
+                _END_WORD,
+                body,
+                f"older line lacks {_END_WORD}; path={label}",
+            )
+            self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD), label)
+            self.assertNotIn(_PREAMBLE_WORD, body, label)
+            self.assertNotIn(_PREAMBLE_WORD, older, label)
+
+        def expect_checkpoint(found, label):
+            self.assertEqual(found[0], len(checkpoint_rows) - 12, label)
+            self.assertNotIn(recent_word, found[1], label)
+            first = found[1].splitlines()[0]
+            prefix = "- user: "
+            self.assertTrue(first.startswith(prefix), label)
+            body = first[len(prefix) :]
+            self.assertEqual(body, cl._prefix_clip(hidden), label)
+            self.assertTrue(body.startswith("GOAL:"), label)
+            self.assertTrue(body.endswith(_END_WORD), label)
+            self.assertLessEqual(len(body), 180, label)
+            self.assertIn(
+                _END_WORD,
+                body,
+                f"checkpoint lacks {_END_WORD}; path={label}",
+            )
+            self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD), label)
+            self.assertNotIn(_PREAMBLE_WORD, found[1], label)
+
+        compact_id = "longolder"
+        checkpoint_id = "check180"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            compact_lines = [json.dumps({"id": compact_id, "title": "Older"})]
+            for role, text in rows:
+                compact_lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{compact_id}.json").write_text(
+                "\n".join(compact_lines) + "\n", encoding="utf-8"
+            )
+            checkpoint_lines = [json.dumps({"id": checkpoint_id, "title": "Checkpoint"})]
+            for role, text in checkpoint_rows:
+                checkpoint_lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{checkpoint_id}.json").write_text(
+                "\n".join(checkpoint_lines) + "\n", encoding="utf-8"
+            )
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold = cl.compact_sections(compact_id)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    expect_compact(cold, "cold")
+                    cold_checkpoint = cl.dialogue_prefix_for_checkpoint(checkpoint_id)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    expect_checkpoint(cold_checkpoint, "cold-checkpoint")
+                    loaded = cl.read_chat_log(compact_id)
+                    self.assertEqual(loaded[0]["role"], "user")
+                    self.assertEqual(loaded[0]["content"], hidden)
+                    self.assertEqual(loaded[0]["content"].splitlines(), [hidden])
+                    self.assertNotIn("GOAL:", loaded[0]["content"][:180])
+                    self.assertGreater(len(cl._CHAT_DATA_CACHE), 0)
+                    warm = cl.compact_sections(compact_id)
+                    expect_compact(warm, "warm")
+                    loaded_checkpoint = cl.read_chat_log(checkpoint_id)
+                    self.assertEqual(loaded_checkpoint[0]["content"], hidden)
+                    warm_checkpoint = cl.dialogue_prefix_for_checkpoint(checkpoint_id)
+                    expect_checkpoint(warm_checkpoint, "warm-checkpoint")
+                    self.assertEqual(warm_checkpoint, cold_checkpoint)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+    def test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end(self):
+        """An older dialogue_prefix_summary line keeps the last word of a goal sentence longer than 180 characters."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        preamble = (f"{_PREAMBLE_WORD} " * 16).strip()
+        self.assertGreater(len(preamble), 180)
+        self.assertNotIn("GOAL:", preamble)
+        self.assertNotIn("GOAL:", preamble[:180])
+        self.assertIn(_PREAMBLE_WORD, preamble[:180])
+        opening = "GOAL: keep the login bug fixed "
+        sentence = f"{opening}{(_MID_WORD + ' ') * 50}{_END_WORD}"
+        self.assertGreater(len(sentence), 180)
+        self.assertNotIn(".!?", sentence)
+        self.assertFalse(any(ch in sentence for ch in ".!?"))
+        self.assertTrue(sentence.endswith(_END_WORD))
+        self.assertGreater(sentence.count(_MID_WORD), 0)
+        hidden = f"{preamble} {sentence}"
+        self.assertNotIn("\n", hidden)
+        self.assertNotIn("\r", hidden)
+        self.assertEqual(hidden.splitlines(), [hidden])
+        mark = hidden.find("GOAL:")
+        self.assertGreaterEqual(mark, 180)
+        self.assertNotIn("GOAL:", hidden[:180])
+        self.assertIn(_PREAMBLE_WORD, hidden[:180])
+        naive = hidden[mark : mark + 180]
+        self.assertEqual(len(naive), 180)
+        self.assertNotIn(_END_WORD, naive)
+        self.assertEqual(hidden[mark:], sentence)
+
+        fits = f"{preamble} {GOAL}"
+        fits_mark = fits.find("GOAL:")
+        self.assertGreaterEqual(fits_mark, 180)
+        self.assertLessEqual(len(GOAL), 180)
+        self.assertEqual(summary_clip(fits), fits[fits_mark : fits_mark + 180])
+        self.assertEqual(summary_clip(fits), GOAL)
+
+        recent_word = "RECENTWORD"
+        pairs = 25
+        rows = []
+        for index in range(pairs):
+            user = hidden if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            rows.append(("user", user))
+            rows.append(("assistant", assistant))
+        self.assertEqual(len(rows), pairs * 2)
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows[0], ("user", hidden))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-12:])
+        self.assertNotIn(_END_WORD, recent_source)
+        self.assertNotIn("GOAL:", recent_source)
+        self.assertNotIn(hidden, recent_source)
+        self.assertIn(recent_word, recent_source)
+
+        def checkpoint_body(found, label):
+            self.assertEqual(found[0], len(rows) - 12, label)
+            self.assertNotIn(recent_word, found[1], label)
+            first = found[1].splitlines()[0]
+            prefix = "- user: "
+            self.assertTrue(first.startswith(prefix), label)
+            body = first[len(prefix) :]
+            self.assertEqual(body, cl._prefix_clip(hidden), label)
+            self.assertTrue(body.startswith("GOAL:"), label)
+            self.assertTrue(body.endswith(_END_WORD), label)
+            self.assertLessEqual(len(body), 180, label)
+            self.assertIn(
+                _END_WORD,
+                body,
+                f"checkpoint lacks {_END_WORD}; path={label}",
+            )
+            self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD), label)
+            self.assertNotIn(_PREAMBLE_WORD, body, label)
+            return body
+
+        chat_id = "sumclip"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lines = [json.dumps({"id": chat_id, "title": "Summary"})]
+            for role, text in rows:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    checkpoint_body(cold, "cold-checkpoint")
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    checkpoint_body(warm, "warm-checkpoint")
+                    self.assertEqual(warm, cold)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), pairs * 2)
+        self.assertGreater(len(dialogue), 20)
+        self.assertEqual(dialogue[0]["role"], "user")
+        self.assertEqual(dialogue[0]["content"], hidden)
+        self.assertEqual(dialogue[-1]["role"], "assistant")
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        recent = dialogue[-12:]
+        self.assertEqual(len(recent), 12)
+        self.assertNotIn(_END_WORD, "".join(str(row.get("content") or "") for row in recent))
+        self.assertNotIn(hidden, "".join(str(row.get("content") or "") for row in recent))
+        self.assertEqual(summary[0], len(dialogue) - 12)
+        self.assertGreater(summary[0], 0)
+        self.assertTrue(summary[1])
+        self.assertNotIn(recent_word, summary[1])
+        self.assertNotIn(_PREAMBLE_WORD, summary[1])
+        self.assertIn("GOAL:", summary[1])
+        first = summary[1].splitlines()[0]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertEqual(len(body), len(naive))
+        self.assertTrue(body.startswith("GOAL:"))
+        self.assertIn(
+            _END_WORD,
+            body,
+            f"summary lacks {_END_WORD}; goal={'GOAL:' in body} naive_has_end={_END_WORD in naive}",
+        )
+        self.assertNotEqual(body, naive)
+        self.assertTrue(body.endswith(_END_WORD))
+        self.assertLessEqual(len(body), 180)
+        self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertLess(body.count(_MID_WORD), naive.count(_MID_WORD))
+        self.assertEqual(body, summary_clip(hidden))
+        self.assertEqual(body, summary_clip(hidden, 180))
+        self.assertEqual(summary_clip(hidden), summary_clip(hidden, 180))
+        self.assertEqual(summary_clip(fits), summary_clip(fits, 180))
+        self.assertEqual(body, cl._prefix_clip(hidden))
+        self.assertEqual(summary, cold)
+        self.assertEqual(summary, warm)
+
+    def test_a_long_goal_sentence_inside_the_head_keeps_its_end(self):
+        """A goal sentence that starts inside the first 180 characters keeps its last word."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        opening = "GOAL: keep the login bug fixed "
+        sentence = f"{opening}{(_MID_WORD + ' ') * 50}{_END_WORD}"
+        self.assertGreater(len(sentence), 180)
+        self.assertNotIn("\n", sentence)
+        self.assertNotIn("\r", sentence)
+        self.assertEqual(sentence.splitlines(), [sentence])
+        self.assertFalse(any(ch in sentence for ch in ".!?"))
+        self.assertEqual(sentence.find("GOAL:"), 0)
+        self.assertTrue(sentence.startswith(opening))
+        self.assertTrue(sentence.endswith(_END_WORD))
+        self.assertIn("GOAL:", sentence[:180])
+        self.assertIn(opening.strip(), sentence[:180])
+        self.assertNotIn(_END_WORD, sentence[:180])
+        self.assertGreater(sentence.count(_MID_WORD), 0)
+        self.assertLess(sentence[:180].count(_MID_WORD), sentence.count(_MID_WORD))
+
+        closed = "GOAL: keep the login bug fixed. " + ("TAILWORD " * 40)
+        self.assertGreater(len(closed), 180)
+        self.assertIn("GOAL:", closed[:180])
+        self.assertLess(closed.find("."), 180)
+        self.assertEqual(summary_clip(closed), closed[:180])
+        self.assertEqual(cl._prefix_clip(closed), closed[:180])
+        self.assertEqual(summary_clip(closed), summary_clip(closed, 180))
+        self.assertEqual(cl._prefix_clip(closed), cl._prefix_clip(closed, 180))
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+
+        recent_word = "RECENTWORD"
+        pairs = 25
+        rows = []
+        for index in range(pairs):
+            user = sentence if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            rows.append(("user", user))
+            rows.append(("assistant", assistant))
+        self.assertEqual(len(rows), pairs * 2)
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows[0], ("user", sentence))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-12:])
+        self.assertNotIn(_END_WORD, recent_source)
+        self.assertNotIn(sentence, recent_source)
+        self.assertIn(recent_word, recent_source)
+        self.assertNotIn(_END_WORD, "\n".join(text for _role, text in rows[-8:]))
+
+        kept = _clip_goal_sentence_ends(sentence, 180)
+        self.assertLessEqual(len(kept), 180)
+        self.assertTrue(kept.startswith("GOAL:"))
+        self.assertTrue(kept.endswith(_END_WORD))
+        self.assertIn(opening.strip(), kept)
+        self.assertLess(kept.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertNotEqual(kept, sentence[:180])
+
+        chat_id = "head180"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lines = [json.dumps({"id": chat_id, "title": "Head"})]
+            for role, text in rows:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    cold_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id, keep_recent=12)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    warm_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id, keep_recent=12)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), pairs * 2)
+        self.assertGreater(len(dialogue), 20)
+        self.assertEqual(dialogue[0]["role"], "user")
+        self.assertEqual(dialogue[0]["content"], sentence)
+        self.assertEqual(dialogue[-1]["role"], "assistant")
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertNotIn(_END_WORD, "".join(str(row.get("content") or "") for row in dialogue[-12:]))
+        self.assertEqual(summary[0], len(dialogue) - 12)
+        self.assertGreater(summary[0], 0)
+        self.assertTrue(summary[1])
+        self.assertNotIn(recent_word, summary[1])
+        self.assertEqual(summary, cold_checkpoint)
+        self.assertEqual(summary, warm_checkpoint)
+
+        first = summary[1].splitlines()[0]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertIn(opening.strip(), body)
+        self.assertLessEqual(len(body), 180)
+        self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD))
+
+        def compact_body(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(rows) - 8, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(len(parts["recent"]), 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            self.assertNotIn(_END_WORD, recent_text, label)
+            self.assertNotIn("GOAL:", recent_text, label)
+            self.assertNotIn(sentence, recent_text, label)
+            shown = parts["older_lines"][0]
+            cprefix = "- **user:** "
+            self.assertTrue(shown.startswith(cprefix), label)
+            cbody = shown[len(cprefix) :]
+            self.assertIn(opening.strip(), cbody, label)
+            self.assertLessEqual(len(cbody), 180, label)
+            self.assertLess(cbody.count(_MID_WORD), sentence.count(_MID_WORD), label)
+            return cbody
+
+        cold_body = compact_body(cold_compact, "cold")
+        warm_body = compact_body(warm_compact, "warm")
+        self.assertEqual(cold_body, warm_body)
+
+        with self.subTest(path="summary"):
+            self.assertIn(
+                _END_WORD,
+                body,
+                f"summary lacks {_END_WORD}; goal={'GOAL:' in body} "
+                f"head_has_end={_END_WORD in sentence[:180]}",
+            )
+            self.assertNotEqual(body, sentence[:180])
+            self.assertTrue(body.startswith("GOAL:"))
+            self.assertTrue(body.endswith(_END_WORD))
+            self.assertEqual(body, kept)
+            self.assertLess(body.count(_MID_WORD), sentence[:180].count(_MID_WORD))
+            self.assertEqual(body, summary_clip(sentence))
+            self.assertEqual(body, summary_clip(sentence, 180))
+            self.assertEqual(summary_clip(sentence), summary_clip(sentence, 180))
+        with self.subTest(path="compact"):
+            self.assertIn(
+                _END_WORD,
+                cold_body,
+                f"older line lacks {_END_WORD}; head_has_end={_END_WORD in sentence[:180]}",
+            )
+            self.assertNotEqual(cold_body, sentence[:180])
+            self.assertTrue(cold_body.startswith("GOAL:"))
+            self.assertTrue(cold_body.endswith(_END_WORD))
+            self.assertEqual(cold_body, kept)
+            self.assertLess(cold_body.count(_MID_WORD), sentence[:180].count(_MID_WORD))
+            self.assertEqual(cold_body, cl._prefix_clip(sentence))
+            self.assertEqual(cold_body, cl._prefix_clip(sentence, 180))
+            self.assertEqual(cold_body, body)
+
+    def test_a_goal_sentence_inside_the_head_keeps_a_later_last_word(self):
+        """A goal sentence that ends inside the first 180 characters keeps a last word past that cut."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        sentence = "GOAL: keep the login bug fixed."
+        self.assertEqual(sentence, f"{GOAL}.")
+        self.assertTrue(sentence.endswith("."))
+        message = f"{sentence} {(_MID_WORD + ' ') * 40}{_TAIL_WORD}"
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\r", message)
+        self.assertEqual(message.splitlines(), [message])
+        self.assertEqual(message.find("GOAL:"), 0)
+        self.assertTrue(message.startswith(sentence))
+        self.assertEqual(message.count("."), 1)
+        self.assertNotIn("!", message)
+        self.assertNotIn("?", message)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertGreater(message.find(_TAIL_WORD), 180)
+        self.assertEqual(message.find(_TAIL_WORD), message.rfind(" ") + 1)
+        self.assertEqual(message[message.rfind(" ") + 1 :], _TAIL_WORD)
+        self.assertIn(sentence, message[:180])
+        self.assertIn("GOAL:", message[:180])
+        self.assertNotIn(_TAIL_WORD, message[:180])
+        self.assertGreater(len(message), 180)
+        self.assertGreater(message.count(_MID_WORD), message[:180].count(_MID_WORD))
+        self.assertGreater(message[:180].count(_MID_WORD), 0)
+
+        kept = _clip_goal_sentence_ends(message, 180)
+        self.assertLessEqual(len(kept), 180)
+        self.assertTrue(kept.startswith(sentence))
+        self.assertTrue(kept.endswith(_TAIL_WORD))
+        self.assertIn(sentence, kept)
+        self.assertIn(_TAIL_WORD, kept)
+        self.assertNotEqual(kept, message[:180])
+        self.assertLess(kept.count(_MID_WORD), message.count(_MID_WORD))
+        self.assertLess(kept.count(_MID_WORD), message[:180].count(_MID_WORD))
+
+        within = f"{sentence} done"
+        self.assertLessEqual(len(within), 180)
+        self.assertEqual(summary_clip(within), within[:180])
+        self.assertEqual(cl._prefix_clip(within), within[:180])
+        self.assertEqual(summary_clip(sentence), sentence)
+        self.assertEqual(cl._prefix_clip(sentence), sentence)
+        self.assertLess(len(message), 400)
+        self.assertEqual(summary_clip(message, 400), message[:400])
+        self.assertEqual(cl._prefix_clip(message, 400), message[:400])
+        self.assertIn(_TAIL_WORD, cl._prefix_clip(message, 400))
+
+        recent_word = "RECENTWORD"
+        pairs = 25
+        rows = []
+        for index in range(pairs):
+            user = message if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            rows.append(("user", user))
+            rows.append(("assistant", assistant))
+        self.assertEqual(len(rows), pairs * 2)
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows[0], ("user", message))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-12:])
+        self.assertNotIn(_TAIL_WORD, recent_source)
+        self.assertNotIn(message, recent_source)
+        self.assertNotIn(sentence, recent_source)
+        self.assertIn(recent_word, recent_source)
+        self.assertNotIn(_TAIL_WORD, "\n".join(text for _role, text in rows[-8:]))
+
+        chat_id = "laterword"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lines = [json.dumps({"id": chat_id, "title": "Later"})]
+            for role, text in rows:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), pairs * 2)
+        self.assertGreater(len(dialogue), 20)
+        self.assertEqual(dialogue[0]["role"], "user")
+        self.assertEqual(dialogue[0]["content"], message)
+        self.assertEqual(dialogue[-1]["role"], "assistant")
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertNotIn(_TAIL_WORD, "".join(str(row.get("content") or "") for row in dialogue[-12:]))
+        self.assertEqual(summary[0], len(dialogue) - 12)
+        self.assertGreater(summary[0], 0)
+        self.assertTrue(summary[1])
+        self.assertNotIn(recent_word, summary[1])
+
+        first = summary[1].splitlines()[0]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertIn(sentence, body)
+        self.assertLessEqual(len(body), 180)
+
+        def compact_body(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(rows) - 8, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(len(parts["recent"]), 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            older = "\n".join(parts["older_lines"])
+            self.assertNotIn(_TAIL_WORD, recent_text, label)
+            self.assertNotIn(message, recent_text, label)
+            self.assertNotIn(recent_word, older, label)
+            self.assertGreater(len(parts["older_lines"]), 0, label)
+            shown = parts["older_lines"][0]
+            cprefix = "- **user:** "
+            self.assertTrue(shown.startswith(cprefix), label)
+            cbody = shown[len(cprefix) :]
+            self.assertIn(sentence, cbody, label)
+            self.assertLessEqual(len(cbody), 180, label)
+            return cbody
+
+        cold_body = compact_body(cold_compact, "cold")
+        warm_body = compact_body(warm_compact, "warm")
+        self.assertEqual(cold_body, warm_body)
+
+        with self.subTest(path="summary"):
+            self.assertIn(
+                _TAIL_WORD,
+                body,
+                f"summary lacks {_TAIL_WORD}; goal={sentence in body} "
+                f"head_has_tail={_TAIL_WORD in message[:180]}",
+            )
+            self.assertNotEqual(body, message[:180])
+            self.assertTrue(body.startswith(sentence))
+            self.assertTrue(body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(body), 180)
+            self.assertLess(body.count(_MID_WORD), message[:180].count(_MID_WORD))
+            self.assertLess(body.count(_MID_WORD), message.count(_MID_WORD))
+            self.assertEqual(body, kept)
+            self.assertEqual(body, summary_clip(message))
+            self.assertEqual(body, summary_clip(message, 180))
+            self.assertEqual(summary_clip(message), summary_clip(message, 180))
+        with self.subTest(path="compact"):
+            self.assertIn(
+                _TAIL_WORD,
+                cold_body,
+                f"older line lacks {_TAIL_WORD}; head_has_tail={_TAIL_WORD in message[:180]}",
+            )
+            self.assertNotEqual(cold_body, message[:180])
+            self.assertTrue(cold_body.startswith(sentence))
+            self.assertTrue(cold_body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(cold_body), 180)
+            self.assertLess(cold_body.count(_MID_WORD), message[:180].count(_MID_WORD))
+            self.assertLess(cold_body.count(_MID_WORD), message.count(_MID_WORD))
+            self.assertEqual(cold_body, kept)
+            self.assertEqual(cold_body, cl._prefix_clip(message))
+            self.assertEqual(cold_body, cl._prefix_clip(message, 180))
+            self.assertEqual(cl._prefix_clip(message), cl._prefix_clip(message, 180))
+            self.assertEqual(cold_body, body)
+
+    def test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening(self):
+        """A goal sentence inside the head that cannot sit beside its last word keeps the opening and that word."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _clip_goal_sentence_ends, _goal_opening_text, _goal_sentence
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        limit = 180
+        opening = "GOAL: keep the login bug fixed "
+        self.assertEqual(opening, f"{GOAL} ")
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), len(raw))
+        self.assertTrue(sentence.endswith("."))
+        self.assertEqual(sentence.find("."), len(sentence) - 1)
+        self.assertNotIn("!", sentence)
+        self.assertNotIn("?", sentence)
+        self.assertLessEqual(len(sentence), limit)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertGreater(len(sentence), limit - 1 - len(_TAIL_WORD))
+        direct = f"{sentence} {_TAIL_WORD}"
+        self.assertGreater(len(direct), limit)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertGreater(sentence.count(_MID_WORD), 1)
+
+        message = f"{sentence} {(_MID_WORD + ' ') * 6}{_TAIL_WORD}"
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\r", message)
+        self.assertEqual(message.splitlines(), [message])
+        self.assertEqual(message.find("GOAL:"), 0)
+        self.assertTrue(message.startswith(sentence))
+        self.assertEqual(message.count("."), 1)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], _TAIL_WORD)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertEqual(message.find(_TAIL_WORD), message.rfind(" ") + 1)
+        self.assertGreater(len(message), limit)
+        self.assertEqual(len(message[:limit]), limit)
+        self.assertIn(sentence, message[:limit])
+        self.assertTrue(message[:limit].startswith(sentence[: len("GOAL:")]))
+        self.assertIn(GOAL, message[:limit])
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertGreater(message.count(_MID_WORD), message[:limit].count(_MID_WORD))
+
+        kept = _clip_goal_sentence_ends(message, limit)
+        self.assertLessEqual(len(kept), limit)
+        self.assertTrue(kept.startswith("GOAL:"))
+        self.assertTrue(kept.endswith(_TAIL_WORD))
+        self.assertIn(GOAL, kept)
+        self.assertNotIn(sentence, kept)
+        self.assertNotEqual(kept, message[:limit])
+        self.assertLess(kept.count(_MID_WORD), message[:limit].count(_MID_WORD))
+        self.assertLess(kept.count(_MID_WORD), message.count(_MID_WORD))
+        self.assertLess(len(kept), len(message))
+
+        recent_word = "RECENTWORD"
+        pairs = 25
+        rows = []
+        for index in range(pairs):
+            user = message if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            rows.append(("user", user))
+            rows.append(("assistant", assistant))
+        self.assertEqual(len(rows), pairs * 2)
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows[0], ("user", message))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-12:])
+        self.assertNotIn(_TAIL_WORD, recent_source)
+        self.assertNotIn(message, recent_source)
+        self.assertNotIn(sentence, recent_source)
+        self.assertIn(recent_word, recent_source)
+        self.assertNotIn(_TAIL_WORD, "\n".join(text for _role, text in rows[-8:]))
+
+        chat_id = "wideopen"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lines = [json.dumps({"id": chat_id, "title": "Wide"})]
+            for role, text in rows:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), pairs * 2)
+        self.assertGreater(len(dialogue), 20)
+        self.assertEqual(dialogue[0]["role"], "user")
+        self.assertEqual(dialogue[0]["content"], message)
+        self.assertEqual(dialogue[-1]["role"], "assistant")
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertNotIn(_TAIL_WORD, "".join(str(row.get("content") or "") for row in dialogue[-12:]))
+        self.assertEqual(summary[0], len(dialogue) - 12)
+        self.assertGreater(summary[0], 0)
+        self.assertTrue(summary[1])
+        self.assertNotIn(recent_word, summary[1])
+
+        first = summary[1].splitlines()[0]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertIn(GOAL, body)
+        self.assertTrue(body.startswith("GOAL:"))
+        self.assertLessEqual(len(body), limit)
+
+        def compact_body(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(rows) - 8, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(len(parts["recent"]), 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            older = "\n".join(parts["older_lines"])
+            self.assertNotIn(_TAIL_WORD, recent_text, label)
+            self.assertNotIn(message, recent_text, label)
+            self.assertNotIn(recent_word, older, label)
+            self.assertGreater(len(parts["older_lines"]), 0, label)
+            shown = parts["older_lines"][0]
+            cprefix = "- **user:** "
+            self.assertTrue(shown.startswith(cprefix), label)
+            cbody = shown[len(cprefix) :]
+            self.assertIn(GOAL, cbody, label)
+            self.assertTrue(cbody.startswith("GOAL:"), label)
+            self.assertLessEqual(len(cbody), limit, label)
+            return cbody
+
+        cold_body = compact_body(cold_compact, "cold")
+        warm_body = compact_body(warm_compact, "warm")
+        self.assertEqual(cold_body, warm_body)
+
+        detail = (
+            f"sentence_len={len(sentence)} direct_len={len(direct)} "
+            f"sentence_end={len(sentence)} tail_at={message.find(_TAIL_WORD)} "
+            f"head_len={len(message[:limit])} head_has_tail={_TAIL_WORD in message[:limit]}"
+        )
+        with self.subTest(path="summary"):
+            self.assertIn(
+                _TAIL_WORD,
+                body,
+                f"summary lacks {_TAIL_WORD}; goal={GOAL in body} {detail}",
+            )
+            self.assertNotEqual(body, message[:limit])
+            self.assertTrue(body.startswith("GOAL:"))
+            self.assertTrue(body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(body), limit)
+            self.assertIn(GOAL, body)
+            self.assertNotIn(sentence, body)
+            self.assertLess(body.count(_MID_WORD), message[:limit].count(_MID_WORD))
+            self.assertLess(body.count(_MID_WORD), message.count(_MID_WORD))
+            self.assertEqual(body, kept)
+            self.assertEqual(body, summary_clip(message))
+            self.assertEqual(body, summary_clip(message, limit))
+            self.assertEqual(summary_clip(message), summary_clip(message, limit))
+        with self.subTest(path="compact"):
+            self.assertIn(
+                _TAIL_WORD,
+                cold_body,
+                f"older line lacks {_TAIL_WORD}; {detail}",
+            )
+            self.assertNotEqual(cold_body, message[:limit])
+            self.assertTrue(cold_body.startswith("GOAL:"))
+            self.assertTrue(cold_body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(cold_body), limit)
+            self.assertIn(GOAL, cold_body)
+            self.assertNotIn(sentence, cold_body)
+            self.assertLess(cold_body.count(_MID_WORD), message[:limit].count(_MID_WORD))
+            self.assertLess(cold_body.count(_MID_WORD), message.count(_MID_WORD))
+            self.assertEqual(cold_body, kept)
+            self.assertEqual(cold_body, cl._prefix_clip(message))
+            self.assertEqual(cold_body, cl._prefix_clip(message, limit))
+            self.assertEqual(cl._prefix_clip(message), cl._prefix_clip(message, limit))
+            self.assertEqual(cold_body, body)
+
+    def test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary(self):
+        """A goal sentence that ends inside the chat-history head keeps its opening and a later last word."""
+        from memory.compaction import _clip_goal_sentence_and_later_word, _goal_sentence
+
+        limit = 180
+        opening = "GOAL: keep the login bug fixed "
+        self.assertEqual(opening, f"{GOAL} ")
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), len(raw))
+        self.assertEqual(len(sentence), 175)
+        self.assertTrue(sentence.endswith("."))
+        self.assertEqual(sentence.find("."), len(sentence) - 1)
+        self.assertNotIn("!", sentence)
+        self.assertNotIn("?", sentence)
+        self.assertLessEqual(len(sentence), limit)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertGreater(len(sentence), limit - 1 - len(_TAIL_WORD))
+        direct = f"{sentence} {_TAIL_WORD}"
+        self.assertEqual(len(direct), 184)
+        self.assertGreater(len(direct), limit)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(sentence.count(_MID_WORD), 18)
+
+        message = f"{sentence} {(_MID_WORD + ' ') * 6}{_TAIL_WORD}"
+        self.assertEqual(len(message), 232)
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\r", message)
+        self.assertEqual(message.splitlines(), [message])
+        self.assertEqual(message.find("GOAL:"), 0)
+        self.assertTrue(message.startswith(sentence))
+        self.assertEqual(message.count("."), 1)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], _TAIL_WORD)
+        self.assertEqual(message.find(_TAIL_WORD), 224)
+        self.assertEqual(message.find(_TAIL_WORD), message.rfind(" ") + 1)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertGreater(len(message), limit)
+        self.assertEqual(len(message[:limit]), limit)
+        self.assertIn(sentence, message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertTrue(message[:limit].startswith(sentence[: len("GOAL:")]))
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertEqual(message[:limit].count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertEqual(message.count(_MID_WORD), 24)
+        self.assertGreater(message.count(_MID_WORD), message[:limit].count(_MID_WORD))
+
+        kept = _clip_goal_sentence_and_later_word(message, sentence, limit)
+        self.assertIsNotNone(kept)
+        self.assertLessEqual(len(kept), limit)
+        self.assertIn(GOAL, kept)
+        self.assertIn(_TAIL_WORD, kept)
+        self.assertTrue(kept.startswith(GOAL))
+        self.assertTrue(kept.endswith(_TAIL_WORD))
+        self.assertLess(kept.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertNotEqual(kept, message[:limit])
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        messages[0] = {"role": "user", "content": message}
+        self.assertEqual(messages[0]["role"], "user")
+        self.assertEqual(messages[0]["content"], message)
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        older_count = len(messages) - 2
+        self.assertEqual(len(messages), 18)
+        self.assertEqual(older_count, 16)
+        self.assertLess(0, older_count)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        head_line = f"- user: {message[:limit]}"
+        self.assertEqual(len(head_line), 188)
+        self.assertEqual(estimate_tokens(head_line), 63)
+        self.assertEqual(
+            (header_tokens, latest_tokens, summary_budget, len(header), len(ASSERTION)),
+            (16, 8, 80, 46, 22),
+        )
+        self.assertLessEqual(header_tokens + estimate_tokens(head_line), summary_budget)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        self.assertNotIn(message, recent)
+        self.assertIn(ASSERTION, text)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("older lines omitted", summary)
+        first = summary.splitlines()[1]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertIn(GOAL, body)
+        self.assertTrue(body.startswith(GOAL))
+        self.assertLessEqual(len(body), limit)
+        detail = (
+            f"older summary lacks {_TAIL_WORD}; goal={GOAL in body} "
+            f"sentence_len={len(sentence)} direct_len={len(direct)} "
+            f"sentence_end={len(sentence)} tail_at={message.find(_TAIL_WORD)} "
+            f"head_len={len(message[:limit])} head_has_tail={_TAIL_WORD in message[:limit]} "
+            f"body_mids={body.count(_MID_WORD)} sentence_mids={sentence.count(_MID_WORD)}"
+        )
+        self.assertIn(_TAIL_WORD, summary, detail)
+        self.assertIn(_TAIL_WORD, body, detail)
+        self.assertTrue(body.endswith(_TAIL_WORD), detail)
+        self.assertLessEqual(len(body), limit, detail)
+        self.assertIn(GOAL, body, detail)
+        self.assertTrue(body.startswith(GOAL), detail)
+        self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD), detail)
+        self.assertLess(body.count(_MID_WORD), message.count(_MID_WORD), detail)
+        self.assertNotEqual(body, message[:limit], detail)
+        self.assertEqual(body, kept, detail)
+        self.assertLessEqual(header_tokens + estimate_tokens(first), summary_budget)
+        self.assertLess(summary.find(GOAL), summary.find(_TAIL_WORD))
+
+    def test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room(self):
+        """A later older row shortens the 180-character later-word clip so TAILWORD fits the room."""
+        from memory.compaction import _clip_goal_sentence_and_later_word, _goal_sentence
+
+        limit = 180
+        opening = "GOAL: keep the login bug fixed "
+        self.assertEqual(opening, f"{GOAL} ")
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), len(raw))
+        self.assertEqual(len(sentence), 175)
+        self.assertTrue(sentence.endswith("."))
+        self.assertEqual(sentence.find("."), len(sentence) - 1)
+        self.assertNotIn("!", sentence)
+        self.assertNotIn("?", sentence)
+        self.assertLessEqual(len(sentence), limit)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertGreater(len(sentence), limit - 1 - len(_TAIL_WORD))
+        direct = f"{sentence} {_TAIL_WORD}"
+        self.assertEqual(len(direct), 184)
+        self.assertGreater(len(direct), limit)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(sentence.count(_MID_WORD), 18)
+
+        message = f"{sentence} {(_MID_WORD + ' ') * 6}{_TAIL_WORD}"
+        self.assertEqual(len(message), 232)
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\r", message)
+        self.assertEqual(message.splitlines(), [message])
+        self.assertEqual(message.find("GOAL:"), 0)
+        self.assertTrue(message.startswith(sentence))
+        self.assertEqual(message.count("."), 1)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], _TAIL_WORD)
+        self.assertEqual(message.find(_TAIL_WORD), 224)
+        self.assertEqual(message.find(_TAIL_WORD), message.rfind(" ") + 1)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertGreater(len(message), limit)
+        self.assertEqual(len(message[:limit]), limit)
+        self.assertIn(sentence, message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertEqual(message[:limit].count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertEqual(message.count(_MID_WORD), 24)
+        self.assertGreater(message.count(_MID_WORD), message[:limit].count(_MID_WORD))
+
+        kept = _clip_goal_sentence_and_later_word(message, sentence, limit)
+        self.assertIsNotNone(kept)
+        self.assertEqual(len(kept), limit)
+        self.assertEqual(kept.count(_MID_WORD), 17)
+        self.assertLess(kept.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertTrue(kept.startswith(GOAL))
+        self.assertTrue(kept.endswith(_TAIL_WORD))
+        self.assertNotEqual(kept, message[:limit])
+        clip_line = f"- user: {kept}"
+        self.assertEqual(len(clip_line), 188)
+        clip_tokens = estimate_tokens(clip_line)
+        self.assertEqual(clip_tokens, 63)
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        self.assertEqual(messages[0]["content"], GOAL)
+        self.assertEqual(len(messages), 18)
+        goal_at = next(
+            index
+            for index, row in enumerate(messages)
+            if str(row.get("content") or "").startswith(f"{_MIDDLE} ")
+        )
+        self.assertEqual(goal_at, 9)
+        self.assertGreater(goal_at, 0)
+        self.assertLess(goal_at, len(messages) - 2)
+        self.assertNotIn(goal_at, (len(messages) - 1, len(messages) - 2))
+        messages[goal_at] = {"role": "user", "content": message}
+        self.assertEqual(messages[0], {"role": "user", "content": GOAL})
+        self.assertEqual(messages[goal_at], {"role": "user", "content": message})
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        self.assertNotIn(_TAIL_WORD, str(messages[-2].get("content") or ""))
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        older_count = len(messages) - 2
+        self.assertEqual(older_count, 16)
+        self.assertLess(goal_at, older_count)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        spent = header_tokens
+        accepted = []
+        skipped = []
+        room = None
+        for index, row in enumerate(messages[:older_count]):
+            role = row.get("role") or "user"
+            raw = str(row.get("content") or "").replace("\n", " ").strip()
+            if not raw:
+                continue
+            if index == goal_at:
+                room = summary_budget - spent
+                break
+            line = _older_summary_line(role, raw, room=summary_budget - spent)
+            cost = estimate_tokens(line)
+            if spent + cost <= summary_budget:
+                spent += cost
+                accepted.append((index, cost, line))
+            else:
+                skipped.append((index, cost))
+        self.assertIsNotNone(room)
+        self.assertEqual([item[0] for item in accepted], [0])
+        login_line = accepted[0][2]
+        login_tokens = accepted[0][1]
+        self.assertEqual(login_line, f"- user: {GOAL}")
+        self.assertEqual(login_tokens, 13)
+        self.assertEqual(spent, header_tokens + login_tokens)
+        self.assertEqual(spent, 29)
+        self.assertEqual(room, summary_budget - spent)
+        self.assertEqual(len(skipped), goal_at - 1)
+        self.assertEqual(sorted(cost for _index, cost in skipped), [63, 63, 63, 63, 65, 65, 65, 65])
+        self.assertTrue(all(cost > room for _index, cost in skipped))
+        counts = (
+            f"header={header_tokens} login={login_tokens} clip={clip_tokens} "
+            f"latest={latest_tokens} budget={summary_budget} room={room} "
+            f"spent={spent} skipped={len(skipped)}"
+        )
+        self.assertEqual(
+            (header_tokens, login_tokens, latest_tokens, summary_budget, spent, room, clip_tokens),
+            (16, 13, 8, 80, 29, 51, 63),
+            counts,
+        )
+        self.assertEqual(len(header), 46, counts)
+        self.assertEqual(len(ASSERTION), 22, counts)
+        self.assertEqual(header_tokens + login_tokens + room, summary_budget, counts)
+        self.assertGreater(clip_tokens, room, counts)
+        self.assertEqual(summary_budget - spent, room, counts)
+        best_limit = None
+        best_clip = None
+        for shorter_limit in range(179, 0, -1):
+            shorter = _clip_goal_sentence_and_later_word(message, sentence, shorter_limit)
+            if (
+                shorter
+                and shorter.startswith(GOAL)
+                and shorter.endswith(_TAIL_WORD)
+                and estimate_tokens(f"- user: {shorter}") <= room
+            ):
+                best_limit = shorter_limit
+                best_clip = shorter
+                break
+        self.assertEqual(best_limit, 145, counts)
+        self.assertEqual(len(best_clip), 145)
+        self.assertLess(len(best_clip), limit)
+        self.assertLess(len(best_clip), len(kept))
+        self.assertEqual(best_clip.count(_MID_WORD), 13)
+        self.assertLess(best_clip.count(_MID_WORD), kept.count(_MID_WORD))
+        self.assertLess(best_clip.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertLess(best_clip.count(_MID_WORD), message.count(_MID_WORD))
+        self.assertTrue(best_clip.startswith(GOAL))
+        self.assertTrue(best_clip.endswith(_TAIL_WORD))
+        self.assertNotEqual(best_clip, kept)
+        self.assertNotEqual(best_clip, message[:limit])
+        fitted_line = f"- user: {best_clip}"
+        fitted_tokens = estimate_tokens(fitted_line)
+        self.assertEqual(fitted_tokens, 51, counts)
+        self.assertLessEqual(fitted_tokens, room, counts)
+        self.assertEqual(fitted_tokens, room, counts)
+        self.assertEqual(header_tokens + login_tokens + fitted_tokens, summary_budget, counts)
+        longer = _clip_goal_sentence_and_later_word(message, sentence, best_limit + 1)
+        self.assertIsNotNone(longer)
+        self.assertTrue(longer.startswith(GOAL))
+        self.assertTrue(longer.endswith(_TAIL_WORD))
+        self.assertGreater(estimate_tokens(f"- user: {longer}"), room, counts)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        self.assertNotIn(message, recent)
+        self.assertIn(ASSERTION, text)
+        self.assertIn(GOAL, text)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("older lines omitted", summary)
+        self.assertNotIn(_MIDDLE, summary)
+        lines = summary.splitlines()
+        self.assertEqual(lines[1], login_line)
+        detail = (
+            f"older summary lacks {_TAIL_WORD}; goal={GOAL in summary} "
+            f"room={room} clip_tokens={clip_tokens} shorter_tokens={fitted_tokens} "
+            f"shorter_len={len(best_clip)} sentence_len={len(sentence)} "
+            f"direct_len={len(direct)} tail_at={message.find(_TAIL_WORD)} "
+            f"head_has_tail={_TAIL_WORD in message[:limit]}"
+        )
+        self.assertIn(_TAIL_WORD, summary, detail)
+        self.assertIn(_TAIL_WORD, text, detail)
+        self.assertEqual(summary.count(GOAL), 2)
+        self.assertEqual(summary.count(_TAIL_WORD), 1)
+        self.assertLess(summary.find(GOAL), summary.find(_TAIL_WORD))
+        self.assertLess(text.find(GOAL), text.find(_TAIL_WORD))
+        self.assertLess(text.find(_TAIL_WORD), text.find(ASSERTION))
+        kept_lines = [line for line in lines if line.startswith("- ") and "omitted" not in line]
+        self.assertEqual(kept_lines, [login_line, fitted_line])
+        body = kept_lines[1][len("- user: ") :]
+        self.assertEqual(body, best_clip, detail)
+        self.assertLess(len(body), limit)
+        self.assertLess(len(body), len(kept))
+        self.assertTrue(body.startswith(GOAL))
+        self.assertTrue(body.endswith(_TAIL_WORD))
+        self.assertLessEqual(estimate_tokens(kept_lines[1]), room)
+        self.assertEqual(estimate_tokens(kept_lines[1]), fitted_tokens)
+        self.assertLess(body.count(_MID_WORD), kept.count(_MID_WORD))
+        self.assertLess(body.count(_MID_WORD), sentence.count(_MID_WORD))
+        self.assertLess(body.count(_MID_WORD), message.count(_MID_WORD))
+        self.assertNotEqual(body, message[:limit])
+        self.assertNotEqual(body, kept)
+        produced = _older_summary_line("user", message, room=room)
+        self.assertEqual(produced, fitted_line, counts)
+        self.assertLessEqual(estimate_tokens(produced), room, counts)
+        self.assertLessEqual(
+            header_tokens + login_tokens + estimate_tokens(kept_lines[1]),
+            summary_budget,
+        )
+
+    def test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token(self):
+        """A 63-token first clip leaves one token, so it shrinks until the later opening and TAILWORD fit."""
+        from memory.compaction import _clip_goal_sentence_and_later_word, _clip_goal_sentence_ends, _goal_sentence
+
+        limit = 180
+        opening = f"{GOAL} "
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), 175)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertGreater(len(sentence), limit - 1 - len(_END_WORD))
+        login_direct = f"{sentence} {_END_WORD}"
+        self.assertEqual(len(login_direct), 183)
+        self.assertGreater(len(login_direct), limit)
+        login_message = f"{sentence} {(_MID_WORD + ' ') * 6}{_END_WORD}"
+        self.assertEqual(len(login_message), 231)
+        self.assertEqual(_goal_sentence(login_message), sentence)
+        self.assertEqual(login_message.find(_END_WORD), 224)
+        self.assertGreater(login_message.find(_END_WORD), limit)
+        self.assertNotIn(_END_WORD, login_message[:limit])
+        self.assertIn(sentence, login_message[:limit])
+        login_kept = _clip_goal_sentence_and_later_word(login_message, sentence, limit)
+        self.assertIsNotNone(login_kept)
+        self.assertEqual(len(login_kept), limit)
+        self.assertTrue(login_kept.startswith(GOAL))
+        self.assertTrue(login_kept.endswith(_END_WORD))
+        login_clip_line = f"- user: {login_kept}"
+        self.assertEqual(estimate_tokens(login_clip_line), 63)
+
+        signup_opening = f"{_SIGNUP} "
+        signup_raw = signup_opening + (_MID_WORD + " ") * 18
+        signup_sentence = signup_raw[:-1] + "."
+        self.assertEqual(len(signup_sentence), 176)
+        self.assertLessEqual(signup_sentence.find(".") + 1, limit)
+        self.assertGreater(len(signup_sentence), limit - 1 - len(_TAIL_WORD))
+        signup_direct = f"{signup_sentence} {_TAIL_WORD}"
+        self.assertEqual(len(signup_direct), 185)
+        self.assertGreater(len(signup_direct), limit)
+        signup_message = f"{signup_sentence} {(_MID_WORD + ' ') * 6}{_TAIL_WORD}"
+        self.assertEqual(len(signup_message), 233)
+        self.assertEqual(_goal_sentence(signup_message), signup_sentence)
+        self.assertEqual(signup_message.find(_TAIL_WORD), 225)
+        self.assertGreater(signup_message.find(_TAIL_WORD), limit)
+        self.assertNotIn(_TAIL_WORD, signup_message[:limit])
+        self.assertEqual(_goal_opening_text(signup_sentence), _SIGNUP)
+        signup_kept = _clip_goal_sentence_and_later_word(signup_message, signup_sentence, limit)
+        self.assertIsNotNone(signup_kept)
+        self.assertEqual(len(signup_kept), limit)
+        self.assertEqual(estimate_tokens(f"- user: {signup_kept}"), 63)
+        self.assertTrue(signup_kept.endswith(_TAIL_WORD))
+        self.assertNotIn(_END_WORD, signup_message)
+        self.assertNotIn(_TAIL_WORD, login_message)
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        goal_at = next(
+            index
+            for index, row in enumerate(messages)
+            if str(row.get("content") or "").startswith(f"{_MIDDLE} ")
+        )
+        self.assertEqual(goal_at, 9)
+        self.assertLess(goal_at, len(messages) - 2)
+        messages[0] = {"role": "user", "content": login_message}
+        messages[goal_at] = {"role": "user", "content": signup_message}
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        older_count = len(messages) - 2
+        self.assertEqual(older_count, 16)
+        self.assertLess(goal_at, older_count)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        spent = header_tokens
+        accepted = []
+        skipped = []
+        room = None
+        for index, row in enumerate(messages[:older_count]):
+            role = row.get("role") or "user"
+            raw_line = str(row.get("content") or "").replace("\n", " ").strip()
+            if not raw_line:
+                continue
+            if index == goal_at:
+                room = summary_budget - spent
+                break
+            line = _older_summary_line(role, raw_line, room=summary_budget - spent)
+            cost = estimate_tokens(line)
+            if spent + cost <= summary_budget:
+                spent += cost
+                accepted.append((index, cost, line))
+            else:
+                skipped.append((index, cost))
+        self.assertIsNotNone(room)
+        self.assertEqual([item[0] for item in accepted], [0])
+        self.assertEqual(accepted[0][2], login_clip_line)
+        self.assertEqual(accepted[0][1], 63)
+        self.assertEqual(spent, header_tokens + 63)
+        self.assertEqual(room, summary_budget - spent)
+        self.assertEqual(len(skipped), goal_at - 1)
+        self.assertEqual(sorted(cost for _index, cost in skipped), [63, 63, 63, 63, 65, 65, 65, 65])
+        bare_line = f"- user: GOAL: {_TAIL_WORD}"
+        opening_body = f"{_SIGNUP} {_TAIL_WORD}"
+        opening_line = f"- user: {opening_body}"
+        bare_tokens = estimate_tokens(bare_line)
+        opening_tokens = estimate_tokens(opening_line)
+        counts = (
+            f"header={header_tokens} clip=63 latest={latest_tokens} "
+            f"budget={summary_budget} room={room} spent={spent} "
+            f"bare={bare_tokens} opening_line={opening_tokens}"
+        )
+        self.assertEqual(
+            (header_tokens, latest_tokens, summary_budget, spent, room, bare_tokens, opening_tokens),
+            (16, 8, 80, 79, 1, 8, 16),
+            counts,
+        )
+        self.assertEqual(len(header), 46, counts)
+        self.assertEqual(len(ASSERTION), 22, counts)
+        self.assertLess(room, opening_tokens, counts)
+        self.assertLess(room, bare_tokens, counts)
+        self.assertLess(room, estimate_tokens(opening_body), counts)
+        self.assertGreater(estimate_tokens(f"- user: {signup_kept}"), room, counts)
+        self.assertLessEqual(header_tokens + 63, summary_budget)
+        best_earlier = None
+        best_limit = None
+        for shorter_limit in range(len(login_kept) - 1, 0, -1):
+            shorter = _clip_goal_sentence_ends(login_kept, shorter_limit)
+            if not (
+                shorter.startswith("GOAL:")
+                and shorter.endswith(_END_WORD)
+                and len(shorter) < len(login_kept)
+            ):
+                continue
+            cost = estimate_tokens(f"- user: {shorter}")
+            if header_tokens + cost + opening_tokens <= summary_budget:
+                best_earlier = shorter
+                best_limit = shorter_limit
+                break
+        self.assertIsNotNone(best_earlier, counts)
+        self.assertEqual(best_limit, 136, counts)
+        self.assertEqual(len(best_earlier), 136, counts)
+        self.assertEqual(best_earlier.count(_MID_WORD), 12, counts)
+        self.assertLess(best_earlier.count(_MID_WORD), login_kept.count(_MID_WORD))
+        self.assertTrue(best_earlier.startswith(GOAL))
+        self.assertTrue(best_earlier.endswith(_END_WORD))
+        self.assertNotIn(_TAIL_WORD, best_earlier)
+        earlier_tokens = estimate_tokens(f"- user: {best_earlier}")
+        self.assertEqual(earlier_tokens, 48, counts)
+        self.assertEqual(header_tokens + earlier_tokens + opening_tokens, summary_budget, counts)
+        longer = _clip_goal_sentence_ends(login_kept, best_limit + 1)
+        self.assertGreater(estimate_tokens(f"- user: {longer}") + opening_tokens + header_tokens, summary_budget)
+        self.assertEqual(len(opening_body), 40)
+        self.assertEqual(opening_body.count(_MID_WORD), 0)
+        self.assertTrue(opening_body.startswith(_SIGNUP))
+        self.assertTrue(opening_body.endswith(_TAIL_WORD))
+        self.assertLess(len(opening_body), limit)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        detail = (
+            f"endword={_END_WORD in text} tail={_TAIL_WORD in text} "
+            f"login={GOAL in text} signup={_SIGNUP in text} room={room} "
+            f"bare={bare_tokens} opening_line={opening_tokens} clip=63"
+        )
+        self.assertIn(_END_WORD, text, detail)
+        self.assertIn(_TAIL_WORD, text, detail)
+        self.assertIn(GOAL, text, detail)
+        self.assertIn(_SIGNUP, text, detail)
+        self.assertIn(ASSERTION, text, detail)
+        self.assertLess(text.find(_END_WORD), text.find(_TAIL_WORD), detail)
+        self.assertLess(text.find(GOAL), text.find(_SIGNUP), detail)
+        self.assertLess(text.find(_TAIL_WORD), text.find(ASSERTION), detail)
+        self.assertNotIn(_MIDDLE, text)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("older lines omitted", summary)
+        kept_lines = [line for line in summary.splitlines() if line.startswith("- ") and "omitted" not in line]
+        self.assertEqual(kept_lines, [f"- user: {best_earlier}", opening_line], detail)
+        earlier_body = kept_lines[0][len("- user: ") :]
+        later_body = kept_lines[1][len("- user: ") :]
+        self.assertEqual(earlier_body, best_earlier, detail)
+        self.assertEqual(later_body, opening_body, detail)
+        self.assertLess(len(earlier_body), limit)
+        self.assertLess(len(later_body), limit)
+        self.assertNotEqual(later_body, signup_kept)
+        self.assertTrue(earlier_body.startswith(GOAL))
+        self.assertTrue(earlier_body.endswith(_END_WORD))
+        self.assertTrue(later_body.startswith(_SIGNUP))
+        self.assertTrue(later_body.endswith(_TAIL_WORD))
+        self.assertLessEqual(
+            header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(kept_lines[1]),
+            summary_budget,
+        )
+        produced = _older_summary_line("user", signup_message, room=room)
+        self.assertEqual(produced, opening_line, counts)
+        self.assertGreater(estimate_tokens(produced), room, counts)
+        self.assertNotEqual(produced, f"- user: {signup_kept}")
+        self.assertLessEqual(
+            header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(produced),
+            summary_budget,
+        )

@@ -59,16 +59,38 @@ def _finish_compact(packed: list[dict], stats: dict, brief: str) -> tuple[list[d
     return _attach_brief(packed, text), out
 
 
-def _prefix_clip(text: str) -> str:
-    """180 characters, or 180 starting at ``GOAL:`` when the marker sits past that cut.
+def _prefix_clip(text: str, limit: int = 180) -> str:
+    """`limit` characters, or a finished goal sentence and a later last word.
 
-    A line whose first 180 characters already contain ``GOAL:`` stays ``text[:180]``.
+    When ``GOAL:`` is already in the first `limit` characters and that sentence
+    runs past `limit`, the clip keeps the opening and the last word inside the
+    same `limit`. When that sentence ends at or before `limit` and the message
+    runs past `limit`, a last word that is not already in the head stays with
+    the whole sentence inside the same `limit`, and the middle is dropped.
+    When that last word is already in the head, or the message does not extend
+    past `limit`, the line stays ``text[:limit]``. When the marker sits past
+    the cut, a sentence that fits in `limit` stays ``text[mark:mark + limit]``.
+    A longer sentence keeps its opening and its last word. Callers that omit
+    `limit` stay on 180 characters.
     """
-    head = text[:180]
-    if "GOAL:" in head or "GOAL:" not in text:
+    head = text[:limit]
+    if "GOAL:" not in text:
         return head
     mark = text.find("GOAL:")
-    return text[mark : mark + 180]
+    tail = text[mark:]
+    sentence = _goal_sentence(tail)
+    if "GOAL:" in head:
+        rel = tail.find(sentence)
+        if rel >= 0 and mark + rel + len(sentence) > limit:
+            return _clip_goal_sentence_ends(sentence, limit)
+        if rel >= 0:
+            kept = _clip_goal_sentence_and_later_word(text, sentence, limit)
+            if kept is not None:
+                return kept
+        return head
+    if len(sentence) <= limit:
+        return tail[:limit]
+    return _clip_goal_sentence_ends(sentence, limit)
 
 
 def dialogue_prefix_summary(messages: list[dict], *, keep_recent: int = 12, max_lines: int = 40) -> tuple[int, str]:
@@ -196,15 +218,26 @@ def _older_summary_line(role: str, text: str, *, room: int) -> str:
     """One older-turn summary line.
 
     A line whose goal sentence ends inside the first 180 characters keeps
-    that cut. When ``GOAL:`` is inside that cut and the sentence runs past
-    it, the body starts at ``GOAL:``. A sentence shorter than 180 characters
-    is kept whole. A longer one keeps the opening and the end of that
-    sentence inside the same 180 characters when that clip fits in
-    ``room``. When it does not, the longest shorter limit whose
-    opening-and-end clip fits in ``room``, starts with ``GOAL:``, and
-    ends with the sentence's last word is kept. When no such limit fits,
-    that 180-character clip is kept. When the marker sits past the cut,
-    the line starts at ``GOAL:``. A sentence
+    that cut when the message stops there, or when a later last word is
+    already in that cut. When the sentence ends inside that cut and the
+    message continues past it, the body keeps the goal opening and a last
+    word that is not already in the cut, inside the same 180 characters,
+    when that clip fits in ``room``. Middle words that do not fit beside
+    them are dropped. When that clip does not fit, the longest shorter
+    limit whose clip fits in ``room``, starts with the goal opening, and
+    ends with that last word is kept.     When no such shorter clip fits, the line is the goal opening plus
+    that last word when the pair fits in 180 characters, otherwise
+    ``GOAL:`` plus that last word. The 180-character clip is kept only
+    when neither of those pairs can replace it.
+    When that clip is not available, the line stays ``text[:180]``. When ``GOAL:`` is
+    inside that cut and the sentence runs past it, the body starts at
+    ``GOAL:``. A sentence shorter than 180 characters is kept whole. A
+    longer one keeps the opening and the end of that sentence inside the
+    same 180 characters when that clip fits in ``room``. When it does not,
+    the longest shorter limit whose opening-and-end clip fits in ``room``,
+    starts with ``GOAL:``, and ends with the sentence's last word is kept.
+    When no such limit fits, that 180-character clip is kept. When the
+    marker sits past the cut, the line starts at ``GOAL:``. A sentence
     longer than 180 characters keeps the opening and the end of that
     sentence inside the same 180 characters when that clip fits in
     ``room``. When it does not, the longest shorter limit whose
@@ -242,6 +275,45 @@ def _older_summary_line(role: str, text: str, *, room: int) -> str:
                             ):
                                 return f"- {role}: {shorter}"
                 return f"- {role}: {clipped}"
+            if rel >= 0 and len(text) > mark + rel + len(sentence):
+                kept = _clip_goal_sentence_and_later_word(text, sentence, 180)
+                if kept is not None:
+                    if room > 0 and _summary_line_tokens(role, kept) <= room:
+                        return f"- {role}: {kept}"
+                    last = _last_word(text)
+                    opening = _goal_opening_text(sentence)
+                    if last and opening.startswith("GOAL:"):
+                        if room > 0:
+                            for limit in range(min(179, len(kept) - 1), 0, -1):
+                                shorter = _clip_goal_sentence_and_later_word(
+                                    text, sentence, limit
+                                )
+                                if (
+                                    shorter
+                                    and shorter.startswith(opening)
+                                    and shorter.endswith(last)
+                                    and len(shorter) < len(kept)
+                                    and _summary_line_tokens(role, shorter) <= room
+                                ):
+                                    return f"- {role}: {shorter}"
+                        opened = f"{opening} {last}"
+                        if (
+                            opened.startswith(opening)
+                            and opened.endswith(last)
+                            and opened.startswith("GOAL:")
+                            and len(opened) <= 180
+                            and len(opened) <= len(kept)
+                        ):
+                            return f"- {role}: {opened}"
+                        bare = f"GOAL: {last}"
+                        if (
+                            bare.startswith("GOAL:")
+                            and bare.endswith(last)
+                            and len(bare) <= 180
+                            and len(bare) < len(kept)
+                        ):
+                            return f"- {role}: {bare}"
+                    return f"- {role}: {kept}"
         return f"- {role}: {ordinary}"
     tail = text[text.find("GOAL:") :]
     sentence = _goal_sentence(tail)
@@ -279,6 +351,60 @@ def _last_word(text: str) -> str:
     if space <= 0:
         return ""
     return core[space + 1 :]
+
+
+def _clip_goal_sentence_and_later_word(text: str, sentence: str, limit: int) -> str | None:
+    """Goal opening plus a last word that is not already in the head.
+
+    The sentence stays whole, including its closing mark, when that sentence
+    and the last word both fit in ``limit``. Middle words that do not fit
+    beside them are dropped. When the sentence and the last word cannot both
+    fit, the clip still starts with ``GOAL:`` and ends with the last word
+    inside ``limit``, dropping middle words. That clip may be shorter than
+    the sentence. None means ``text[:limit]`` still applies: the message does
+    not extend past ``limit``, that last word is already in the head, or even
+    ``GOAL:`` plus the last word cannot fit in ``limit``.
+    """
+    if limit <= 0 or not sentence:
+        return None
+    core = text.rstrip()
+    if len(core) <= limit:
+        return None
+    last = _last_word(core)
+    if not last or last in text[:limit].split():
+        return None
+    clipped = _clip_goal_sentence_ends(core, limit)
+    if (
+        sentence in clipped
+        and clipped.endswith(last)
+        and len(clipped) <= limit
+        and len(clipped) < len(core)
+    ):
+        return clipped
+    direct = f"{sentence} {last}"
+    if len(direct) <= limit and direct.startswith(sentence) and direct.endswith(last):
+        return direct
+    bare = f"GOAL: {last}"
+    if len(bare) > limit or "GOAL:" not in core:
+        return None
+    opened = _clip_goal_sentence_ends(core[core.find("GOAL:") :], limit)
+    opening = _goal_opening_text(sentence)
+    opening_fits = bool(opening) and len(f"{opening} {last}") <= limit
+    if (
+        opened.startswith("GOAL:")
+        and opened.endswith(last)
+        and len(opened) <= limit
+        and len(opened) < len(core)
+        and (not opening_fits or opening in opened)
+    ):
+        return opened
+    if opening_fits and opening.startswith("GOAL:"):
+        kept = f"{opening} {last}"
+        if kept.endswith(last) and len(kept) < len(core):
+            return kept
+    if bare.startswith("GOAL:") and bare.endswith(last) and len(bare) < len(core):
+        return bare
+    return None
 
 
 def _goal_opening_text(sentence: str) -> str:

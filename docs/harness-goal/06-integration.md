@@ -21280,3 +21280,648 @@ OK
 ```
 
 `test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`.
+
+## 178. The 180-character path already keeps the end
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. No production code was edited.
+
+Section 177's `_prefix_clip` (`chat_log.py:1330-1348`) already keeps the opening and the last word of a goal sentence longer than `limit`. Callers that omit `limit` stay on 180. Older `/compact` lines call `_prefix_clip(text)` (`chat_log.py:1771`, `chat_log.py:1836`). `dialogue_prefix_for_checkpoint` does the same (`chat_log.py:1368`, `chat_log.py:1419`). Recent rows still pass 400 (`chat_log.py:1783`, `chat_log.py:1847`).
+
+The new chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. `compact_sections` uses the default `keep_recent` of 8. Twelve message rows. The first user message is one line. `PREAMBLEWORD` fills the first 180 characters, which do not contain `GOAL:`. `GOAL:` starts at index 208. Then `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` fifty times, then `ENDWORD`. The goal sentence is 438 characters. The whole user line is 646 characters. The preamble is 207 characters. The 180-character slice that starts at `GOAL:` does not contain `ENDWORD`. That row is `older_lines[0]`, not the recent tail.
+
+| Piece | Characters | `ENDWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| `text[mark:mark + 180]` | 180 | absent | 18 |
+| `_prefix_clip` with the default 180 | 180 | present | 17 |
+| older line, `- **user:** ` plus that clip | 192 | present | 17 |
+
+The kept clip is 180 characters. It starts with `GOAL:`, ends with `ENDWORD`, has 17 `MIDWORD`s against 50 in the sentence, and does not contain `PREAMBLEWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO ENDWORD
+```
+
+The 180-character slice that starts at `GOAL:` ends in `MIDWO`, has 18 `MIDWORD`s, and does not contain `ENDWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO
+```
+
+A sentence that already fits stays the current slice. The same preamble plus `GOAL: keep the login bug fixed` (30 characters) is what `_prefix_clip` returns, and that return equals `text[mark:mark + 180]`.
+
+The cold `compact_sections` call left the cache empty. The warm call after `read_chat_log` kept the same older line. The recent tail does not contain `ENDWORD`. Its last row is `("assistant", "RECENTWORD")`.
+
+The same first line, in a 50-message chat, sits outside the checkpoint's recent 12. `dialogue_prefix_for_checkpoint` returns a first line of 188 characters (`- user: ` plus the same 180-character clip). Cold and warm match. `ENDWORD` is present. `PREAMBLEWORD` is absent.
+
+From `D:\JARVIS\backend`, before any production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end -v
+```
+
+```text
+Ran 1 test in 0.032s
+OK
+```
+
+`ENDWORD` was already in the older line. Production code was not changed.
+
+The required re-run, on that same code:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_compact_excerpt_cut_stays_in_older_lines tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 5 tests in 0.147s
+OK
+```
+
+`test_a_goal_hidden_past_the_compact_excerpt_cut_stays_in_older_lines` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal` still keeps that goal on the recent row and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+`dialogue_prefix_summary` calls `memory.compaction._prefix_clip` (`compaction.py:62-71`, used at `compaction.py:86`). That helper returns `text[mark:mark + 180]`. On this same user line the body is the 180-character slice quoted above: 18 `MIDWORD`s, ending in `MIDWO`, with `ENDWORD` absent. `dialogue_prefix_for_checkpoint` on the same line keeps `ENDWORD`. The two summaries are not equal. That summary clip was left unchanged, because the older `/compact` line already contained `ENDWORD`.
+
+A line whose first 180 characters already contain `GOAL:` still stays `text[:180]`. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). That early return was not edited. `swe_loop.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 179. The dialogue prefix summary keeps the end
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `memory.chat_log._prefix_clip` was left as it is (`chat_log.py:1330-1348`). The two helpers do not share one function.
+
+Section 178 left `dialogue_prefix_summary` on `memory.compaction._prefix_clip`, which returned `text[mark:mark + 180]`. This section uses the same user line. `PREAMBLEWORD` fills the first 180 characters, which do not contain `GOAL:`. `GOAL:` starts at index 208. Then `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` fifty times, then `ENDWORD`. The goal sentence is 438 characters. The whole user line is 646 characters. The preamble is 207 characters. The 180-character slice that starts at `GOAL:` does not contain `ENDWORD`.
+
+`dialogue_prefix_summary` is called with `keep_recent` 12 on 50 user/assistant rows (25 pairs). The long goal is the first user row, outside the last 12. The last assistant row is `RECENTWORD`. The summary covers 38 older rows. `RECENTWORD` stays out of the summary. The chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end -v
+```
+
+```text
+AssertionError: 'ENDWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO' : summary lacks ENDWORD; goal=True naive_has_end=False
+
+Ran 1 test in 0.017s
+FAILED (failures=1)
+```
+
+`ENDWORD` was absent from the summary body. `GOAL:` was already in that body. The fit-in-limit check had already passed: the same preamble plus `GOAL: keep the login bug fixed` is what `_prefix_clip` returned, and that return equals `text[mark:mark + 180]`. Cold and warm `dialogue_prefix_for_checkpoint` on this message already kept `ENDWORD`. Those assertions ran before the failure.
+
+| Piece | Characters | `ENDWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| summary body before, `text[mark:mark + 180]` | 180 | absent | 18 |
+| summary first line before, `- user: ` plus that body | 188 | absent | 18 |
+| whole summary before (38 lines) | 987 | absent | 18 |
+| checkpoint body, before and after | 180 | present | 17 |
+| summary body after | 180 | present | 17 |
+| summary first line after, `- user: ` plus that body | 188 | present | 17 |
+| whole summary after (38 lines) | 987 | present | 17 |
+
+The before body is 180 characters. It starts with `GOAL:`, ends in `MIDWO`, has 18 `MIDWORD`s, and does not contain `ENDWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO
+```
+
+`memory.compaction._prefix_clip` (`compaction.py:62-78`, called at `compaction.py:93`) now follows the same end-keeping rule as `memory.chat_log._prefix_clip`. When `GOAL:` sits past the first `limit` characters and the goal sentence is longer than `limit`, the clip keeps the opening and the last word inside that limit and drops middle `MIDWORD`s. A sentence that fits in `limit` stays `text[mark:mark + limit]`. Callers that omit `limit` stay on 180. `_prefix_clip(text)` and `_prefix_clip(text, 180)` return the same string.
+
+After the edit the summary body is 180 characters. It starts with `GOAL:`, ends with `ENDWORD`, has 17 `MIDWORD`s against 50 in the sentence, and does not contain `PREAMBLEWORD`. It equals the checkpoint body and `chat_log._prefix_clip`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO ENDWORD
+```
+
+The first line is still 188 characters. The whole summary is still 987 characters, because the clip stayed 180 characters. `ENDWORD` is present. `RECENTWORD` is absent. `dialogue_prefix_summary` and `dialogue_prefix_for_checkpoint` return the same pair on this chat.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 4 tests in 0.450s
+OK
+```
+
+`test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat.
+
+### Remaining
+
+A line whose first 180 characters already contain `GOAL:` still stays `text[:180]`. Measured on `LEADWORD GOAL: keep the login bug fixed ` plus fifty `MIDWORD`s and `ENDWORD`: the clip is 180 characters, has 17 `MIDWORD`s, ends in `MIDW`, and does not contain `ENDWORD`. The same early return is still in `memory.chat_log._prefix_clip`.
+
+```text
+LEADWORD GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW
+```
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:94-96`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 180. A goal sentence inside the head keeps its end
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. The two helpers do not share one function.
+
+Section 179 left both `_prefix_clip` helpers on `text[:limit]` whenever `GOAL:` was already inside that head. This section uses one line with no `.`, `!`, or `?`. It starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` fifty times, then `ENDWORD`. The goal sentence is 438 characters and has 50 `MIDWORD`s. `GOAL:` is at index 0, so it is inside `text[:180]`. That head is 180 characters, has 18 `MIDWORD`s, ends in `MIDWO`, and does not contain `ENDWORD`.
+
+`dialogue_prefix_summary` is called with `keep_recent` 12 on 50 user/assistant rows (25 pairs). The long goal is the first user row, outside the last 12. The last assistant row is `RECENTWORD`. The summary covers 38 older rows. `RECENTWORD` stays out of the summary. `compact_sections` uses the same message shape with `keep_recent` 8. The goal row is `older_lines[0]`, not in the recent tail. The last recent row is `("assistant", "RECENTWORD")`. The chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end -v
+```
+
+```text
+AssertionError: 'ENDWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO' : summary lacks ENDWORD; goal=True head_has_end=False
+
+AssertionError: 'ENDWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO' : older line lacks ENDWORD; head_has_end=False
+
+Ran 1 test in 0.019s
+FAILED (failures=2)
+```
+
+`ENDWORD` was absent from the summary body and from the compact older line. `GOAL:` was already in both bodies. A sentence that ends at or before the limit had already passed: `GOAL: keep the login bug fixed.` followed by `TAILWORD` is what `_prefix_clip` returned as `text[:180]`, and the bare goal `GOAL: keep the login bug fixed` is returned whole.
+
+| Piece | Characters | `ENDWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| summary body before, `text[:180]` | 180 | absent | 18 |
+| summary first line before, `- user: ` plus that body | 188 | absent | 18 |
+| whole summary before (38 lines) | 987 | absent | 18 |
+| compact older line before, `- **user:** ` plus that body | 192 | absent | 18 |
+| summary body after | 180 | present | 17 |
+| summary first line after, `- user: ` plus that body | 188 | present | 17 |
+| whole summary after (38 lines) | 987 | present | 17 |
+| compact older line after, `- **user:** ` plus that body | 192 | present | 17 |
+
+The before body is 180 characters. It starts with `GOAL:`, ends in `MIDWO`, has 18 `MIDWORD`s, and does not contain `ENDWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO
+```
+
+`memory.compaction._prefix_clip` (`compaction.py:62-86`, called at `compaction.py:101`) and `memory.chat_log._prefix_clip` (`chat_log.py:1330-1356`, called at `chat_log.py:1376`, `chat_log.py:1427`, `chat_log.py:1779`, and `chat_log.py:1844`) now use the same rule. When `GOAL:` is inside the head and `_goal_sentence` from that marker extends past `limit`, the clip is `_clip_goal_sentence_ends` inside that same `limit`. When the sentence ends at or before `limit`, the clip stays `text[:limit]`. When the marker sits past the head, a sentence that fits stays `text[mark:mark + limit]`, and a longer sentence keeps its opening and its last word. Callers that omit `limit` stay on 180. Recent rows still pass 400 (`chat_log.py:1791`, `chat_log.py:1855`). `_prefix_clip(text)` and `_prefix_clip(text, 180)` return the same string.
+
+After the edit the summary body is 180 characters. It starts with `GOAL:`, ends with `ENDWORD`, has 17 `MIDWORD`s against 50 in the sentence, and contains `GOAL: keep the login bug fixed`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWO ENDWORD
+```
+
+The first line is still 188 characters. The whole summary is still 987 characters, because the clip stayed 180 characters. `ENDWORD` is present. `RECENTWORD` is absent. Cold and warm `dialogue_prefix_for_checkpoint` return the same pair as `dialogue_prefix_summary`. The compact older line is the same 180-character body. Cold and warm `compact_sections` match. `ENDWORD` stays out of the recent tail.
+
+The same rule covers the lead-word line section 179 left on the blind head. `LEADWORD GOAL: keep the login bug fixed ` plus fifty `MIDWORD`s and `ENDWORD` is 447 characters. `GOAL:` is at index 9, inside the first 180 characters, and that head does not contain `ENDWORD`. The clip is the same 180-character body: it starts with `GOAL:`, ends with `ENDWORD`, has 17 `MIDWORD`s, and does not contain `LEADWORD`.
+
+A different goal sentence that already starts inside the head and runs past the cut keeps its last word on the same path. The checkpoint line `GOAL: already in the opening ` plus thirty `VISIBLEWORD`s and `PASTCAP` keeps `PASTCAP` inside 180 characters and drops middle `VISIBLEWORD`s. The first older line is still `- user: GOAL: keep the login bug fixed`, and `PREAMBLEWORD` stays out. A recent `/compact` row clipped at 400 keeps `PASTCAP` inside that cap. `LEADWORD` in front of that marker is not in the clip. The hidden goal past the 400-character cut is still `GOAL: keep the login bug fixed`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 7 tests in 0.566s
+OK
+```
+
+`test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end` still keeps `ENDWORD` when `GOAL:` starts past the cut. `test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A sentence that ends at or before `limit` still returns `text[:limit]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and both helpers still return the 180-character head. A `TAILWORD` that starts past that head stays out.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `_older_summary_line` and the summary keep loop were not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:102-104`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 181. A goal sentence inside the head keeps a later last word
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. The two `_prefix_clip` helpers do not share one function. Both call `_clip_goal_sentence_and_later_word` (`compaction.py:306-334`).
+
+Section 180 left both helpers on `text[:limit]` when the goal sentence already ended inside that head. This section uses one line. It starts with `GOAL: keep the login bug fixed.` (31 characters, including the period), then `MIDWORD` forty times, then `TAILWORD`. The message is 360 characters and has 40 `MIDWORD`s. `TAILWORD` starts at index 352. There is one `.` and no `!` or `?`, so `_goal_sentence` ends at that period. `text[:180]` contains the whole sentence, has 18 `MIDWORD`s, ends in `MIDW`, and does not contain `TAILWORD`.
+
+`dialogue_prefix_summary` is called with `keep_recent` 12 on 50 user/assistant rows (25 pairs). The long line is the first user row, outside the last 12. The last assistant row is `RECENTWORD`. The summary covers 38 older rows. `RECENTWORD` stays out of the summary. `compact_sections` uses the same message with `keep_recent` 8. The goal row is `older_lines[0]`. The last recent row is `("assistant", "RECENTWORD")`. The chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed. MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW' : summary lacks TAILWORD; goal=True head_has_tail=False
+
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed. MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW' : older line lacks TAILWORD; head_has_tail=False
+
+Ran 1 test in 0.026s
+FAILED (failures=2)
+```
+
+`TAILWORD` was absent from the summary body and from the compact older line. The goal sentence, including its period, was already in both bodies.
+
+| Piece | Characters | `TAILWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| summary body before, `text[:180]` | 180 | absent | 18 |
+| summary first line before, `- user: ` plus that body | 188 | absent | 18 |
+| whole summary before (38 lines) | 987 | absent | 18 |
+| compact older line before, `- **user:** ` plus that body | 192 | absent | 18 |
+| summary body after | 180 | present | 17 |
+| summary first line after, `- user: ` plus that body | 188 | present | 17 |
+| whole summary after (38 lines) | 987 | present | 17 |
+| compact older line after, `- **user:** ` plus that body | 192 | present | 17 |
+
+The before body is 180 characters. It starts with `GOAL: keep the login bug fixed.`, ends in `MIDW`, has 18 `MIDWORD`s, and does not contain `TAILWORD`:
+
+```text
+GOAL: keep the login bug fixed. MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW
+```
+
+`memory.compaction._prefix_clip` (`compaction.py:62-93`, called at `compaction.py:108`) and `memory.chat_log._prefix_clip` (`chat_log.py:1330-1367`, called at `chat_log.py:1387`, `chat_log.py:1438`, `chat_log.py:1790`, and `chat_log.py:1855`) now use the same rule. When `GOAL:` is inside the head and `_goal_sentence` runs past `limit`, the clip stays `_clip_goal_sentence_ends` of that sentence. When the sentence ends at or before `limit` and the message runs past `limit`, a last word that is not already a token in the head is kept with the whole sentence inside that same `limit`. The clip is the opening-and-end cut of the message when that cut still contains the whole sentence. When that cut would split the sentence and the sentence plus the last word still fit, the clip is those two pieces and the middle is dropped. When the last word is already in the head, the message does not extend past `limit`, or the sentence and the last word cannot both fit, the clip stays `text[:limit]`. When the marker sits past the head, a sentence that fits stays `text[mark:mark + limit]`, and a longer sentence keeps its opening and its last word. Callers that omit `limit` stay on 180. Recent rows still pass 400 (`chat_log.py:1802`, `chat_log.py:1866`). `_prefix_clip(text)` and `_prefix_clip(text, 180)` return the same string.
+
+After the edit the summary body is 180 characters. It starts with `GOAL: keep the login bug fixed.`, ends with `TAILWORD`, and has 17 `MIDWORD`s against 40 in the message and 18 in the head:
+
+```text
+GOAL: keep the login bug fixed. MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MID TAILWORD
+```
+
+The first line is still 188 characters. The whole summary is still 987 characters, because the clip stayed 180 characters. `TAILWORD` is present. `RECENTWORD` is absent. Cold and warm `compact_sections` return the same 180-character older body. `TAILWORD` stays out of the recent tail. A message that fits in `limit` still returns `text[:limit]`. This 360-character line fits in the 400-character recent cap, so that call returns the whole line.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 8 tests in 0.543s
+OK
+```
+
+`test_a_long_goal_sentence_inside_the_head_keeps_its_end` still keeps `ENDWORD` when the goal sentence itself runs past the head. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated still returns the 180-character head, and the bare goal `GOAL: keep the login bug fixed` is returned whole. `test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end` still keeps `ENDWORD` when `GOAL:` starts past the cut. `test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt. `RECENTWORD` stays out of the dialogue summary.
+
+### Remaining
+
+A last word that is already a token in the head still returns `text[:limit]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and both helpers still return the 180-character head. A goal sentence that ends inside the head but is too long to sit beside its last word inside `limit` also stays on that plain head, so a `TAILWORD` that starts past the head can still be dropped.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `_older_summary_line` (`compaction.py:267`) and the summary keep loop in `compact_history` were not edited. On that path, a sentence that ends inside the first 180 characters still keeps `text[:180]`.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 182. A wide goal sentence inside the head keeps its opening and a later last word
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. The two `_prefix_clip` helpers do not share one function. Both call `_clip_goal_sentence_and_later_word` (`compaction.py:306-357`).
+
+Section 181 kept the whole goal sentence beside a later last word when both fit in `limit`. This section uses one line where the sentence already ends inside the head and the sentence plus the last word do not. It starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters. The period is at index 174, so the sentence ends at index 175, which is at or before 180. 175 is longer than `180 - 1 - len("TAILWORD")` (171). The sentence, a space, and `TAILWORD` are 184 characters. Six more `MIDWORD`s follow the period, then `TAILWORD`. The message is 232 characters and has 24 `MIDWORD`s. `TAILWORD` starts at index 224. There is one `.` and no `!` or `?`, so `_goal_sentence` ends at that period. `text[:180]` contains the whole sentence, including the period, has 18 `MIDWORD`s, ends in `MIDW`, and does not contain `TAILWORD`. `_goal_opening_text` of that sentence is `GOAL: keep the login bug fixed` (30 characters).
+
+`dialogue_prefix_summary` is called with `keep_recent` 12 on 50 user/assistant rows (25 pairs). The long line is the first user row, outside the last 12. The last assistant row is `RECENTWORD`. The summary covers 38 older rows. `RECENTWORD` stays out of the summary. `compact_sections` uses the same message with `keep_recent` 8. The goal row is `older_lines[0]`. The last recent row is `("assistant", "RECENTWORD")`. The chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. MIDW' : summary lacks TAILWORD; goal=True sentence_len=175 direct_len=184 sentence_end=175 tail_at=224 head_len=180 head_has_tail=False
+
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. MIDW' : older line lacks TAILWORD; sentence_len=175 direct_len=184 sentence_end=175 tail_at=224 head_len=180 head_has_tail=False
+
+Ran 1 test in 0.014s
+FAILED (failures=2)
+```
+
+`TAILWORD` was absent from the summary body and from the compact older line. The opening `GOAL: keep the login bug fixed` and the period were already in both bodies.
+
+| Piece | Characters | `TAILWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| sentence | 175 | absent | 18 |
+| sentence + space + `TAILWORD` | 184 | present | 18 |
+| message | 232 | starts at 224 | 24 |
+| summary body before, `text[:180]` | 180 | absent | 18 |
+| summary first line before, `- user: ` plus that body | 188 | absent | 18 |
+| whole summary before (38 lines) | 987 | absent | 18 |
+| compact older line before, `- **user:** ` plus that body | 192 | absent | 18 |
+| summary body after | 180 | present | 17 |
+| summary first line after, `- user: ` plus that body | 188 | present | 17 |
+| whole summary after (38 lines) | 987 | present | 17 |
+| compact older line after, `- **user:** ` plus that body | 192 | present | 17 |
+
+The before body is 180 characters. It starts with `GOAL: keep the login bug fixed`, includes the period, ends in `MIDW`, has 18 `MIDWORD`s, and does not contain `TAILWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. MIDW
+```
+
+`_clip_goal_sentence_and_later_word` (`compaction.py:306-357`) is the only production change. `memory.compaction._prefix_clip` (`compaction.py:62-93`, called at `compaction.py:108`) and `memory.chat_log._prefix_clip` (`chat_log.py:1330-1367`, called at `chat_log.py:1361`, `chat_log.py:1387`, `chat_log.py:1438`, `chat_log.py:1790`, and `chat_log.py:1855`) use that function. When the opening-and-end cut of the message still contains the whole sentence, that cut is kept. When the sentence plus the last word still fits, those two pieces are kept and the middle is dropped. A last word that is already a token in the head, and a message that does not extend past `limit`, still leave the caller on `text[:limit]`. When the sentence and the last word cannot both fit, and `GOAL:` plus the last word can, the clip is the opening-and-end cut of the text from `GOAL:`. It starts with `GOAL:`, ends with the last word, and stays inside `limit`. Middle `MIDWORD`s that do not fit are dropped. The clip may be shorter than the sentence. On this line the cut fills `limit`: the first 171 characters, a space, and `TAILWORD`. The opening `GOAL: keep the login bug fixed` is in that head. The period at index 174 is not. If even `GOAL:` plus the last word is longer than `limit`, the function returns None and the plain head stays. That case has no new test. Callers that omit `limit` stay on 180. Recent rows still pass 400 (`chat_log.py:1802`, `chat_log.py:1866`). `_prefix_clip(text)` and `_prefix_clip(text, 180)` return the same string.
+
+After the edit the summary body is 180 characters. It starts with `GOAL: keep the login bug fixed`, ends with `TAILWORD`, has 17 `MIDWORD`s against 24 in the message and 18 in the head, and does not contain the period or the whole 175-character sentence:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW TAILWORD
+```
+
+The first line is still 188 characters. The whole summary is still 987 characters, because the clip stayed 180 characters. `TAILWORD` is present. `RECENTWORD` is absent. Cold and warm `compact_sections` return the same 180-character older body. `TAILWORD` stays out of the recent tail. This 232-character line fits in the 400-character recent cap, so that call returns the whole line.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 9 tests in 0.483s
+OK
+```
+
+`test_a_goal_sentence_inside_the_head_keeps_a_later_last_word` still keeps the whole sentence, including the period, and `TAILWORD`. That sentence fits beside `TAILWORD` inside 180 characters. `test_a_long_goal_sentence_inside_the_head_keeps_its_end` still keeps `ENDWORD` when the goal sentence itself runs past the head. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated still returns the 180-character head, and the bare goal `GOAL: keep the login bug fixed` is returned whole. `test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end` still keeps `ENDWORD` when `GOAL:` starts past the cut. `test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt. `RECENTWORD` stays out of the dialogue summary.
+
+### Remaining
+
+A last word that is already a token in the head still returns `text[:limit]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and both helpers still return the 180-character head. If `GOAL:` plus the last word is longer than `limit`, `_clip_goal_sentence_and_later_word` returns None and the plain head stays. That case has no new test.
+
+`_older_summary_line` (`compaction.py:267`) and the summary keep loop in `compact_history` (`compaction.py:669`) were not edited. On that path, a sentence that ends inside the first 180 characters still keeps `text[:180]`, so a `TAILWORD` that starts past that head can still be dropped.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 183. A wide goal sentence inside the chat-history head keeps its opening and a later last word
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 182 kept `GOAL: keep the login bug fixed` and `TAILWORD` on the dialogue prefix and the `/compact` older line. `compact_history` still summarized that same line as `text[:180]`. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:3848`). There is no temp chat. The line is the first user message. The plan is the same 2048-token local plan. `history_tokens` is 0. The latest row is `AssertionError: 2 != 5`.
+
+The line is the section 182 shape. It starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters. The period is at index 174, so the sentence ends at index 175, which is at or before 180. The sentence, a space, and `TAILWORD` are 184 characters. Six more `MIDWORD`s follow the period, then `TAILWORD`. The message is 232 characters and has 24 `MIDWORD`s. `TAILWORD` starts at index 224. There is one `.` and no `!` or `?`. `text[:180]` contains the whole sentence, has 18 `MIDWORD`s, ends in `MIDW`, and does not contain `TAILWORD`.
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. The newest tool row is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. The transcript has 18 rows. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The first user row is one of those 16 older messages. The packed recent row is only `AssertionError: 2 != 5`. The assertion is on that older summary, not on the recent row.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. MIDW\n- … 15 older lines omitted' : older summary lacks TAILWORD; goal=True sentence_len=175 direct_len=184 sentence_end=175 tail_at=224 head_len=180 head_has_tail=False body_mids=18 sentence_mids=18
+
+Ran 1 test in 0.010s
+FAILED (failures=1)
+```
+
+`TAILWORD` was absent. `GOAL: keep the login bug fixed` was already in the head (`goal=True`). The summary body had 18 `MIDWORD`s, the same count as the sentence.
+
+| Piece | Characters | `TAILWORD` | `MIDWORD` |
+| --- | --- | --- | --- |
+| sentence | 175 | absent | 18 |
+| sentence + space + `TAILWORD` | 184 | present | 18 |
+| message | 232 | starts at 224 | 24 |
+| summary body before, `text[:180]` | 180 | absent | 18 |
+| summary first line before, `- user: ` plus that body | 188 | absent | 18 |
+| whole older summary before | 262 | absent | 18 |
+| summary body after | 180 | present | 17 |
+| summary first line after, `- user: ` plus that body | 188 | present | 17 |
+| whole older summary after | 262 | present | 17 |
+
+The before body is 180 characters. It starts with `GOAL: keep the login bug fixed`, includes the period, ends in `MIDW`, has 18 `MIDWORD`s, and does not contain `TAILWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. MIDW
+```
+
+Only `_older_summary_line` changed (`compaction.py:217-304`). When `GOAL:` is already inside the first 180 characters and the goal sentence ends at or before that cut, and the message continues past the sentence (`compaction.py:272-275`), the body is `_clip_goal_sentence_and_later_word` (`compaction.py:315-366`) at limit 180. On this line that clip is 180 characters. It starts with `GOAL: keep the login bug fixed`, ends with `TAILWORD`, and has 17 `MIDWORD`s. The period and the whole 175-character sentence do not fit beside `TAILWORD`. If the helper returns None, the line stays `text[:180]` (`compaction.py:276`). `room` is not applied on this arm. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed. `compact_history` still calls `_older_summary_line` at `compaction.py:678`. The summary keep loop was not changed.
+
+After the edit the older summary is 262 characters. The body is 180 characters, the first line is 188, and 15 older lines stay omitted. `TAILWORD` is present. The recent row is still `AssertionError: 2 != 5`.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW TAILWORD
+- … 15 older lines omitted
+```
+
+The body starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDW TAILWORD
+```
+
+The header is 16 tokens and the line is 63. 16 + 63 = 79, which fits in the 80-token summary budget, so the keep loop leaves this clip whole.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 10 tests in 0.523s
+OK
+```
+
+`test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening` still keeps `GOAL: keep the login bug fixed` and `TAILWORD` on the dialogue prefix and the `/compact` older line. `test_a_goal_sentence_inside_the_head_keeps_a_later_last_word` still keeps the whole sentence, including the period, and `TAILWORD`. `test_a_long_goal_sentence_inside_the_head_keeps_its_end` still keeps `ENDWORD` when the goal sentence itself runs past the head. `test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end` still keeps `ENDWORD` when `GOAL:` starts past the cut. `test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. If `GOAL:` plus the last word is longer than 180, the helper returns None and the plain head stays. That case has no new test.
+
+This new arm does not walk a shorter limit to fit `room`. The summary keep loop was not edited. This clip fits (63 tokens beside a 16-token header, inside the 80-token budget) and this transcript has no later `GOAL:` line, so the loop keeps it whole. A 180-character clip that does not fit the room left after lines already kept can still lose `TAILWORD`: this body has no `.`, `!`, or `?`, so the goal sentence is the whole line, and the loop's fitting prefix is taken from the start. That tighter room was not measured.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 184. A later older row shortens a wide goal sentence so its last word fits the room
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 183 kept `GOAL: keep the login bug fixed` and `TAILWORD` on the first older line, where the room was 64 and the 180-character clip's 63 tokens fit. This section leaves that first user message as the short `GOAL: keep the login bug fixed` and puts the same section 182/183 message on the old `filler user 4` row, index 9. That index is one of the 16 older messages. It is not one of the two newest rows. The plan is the same 2048-token local plan. `history_tokens` is 0. The latest row is `AssertionError: 2 != 5`. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:4064`). There is no temp chat.
+
+The message is the section 183 shape. The goal sentence is 175 characters and ends at index 175, which is at or before 180. The sentence, a space, and `TAILWORD` are 184 characters. Six more `MIDWORD`s follow the period, then `TAILWORD`. The message is 232 characters. `TAILWORD` starts at index 224. `text[:180]` contains the whole sentence and does not contain `TAILWORD`.
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. The newest tool row is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The first older line `- user: GOAL: keep the login bug fixed` is 38 characters and 13 tokens, so `spent` becomes 29. The eight older lines before index 9 are four user lines of 63 tokens and four assistant lines of 65 tokens. None of those fit in the 51 tokens left, so they do not increase `spent`. The later row's `room` is `80 - 29` = 51.
+
+`_clip_goal_sentence_and_later_word` at limit 180 returns a 180-character body. The line `- user: ` plus that body is 188 characters and 63 tokens. 63 does not fit in 51. The longest shorter clip that starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD` and fits in that room is limit 145: a 145-character body, a 153-character line, and 51 tokens. 51 fits in 51. Limit 146 does not fit.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MI\n- … 14 older lines omitted' : older summary lacks TAILWORD; goal=True room=51 clip_tokens=63 shorter_tokens=51 shorter_len=145 sentence_len=175 direct_len=184 tail_at=224 head_has_tail=False
+
+Ran 1 test in 0.003s
+FAILED (failures=1)
+```
+
+`TAILWORD` was absent. The short login goal was already in the summary (`goal=True`). The measured room was 51. The 180-character later-word clip was 63 tokens.
+
+| Piece | Characters | Tokens | `TAILWORD` | `MIDWORD` |
+| --- | --- | --- | --- | --- |
+| sentence | 175 |  | absent | 18 |
+| sentence + space + `TAILWORD` | 184 |  | present | 18 |
+| message | 232 |  | starts at 224 | 24 |
+| 180-character later-word clip | 180 | line 63 | present | 17 |
+| 180-character line, `- user: ` plus that clip | 188 | 63 | present | 17 |
+| room for the later row |  | 51 |  |  |
+| summary body before, first 145 characters of that clip | 145 | line 51 | absent | 14 |
+| summary later line before | 153 | 51 | absent | 14 |
+| whole older summary before | 266 | 90 | absent | 14 |
+| summary body after | 145 | line 51 | present | 13 |
+| summary later line after | 153 | 51 | present | 13 |
+| whole older summary after | 266 | 90 | present | 13 |
+
+The before later body is 145 characters. It is the first 145 characters of the 180-character clip. It starts with `GOAL: keep the login bug fixed`, ends in `MI`, has 14 `MIDWORD`s, and does not contain `TAILWORD`. The keep loop's fitting prefix took that head because the 180-character clip has no `.`, `!`, or `?`, so the goal sentence is the whole line:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MI
+```
+
+Only the new branch in `_older_summary_line` changed (`compaction.py:276-297`). The docstring of that function now describes the same rule. When the 180-character later-word clip fits in `room`, it is returned unchanged (`compaction.py:279-280`). When it does not, the longest shorter limit whose clip fits in `room`, starts with the goal opening, and ends with the message's last word is kept (`compaction.py:281-296`). On this line that clip is 145 characters. It starts with `GOAL: keep the login bug fixed`, ends with `TAILWORD`, and has 13 `MIDWORD`s. If even that opening plus `TAILWORD` cannot fit, the 180-character clip is still returned (`compaction.py:297`). `compact_history` still calls `_older_summary_line` at `compaction.py:700`. The summary keep loop was not changed. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed. `_clip_goal_sentence_and_later_word` (`compaction.py:337`) was not changed.
+
+After the edit the older summary is still 266 characters. The later body is 145 characters, shorter than 180, and its line is 51 tokens, which fits in the measured room of 51. The short login goal stays on the first older line, ahead of `TAILWORD`. The recent row is still `AssertionError: 2 != 5`. Fourteen older lines stay omitted.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M TAILWORD
+- … 14 older lines omitted
+```
+
+The later body starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M TAILWORD
+```
+
+The header is 16 tokens, the short goal is 13, and the later line is 51. 16 + 13 + 51 = 80, which fills the summary budget, so the keep loop leaves this shorter clip whole.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 11 tests in 0.582s
+OK
+```
+
+`test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` still keeps a 180-character body ending in `TAILWORD` when that line is first and the room is 64. `test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening` still keeps `GOAL: keep the login bug fixed` and `TAILWORD` on the dialogue prefix and the `/compact` older line. `test_a_goal_sentence_inside_the_head_keeps_a_later_last_word` still keeps the whole sentence, including the period, and `TAILWORD`. `test_a_long_goal_sentence_inside_the_head_keeps_its_end` still keeps `ENDWORD` when the goal sentence itself runs past the head. `test_a_long_goal_sentence_past_the_dialogue_prefix_cut_keeps_its_end` still keeps `ENDWORD` when `GOAL:` starts past the cut. `test_a_long_goal_sentence_past_the_compact_excerpt_cut_keeps_its_end` still keeps `ENDWORD` on the older `/compact` line. `test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. If `GOAL:` plus the last word is longer than 180, the helper returns None and the plain head stays. That case has no new test.
+
+When the 180-character later-word clip does not fit and even the goal opening plus `TAILWORD` cannot fit in `room`, this arm still returns the 180-character clip. The summary keep loop was not edited. That clip has no `.`, `!`, or `?`, so the loop's fitting prefix is still taken from the start and can still drop `TAILWORD`. This section does not add a test for that fit. `_prefix_clip`, the dialogue prefix, and the `/compact` older line still do not walk a shorter limit to fit a token room.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 185. One token of room keeps the later opening by shortening the earlier clip
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 184 kept a 145-character body when the later row's room was 51. That case is not redone. This section puts a wide goal sentence on the first user message and a second wide goal sentence on the old `filler user 4` row, index 9. That index is one of the 16 older messages. It is not one of the two newest rows. The plan is the same 2048-token local plan. `history_tokens` is 0. The latest row is `AssertionError: 2 != 5`. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:4281`). There is no temp chat.
+
+The first message is the section 183 shape with `ENDWORD` as the last word. It starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters. The period is at index 174, so the sentence ends at index 175, which is at or before 180. The sentence, a space, and `ENDWORD` are 183 characters. Six more `MIDWORD`s follow the period, then `ENDWORD`. The message is 231 characters. `ENDWORD` starts at index 224. `text[:180]` contains the whole sentence and does not contain `ENDWORD`. `_clip_goal_sentence_and_later_word` at limit 180 is 180 characters and ends with `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. The first line is built with room `80 - 16` = 64. 63 fits in 64, so that line is the 63-token clip and `spent` becomes 79.
+
+The later message is the same shape. The sentence starts with `GOAL: keep the signup bug fixed ` (32 characters) and is 176 characters, ending at index 176, which is at or before 180. The sentence, a space, and `TAILWORD` are 185 characters. The message is 233 characters. `TAILWORD` starts at index 225. The 180-character later-word clip is again 63 tokens.
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. The newest tool row is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The eight older lines before index 9 are four user lines of 63 tokens and four assistant lines of 65 tokens. None of those fit in the 1 token left after the header and the login clip, so they do not increase `spent`. The later row's measured room is `80 - 79` = 1.
+
+`- user: GOAL: TAILWORD` is 22 characters and 8 tokens. `GOAL: keep the signup bug fixed TAILWORD` is 40 characters. `- user: ` plus that body is 48 characters and 16 tokens. The body alone is 14 tokens. Room 1 is smaller than 8 and smaller than 16. One token cannot hold `GOAL:` plus `TAILWORD`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token -v
+```
+
+```text
+AssertionError: 'GOAL: keep the signup bug fixed' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M ENDWORD\n- user: GOAL: k TAILWORD\n- … 14 older lines omitted\nAssertionError: 2 != 5' : endword=True tail=True login=True signup=False room=1 bare=8 opening_line=16 clip=63
+
+Ran 1 test in 0.023s
+FAILED (failures=1)
+```
+
+`TAILWORD` was not absent. `ENDWORD` was present. The signup opening was absent. The measured room was 1. The bare line was 8 tokens. The opening line was 16 tokens. The 180-character clip was 63 tokens.
+
+The small-room branch still returned that 63-token clip, because no shorter clip that starts with `GOAL: keep the signup bug fixed` fits in 1 token. The clip has no `.`, `!`, or `?`. The keep loop already shortened the earlier 63-token clip, but it read the later sentence from that clip. The partial token `MID` stopped the repeated-`MIDWORD` strip, so the line for that recovered opening was 60 tokens and could not fit beside a body that still ends with `ENDWORD`. The loop kept the longest earlier body that leaves room for a `GOAL:` clip ending with `TAILWORD`: 160 characters, fifteen `MIDWORD`s, `M`, and `ENDWORD`, 56 tokens. The later line was `- user: GOAL: k TAILWORD`, 24 characters and 8 tokens. 16 + 56 + 8 = 80. `ENDWORD` stayed ahead of `TAILWORD`. The signup phrase did not.
+
+| Piece | Characters | Tokens | Last word |
+| --- | --- | --- | --- |
+| login sentence | 175 |  | ends at 175, before `ENDWORD` |
+| login message | 231 |  | `ENDWORD` at 224 |
+| login sentence + space + `ENDWORD` | 183 |  | present, over 180 |
+| login 180-character line | 188 | 63 | `ENDWORD` |
+| signup sentence | 176 |  | ends at 176 |
+| signup message | 233 |  | `TAILWORD` at 225 |
+| signup 180-character line | 188 | 63 | `TAILWORD` |
+| room for the later row |  | 1 |  |
+| `- user: GOAL: TAILWORD` | 22 | 8 | `TAILWORD` |
+| `GOAL: keep the signup bug fixed TAILWORD` | 40 | body 14, line 16 | `TAILWORD` |
+| earlier line before | 168 | 56 | `ENDWORD`, fifteen `MIDWORD`s |
+| later line before | 24 | 8 | `GOAL: k TAILWORD` |
+| header + those two lines before |  | 80 |  |
+| earlier line after | 144 | 48 | `ENDWORD`, twelve `MIDWORD`s |
+| later line after | 48 | 16 | signup opening and `TAILWORD` |
+| header + those two lines after |  | 80 |  |
+
+Only the small-room branch in `_older_summary_line` changed (`compaction.py:283-316`). The docstring of that function now describes the same rule. When the 180-character later-word clip fits in `room`, it is still returned (`compaction.py:281-282`). When it does not, the longest shorter limit whose clip fits in `room`, starts with the goal opening, and ends with the last word is still kept (`compaction.py:286-298`). When no such limit fits, the line is the goal opening plus that last word when the pair fits in 180 characters (`compaction.py:299-307`). Otherwise it is `GOAL:` plus that last word (`compaction.py:308-315`). The 180-character clip is returned only when neither pair can replace it (`compaction.py:316`). On this signup line the opening pair is `GOAL: keep the signup bug fixed TAILWORD`, 40 characters and 16 tokens. It does not fit in the measured room of 1. The keep loop was not edited. It already calls `_shorten_end_clip_for_later_goal` (`compaction.py:480`) and stores the later clip at `compaction.py:898`. Once the later candidate is that opening pair, the walk shortens the earlier 63-token clip only until the pair fits. Limit 136 is 136 characters and 48 tokens: the login phrase, twelve `MIDWORD`s, `M`, and `ENDWORD`. The room left is `80 - 16 - 48` = 16, which holds the opening line. Limit 137 is 49 tokens and leaves 15, which does not. 16 + 48 + 16 = 80. `compact_history` still calls `_older_summary_line` at `compaction.py:719`. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed. `_clip_goal_sentence_and_later_word` was not changed.
+
+After the edit the earlier body is 136 characters, shorter than 180, and still starts with `GOAL: keep the login bug fixed` and ends with `ENDWORD`. The later body is the signup opening plus `TAILWORD`, with no `MIDWORD`. It is not the 180-character clip. The recent row is still `AssertionError: 2 != 5`. Fourteen older lines stay omitted.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M ENDWORD
+- user: GOAL: keep the signup bug fixed TAILWORD
+- … 14 older lines omitted
+AssertionError: 2 != 5
+```
+
+`ENDWORD` stays ahead of `TAILWORD`. The login phrase stays ahead of the signup phrase. Both bodies fit with the header inside the 80-token summary budget.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_inside_the_head_keeps_its_end tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 7 tests in 0.038s
+OK
+```
+
+`test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room` still keeps the 145-character, 51-token body when that room holds the opening. `test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` still keeps a 180-character body ending in `TAILWORD` when that line is first and the room is 64. `test_a_goal_sentence_too_long_to_sit_beside_its_last_word_keeps_the_opening` still keeps `GOAL: keep the login bug fixed` and `TAILWORD` on the dialogue prefix and the `/compact` older line. `test_a_goal_sentence_inside_the_head_keeps_a_later_last_word` still keeps the whole sentence, including the period, and `TAILWORD`. `test_a_long_goal_sentence_inside_the_head_keeps_its_end` still keeps `ENDWORD` when the goal sentence itself runs past the head. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. If the opening plus the last word is longer than 180, and `GOAL:` plus that last word is also longer than 180, this arm still returns the 180-character clip (`compaction.py:316`). That case has no new test.
+
+If the shortest earlier body that still ends with `ENDWORD` leaves `TAILWORD` no room, the keep loop keeps that earlier body and the later word is dropped. No test was added for that. On this budget the shortest such body is `GOAL: ENDWORD`, 13 characters and 7 tokens, which leaves 57 tokens. Both the 8-token `GOAL: TAILWORD` line and the 16-token signup opening line fit in 57, so this transcript does not hit that stop.
+
+`_prefix_clip`, the dialogue prefix, and the `/compact` older line still do not walk a shorter limit to fit a token room.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.

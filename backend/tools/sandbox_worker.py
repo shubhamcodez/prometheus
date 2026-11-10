@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import stat
 import sys
 import traceback
 import types
@@ -1009,6 +1010,8 @@ def _install_audit_hook() -> None:
 # Second hook. It does not read the module globals the snippet can rebind
 # (_SCRATCH_ROOT, _IMPORT_DEPTH, _MONITORING) and it is not stored on the module.
 # MAXIMUM_ALLOWED (0x02000000) grants write without naming the write bits.
+# CreateFile refuses every path outside the scratch directory, so it does not
+# consult this mask.
 _WIN_WRITE_ACCESS = (
     0x40000000 | 0x10000000 | 0x02000000 | 0x0002 | 0x0004 | 0x0010 | 0x0100 | 0x00010000
 )
@@ -1099,9 +1102,10 @@ def _sealed_audit_hook(root: Path | None):
     is_library = _frame_is_library
     mod_name = _module_name
     # Closed over so a snippet cannot rebind the module globals these used to read.
-    win_write = _WIN_WRITE_ACCESS
-    win_existing = _WIN_OPEN_EXISTING
     net_prefixes = _NETWORK_PREFIXES
+    lstat = os.lstat
+    is_reg = stat.S_ISREG
+    getcwd = os.getcwd
 
     def _plain(key: str) -> str:
         text = norm(key)
@@ -1152,6 +1156,60 @@ def _sealed_audit_hook(root: Path | None):
         if key is None:
             return True
         return not under(key, scratch_key)
+
+    def outside_key(key: str | None) -> bool:
+        # Interpreter roots stay reachable so importlib can read the stdlib
+        # while it loads an allowlisted module. Every other final path is outside.
+        if key is None:
+            return True
+        if under(key, scratch_key):
+            return False
+        return not any(under(key, root) for root in read_roots)
+
+    def listing_outside(file) -> bool:
+        # Same final path as outside(). A relative path is joined to the scratch
+        # root captured when this hook was built, not to the process cwd.
+        return outside_key(resolved_key(file))
+
+    def lists_cwd(file) -> bool:
+        # os.listdir() and os.scandir() audit None. os.listdir('.') audits '.'.
+        # Both mean the process current directory. b'.' decodes to the same '.'.
+        if file is None:
+            return True
+        if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
+            return False
+        try:
+            raw = fsdecode(file)
+        except (TypeError, ValueError):
+            return False
+        return raw == "."
+
+    def process_cwd_outside() -> bool:
+        # getcwd() is the junction path after chdir into one. final() on that
+        # path is the directory outside the scratch root.
+        try:
+            raw = getcwd()
+        except OSError:
+            return True
+        return outside_key(resolved_key(raw))
+
+    def chdir_outside(file) -> bool:
+        # Relative targets are joined to the process cwd, then final(). A
+        # junction's final path is the outside directory, not the link path.
+        if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
+            return True
+        try:
+            raw = fsdecode(file)
+        except (TypeError, ValueError):
+            return True
+        if raw == "":
+            return True
+        if not isabs(raw):
+            try:
+                raw = join(getcwd(), raw)
+            except OSError:
+                return True
+        return outside_key(resolved_key(raw))
 
     def owned(key: str, module_file: str) -> bool:
         # No ``final()`` here. That opens the module file and re-enters this hook.
@@ -1204,6 +1262,29 @@ def _sealed_audit_hook(root: Path | None):
             return False
         return not package_data(key)
 
+    def extra_name(file) -> bool:
+        # final() stays on a hard link, so the path prefix still looks inside.
+        # os.lstat sees the extra name before this open reads or writes the inode.
+        if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
+            return False
+        if outside(file):
+            return False
+        try:
+            raw = fsdecode(file)
+        except (TypeError, ValueError):
+            return True
+        if raw == "":
+            return True
+        if not isabs(raw):
+            raw = join(root_text, raw)
+        try:
+            info = lstat(raw)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return is_reg(info.st_mode) and info.st_nlink > 1
+
     def is_snippet(frame, prefixes: tuple[str, ...] = ()) -> bool:
         # Deliberately ignores _IMPORT_DEPTH. The snippet can set that global.
         while frame is not None:
@@ -1234,26 +1315,29 @@ def _sealed_audit_hook(root: Path | None):
         if event == "_winapi.CreateProcess":
             raise PermissionError("process launch is not allowed in the sandbox")
         if event == "_winapi.CreateFile":
-            access = args[1] if len(args) > 1 else None
-            disposition = args[3] if len(args) > 3 else None
-            writes = not isinstance(access, int) and not isinstance(disposition, int)
-            if isinstance(access, int) and access & win_write:
-                writes = True
-            if isinstance(disposition, int) and disposition != win_existing:
-                writes = True
-            if writes and (len(args) < 1 or outside(args[0])):
+            # A sibling path is already outside(). extra_name returns false
+            # before os.lstat, so a read used to return and the file was read.
+            if len(args) < 1 or outside(args[0]):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            if args and extra_name(args[0]):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         if event == "_winapi.CopyFile2":
-            if link_outside(args, 1):
+            # Audit is source, destination, flags. Index 1 stays the destination.
+            # Index 0 is the source: outside(), or a hard link inside the scratch.
+            if link_outside(args, 1) or not args or outside(args[0]) or extra_name(args[0]):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         if event == "_winapi.CreateJunction":
-            if link_outside(args, 1):
+            # Audit is existing directory, then new junction. Index 1 stays the new path.
+            # Index 0 is the existing directory: refuse it when that directory is outside.
+            if link_outside(args, 1) or not args or outside(args[0]):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         if event == "os.symlink":
-            if link_outside(args, 1, (2,)):
+            # Audit is target, then new link, then dir_fd. Index 1 stays the new path.
+            # Index 0 is the target: refuse it when that path is outside.
+            if link_outside(args, 1, (2,)) or not args or outside(args[0]):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         if event == "os.link":
@@ -1287,6 +1371,26 @@ def _sealed_audit_hook(root: Path | None):
             if is_snippet(sys._getframe(1)) and link_outside(args, 0, (3,)):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
+        if event == "os.chdir":
+            # One argument, the path the caller passed. The audit runs before
+            # the process current directory changes. A junction qualifies as
+            # outside. An interpreter read root stays allowed.
+            if not args or chdir_outside(args[0]):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            return
+        if event in {"os.listdir", "os.scandir"}:
+            # Index 0 is the directory, or None when the caller omits it.
+            # None and '.' follow the process cwd's final path. Joining '.'
+            # onto the captured scratch root stays inside while that cwd is a
+            # junction. Any other path, including 'junc', still uses listing_outside.
+            target = args[0] if args else None
+            if lists_cwd(target):
+                refused = process_cwd_outside()
+            else:
+                refused = listing_outside(target)
+            if refused:
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            return
         if event == "import":
             name = args[0] if args else ""
             root_name = str(name or "").split(".", 1)[0]
@@ -1313,6 +1417,8 @@ def _sealed_audit_hook(root: Path | None):
             if writing and outside(path):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             if not writing and read_blocked(path):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            if extra_name(path):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         return

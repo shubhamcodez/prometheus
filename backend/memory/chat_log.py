@@ -1327,6 +1327,27 @@ def export_chat_markdown(chat_id: str) -> dict:
     }
 
 
+def _prefix_clip(text: str, limit: int = 180) -> str:
+    """`limit` characters, or `limit` starting at ``GOAL:`` when the marker sits past that cut.
+
+    A line whose first `limit` characters already contain ``GOAL:`` stays ``text[:limit]``.
+    A goal sentence that already fits in `limit` stays ``text[mark:mark + limit]``.
+    A longer sentence keeps its opening and its last word inside that same `limit`.
+    Callers that omit `limit` stay on 180 characters.
+    """
+    head = text[:limit]
+    if "GOAL:" in head or "GOAL:" not in text:
+        return head
+    mark = text.find("GOAL:")
+    tail = text[mark:]
+    from memory.compaction import _clip_goal_sentence_ends, _goal_sentence
+
+    sentence = _goal_sentence(tail)
+    if len(sentence) <= limit:
+        return tail[:limit]
+    return _clip_goal_sentence_ends(sentence, limit)
+
+
 def _prefix_from_messages(messages: list, keep_recent: int, max_lines: int) -> tuple[int, str]:
     count = sum(1 for m in messages if isinstance(m, dict) and (m.get("role") or "") in ("user", "assistant"))
     if count <= keep_recent + 8:
@@ -1344,7 +1365,7 @@ def _prefix_from_messages(messages: list, keep_recent: int, max_lines: int) -> t
             break
         text = (message.get("content") or "").replace("\n", " ").strip()
         if text:
-            lines.append(f"- {role}: {text[:180]}")
+            lines.append(f"- {role}: {_prefix_clip(text)}")
         seen += 1
         if seen >= older_count:
             break
@@ -1395,7 +1416,7 @@ def _prefix_from_jsonl(path: Path, keep_recent: int, max_lines: int) -> Optional
                 dialogue += 1
                 if len(excerpts) < max_lines:
                     text = (message.get("content") or "").replace("\n", " ").strip()
-                    excerpts.append(f"- {role}: {text[:180]}" if text else "")
+                    excerpts.append(f"- {role}: {_prefix_clip(text)}" if text else "")
     except OSError:
         return None
     if dialogue <= keep_recent + 8:
@@ -1747,7 +1768,7 @@ def _compact_from_messages(messages: list, keep_recent: int) -> dict[str, Any]:
         text = (message.get("content") or "").replace("\n", " ").strip()
         if not text or role == "tool":
             continue
-        older_lines.append(f"- **{role}:** {text[:180]}")
+        older_lines.append(f"- **{role}:** {_prefix_clip(text)}")
         condensed += 1
         if condensed >= 40:
             omitted = len(older) - condensed
@@ -1759,7 +1780,7 @@ def _compact_from_messages(messages: list, keep_recent: int) -> dict[str, Any]:
             continue
         text = (message.get("content") or "").strip()
         if text:
-            recent_rows.append((role, text[:400]))
+            recent_rows.append((role, _prefix_clip(text, 400)))
     return {
         "empty": False,
         "older_count": len(older),
@@ -1812,7 +1833,7 @@ def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]
                 text = (message.get("content") or "").replace("\n", " ").strip()
                 if not text or role == "tool":
                     continue
-                older_lines.append(f"- **{role}:** {text[:180]}")
+                older_lines.append(f"- **{role}:** {_prefix_clip(text)}")
                 condensed += 1
     except OSError:
         return None
@@ -1823,7 +1844,7 @@ def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]
             continue
         text = (message.get("content") or "").strip()
         if text:
-            recent_rows.append((role, text[:400]))
+            recent_rows.append((role, _prefix_clip(text, 400)))
     omitted = older_count - condensed if condensed >= 40 else 0
     return {
         "empty": False,

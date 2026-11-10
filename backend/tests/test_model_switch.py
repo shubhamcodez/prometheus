@@ -191,6 +191,231 @@ class ModelSwitchTests(unittest.TestCase):
         self.assertLess(block.find("GOAL_NEEDLE_PARSER"), block.find("MODEL SWITCH HANDOFF"))
         self.assertLessEqual(len(block), 1200)
 
+    def test_handoff_keeps_a_decision_past_the_turn_head_clip(self):
+        """A Decision line past the 500-character head clip stays inside that cap."""
+        from agents.model_switch import format_handoff_system_block
+
+        decision = "Decision: do not retry the same edit"
+        filler = "FILLERWORD " * 50
+        content = f"{filler}\nHIDDENWORD\n{decision}"
+        self.assertGreater(len(filler), 500)
+        self.assertGreater(content.find("HIDDENWORD"), 499)
+        self.assertNotIn("Decision:", content[:499])
+        self.assertNotIn("HIDDENWORD", content[:499])
+        block = format_handoff_system_block(
+            {
+                "older_count": 0,
+                "summary": "",
+                "recent": [{"role": "assistant", "content": content}],
+            }
+        )
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertIn(decision, block)
+        self.assertNotIn("HIDDENWORD", block)
+        clipped = block.split("- assistant: ", 1)[1]
+        self.assertLessEqual(len(clipped), 500)
+        self.assertLess(len(clipped), len(content))
+
+    def test_handoff_keeps_each_decision_the_head_clip_drops(self):
+        """Every Decision line past the 500-character head clip stays inside that cap."""
+        from agents.model_switch import format_handoff_system_block
+
+        first = "Decision: do not retry the same edit"
+        second = "Decision: SECONDDECISION stays out"
+        filler = "FILLERWORD " * 50
+        content = f"{filler}\nHIDDENWORD\n{first}\nBETWEENWORD\n{second}"
+        self.assertGreater(len(filler), 500)
+        self.assertGreater(content.find("HIDDENWORD"), 499)
+        self.assertGreater(content.find(first), 499)
+        self.assertGreater(content.find(second), 499)
+        self.assertNotIn(first, content[:499])
+        self.assertNotIn(second, content[:499])
+        block = format_handoff_system_block(
+            {
+                "older_count": 0,
+                "summary": "",
+                "recent": [{"role": "assistant", "content": content}],
+            }
+        )
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertIn(first, block)
+        self.assertIn(second, block)
+        self.assertNotIn("HIDDENWORD", block)
+        self.assertNotIn("BETWEENWORD", block)
+        clipped = block.split("- assistant: ", 1)[1]
+        self.assertLessEqual(len(clipped), 500)
+        self.assertLess(len(clipped), len(content))
+
+    def test_handoff_keeps_the_tail_of_a_decision_the_room_clips(self):
+        """A Decision line longer than the turn cap keeps its opening and its tail."""
+        from agents.model_switch import format_handoff_system_block
+
+        tail = "TAILWORD"
+        prefix = "Decision: "
+        middle = ("MIDWORD " * 65) + ".."
+        decision = prefix + middle + tail
+        filler = "FILLERWORD " * 50
+        content = f"{filler}\nHIDDENWORD\n{decision}"
+        self.assertEqual(len(decision), 540)
+        self.assertTrue(decision.startswith("Decision: "))
+        self.assertTrue(decision.endswith(tail))
+        self.assertGreater(decision.find(tail), 498)
+        self.assertNotIn(tail, decision[:499])
+        self.assertIn("MIDWORD", decision)
+        self.assertGreater(len(filler), 500)
+        self.assertGreater(content.find("HIDDENWORD"), 499)
+        self.assertNotIn("Decision:", content[:499])
+        block = format_handoff_system_block(
+            {
+                "older_count": 0,
+                "summary": "",
+                "recent": [{"role": "assistant", "content": content}],
+            }
+        )
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertNotIn("HIDDENWORD", block)
+        self.assertNotIn("FILLERWORD", block)
+        self.assertIn("Decision:", block)
+        clipped = block.split("- assistant: ", 1)[1]
+        self.assertLessEqual(len(clipped), 500)
+        self.assertLess(len(clipped), len(decision))
+        self.assertIn(tail, block)
+        self.assertIn(tail, clipped)
+        self.assertTrue(clipped.startswith("Decision:"))
+        self.assertLess(clipped.count("MIDWORD"), decision.count("MIDWORD"))
+
+    def test_handoff_keeps_the_next_decision_tail_without_dropping_the_first(self):
+        """The earlier Decision line stays whole; the next line keeps its tail."""
+        from agents.model_switch import format_handoff_system_block
+
+        first_tail = "FIRSTTAIL"
+        first = "Decision: " + ("a" * 302) + first_tail
+        second_tail = "SECONTAIL"
+        second = "Decision: " + ("SECONDWORD " * 28) + ("." * 7) + second_tail
+        filler = "FILLERWORD " * 50
+        content = f"{filler}\nHIDDENWORD\n{first}\n{second}"
+        joined = f"{first}\n{second}"
+        self.assertEqual(len(first), 321)
+        self.assertEqual(len(second), 334)
+        self.assertTrue(first.startswith("Decision: "))
+        self.assertTrue(first.endswith(first_tail))
+        self.assertTrue(second.startswith("Decision: "))
+        self.assertTrue(second.endswith(second_tail))
+        self.assertIn("SECONDWORD", second)
+        self.assertNotIn(second_tail, first)
+        self.assertNotIn(first_tail, second)
+        self.assertGreater(len(filler), 500)
+        self.assertGreater(len(joined), 500)
+        self.assertEqual(len(joined), 656)
+        self.assertNotIn("\n", first)
+        self.assertNotIn("\n", second)
+        block = format_handoff_system_block(
+            {
+                "older_count": 0,
+                "summary": "",
+                "recent": [{"role": "assistant", "content": content}],
+            }
+        )
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertIn(first_tail, block)
+        self.assertIn(first, block)
+        self.assertNotIn("HIDDENWORD", block)
+        self.assertNotIn("FILLERWORD", block)
+        clipped = block.split("- assistant: ", 1)[1]
+        self.assertLessEqual(len(clipped), 500)
+        self.assertLess(len(clipped), len(joined))
+        self.assertTrue(clipped.startswith(first + "\n"))
+        self.assertIn(second_tail, block)
+        self.assertIn(second_tail, clipped)
+        packed_second = clipped[len(first) + 1 :]
+        self.assertLess(len(packed_second), len(second))
+        self.assertTrue(packed_second.startswith("Decision:"))
+        self.assertLess(packed_second.count("SECONDWORD"), second.count("SECONDWORD"))
+
+    def test_handoff_keeps_a_decision_the_block_head_clip_drops(self):
+        """A short Decision line past the 3500-character block clip stays inside that cap."""
+        from agents.model_switch import format_handoff_system_block
+
+        decision = "Decision: do not retry the same edit"
+        summary = ("x" * (4000 - len("SUMTAIL"))) + "SUMTAIL"
+        self.assertEqual(len(summary), 4000)
+        self.assertTrue(summary.endswith("SUMTAIL"))
+        self.assertGreater(summary.find("SUMTAIL"), 3499)
+        self.assertNotIn("SUMTAIL", summary[:3500])
+        self.assertLess(len(decision), 500)
+        self.assertNotIn("\n", decision)
+        block = format_handoff_system_block(
+            {
+                "summary": summary,
+                "recent": [{"role": "assistant", "content": decision}],
+            }
+        )
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertNotIn("SUMTAIL", block)
+        self.assertNotIn(summary, block)
+        self.assertIn(decision, block)
+        self.assertLessEqual(len(block), 3500)
+        self.assertLess(len(block), len(summary))
+
+    def test_handoff_keeps_a_decision_the_brief_remainder_clip_drops(self):
+        """A short Decision line past the task-brief remainder clip stays in that room."""
+        from agents.model_switch import format_handoff_system_block
+
+        brief = "TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole."
+        decision = "Decision: do not retry the same edit"
+        summary = ("x" * (4000 - len("SUMTAIL"))) + "SUMTAIL"
+        max_chars = 1200
+        self.assertEqual(len(brief), 61)
+        self.assertLess(len(brief), max_chars)
+        self.assertNotIn("(empty —", brief)
+        self.assertEqual(len(summary), 4000)
+        self.assertTrue(summary.endswith("SUMTAIL"))
+        self.assertEqual(summary.find("SUMTAIL"), 3993)
+        self.assertEqual(len(decision), 36)
+        self.assertLess(len(decision), 500)
+        self.assertNotIn("\n", decision)
+        rest_room = max_chars - len(brief) - 2
+        self.assertEqual(rest_room, 1137)
+        self.assertGreater(rest_room, 0)
+        text = "\n".join(
+            [
+                "MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).",
+                "Previous summary (0 older turns compacted):",
+                summary,
+                "Recent turns:",
+                f"- assistant: {decision}",
+            ]
+        )
+        self.assertEqual(text.find(summary), 113)
+        self.assertEqual(text.find("SUMTAIL"), 4106)
+        self.assertEqual(text.find(decision), 4141)
+        cut = rest_room - 1
+        self.assertEqual(cut, 1136)
+        self.assertGreater(text.find("SUMTAIL"), cut)
+        self.assertGreater(text.find(decision), cut)
+        head = text[:cut] + "…"
+        self.assertEqual(len(head), rest_room)
+        self.assertNotIn("SUMTAIL", head)
+        self.assertNotIn(decision, head)
+        self.assertNotIn(summary, head)
+        block = format_handoff_system_block(
+            {
+                "summary": summary,
+                "task_brief": brief,
+                "recent": [{"role": "assistant", "content": decision}],
+            },
+            max_chars=max_chars,
+        )
+        self.assertTrue(block.startswith(brief))
+        self.assertTrue(block.startswith(brief + "\n\n"))
+        self.assertLess(block.find("GOAL_NEEDLE_PARSER"), block.find("MODEL SWITCH HANDOFF"))
+        self.assertLessEqual(len(block), max_chars)
+        self.assertNotIn("SUMTAIL", block)
+        self.assertNotIn(summary, block)
+        self.assertLess(len(block), len(summary))
+        self.assertIn(decision, block)
+        self.assertIn(decision, block[len(brief) :].lstrip("\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

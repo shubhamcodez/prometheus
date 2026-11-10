@@ -644,6 +644,23 @@ def write_file_raw(rel_path: str, content: str) -> dict[str, Any]:
     refused = _refuse_decisions_rewrite(rel_path, target)
     if refused:
         return refused
+    # resolve() stays on a hard link. os.lstat sees the extra name before any open.
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
+    if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -723,6 +740,23 @@ def write_file(rel_path: str, content: str) -> dict[str, Any]:
     refused = _refuse_decisions_rewrite(rel_path, target)
     if refused:
         return refused
+    # resolve() stays on a hard link. os.lstat sees the extra name before any open.
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
+    if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:

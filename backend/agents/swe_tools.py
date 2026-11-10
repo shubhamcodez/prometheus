@@ -681,6 +681,24 @@ def dispatch(
                 return {"ok": False, "error": "Path escapes the extra repo.", "path": rel, "file": rel}
             if not target.is_file():
                 return {"ok": False, "error": "File not found.", "path": rel, "file": rel}
+            import os
+            import stat
+
+            # resolve() stays on a hard link. os.lstat sees the extra name before any open.
+            try:
+                link_info = os.lstat(target)
+            except OSError:
+                return {
+                    "ok": False,
+                    "error": "That file has another name outside this check.",
+                    "path": rel,
+                }
+            if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                return {
+                    "ok": False,
+                    "error": "That file has another name outside this check.",
+                    "path": rel,
+                }
             offset = max(1, int(args.get("offset") or 1))
             limit = max(1, min(_int_arg(args.get("limit"), 120), 2000))
             try:

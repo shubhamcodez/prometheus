@@ -20,6 +20,7 @@ import {
   CustomAgentEditorTab,
   CustomAgentLoadView,
   classifyCustomAgentLoadView,
+  knowledgeUploadOutcome,
   parseCustomAgentEditorTab,
   scheduleFireLabel,
   setCustomAgentEditorTab,
@@ -793,8 +794,10 @@ export function CustomAgentEditor({ agentId, onClose, onChanged, onDeleted }) {
                           setBusy(true)
                           try {
                             const data = await uploadCustomAgentKnowledge(agentId, files)
-                            setAgent({ ...agent, knowledge: data.files })
-                            ping(`Uploaded ${data.added?.length || files.length} file(s)`)
+                            const outcome = knowledgeUploadOutcome(data, files.length, agent.knowledge)
+                            setAgent({ ...agent, knowledge: outcome.knowledge })
+                            if (outcome.error) setError(outcome.error)
+                            if (outcome.ping) ping(outcome.ping)
                           } catch (err) {
                             setError(err?.message || 'Upload failed.')
                           }

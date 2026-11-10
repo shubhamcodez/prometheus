@@ -174,18 +174,36 @@ def build_index(root: Path | str, *, force: bool = False) -> dict[str, Any]:
     root = Path(root).resolve()
     key = str(root).lower()
     if _process_halt():
+        # The loop below does not run. Drop a hard link before either return. Do not read the file body or rewrite the cache.
+        def drop_hard_links(idx: dict[str, Any]) -> dict[str, Any]:
+            files = idx.get("files")
+            if isinstance(files, dict):
+                for rel in list(files):
+                    try:
+                        info = os.lstat(root / rel)
+                    except OSError:
+                        files.pop(rel, None)
+                        continue
+                    if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                        files.pop(rel, None)
+            return idx
+
         cached = _MEM.get(key)
         if isinstance(cached, dict) and cached.get("version") == INDEX_VERSION:
-            return cached
+            return drop_hard_links(cached)
         cache = _cache_file(root)
         if cache.is_file():
+            loaded = None
             try:
-                loaded = json.loads(cache.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict) and loaded.get("version") == INDEX_VERSION:
-                    _MEM[key] = loaded
-                    return loaded
+                parsed_cache = json.loads(cache.read_text(encoding="utf-8"))
+                if isinstance(parsed_cache, dict) and parsed_cache.get("version") == INDEX_VERSION:
+                    loaded = parsed_cache
             except Exception:
-                pass
+                loaded = None
+            if loaded is not None:
+                loaded = drop_hard_links(loaded)
+                _MEM[key] = loaded
+                return loaded
         return {
             "version": INDEX_VERSION,
             "root": str(root),

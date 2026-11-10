@@ -309,6 +309,92 @@ def consume_switch_handoff(chat_id: str) -> Optional[dict[str, Any]]:
     return pack if isinstance(pack, dict) else None
 
 
+def _clip_handoff_text_keeping_decisions(text: str, limit: int) -> str:
+    """Head-clip ``text`` to ``limit`` characters, keeping dropped Decision lines.
+
+    The head clip is ``text[: limit - 1] + "…"``. Recent lines whose stripped
+    text starts with ``Decision:`` and that this clip would drop stay, in
+    order, inside the same ``limit``. The head is shortened so those lines
+    fit. An earlier Decision line is not dropped to make room for a later
+    one. When a Decision line does not fit in the remaining room, it keeps
+    its ``Decision:`` opening and its tail; the middle is omitted. ``limit``
+    is the room for this text. The task-brief remainder passes ``rest_room``,
+    not the full block cap. The cap is not raised.
+    """
+    if len(text) <= limit:
+        return text
+    cut = limit - 1
+    found: list[tuple[str, int]] = []
+    in_recent = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        stripped = bare.strip()
+        if stripped == "Recent turns:":
+            in_recent = True
+        elif in_recent and (
+            stripped.startswith("Artifact URIs") or stripped.startswith("Preview ")
+        ):
+            in_recent = False
+        elif in_recent and stripped:
+            payload = ""
+            local = -1
+            if stripped.startswith("Decision:"):
+                payload = stripped
+                local = len(bare) - len(bare.lstrip())
+            elif stripped.startswith("- "):
+                mark = stripped.find(": ")
+                if mark != -1:
+                    content = stripped[mark + 2 :]
+                    if content.startswith("Decision:"):
+                        payload = content
+                        local = bare.find(content)
+            if payload and local >= 0:
+                found.append((payload, offset + local))
+        offset += len(line)
+    dropped = [
+        (dtext, start)
+        for dtext, start in found
+        if not (
+            start >= 0
+            and start + len(dtext) <= cut
+            and text.startswith(dtext, start)
+        )
+    ]
+    if not dropped:
+        return text[:cut] + "…"
+    parts: list[str] = []
+    used = 0
+    for dtext, _start in dropped:
+        sep = "\n" if parts else ""
+        if used + len(sep) + len(dtext) <= limit:
+            parts.append(sep + dtext)
+            used += len(sep) + len(dtext)
+            continue
+        room = limit - used - len(sep)
+        if room > 1:
+            ellipsis = "…"
+            opening_floor = len("Decision:") if dtext.startswith("Decision:") else 1
+            if room >= opening_floor + len(ellipsis) + 1:
+                body = room - len(ellipsis)
+                opening_len = min(max(opening_floor, body // 2), body - 1)
+                tail_len = body - opening_len
+                packed = dtext[:opening_len] + ellipsis + dtext[-tail_len:]
+            else:
+                packed = dtext[: room - 1] + ellipsis
+            parts.append(sep + packed)
+        elif room == 1:
+            parts.append(sep + "…")
+        break
+    kept = "".join(parts)
+    marker = "…\n"
+    head_room = limit - len(kept) - len(marker)
+    prefix = text[: max(dropped[0][1], 0)].rstrip("\n")
+    if head_room > 0 and prefix and len(kept) < limit:
+        return prefix[:head_room] + marker + kept
+    return kept
+
+
 def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 3500) -> str:
     """Render a one-shot system block the new model re-prefills from."""
     if not isinstance(handoff, dict):
@@ -333,7 +419,71 @@ def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 350
             role = str(row.get("role") or "user")
             content = str(row.get("content") or "").strip()
             if len(content) > 500:
-                content = content[:499] + "…"
+                # The role prefix is outside this cap. Every Decision line the
+                # head clip would drop stays, in order, inside the same 500
+                # characters. The head is shortened so those lines fit. Filler
+                # between them is omitted. An earlier Decision line is not
+                # dropped to make room for a later one. When the Decision lines
+                # themselves exceed 500 characters, the earliest whole lines
+                # stay. The next line keeps its Decision: opening and its tail
+                # inside the remaining characters; the middle of that line is
+                # omitted.
+                limit = 500
+                cut = limit - 1
+                found: list[tuple[str, int]] = []
+                offset = 0
+                for line in content.splitlines(keepends=True):
+                    bare = line.rstrip("\r\n")
+                    stripped = bare.strip()
+                    if stripped.startswith("Decision:"):
+                        start = offset + (len(bare) - len(bare.lstrip()))
+                        found.append((stripped, start))
+                    offset += len(line)
+                dropped = [
+                    (text, start)
+                    for text, start in found
+                    if not (
+                        start >= 0
+                        and start + len(text) <= cut
+                        and content.startswith(text, start)
+                    )
+                ]
+                if not dropped:
+                    content = content[:cut] + "…"
+                else:
+                    parts: list[str] = []
+                    used = 0
+                    for text, _start in dropped:
+                        sep = "\n" if parts else ""
+                        if used + len(sep) + len(text) <= limit:
+                            parts.append(sep + text)
+                            used += len(sep) + len(text)
+                            continue
+                        room = limit - used - len(sep)
+                        if room > 1:
+                            ellipsis = "…"
+                            opening_floor = (
+                                len("Decision:") if text.startswith("Decision:") else 1
+                            )
+                            if room >= opening_floor + len(ellipsis) + 1:
+                                body = room - len(ellipsis)
+                                opening_len = min(max(opening_floor, body // 2), body - 1)
+                                tail_len = body - opening_len
+                                packed = text[:opening_len] + ellipsis + text[-tail_len:]
+                            else:
+                                packed = text[: room - 1] + ellipsis
+                            parts.append(sep + packed)
+                        elif room == 1:
+                            parts.append(sep + "…")
+                        break
+                    kept = "".join(parts)
+                    marker = "…\n"
+                    head_room = limit - len(kept) - len(marker)
+                    prefix = content[: max(dropped[0][1], 0)].rstrip("\n")
+                    if head_room > 0 and prefix and len(kept) < limit:
+                        content = prefix[:head_room] + marker + kept
+                    else:
+                        content = kept
             lines.append(f"- {role}: {content}")
     uris = [str(u) for u in (handoff.get("artifact_uris") or []) if u]
     if uris:
@@ -357,11 +507,93 @@ def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 350
             return fitted
         rest = text
         if len(rest) > rest_room:
-            rest = rest[: max(0, rest_room - 1)] + "…"
+            # Same Decision rule as the no-brief clip below. The room is
+            # rest_room, not max_chars. The brief stays first and is not
+            # shortened here. Clip rest only; do not call this function again.
+            rest = _clip_handoff_text_keeping_decisions(rest, rest_room)
         return f"{fitted}\n\n{rest}".strip()
-    if len(text) > max_chars:
-        return text[: max_chars - 1] + "…"
-    return text
+    if len(text) <= max_chars:
+        return text
+    # Head clip is text[:max_chars - 1] + "…". Recent lines whose stripped
+    # text starts with "Decision:" and that this clip would drop stay, in
+    # order, inside the same max_chars. A turn whose content is only that
+    # line is rendered as "- {role}: " plus the decision text, so the text
+    # after the role prefix is that line. The summary head is shortened so
+    # those lines fit. An earlier Decision line is not dropped to make room
+    # for a later one. When a Decision line does not fit in the remaining
+    # room, it keeps its Decision: opening and its tail; the middle is
+    # omitted. The cap is not raised.
+    limit = max_chars
+    cut = limit - 1
+    found: list[tuple[str, int]] = []
+    in_recent = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        stripped = bare.strip()
+        if stripped == "Recent turns:":
+            in_recent = True
+        elif in_recent and (
+            stripped.startswith("Artifact URIs") or stripped.startswith("Preview ")
+        ):
+            in_recent = False
+        elif in_recent and stripped:
+            payload = ""
+            local = -1
+            if stripped.startswith("Decision:"):
+                payload = stripped
+                local = len(bare) - len(bare.lstrip())
+            elif stripped.startswith("- "):
+                mark = stripped.find(": ")
+                if mark != -1:
+                    content = stripped[mark + 2 :]
+                    if content.startswith("Decision:"):
+                        payload = content
+                        local = bare.find(content)
+            if payload and local >= 0:
+                found.append((payload, offset + local))
+        offset += len(line)
+    dropped = [
+        (dtext, start)
+        for dtext, start in found
+        if not (
+            start >= 0
+            and start + len(dtext) <= cut
+            and text.startswith(dtext, start)
+        )
+    ]
+    if not dropped:
+        return text[:cut] + "…"
+    parts: list[str] = []
+    used = 0
+    for dtext, _start in dropped:
+        sep = "\n" if parts else ""
+        if used + len(sep) + len(dtext) <= limit:
+            parts.append(sep + dtext)
+            used += len(sep) + len(dtext)
+            continue
+        room = limit - used - len(sep)
+        if room > 1:
+            ellipsis = "…"
+            opening_floor = len("Decision:") if dtext.startswith("Decision:") else 1
+            if room >= opening_floor + len(ellipsis) + 1:
+                body = room - len(ellipsis)
+                opening_len = min(max(opening_floor, body // 2), body - 1)
+                tail_len = body - opening_len
+                packed = dtext[:opening_len] + ellipsis + dtext[-tail_len:]
+            else:
+                packed = dtext[: room - 1] + ellipsis
+            parts.append(sep + packed)
+        elif room == 1:
+            parts.append(sep + "…")
+        break
+    kept = "".join(parts)
+    marker = "…\n"
+    head_room = limit - len(kept) - len(marker)
+    prefix = text[: max(dropped[0][1], 0)].rstrip("\n")
+    if head_room > 0 and prefix and len(kept) < limit:
+        return prefix[:head_room] + marker + kept
+    return kept
 
 
 def switch_provider(

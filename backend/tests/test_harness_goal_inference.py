@@ -3512,6 +3512,2196 @@ class LocalGenerationSlotTests(unittest.TestCase):
             set_current_ids(run_id="")
             self._close(box, workers)
 
+    def test_stop_keeps_the_slot_until_the_http_read_leaves(self):
+        """Stop must not hand the only slot to another chat while an HTTP read is inside.
+
+        llama.cpp, openai-compat, and accel share ``_HttpAbort``. One slot.
+        ``close()`` returns while ``create`` stays inside until this test
+        releases it. ``_GENERATIONS_IN_USE`` stays 1 until that read sets
+        the done flag. A second chat does not get ``ok`` and does not
+        overlap. After the read finishes, the count is 0 and a later chat
+        can take the slot.
+
+        A ``TimeoutError`` from the read stays a ``TimeoutError``. A read
+        that never sets the flag frees the slot when the join bound
+        expires, and that wait is not a multi-minute block. Cancel still
+        closes the client. A chat with no run id is not closed by an empty
+        run id.
+        """
+        from agents.run_control import cancel_run, set_current_ids, start_run
+
+        def hold(backend):
+            release_read = threading.Event()
+            saw_close = threading.Event()
+            clients = []
+            phase = {"inside": False, "calls": 0, "side_calls": 0}
+            holder = {}
+            host = self
+
+            class _HttpClient:
+                def __init__(self, *args, **kwargs):
+                    self.closed = False
+                    self.entered = threading.Event()
+                    self.chat = SimpleNamespace(
+                        completions=SimpleNamespace(create=self._create)
+                    )
+                    clients.append(self)
+
+                def close(self):
+                    self.closed = True
+
+                def _create(self, **_kwargs):
+                    phase["calls"] += 1
+                    call_no = phase["calls"]
+                    if call_no != 1:
+                        phase["side_calls"] += 1
+                        phase["side_during_inside"] = phase["inside"]
+                        return SimpleNamespace(
+                            choices=[
+                                SimpleNamespace(
+                                    message=SimpleNamespace(content="ok")
+                                )
+                            ]
+                        )
+                    phase["inside"] = True
+                    lease = host.lm._ACTIVE_LEASE.get()
+                    abort = getattr(lease, "abort", None) if lease is not None else None
+                    phase["abort_type"] = type(abort).__name__ if abort is not None else None
+                    phase["lease_run"] = getattr(lease, "run_id", None)
+                    phase["entry_counts"] = host._counts()
+                    self.entered.set()
+                    deadline = time.monotonic() + 8
+                    try:
+                        while not release_read.is_set():
+                            if time.monotonic() > deadline:
+                                raise TimeoutError("http read")
+                            fired = bool(getattr(abort, "fired", False))
+                            if fired or self.closed:
+                                phase["saw_close"] = True
+                                phase["close_counts"] = host._counts()
+                                saw_close.set()
+                            phase["last_counts"] = host._counts()
+                            release_read.wait(0.01)
+                        return SimpleNamespace(
+                            choices=[
+                                SimpleNamespace(
+                                    message=SimpleNamespace(content="stub-text")
+                                )
+                            ]
+                        )
+                    finally:
+                        phase["inside"] = False
+                        phase["left_counts"] = host._counts()
+
+            box = self._open(slots=1, client_factory=_HttpClient)
+            workers = []
+            try:
+                self.lm._RUNTIME["backend"] = backend
+                if backend != "llama_server":
+                    self.lm._RUNTIME["remote_model"] = "remote-test"
+                self.assertEqual(self.lm._planned_local_slots(), 1)
+
+                def run_holder():
+                    def body():
+                        rec = start_run(chat_id=f"http-read-{backend}")
+                        holder["run_id"] = rec["run_id"]
+                        try:
+                            holder["text"] = "".join(
+                                self.lm.generate_chat(
+                                    [{"role": "user", "content": "hi"}],
+                                    max_tokens=32,
+                                    stream=False,
+                                )
+                            )
+                        except Exception as exc:
+                            holder["err"] = exc
+
+                    contextvars.Context().run(body)
+
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: bool(clients) and clients[0].entered.is_set()),
+                    f"{backend} read did not start",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(phase.get("abort_type"), "_HttpAbort")
+                self.assertTrue(phase["inside"])
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(clients[0].closed)
+
+                self.lm.release_local_generation_for_run("not-this-run")
+                self.assertFalse(saw_close.is_set(), f"a different run closed the {backend} read")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(holder_thread.is_alive())
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                held_samples = {"n": 0}
+
+                def stop_settled():
+                    if not phase["inside"]:
+                        return True
+                    if (
+                        saw_close.is_set()
+                        and stop_thread.is_alive()
+                        and self._counts() == (1, 0)
+                    ):
+                        held_samples["n"] += 1
+                        return held_samples["n"] >= 5
+                    held_samples["n"] = 0
+                    if not stop_thread.is_alive() and saw_close.is_set():
+                        return True
+                    return False
+
+                self.assertTrue(
+                    self._poll(stop_settled, timeout=1.0),
+                    f"{backend} stop did not settle: inside={phase['inside']} "
+                    f"counts={self._counts()} stop_alive={stop_thread.is_alive()} "
+                    f"saw_close={phase.get('saw_close')}",
+                )
+                snap_counts = self._counts()
+                snap_inside = phase["inside"]
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(0.5)
+                self.assertTrue(
+                    stop_thread.is_alive()
+                    and snap_inside
+                    and snap_counts == (1, 0)
+                    and phase.get("side_calls", 0) == 0
+                    and isinstance(side_box.get("err"), self.lm.LocalGenerationBusy),
+                    "stop freed the slot while the http read was inside: "
+                    f"backend={backend} inside={snap_inside} counts={snap_counts} "
+                    f"stop_alive={stop_thread.is_alive()} saw_close={phase.get('saw_close')} "
+                    f"close_counts={phase.get('close_counts')} last_counts={phase.get('last_counts')} "
+                    f"abort_type={phase.get('abort_type')} closed={clients[0].closed} "
+                    f"side_calls={phase.get('side_calls', 0)} side_alive={side_thread.is_alive()} "
+                    f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+                )
+                self.assertTrue(clients[0].closed, "stop did not close the http client")
+                self.assertEqual(phase.get("close_counts"), (1, 0))
+                self.assertTrue(holder_thread.is_alive(), "the http read left before the test released it")
+                self.assertEqual(self._counts(), (1, 0))
+                with box.state_lock:
+                    self.assertFalse(box.state["overlapped"])
+                    self.assertLessEqual(box.state["max"], 1)
+
+                release_read.set()
+                holder_thread.join(4)
+                stop_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertFalse(stop_thread.is_alive(), "stop stayed blocked after the http read left")
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(phase.get("side_calls", 0), 0)
+                self.assertEqual(phase.get("calls"), 1)
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+                self.assertEqual(later, "ok")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(phase.get("calls"), 2)
+                self.assertEqual(phase.get("side_calls", 0), 1)
+                self._assert_server_untouched(box)
+            finally:
+                release_read.set()
+                box.release.set()
+                set_current_ids(run_id="")
+                self._close(box, workers)
+
+        for backend in ("llama_server", "openai_compat", "accel_server"):
+            hold(backend)
+        self._assert_http_join_bound_releases_a_stuck_read()
+        self._assert_http_timeout_stays_a_timeout()
+        self._assert_http_read_with_no_run_id_is_not_stopped()
+
+    def _assert_http_join_bound_releases_a_stuck_read(self):
+        """A read that never sets the done flag must not hang Stop.
+
+        Cancel still closes the client. After the join bound the slot is
+        0 even though that read is still inside, and a later chat can
+        take it.
+        """
+        from agents.run_control import cancel_run, set_current_ids, start_run
+
+        release_read = threading.Event()
+        saw_close = threading.Event()
+        clients = []
+        phase = {"inside": False, "calls": 0}
+        holder = {}
+
+        class _Stuck:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.entered = threading.Event()
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+                clients.append(self)
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **_kwargs):
+                phase["calls"] += 1
+                call_no = phase["calls"]
+                if call_no != 1:
+                    phase["side_during_inside"] = phase["inside"]
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+                    )
+                phase["inside"] = True
+                self.entered.set()
+                deadline = time.monotonic() + 12
+                try:
+                    while not release_read.is_set():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("stuck http read")
+                        if self.closed:
+                            phase["saw_close"] = True
+                            saw_close.set()
+                        release_read.wait(0.01)
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                    )
+                finally:
+                    phase["inside"] = False
+
+        box = self._open(slots=1, client_factory=_Stuck)
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "llama_server"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            bound = float(self.lm._HTTP_ABORT_JOIN_SEC)
+            self.assertGreaterEqual(bound, 1.0)
+            self.assertLess(bound, 30.0)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="http-bound")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=8,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            holder_thread = threading.Thread(target=run_holder, daemon=True)
+            workers.append(holder_thread)
+            holder_thread.start()
+            self.assertTrue(
+                self._poll(lambda: bool(clients) and clients[0].entered.is_set()),
+                "stuck http read did not start",
+            )
+            self.assertEqual(self._counts(), (1, 0))
+
+            def run_stop():
+                cancel_run(holder["run_id"], "user_stop")
+
+            started = time.monotonic()
+            stop_thread = threading.Thread(target=run_stop, daemon=True)
+            workers.append(stop_thread)
+            stop_thread.start()
+            self.assertTrue(
+                self._poll(lambda: saw_close.is_set() or not stop_thread.is_alive(), timeout=1.0),
+                "stop did not close the stuck read",
+            )
+            self.assertTrue(
+                stop_thread.is_alive() and phase["inside"] and self._counts() == (1, 0) and clients[0].closed,
+                "bound path released the slot when close() returned: "
+                f"alive={stop_thread.is_alive()} inside={phase['inside']} "
+                f"counts={self._counts()} closed={clients[0].closed}",
+            )
+            self.assertTrue(
+                self._poll(lambda: not stop_thread.is_alive(), timeout=bound + 2.0),
+                "stop stayed blocked after the join bound",
+            )
+            elapsed = time.monotonic() - started
+            self.assertGreaterEqual(elapsed, bound - 0.25)
+            self.assertLess(elapsed, bound + 2.0)
+            self.assertTrue(phase["inside"], "the stuck read left before the test released it")
+            self.assertTrue(clients[0].closed)
+            self.assertEqual(self._counts(), (0, 0))
+            later = "".join(
+                self.lm.generate_chat(
+                    [{"role": "user", "content": "after"}],
+                    max_tokens=8,
+                    stream=False,
+                    wait=False,
+                )
+            )
+            self.assertEqual(later, "ok")
+            self.assertTrue(phase["inside"])
+            self.assertEqual(phase.get("side_during_inside"), True)
+            self.assertEqual(self._counts(), (0, 0))
+            release_read.set()
+            holder_thread.join(4)
+            self.assertFalse(holder_thread.is_alive(), holder)
+            self.assertNotIn("err", holder, holder)
+            self.assertEqual(holder.get("text"), "stub-text")
+            self.assertEqual(self._counts(), (0, 0))
+            self._assert_server_untouched(box)
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def _assert_http_timeout_stays_a_timeout(self):
+        """A timed-out HTTP read is still a TimeoutError, and the slot is free."""
+        from agents.run_control import set_current_ids
+
+        class _TimeoutClient:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **_kwargs):
+                raise TimeoutError("read timed out")
+
+        class _Ok:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **_kwargs):
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+                )
+
+        box = self._open(slots=1, client_factory=_TimeoutClient)
+        try:
+            self.lm._RUNTIME["backend"] = "llama_server"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            with self.assertRaises(TimeoutError) as caught:
+                "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "hi"}],
+                        max_tokens=8,
+                        stream=False,
+                    )
+                )
+            self.assertEqual(str(caught.exception), "read timed out")
+            self.assertEqual(self._counts(), (0, 0))
+            with patch("openai.OpenAI", _Ok):
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+            self.assertEqual(later, "ok")
+            self.assertEqual(self._counts(), (0, 0))
+            self._assert_server_untouched(box)
+        finally:
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, [])
+
+    def _assert_http_read_with_no_run_id_is_not_stopped(self):
+        """An empty run id does not close this read or take its slot."""
+        from agents.run_control import set_current_ids
+
+        release_read = threading.Event()
+        entered = threading.Event()
+        closes = []
+        holder = {}
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+            def close(self):
+                self.closed = True
+                closes.append("close")
+
+            def _create(self, **_kwargs):
+                entered.set()
+                if not release_read.wait(5):
+                    raise TimeoutError("no-run read")
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                )
+
+        box = self._open(slots=1, client_factory=_Client)
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "openai_compat"
+            self.lm._RUNTIME["remote_model"] = "remote-test"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    set_current_ids(run_id="")
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=8,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            holder_thread = threading.Thread(target=run_holder, daemon=True)
+            workers.append(holder_thread)
+            holder_thread.start()
+            self.assertTrue(entered.wait(5), "no-run read did not start")
+            self.assertEqual(self._counts(), (1, 0))
+            self.assertEqual(closes, [])
+            self.lm.release_local_generation_for_run(None)
+            self.lm.release_local_generation_for_run("")
+            self.assertEqual(closes, [])
+            self.assertEqual(self._counts(), (1, 0))
+            self.assertTrue(holder_thread.is_alive())
+            release_read.set()
+            holder_thread.join(4)
+            self.assertFalse(holder_thread.is_alive(), holder)
+            self.assertNotIn("err", holder, holder)
+            self.assertEqual(holder.get("text"), "stub-text")
+            self.assertEqual(self._counts(), (0, 0))
+            self.assertEqual(closes, [])
+            self._assert_server_untouched(box)
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def test_stop_bounds_a_stuck_geniex_read_at_the_join_bound(self):
+        """One slot. A GenieX read that never sets the done flag must not hold Stop.
+
+        ``_NpuHttpAbort`` waits until that read sets ``left``. While the read
+        is still inside and the join bound has not elapsed, a second chat
+        does not overlap. After the bound the slot is free and a later chat
+        can take it. A read that sets the flag as soon as ``close()`` returns
+        releases the slot well under the bound.
+        """
+        bound = float(self.lm._HTTP_ABORT_JOIN_SEC)
+        self.assertEqual(bound, 2.0)
+        prompt_elapsed = self._assert_prompt_geniex_read_releases_before_the_bound(bound)
+        print(
+            f"prompt_geniex_stop_elapsed_sec={prompt_elapsed:.4f} bound={bound}",
+            flush=True,
+        )
+        stuck_elapsed = self._assert_stuck_geniex_read_releases_at_the_bound(bound)
+        print(
+            f"stuck_geniex_stop_elapsed_sec={stuck_elapsed:.4f} bound={bound}",
+            flush=True,
+        )
+
+    def _assert_prompt_geniex_read_releases_before_the_bound(self, bound):
+        """Stop returns once close() lets the GenieX read set the done flag."""
+        from agents.run_control import cancel_run, set_current_ids, start_run
+
+        release_read = threading.Event()
+        clients = []
+        phase = {"inside": False, "calls": 0}
+        holder = {}
+        io_calls = []
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            io_calls.append("io")
+            raise AssertionError("geniex bound measurement performed io")
+
+        class _Prompt:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.entered = threading.Event()
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+                clients.append(self)
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **kwargs):
+                phase["calls"] += 1
+                if phase["calls"] != 1:
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+                    )
+                phase["extra_body"] = kwargs.get("extra_body")
+                phase["inside"] = True
+                lease = host.lm._ACTIVE_LEASE.get()
+                abort = getattr(lease, "abort", None) if lease is not None else None
+                phase["abort_type"] = type(abort).__name__ if abort is not None else None
+                phase["left"] = getattr(abort, "_left", None)
+                phase["lease_run"] = getattr(lease, "run_id", None)
+                phase["entry_counts"] = host._counts()
+                self.entered.set()
+                deadline = time.monotonic() + 5
+                try:
+                    while not self.closed and not release_read.is_set():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("prompt geniex read")
+                        time.sleep(0.01)
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                    )
+                finally:
+                    phase["inside"] = False
+
+        box = self._open(slots=1, client_factory=_Prompt)
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "geniex"
+            self.lm._RUNTIME["remote_model"] = "phi-test"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="geniex-prompt-bound")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with (
+                patch("agents.geniex_bin.server_process_alive", lambda: True),
+                patch("agents.geniex_bin.wait_until_ready", lambda **_k: True),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("agents.geniex_bin.stop_server", refuse),
+                patch("agents.geniex_bin.probe_health", refuse),
+                patch("agents.geniex_bin.pull", refuse),
+                patch.object(self.lm, "ensure_ready", refuse),
+                patch("httpx.Client", refuse),
+                patch("agents.npu_runtime.generate", refuse),
+                patch("agents.npu_runtime._sessions", refuse),
+            ):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: bool(clients) and clients[0].entered.is_set()),
+                    "prompt geniex read did not start",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("abort_type"), "_NpuHttpAbort")
+                self.assertEqual(phase.get("extra_body"), {"enable_think": False})
+                self.assertIsInstance(phase.get("left"), threading.Event)
+                self.assertFalse(phase["left"].is_set())
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(phase["inside"])
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: not stop_thread.is_alive(), timeout=bound),
+                    "prompt geniex stop still blocked "
+                    f"after {time.monotonic() - started:.3f}s bound={bound} "
+                    f"counts={self._counts()} left_set={phase['left'].is_set()} "
+                    f"closed={clients[0].closed} inside={phase['inside']}",
+                )
+                elapsed = time.monotonic() - started
+                self.assertTrue(phase["left"].is_set(), "prompt read did not set the done flag")
+                self.assertTrue(clients[0].closed)
+                self.assertLess(
+                    elapsed,
+                    1.0,
+                    f"prompt geniex stop waited {elapsed:.4f}s; bound={bound}",
+                )
+                self.assertLess(elapsed, bound)
+                holder_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertFalse(phase["inside"])
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+                self.assertEqual(later, "ok")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertEqual(phase["calls"], 2)
+                self.assertEqual(io_calls, [])
+                self._assert_server_untouched(box)
+                return elapsed
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def _assert_stuck_geniex_read_releases_at_the_bound(self, bound):
+        """A GenieX read that never sets left must not hold Stop past the bound."""
+        from agents.run_control import cancel_run, set_current_ids, start_run
+
+        release_read = threading.Event()
+        saw_close = threading.Event()
+        clients = []
+        phase = {"inside": False, "calls": 0}
+        holder = {}
+        io_calls = []
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            io_calls.append("io")
+            raise AssertionError("geniex bound measurement performed io")
+
+        class _Stuck:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+                self.entered = threading.Event()
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+                clients.append(self)
+
+            def close(self):
+                self.closed = True
+
+            def _create(self, **kwargs):
+                phase["calls"] += 1
+                call_no = phase["calls"]
+                if call_no != 1:
+                    phase["side_during_inside"] = phase["inside"]
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+                    )
+                phase["extra_body"] = kwargs.get("extra_body")
+                phase["inside"] = True
+                lease = host.lm._ACTIVE_LEASE.get()
+                abort = getattr(lease, "abort", None) if lease is not None else None
+                phase["abort_type"] = type(abort).__name__ if abort is not None else None
+                phase["left"] = getattr(abort, "_left", None)
+                phase["lease_run"] = getattr(lease, "run_id", None)
+                phase["entry_counts"] = host._counts()
+                self.entered.set()
+                deadline = time.monotonic() + 12
+                try:
+                    while not release_read.is_set():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("stuck geniex read")
+                        if self.closed:
+                            phase["saw_close"] = True
+                            phase["close_counts"] = host._counts()
+                            saw_close.set()
+                        release_read.wait(0.01)
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(content="stub-text"))]
+                    )
+                finally:
+                    phase["inside"] = False
+
+        box = self._open(slots=1, client_factory=_Stuck)
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "geniex"
+            self.lm._RUNTIME["remote_model"] = "phi-test"
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="geniex-stuck-bound")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with (
+                patch("agents.geniex_bin.server_process_alive", lambda: True),
+                patch("agents.geniex_bin.wait_until_ready", lambda **_k: True),
+                patch("agents.geniex_bin.start_server", refuse),
+                patch("agents.geniex_bin.stop_server", refuse),
+                patch("agents.geniex_bin.probe_health", refuse),
+                patch("agents.geniex_bin.pull", refuse),
+                patch.object(self.lm, "ensure_ready", refuse),
+                patch("httpx.Client", refuse),
+                patch("agents.npu_runtime.generate", refuse),
+                patch("agents.npu_runtime._sessions", refuse),
+            ):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    self._poll(lambda: bool(clients) and clients[0].entered.is_set()),
+                    "stuck geniex read did not start",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("abort_type"), "_NpuHttpAbort")
+                self.assertEqual(phase.get("extra_body"), {"enable_think": False})
+                self.assertIsInstance(phase.get("left"), threading.Event)
+                self.assertFalse(phase["left"].is_set())
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(clients[0].closed)
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                self.assertTrue(
+                    self._poll(
+                        lambda: (
+                            saw_close.is_set()
+                            and stop_thread.is_alive()
+                            and phase["inside"]
+                            and self._counts() == (1, 0)
+                        ),
+                        timeout=1.0,
+                    ),
+                    "stuck geniex stop did not stay inside the read after close: "
+                    f"alive={stop_thread.is_alive()} inside={phase['inside']} "
+                    f"counts={self._counts()} saw_close={saw_close.is_set()} "
+                    f"closed={clients[0].closed}",
+                )
+                self.assertEqual(phase.get("close_counts"), (1, 0))
+                self.assertLess(time.monotonic() - started, bound)
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(0.5)
+                self.assertFalse(side_thread.is_alive(), side_box)
+                self.assertLess(
+                    time.monotonic() - started,
+                    bound,
+                    "overlap check ran after the join bound",
+                )
+                self.assertTrue(
+                    stop_thread.is_alive()
+                    and phase["inside"]
+                    and not phase["left"].is_set()
+                    and self._counts() == (1, 0)
+                    and phase["calls"] == 1
+                    and isinstance(side_box.get("err"), self.lm.LocalGenerationBusy),
+                    "stop freed the slot while the geniex read was inside and the bound "
+                    f"had not elapsed: elapsed={time.monotonic() - started:.3f} "
+                    f"bound={bound} inside={phase['inside']} "
+                    f"left_set={phase['left'].is_set()} counts={self._counts()} "
+                    f"stop_alive={stop_thread.is_alive()} calls={phase['calls']} "
+                    f"side_err={side_box.get('err')!r} side_out={side_box.get('out')!r}",
+                )
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 0)
+                    self.assertFalse(box.state["overlapped"])
+
+                limit = bound + 1.0
+                remaining = limit - (time.monotonic() - started)
+                self.assertGreater(remaining, 0.0, "no time left to observe the join bound")
+                self.assertTrue(
+                    self._poll(lambda: not stop_thread.is_alive(), timeout=remaining),
+                    "stop still blocked "
+                    f"{time.monotonic() - started:.3f}s after a stuck geniex read "
+                    f"with no deadline; bound={bound} counts={self._counts()} "
+                    f"inside={phase['inside']} left_set={phase['left'].is_set()} "
+                    f"closed={clients[0].closed} abort={phase.get('abort_type')}",
+                )
+                elapsed = time.monotonic() - started
+                self.assertGreaterEqual(elapsed, bound - 0.25)
+                self.assertLess(elapsed, limit)
+                self.assertTrue(holder_thread.is_alive(), "the stuck read left before the test released it")
+                self.assertTrue(phase["inside"])
+                self.assertFalse(phase["left"].is_set())
+                self.assertTrue(clients[0].closed)
+                self.assertEqual(self._counts(), (0, 0))
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+                self.assertEqual(later, "ok")
+                self.assertTrue(phase["inside"])
+                self.assertFalse(phase["left"].is_set())
+                self.assertEqual(phase.get("side_during_inside"), True)
+                self.assertEqual(phase["calls"], 2)
+                self.assertEqual(self._counts(), (0, 0))
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 0)
+                    self.assertFalse(box.state["overlapped"])
+                release_read.set()
+                holder_thread.join(4)
+                stop_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertFalse(stop_thread.is_alive())
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertTrue(phase["left"].is_set())
+                self.assertEqual(io_calls, [])
+                self._assert_server_untouched(box)
+                return elapsed
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def _record_inprocess_entry(self, phase) -> None:
+        lease = self.lm._ACTIVE_LEASE.get()
+        abort = getattr(lease, "abort", None) if lease is not None else None
+        phase["abort_type"] = type(abort).__name__ if abort is not None else None
+        phase["abort"] = abort
+        phase["left"] = getattr(abort, "left", None)
+        phase["lease_run"] = getattr(lease, "run_id", None)
+        phase["entry_counts"] = self._counts()
+
+    def _arm_inprocess_llama(self, llm) -> None:
+        """Point the body at a stub. Does not import llama.cpp or load weights."""
+        self.lm._RUNTIME["backend"] = "llama_cpp"
+        self.lm._RUNTIME["llm"] = llm
+        self.lm._RUNTIME["remote_model"] = ""
+
+    def test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound(self):
+        """One slot. Stop must not free an in-process body that is still inside.
+
+        The prompt half uses the stream loop's ``_generation_cancelled`` check and
+        must leave without waiting out the join bound. The stuck half blocks
+        inside the completion iterator until this test opens the gate. That
+        iterator does not poll cancel, so Stop still ends on the join bound.
+        """
+        bound = float(self.lm._HTTP_ABORT_JOIN_SEC)
+        self.assertEqual(bound, 2.0)
+        prompt = self._assert_prompt_inprocess_body_releases_before_the_bound(bound)
+        print(
+            "prompt_inprocess_stop_elapsed_sec="
+            f"{prompt['elapsed']:.4f} bound={bound} "
+            f"done={prompt['done']} abort={prompt['abort']} "
+            f"pulls={prompt['pulls']} live_checks={prompt['live_checks']}",
+            flush=True,
+        )
+        stuck_elapsed = self._assert_stuck_inprocess_body_releases_at_the_bound(bound)
+        print(
+            f"stuck_inprocess_stop_elapsed_sec={stuck_elapsed:.4f} bound={bound}",
+            flush=True,
+        )
+
+    def _assert_prompt_inprocess_body_releases_before_the_bound(self, bound):
+        """The stream loop returns when it sees the stop. The slot is free then.
+
+        The production loop does not set a done flag. This records the real
+        ``_generation_cancelled`` check returning true, then the generator
+        finishing while the test gate is still closed.
+        """
+        from agents.run_control import set_current_ids, start_run, cancel_run
+
+        release_read = threading.Event()
+        paused = threading.Event()
+        phase = {
+            "inside": False,
+            "calls": 0,
+            "pulls": 0,
+            "live_checks": 0,
+            "done": threading.Event(),
+        }
+        holder = {}
+        call_lock = threading.Lock()
+        real_cancelled = self.lm._generation_cancelled
+
+        def watch_cancel():
+            cancelled = real_cancelled()
+            if cancelled:
+                phase["done"].set()
+            else:
+                phase["live_checks"] += 1
+            return cancelled
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("in-process measurement loaded a model")
+
+        class _Llama:
+            def create_chat_completion(self, **kwargs):
+                with call_lock:
+                    phase["calls"] += 1
+                    call_no = phase["calls"]
+                if call_no != 1:
+                    if kwargs.get("stream"):
+                        return iter(
+                            [{"choices": [{"delta": {"content": "ok"}}]}]
+                        )
+                    return {"choices": [{"message": {"content": "ok"}}]}
+                if not kwargs.get("stream"):
+                    raise AssertionError(
+                        "prompt in-process measurement expected the stream loop"
+                    )
+                phase["inside"] = True
+                host._record_inprocess_entry(phase)
+                entered.set()
+                deadline = time.monotonic() + 5
+
+                def chunks():
+                    phase["pulls"] = 1
+                    yield {"choices": [{"delta": {"content": "stub-text"}}]}
+                    while True:
+                        phase["pulls"] += 1
+                        paused.set()
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("prompt in-process body")
+                        if release_read.wait(0.01):
+                            return
+                        yield {"choices": [{"delta": {"content": ""}}]}
+
+                return chunks()
+
+        host = self
+        entered = threading.Event()
+        stub = _Llama()
+        box = self._open(slots=1, patch_cancel=False)
+        workers = []
+        try:
+            self._arm_inprocess_llama(stub)
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="inprocess-prompt-bound")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=True,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with (
+                patch.object(self.lm, "_generation_cancelled", watch_cancel),
+                patch.object(self.lm, "ensure_ready", refuse),
+            ):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    paused.wait(4),
+                    "prompt in-process body did not reach the second pull",
+                )
+                self.assertTrue(entered.is_set())
+                self.assertGreaterEqual(phase["pulls"], 2)
+                self.assertGreaterEqual(phase["live_checks"], 1)
+                self.assertFalse(phase["done"].is_set())
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(phase.get("abort_type"), "_InProcessAbort")
+                self.assertIsInstance(phase.get("left"), threading.Event)
+                self.assertFalse(phase["left"].is_set())
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(phase["inside"])
+                self.assertFalse(release_read.is_set())
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                self.assertTrue(
+                    self._poll(
+                        lambda: (not stop_thread.is_alive())
+                        and (not holder_thread.is_alive()),
+                        timeout=bound,
+                    ),
+                    "prompt in-process stop still blocked "
+                    f"after {time.monotonic() - started:.3f}s bound={bound} "
+                    f"counts={self._counts()} done={phase['done'].is_set()} "
+                    f"gate_closed={not release_read.is_set()} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"holder_alive={holder_thread.is_alive()} "
+                    f"abort={phase.get('abort_type')}",
+                )
+                elapsed = time.monotonic() - started
+                self.assertLess(
+                    elapsed,
+                    1.0,
+                    f"prompt in-process stop waited {elapsed:.4f}s; bound={bound}",
+                )
+                self.assertLess(elapsed, bound)
+                self.assertTrue(
+                    phase["done"].is_set(),
+                    "stream loop did not see _generation_cancelled",
+                )
+                self.assertFalse(release_read.is_set())
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "stub-text")
+                self.assertEqual(self._counts(), (0, 0))
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+                self.assertEqual(later, "ok")
+                self.assertEqual(phase["calls"], 2)
+                self.assertEqual(self._counts(), (0, 0))
+                self._assert_server_untouched(box)
+                return {
+                    "elapsed": elapsed,
+                    "done": True,
+                    "abort": phase.get("abort_type"),
+                    "pulls": phase["pulls"],
+                    "live_checks": phase["live_checks"],
+                }
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def _assert_stuck_inprocess_body_releases_at_the_bound(self, bound):
+        """A llama.cpp iterator that ignores cancel must not drop the only slot.
+
+        The snapshot is ``_GENERATIONS_IN_USE`` while this gate is still
+        closed and the completion iterator has not returned. Zero there
+        is the boundary miss. A chunk that arrives after Stop is not yielded.
+        """
+        from agents.run_control import set_current_ids, start_run, cancel_run
+
+        release_read = threading.Event()
+        entered = threading.Event()
+        phase = {"inside": False, "calls": 0}
+        holder = {}
+        call_lock = threading.Lock()
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("in-process measurement loaded a model")
+
+        class _Llama:
+            def create_chat_completion(self, **kwargs):
+                with call_lock:
+                    phase["calls"] += 1
+                    call_no = phase["calls"]
+                if call_no != 1:
+                    phase["side_during_inside"] = phase["inside"]
+                    if kwargs.get("stream"):
+                        return iter(
+                            [{"choices": [{"delta": {"content": "ok"}}]}]
+                        )
+                    return {"choices": [{"message": {"content": "ok"}}]}
+                if not kwargs.get("stream"):
+                    raise AssertionError(
+                        "stuck in-process measurement expected the stream iterator"
+                    )
+
+                def blocked():
+                    phase["inside"] = True
+                    host._record_inprocess_entry(phase)
+                    entered.set()
+                    deadline = time.monotonic() + 12
+                    try:
+                        while not release_read.is_set():
+                            if time.monotonic() > deadline:
+                                raise TimeoutError("stuck in-process body")
+                            release_read.wait(0.01)
+                    finally:
+                        phase["inside"] = False
+                    yield {"choices": [{"delta": {"content": "stub-text"}}]}
+
+                return blocked()
+
+        stub = _Llama()
+        box = self._open(slots=1, patch_cancel=False)
+        workers = []
+        try:
+            self._arm_inprocess_llama(stub)
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="inprocess-stuck-bound")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with patch.object(self.lm, "ensure_ready", refuse):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    entered.wait(4),
+                    "stuck in-process body did not start",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(phase["inside"])
+                self.assertFalse(release_read.is_set())
+                self.assertEqual(phase["calls"], 1)
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                # Long enough for an immediate drop to finish. Short of the
+                # join bound, so a wait that is still inside the body is visible.
+                stop_thread.join(0.3)
+                snap = tuple(self._counts())
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(0.5)
+                elapsed_so_far = time.monotonic() - started
+                print(
+                    f"inprocess_in_use_while_inside={snap[0]} "
+                    f"waiters={snap[1]} inside={phase['inside']} "
+                    f"gate_closed={not release_read.is_set()} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"abort={phase.get('abort_type')} "
+                    f"snapshot_sec={elapsed_so_far:.4f} "
+                    f"calls={phase['calls']} "
+                    f"side_err={side_box.get('err')!r} "
+                    f"side_out={side_box.get('out')!r}",
+                    flush=True,
+                )
+                self.assertTrue(
+                    stop_thread.is_alive()
+                    and phase["inside"]
+                    and not release_read.is_set()
+                    and snap == (1, 0)
+                    and self._counts() == (1, 0)
+                    and phase["calls"] == 1
+                    and elapsed_so_far < bound
+                    and isinstance(
+                        side_box.get("err"), self.lm.LocalGenerationBusy
+                    ),
+                    "in-use count already "
+                    f"{snap[0]} while the in-process body is inside the gate "
+                    f"elapsed={elapsed_so_far:.3f} bound={bound} "
+                    f"inside={phase['inside']} "
+                    f"gate_closed={not release_read.is_set()} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"abort={phase.get('abort_type')} "
+                    f"counts={snap} now={self._counts()} calls={phase['calls']} "
+                    f"side_err={side_box.get('err')!r} "
+                    f"side_out={side_box.get('out')!r} "
+                    f"side_during_inside={phase.get('side_during_inside')!r}",
+                )
+                self.assertEqual(phase.get("abort_type"), "_InProcessAbort")
+                self.assertIsInstance(phase.get("left"), threading.Event)
+                self.assertFalse(phase["left"].is_set())
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 0)
+                    self.assertFalse(box.state["overlapped"])
+
+                limit = bound + 1.0
+                remaining = limit - (time.monotonic() - started)
+                self.assertGreater(remaining, 0.0, "no time left to observe the join bound")
+                self.assertTrue(
+                    self._poll(lambda: not stop_thread.is_alive(), timeout=remaining),
+                    "stop still blocked "
+                    f"{time.monotonic() - started:.3f}s after a stuck in-process "
+                    f"body; bound={bound} counts={self._counts()} "
+                    f"inside={phase['inside']} "
+                    f"gate_closed={not release_read.is_set()} "
+                    f"abort={phase.get('abort_type')}",
+                )
+                elapsed = time.monotonic() - started
+                self.assertGreaterEqual(elapsed, bound - 0.25)
+                self.assertLess(elapsed, limit)
+                self.assertTrue(
+                    holder_thread.is_alive(),
+                    "the stuck body left before the test released it",
+                )
+                self.assertTrue(phase["inside"])
+                self.assertFalse(phase["left"].is_set())
+                self.assertTrue(phase["abort"].fired)
+                self.assertEqual(self._counts(), (0, 0))
+                later = "".join(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "after"}],
+                        max_tokens=8,
+                        stream=False,
+                        wait=False,
+                    )
+                )
+                self.assertEqual(later, "ok")
+                self.assertTrue(phase["inside"])
+                self.assertFalse(phase["left"].is_set())
+                self.assertEqual(phase.get("side_during_inside"), True)
+                self.assertEqual(phase["calls"], 2)
+                self.assertEqual(self._counts(), (0, 0))
+                with box.state_lock:
+                    self.assertEqual(box.state["calls"], 0)
+                    self.assertFalse(box.state["overlapped"])
+                release_read.set()
+                holder_thread.join(4)
+                stop_thread.join(4)
+                self.assertFalse(holder_thread.is_alive(), holder)
+                self.assertFalse(stop_thread.is_alive())
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "")
+                self.assertEqual(self._counts(), (0, 0))
+                self.assertFalse(phase["inside"])
+                self.assertTrue(phase["left"].is_set())
+                self._assert_server_untouched(box)
+                return elapsed
+        finally:
+            release_read.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound(self):
+        """One slot. A non-stream llama.cpp reply must see Stop between chunks.
+
+        ``stream=False`` today calls ``create_chat_completion`` once and does
+        not return until that call returns. The stub blocks on that shape
+        until this test opens the gate. ``stream=True`` yields ``ab`` then
+        ``cd`` and, once this run is cancelled, returns without waiting for
+        that gate. A miss is Stop returning on the 2.0 second bound while
+        the non-stream call is still inside and the slot is already free.
+        The caller still sees one chunk, ``abcd``, not the two deltas.
+        """
+        from agents.run_control import (
+            cancel_run,
+            is_cancelled,
+            set_current_ids,
+            start_run,
+        )
+
+        bound = float(self.lm._HTTP_ABORT_JOIN_SEC)
+        self.assertEqual(bound, 2.0)
+        set_current_ids(run_id="")
+        gate = threading.Event()
+        between = threading.Event()
+        entered_nonstream = threading.Event()
+        phase = {
+            "mode": "contract",
+            "calls": 0,
+            "inside_nonstream": False,
+            "nonstream_entered": False,
+            "between": False,
+            "pulls": 0,
+            "stream_left_on_cancel": False,
+            "contract_stream": False,
+            "contract_nonstream": False,
+        }
+        holder = {}
+        call_lock = threading.Lock()
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("non-stream measurement loaded a model")
+
+        class _Llama:
+            def create_chat_completion(self, **kwargs):
+                streaming = kwargs.get("stream") is True
+                with call_lock:
+                    phase["calls"] += 1
+                    if phase["mode"] == "cancel" and "cancel_stream" not in phase:
+                        phase["cancel_stream"] = streaming
+                if phase["mode"] == "contract":
+                    if streaming:
+                        phase["contract_stream"] = True
+
+                        def chunks():
+                            yield {"choices": [{"delta": {"content": "ab"}}]}
+                            yield {"choices": [{"delta": {"content": "cd"}}]}
+
+                        return chunks()
+                    phase["contract_nonstream"] = True
+                    return {"choices": [{"message": {"content": "abcd"}}]}
+                if not streaming:
+                    phase["nonstream_entered"] = True
+                    phase["inside_nonstream"] = True
+                    host._record_inprocess_entry(phase)
+                    entered_nonstream.set()
+                    deadline = time.monotonic() + 12
+                    try:
+                        while not gate.is_set():
+                            if time.monotonic() > deadline:
+                                raise TimeoutError(
+                                    "non-stream create_chat_completion"
+                                )
+                            gate.wait(0.01)
+                        return {"choices": [{"message": {"content": "abcd"}}]}
+                    finally:
+                        phase["inside_nonstream"] = False
+                phase["stream_entered"] = True
+                host._record_inprocess_entry(phase)
+
+                def chunks():
+                    phase["pulls"] = 1
+                    yield {"choices": [{"delta": {"content": "ab"}}]}
+                    phase["between"] = True
+                    between.set()
+                    deadline = time.monotonic() + 8
+                    while not host.lm._generation_cancelled():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError(
+                                "stream chunk did not see cancel"
+                            )
+                        time.sleep(0.01)
+                    phase["stream_left_on_cancel"] = True
+
+                return chunks()
+
+        stub = _Llama()
+        box = self._open(slots=1, patch_cancel=False)
+        workers = []
+        try:
+            self._arm_inprocess_llama(stub)
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            with patch.object(self.lm, "ensure_ready", refuse):
+                contract_chunks = list(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "hi"}],
+                        max_tokens=32,
+                        stream=False,
+                    )
+                )
+            print(
+                f"nonstream_contract_chunks={contract_chunks!r} "
+                f"contract_stream={phase['contract_stream']} "
+                f"contract_nonstream={phase['contract_nonstream']}",
+                flush=True,
+            )
+            self.assertEqual(contract_chunks, ["abcd"])
+            phase["mode"] = "cancel"
+            with call_lock:
+                phase["calls"] = 0
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="nonstream-cancel-chunks")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["text"] = "".join(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with patch.object(self.lm, "ensure_ready", refuse):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    self._poll(
+                        lambda: between.is_set() or entered_nonstream.is_set(),
+                        timeout=4,
+                    ),
+                    "non-stream measurement did not enter create_chat_completion",
+                )
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(phase.get("abort_type"), "_InProcessAbort")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(gate.is_set())
+                self.assertFalse(is_cancelled(holder["run_id"]))
+                self.assertTrue(
+                    phase["inside_nonstream"] or phase["between"],
+                    f"neither the blocking call nor a stream chunk is in progress "
+                    f"inside={phase['inside_nonstream']} between={phase['between']}",
+                )
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(0.5)
+                self.assertFalse(side_thread.is_alive(), side_box)
+                self.assertIsInstance(
+                    side_box.get("err"), self.lm.LocalGenerationBusy
+                )
+                self.assertEqual(phase["calls"], 1)
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(is_cancelled(holder["run_id"]))
+                print(
+                    "nonstream_before_cancel "
+                    f"inside_nonstream={phase['inside_nonstream']} "
+                    f"between={phase['between']} "
+                    f"cancel_stream={phase.get('cancel_stream')!r} "
+                    f"counts={self._counts()} calls={phase['calls']} "
+                    f"side_err={side_box.get('err')!r} "
+                    f"cancel_seen={is_cancelled(holder['run_id'])}",
+                    flush=True,
+                )
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                left_promptly = self._poll(
+                    lambda: (
+                        (not stop_thread.is_alive())
+                        and (not holder_thread.is_alive())
+                        and (not phase["inside_nonstream"])
+                        and self._counts() == (0, 0)
+                    ),
+                    timeout=1.0,
+                )
+                blocked_at_prompt = stop_thread.is_alive()
+                elapsed = time.monotonic() - started
+                if not left_promptly:
+                    remain = (bound + 1.0) - elapsed
+                    if remain > 0:
+                        self._poll(
+                            lambda: not stop_thread.is_alive(),
+                            timeout=remain,
+                        )
+                    elapsed = time.monotonic() - started
+                left = phase.get("left")
+                left_set = isinstance(left, threading.Event) and left.is_set()
+                print(
+                    f"nonstream_stop_elapsed_sec={elapsed:.4f} bound={bound} "
+                    f"left_promptly={left_promptly} "
+                    f"blocked_at_prompt={blocked_at_prompt} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"holder_alive={holder_thread.is_alive()} "
+                    f"inside_nonstream={phase['inside_nonstream']} "
+                    f"nonstream_entered={phase['nonstream_entered']} "
+                    f"gate_closed={not gate.is_set()} "
+                    f"left_set={left_set} "
+                    f"counts={self._counts()} "
+                    f"calls={phase['calls']} "
+                    f"cancel_stream={phase.get('cancel_stream')!r} "
+                    f"pulls={phase['pulls']}",
+                    flush=True,
+                )
+                self.assertTrue(
+                    left_promptly
+                    and (not phase["inside_nonstream"])
+                    and (not holder_thread.is_alive())
+                    and (not stop_thread.is_alive())
+                    and self._counts() == (0, 0)
+                    and elapsed < 1.0,
+                    "Stop returned on the 2.0 second bound while non-stream "
+                    "create_chat_completion was still inside and the slot was free: "
+                    f"elapsed={elapsed:.4f} bound={bound} "
+                    f"left_promptly={left_promptly} "
+                    f"blocked_at_prompt={blocked_at_prompt} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"holder_alive={holder_thread.is_alive()} "
+                    f"inside_nonstream={phase['inside_nonstream']} "
+                    f"nonstream_entered={phase['nonstream_entered']} "
+                    f"gate_closed={not gate.is_set()} "
+                    f"left_set={left_set} "
+                    f"abort={phase.get('abort_type')} "
+                    f"counts={self._counts()} calls={phase['calls']} "
+                    f"cancel_stream={phase.get('cancel_stream')!r} "
+                    f"between={phase['between']} pulls={phase['pulls']}",
+                )
+                self.assertFalse(phase["nonstream_entered"])
+                self.assertTrue(phase["between"])
+                self.assertTrue(phase["stream_left_on_cancel"])
+                self.assertTrue(phase.get("cancel_stream"))
+                self.assertEqual(phase["pulls"], 1)
+                self.assertFalse(gate.is_set())
+                self.assertNotIn("err", holder, holder)
+                self.assertEqual(holder.get("text"), "")
+                self.assertLess(elapsed, bound)
+                self.assertTrue(left_set)
+                self.assertEqual(self._counts(), (0, 0))
+                self._assert_server_untouched(box)
+        finally:
+            gate.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+
+    def test_transformers_generate_leaves_on_cancel_before_the_join_bound(self):
+        """One slot. A transformers ``generate`` must see Stop.
+
+        ``stream=False`` and ``stream=True`` both call ``model.generate``
+        once. When the run is not cancelled, each yields the decoded string
+        once. The stub decodes to ``abcd``. There is no second yield.
+
+        On a cancel call, ``model.generate`` blocks on a gate when it is
+        not given a stopping criterion that returns true once
+        ``_generation_cancelled()`` is true. If it is given that criterion
+        and the criterion is consulted, ``generate`` returns when the
+        criterion returns true and does not wait on the gate. Each of
+        ``stream=False`` and ``stream=True`` is ``generate_chat`` under a
+        run id. After ``generate`` is inside, the run is cancelled. A miss
+        is Stop returning on the 2.0 second bound while ``generate`` is
+        still inside and the slot is already free.
+
+        When ``generate`` returns because that criterion saw cancel,
+        ``generate_chat`` yields no chunk. Both stream flags deliver
+        nothing. When ``generate`` is not cancelled, both flags still yield
+        one chunk, ``abcd``. Stop returns well under 2.0 seconds. The slot
+        is free after the generator closes. A second chat is busy while
+        ``generate`` is inside.
+        """
+        import sys
+        import types
+        from contextlib import contextmanager
+
+        from agents.run_control import (
+            cancel_run,
+            is_cancelled,
+            set_current_ids,
+            start_run,
+        )
+
+        bound = float(self.lm._HTTP_ABORT_JOIN_SEC)
+        self.assertEqual(bound, 2.0)
+        set_current_ids(run_id="")
+        gate = threading.Event()
+        entered = threading.Event()
+        phase = {
+            "mode": "contract",
+            "calls": 0,
+            "inside": False,
+            "blocks_on_gate": False,
+            "criteria_passed": False,
+            "consulted": False,
+            "consults": 0,
+            "stopped_on_criterion": False,
+            "last_verdict": None,
+            "contract_criteria": [],
+            "generate_keys": [],
+        }
+        holder = {}
+        call_lock = threading.Lock()
+        host = self
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("transformers measurement loaded a model")
+
+        class _InputIds:
+            shape = (1, 4)
+
+        class _GenRow:
+            def __getitem__(self, item):
+                return item
+
+        class _GenIds:
+            def __getitem__(self, index):
+                if index != 0:
+                    raise IndexError(index)
+                return _GenRow()
+
+        class _Tok:
+            eos_token_id = 2
+
+            def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+                return "prompt"
+
+            def __call__(self, prompt, return_tensors="pt"):
+                return {"input_ids": _InputIds()}
+
+            def decode(self, gen, skip_special_tokens=True):
+                return "abcd"
+
+        def _as_stop_flag(value):
+            if isinstance(value, bool):
+                return value
+            if value is None:
+                return None
+            item = getattr(value, "item", None)
+            if callable(item):
+                try:
+                    return bool(item())
+                except Exception:
+                    return None
+            if isinstance(value, (list, tuple)):
+                flags = [_as_stop_flag(item) for item in value]
+                if any(flag is None for flag in flags):
+                    return None
+                return any(flags)
+            try:
+                return bool(value)
+            except Exception:
+                return None
+
+        def _consult(criteria):
+            """True or False when a criterion was called. None when it was not.
+
+            A list's members are called as ``criteria(input_ids, scores)``.
+            A single callable is called the same way. That is the shape a
+            ``stopping_criteria`` list has to have for this stub to honor it.
+            """
+            if criteria is None:
+                return None
+            dummy_ids = object()
+            dummy_scores = object()
+
+            def call(fn):
+                if not callable(fn):
+                    return None
+                try:
+                    return fn(dummy_ids, dummy_scores)
+                except TypeError:
+                    return None
+
+            if isinstance(criteria, (list, tuple)):
+                if not criteria:
+                    return None
+                flags = []
+                for item in criteria:
+                    flag = _as_stop_flag(call(item))
+                    if flag is None:
+                        return None
+                    flags.append(flag)
+                return any(flags)
+            return _as_stop_flag(call(criteria))
+
+        class _Model:
+            def generate(self, *args, **kwargs):
+                with call_lock:
+                    phase["calls"] += 1
+                if phase["mode"] == "contract":
+                    phase["contract_criteria"].append(
+                        "stopping_criteria" in kwargs
+                    )
+                    return _GenIds()
+                phase["generate_keys"] = sorted(kwargs)
+                criteria = kwargs.get("stopping_criteria")
+                phase["criteria_passed"] = "stopping_criteria" in kwargs
+                phase["criteria"] = criteria
+                phase["criteria_type"] = (
+                    type(criteria).__name__ if criteria is not None else None
+                )
+                phase["inside"] = True
+                host._record_inprocess_entry(phase)
+                verdict = _consult(criteria) if phase["criteria_passed"] else None
+                phase["last_verdict"] = verdict
+                if verdict is None:
+                    phase["blocks_on_gate"] = True
+                    entered.set()
+                    deadline = time.monotonic() + 12
+                    try:
+                        while not gate.is_set():
+                            if time.monotonic() > deadline:
+                                raise TimeoutError(
+                                    "transformers generate ignored cancel"
+                                )
+                            gate.wait(0.01)
+                        return _GenIds()
+                    finally:
+                        phase["inside"] = False
+                phase["blocks_on_gate"] = False
+                phase["consulted"] = True
+                phase["consults"] = 1
+                if verdict is True:
+                    phase["stopped_on_criterion"] = True
+                    entered.set()
+                    phase["inside"] = False
+                    return _GenIds()
+                entered.set()
+                deadline = time.monotonic() + 8
+                try:
+                    while True:
+                        if time.monotonic() > deadline:
+                            raise TimeoutError(
+                                "stopping criterion did not stop generate"
+                            )
+                        verdict = _consult(criteria)
+                        phase["consults"] += 1
+                        phase["last_verdict"] = verdict
+                        if verdict is True:
+                            phase["stopped_on_criterion"] = True
+                            return _GenIds()
+                        time.sleep(0.01)
+                finally:
+                    phase["inside"] = False
+
+        @contextmanager
+        def _no_grad():
+            yield None
+
+        previous_torch = sys.modules.get("torch")
+        fake_torch = types.ModuleType("torch")
+        fake_torch.no_grad = _no_grad
+        sys.modules["torch"] = fake_torch
+
+        tok = _Tok()
+        model = _Model()
+        box = self._open(slots=1, patch_cancel=False)
+        workers = []
+        try:
+            self.lm._RUNTIME["backend"] = "transformers"
+            self.lm._RUNTIME["llm"] = {"tok": tok, "model": model}
+            self.lm._RUNTIME["remote_model"] = ""
+            self.assertEqual(self.lm._planned_local_slots(), 1)
+            with patch.object(self.lm, "ensure_ready", refuse):
+                contract_false = list(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "hi"}],
+                        max_tokens=32,
+                        stream=False,
+                    )
+                )
+                contract_true = list(
+                    self.lm.generate_chat(
+                        [{"role": "user", "content": "hi"}],
+                        max_tokens=32,
+                        stream=True,
+                    )
+                )
+            print(
+                f"transformers_contract_stream_false={contract_false!r} "
+                f"transformers_contract_stream_true={contract_true!r} "
+                f"contract_criteria={phase['contract_criteria']!r} "
+                f"calls={phase['calls']}",
+                flush=True,
+            )
+            self.assertEqual(contract_false, ["abcd"])
+            self.assertEqual(contract_true, ["abcd"])
+            self.assertEqual(len(contract_false), 1)
+            self.assertEqual(len(contract_true), 1)
+            phase["mode"] = "cancel"
+            with call_lock:
+                phase["calls"] = 0
+
+            def run_holder():
+                def body():
+                    rec = start_run(chat_id="transformers-generate-cancel")
+                    holder["run_id"] = rec["run_id"]
+                    try:
+                        holder["chunks"] = list(
+                            self.lm.generate_chat(
+                                [{"role": "user", "content": "hi"}],
+                                max_tokens=32,
+                                stream=False,
+                            )
+                        )
+                        holder["text"] = "".join(holder["chunks"])
+                    except Exception as exc:
+                        holder["err"] = exc
+
+                contextvars.Context().run(body)
+
+            with patch.object(self.lm, "ensure_ready", refuse):
+                holder_thread = threading.Thread(target=run_holder, daemon=True)
+                workers.append(holder_thread)
+                holder_thread.start()
+                self.assertTrue(
+                    entered.wait(4),
+                    "transformers generate did not start "
+                    f"err={holder.get('err')!r} inside={phase['inside']} "
+                    f"calls={phase['calls']}",
+                )
+                self.assertTrue(phase["inside"])
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder.get("run_id"))
+                self.assertEqual(phase.get("abort_type"), "_InProcessAbort")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(gate.is_set())
+                self.assertFalse(is_cancelled(holder["run_id"]))
+                self.assertEqual(phase["calls"], 1)
+
+                def side_chat():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box, side_thread = self._spawn(side_chat)
+                workers.append(side_thread)
+                side_thread.join(0.5)
+                self.assertFalse(side_thread.is_alive(), side_box)
+                self.assertIsInstance(
+                    side_box.get("err"), self.lm.LocalGenerationBusy
+                )
+                self.assertEqual(phase["calls"], 1)
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(phase["inside"])
+                self.assertFalse(is_cancelled(holder["run_id"]))
+                self.assertFalse(gate.is_set())
+                print(
+                    "transformers_before_cancel "
+                    f"inside={phase['inside']} "
+                    f"blocks_on_gate={phase['blocks_on_gate']} "
+                    f"criteria_passed={phase['criteria_passed']} "
+                    f"criteria_type={phase.get('criteria_type')!r} "
+                    f"consulted={phase['consulted']} "
+                    f"consults={phase['consults']} "
+                    f"last_verdict={phase['last_verdict']!r} "
+                    f"counts={self._counts()} calls={phase['calls']} "
+                    f"side_err={type(side_box.get('err')).__name__} "
+                    f"cancel_seen={is_cancelled(holder['run_id'])} "
+                    f"keys={phase['generate_keys']!r}",
+                    flush=True,
+                )
+
+                def run_stop():
+                    cancel_run(holder["run_id"], "user_stop")
+
+                started = time.monotonic()
+                stop_thread = threading.Thread(target=run_stop, daemon=True)
+                workers.append(stop_thread)
+                stop_thread.start()
+                left_promptly = self._poll(
+                    lambda: (
+                        (not stop_thread.is_alive())
+                        and (not holder_thread.is_alive())
+                        and (not phase["inside"])
+                        and self._counts() == (0, 0)
+                    ),
+                    timeout=1.0,
+                )
+                blocked_at_prompt = stop_thread.is_alive()
+                elapsed = time.monotonic() - started
+                if not left_promptly:
+                    remain = (bound + 1.0) - elapsed
+                    if remain > 0:
+                        self._poll(
+                            lambda: not stop_thread.is_alive(),
+                            timeout=remain,
+                        )
+                    elapsed = time.monotonic() - started
+                left = phase.get("left")
+                left_set = isinstance(left, threading.Event) and left.is_set()
+                print(
+                    f"transformers_stop_elapsed_sec={elapsed:.4f} bound={bound} "
+                    f"left_promptly={left_promptly} "
+                    f"blocked_at_prompt={blocked_at_prompt} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"holder_alive={holder_thread.is_alive()} "
+                    f"inside_generate={phase['inside']} "
+                    f"blocks_on_gate={phase['blocks_on_gate']} "
+                    f"criteria_passed={phase['criteria_passed']} "
+                    f"consulted={phase['consulted']} "
+                    f"consults={phase['consults']} "
+                    f"stopped_on_criterion={phase['stopped_on_criterion']} "
+                    f"gate_closed={not gate.is_set()} "
+                    f"left_set={left_set} "
+                    f"counts={self._counts()} "
+                    f"calls={phase['calls']} "
+                    f"holder_chunks={holder.get('chunks')!r} "
+                    f"holder_err={holder.get('err')!r}",
+                    flush=True,
+                )
+                self.assertTrue(
+                    left_promptly
+                    and (not phase["inside"])
+                    and (not holder_thread.is_alive())
+                    and (not stop_thread.is_alive())
+                    and self._counts() == (0, 0)
+                    and elapsed < 1.0,
+                    "Stop returned on the 2.0 second bound while generate "
+                    "was still inside and the slot was free: "
+                    f"elapsed={elapsed:.4f} bound={bound} "
+                    f"left_promptly={left_promptly} "
+                    f"blocked_at_prompt={blocked_at_prompt} "
+                    f"stop_alive={stop_thread.is_alive()} "
+                    f"holder_alive={holder_thread.is_alive()} "
+                    f"inside_generate={phase['inside']} "
+                    f"blocks_on_gate={phase['blocks_on_gate']} "
+                    f"criteria_passed={phase['criteria_passed']} "
+                    f"consulted={phase['consulted']} "
+                    f"consults={phase['consults']} "
+                    f"stopped_on_criterion={phase['stopped_on_criterion']} "
+                    f"gate_closed={not gate.is_set()} "
+                    f"left_set={left_set} "
+                    f"abort={phase.get('abort_type')} "
+                    f"counts={self._counts()} calls={phase['calls']}",
+                )
+                self.assertFalse(phase["blocks_on_gate"])
+                self.assertTrue(phase["criteria_passed"])
+                self.assertTrue(phase["consulted"])
+                self.assertTrue(phase["stopped_on_criterion"])
+                self.assertGreaterEqual(phase["consults"], 1)
+                self.assertIsInstance(phase.get("criteria"), list)
+                self.assertTrue(phase["criteria"])
+                self.assertTrue(all(callable(item) for item in phase["criteria"]))
+                self.assertFalse(gate.is_set())
+                self.assertTrue(left_set)
+                self.assertLess(elapsed, bound)
+                self.assertNotIn("err", holder, holder)
+                false_chunks = list(holder.get("chunks") or [])
+                false_text = holder.get("text")
+
+                entered.clear()
+                phase["inside"] = False
+                phase["blocks_on_gate"] = False
+                phase["consulted"] = False
+                phase["consults"] = 0
+                phase["stopped_on_criterion"] = False
+                phase["last_verdict"] = None
+                phase["criteria_passed"] = False
+                with call_lock:
+                    phase["calls"] = 0
+                holder_true = {}
+
+                def run_holder_true():
+                    def body():
+                        rec = start_run(chat_id="transformers-generate-cancel-stream")
+                        holder_true["run_id"] = rec["run_id"]
+                        try:
+                            holder_true["chunks"] = list(
+                                self.lm.generate_chat(
+                                    [{"role": "user", "content": "hi"}],
+                                    max_tokens=32,
+                                    stream=True,
+                                )
+                            )
+                            holder_true["text"] = "".join(holder_true["chunks"])
+                        except Exception as exc:
+                            holder_true["err"] = exc
+
+                    contextvars.Context().run(body)
+
+                holder_true_thread = threading.Thread(
+                    target=run_holder_true, daemon=True
+                )
+                workers.append(holder_true_thread)
+                holder_true_thread.start()
+                self.assertTrue(
+                    entered.wait(4),
+                    "transformers stream generate did not start "
+                    f"err={holder_true.get('err')!r} inside={phase['inside']} "
+                    f"calls={phase['calls']}",
+                )
+                self.assertTrue(phase["inside"])
+                self.assertEqual(phase.get("entry_counts"), (1, 0))
+                self.assertEqual(phase.get("lease_run"), holder_true.get("run_id"))
+                self.assertEqual(phase.get("abort_type"), "_InProcessAbort")
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertFalse(gate.is_set())
+                self.assertFalse(is_cancelled(holder_true["run_id"]))
+                self.assertEqual(phase["calls"], 1)
+
+                def side_chat_true():
+                    return "".join(
+                        self.lm.generate_chat(
+                            [{"role": "user", "content": "side"}],
+                            max_tokens=8,
+                            stream=False,
+                            wait=False,
+                        )
+                    )
+
+                side_box_true, side_thread_true = self._spawn(side_chat_true)
+                workers.append(side_thread_true)
+                side_thread_true.join(0.5)
+                self.assertFalse(side_thread_true.is_alive(), side_box_true)
+                self.assertIsInstance(
+                    side_box_true.get("err"), self.lm.LocalGenerationBusy
+                )
+                self.assertEqual(phase["calls"], 1)
+                self.assertEqual(self._counts(), (1, 0))
+                self.assertTrue(phase["inside"])
+                self.assertFalse(is_cancelled(holder_true["run_id"]))
+                self.assertFalse(gate.is_set())
+
+                def run_stop_true():
+                    cancel_run(holder_true["run_id"], "user_stop")
+
+                started_true = time.monotonic()
+                stop_true = threading.Thread(target=run_stop_true, daemon=True)
+                workers.append(stop_true)
+                stop_true.start()
+                left_promptly_true = self._poll(
+                    lambda: (
+                        (not stop_true.is_alive())
+                        and (not holder_true_thread.is_alive())
+                        and (not phase["inside"])
+                        and self._counts() == (0, 0)
+                    ),
+                    timeout=1.0,
+                )
+                elapsed_true = time.monotonic() - started_true
+                if not left_promptly_true:
+                    remain_true = (bound + 1.0) - elapsed_true
+                    if remain_true > 0:
+                        self._poll(
+                            lambda: not stop_true.is_alive(),
+                            timeout=remain_true,
+                        )
+                    elapsed_true = time.monotonic() - started_true
+                left_true = phase.get("left")
+                left_set_true = (
+                    isinstance(left_true, threading.Event) and left_true.is_set()
+                )
+                print(
+                    f"transformers_stream_stop_elapsed_sec={elapsed_true:.4f} "
+                    f"bound={bound} "
+                    f"left_promptly={left_promptly_true} "
+                    f"stop_alive={stop_true.is_alive()} "
+                    f"holder_alive={holder_true_thread.is_alive()} "
+                    f"inside_generate={phase['inside']} "
+                    f"blocks_on_gate={phase['blocks_on_gate']} "
+                    f"criteria_passed={phase['criteria_passed']} "
+                    f"consulted={phase['consulted']} "
+                    f"consults={phase['consults']} "
+                    f"stopped_on_criterion={phase['stopped_on_criterion']} "
+                    f"gate_closed={not gate.is_set()} "
+                    f"left_set={left_set_true} "
+                    f"counts={self._counts()} "
+                    f"calls={phase['calls']} "
+                    f"holder_chunks={holder_true.get('chunks')!r} "
+                    f"holder_err={holder_true.get('err')!r} "
+                    f"stream_false_chunks={false_chunks!r}",
+                    flush=True,
+                )
+                self.assertTrue(
+                    left_promptly_true
+                    and (not phase["inside"])
+                    and (not holder_true_thread.is_alive())
+                    and (not stop_true.is_alive())
+                    and self._counts() == (0, 0)
+                    and elapsed_true < 1.0,
+                    "Stop returned on the 2.0 second bound while stream "
+                    "generate was still inside and the slot was free: "
+                    f"elapsed={elapsed_true:.4f} bound={bound} "
+                    f"left_promptly={left_promptly_true} "
+                    f"stop_alive={stop_true.is_alive()} "
+                    f"holder_alive={holder_true_thread.is_alive()} "
+                    f"inside_generate={phase['inside']} "
+                    f"stopped_on_criterion={phase['stopped_on_criterion']} "
+                    f"left_set={left_set_true} "
+                    f"counts={self._counts()} calls={phase['calls']}",
+                )
+                self.assertFalse(phase["blocks_on_gate"])
+                self.assertTrue(phase["criteria_passed"])
+                self.assertTrue(phase["consulted"])
+                self.assertTrue(phase["stopped_on_criterion"])
+                self.assertGreaterEqual(phase["consults"], 1)
+                self.assertFalse(gate.is_set())
+                self.assertTrue(left_set_true)
+                self.assertLess(elapsed_true, bound)
+                self.assertNotIn("err", holder_true, holder_true)
+                self.assertEqual(self._counts(), (0, 0))
+                self._assert_server_untouched(box)
+                self.assertEqual(
+                    (
+                        false_chunks,
+                        false_text,
+                        holder_true.get("chunks"),
+                        holder_true.get("text"),
+                    ),
+                    ([], "", [], ""),
+                    "cancelled generate must yield no chunk for both stream flags",
+                )
+        finally:
+            gate.set()
+            box.release.set()
+            set_current_ids(run_id="")
+            self._close(box, workers)
+            if previous_torch is None:
+                sys.modules.pop("torch", None)
+            else:
+                sys.modules["torch"] = previous_torch
+
 
 class SixGigabytePlanTests(unittest.TestCase):
     """16 GB RAM and a 6 GB GPU. The device dict is explicit. No live probe.

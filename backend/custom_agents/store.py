@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -348,8 +349,19 @@ def duplicate_agent(agent_id: str) -> Optional[dict[str, Any]]:
     if src_know.is_dir():
         dest_know.mkdir(parents=True, exist_ok=True)
         for item in src_know.iterdir():
-            if item.is_file():
-                shutil.copy2(item, dest_know / item.name)
+            if not item.is_file():
+                continue
+            # A hard link is a file. os.lstat sees the extra name. Do not copy those bytes.
+            try:
+                link_info = os.lstat(item)
+            except OSError:
+                continue
+            # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not follow it.
+            if stat.S_ISLNK(link_info.st_mode):
+                continue
+            if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                continue
+            shutil.copy2(item, dest_know / item.name)
         created["knowledge"] = list(copy.get("knowledge") or [])
     with _LOCK:
         return _write(created)
@@ -470,6 +482,27 @@ def add_knowledge(agent_id: str, filename: str, data: bytes) -> Optional[dict[st
         if not agent:
             return None
         path = knowledge_dir(agent_id) / name
+        # A hard link is a file. os.lstat sees the extra name before any write.
+        try:
+            link_info = os.lstat(path)
+        except FileNotFoundError:
+            link_info = None
+        except OSError:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not write through it.
+        if link_info is not None and stat.S_ISLNK(link_info.st_mode):
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        if link_info is not None and stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
         path.write_bytes(data)
         files = [f for f in (agent.get("knowledge") or []) if f.get("name") != name]
         entry = {"name": name, "size": len(data), "indexed": textish}
@@ -495,6 +528,16 @@ def delete_knowledge(agent_id: str, filename: str) -> Optional[dict[str, Any]]:
 def read_knowledge_text(agent_id: str, filename: str, limit: int = 12000) -> str:
     path = knowledge_dir(agent_id) / safe_filename(filename)
     if not path.is_file():
+        return ""
+    # A hard link is a file. os.lstat sees the extra name before any open.
+    try:
+        link_info = os.lstat(path)
+    except OSError:
+        return ""
+    # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not open it.
+    if stat.S_ISLNK(link_info.st_mode):
+        return ""
+    if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
         return ""
     try:
         with path.open("rb") as handle:

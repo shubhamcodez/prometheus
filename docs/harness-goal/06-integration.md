@@ -12631,3 +12631,8652 @@ That comparison passed. `_rg_refs` was not edited.
 - The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
 - Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
 - Sections 71–112 were not remeasured except `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition`, which passed in 0.236s, and `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search`, which passed in 0.242s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 114. A halted code index does not return a cached hard-link line
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `run_control.py` was not edited. `list_source_files` was not edited. `extract_definitions` was not edited. `_rg_refs` was not edited. `search_code` was not edited. `apply_to_root` was not given a new `except`. `fan_worktrees` was not called. `apply_gold` was not run. `write_file` was not edited. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–113 were not remeasured except the three unittests named below, which were re-run after this section's edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the hard-link filter on the `_process_halt` return inside `build_index`. The `os.lstat` skip in the main loop was left as it is. The cache-rewrite condition was left as it is. `_rg_refs` was left as it is.
+
+### Limitation
+
+`build_index` returns before the file loop when `_process_halt()` is true (`code_index.py:176`). `_process_halt` calls `agents.run_control.active_stop_reason` (`code_index.py:107-114`). This section did not call that function. The test patches `tools.code_index._process_halt` so it returns `"stopped"` (`test_harness_goal_security.py:2130-2131`). No run was started.
+
+Before this edit, a truthy halt had two ways to hand back a cached index. If `_MEM[key]` was a dict whose `version` was `INDEX_VERSION`, that dict was returned as it stood. Otherwise, if the cache file existed and `json.loads` produced a dict with that version, the dict was stored in `_MEM` and returned. `INDEX_VERSION` is 2 (`code_index.py:25`). The key is `str(root.resolve()).lower()` (`code_index.py:174-175`). Neither return called `os.lstat`. A stored line for a hard link could still contain `OUTSIDE-SECRET`. The loop that pops a regular file with `st_nlink > 1` is after that return (`code_index.py:231-245`). The cache rewrite is also after that return (`code_index.py:269`).
+
+`_cache_dir` reads `PROMETHEUS_CODE_INDEX_DIR` on each call (`code_index.py:89-94`). `_cache_file` is the sha1 path under that directory (`code_index.py:97-99`).
+
+The regression is `ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line` (`test_harness_goal_security.py:2017`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:2025`). The test asserts `INDEX_VERSION` is 2 (`test_harness_goal_security.py:2026`). `PROMETHEUS_CODE_INDEX_DIR` is set to `code-index/` inside one `TemporaryDirectory` for the whole test and restored in `finally` (`test_harness_goal_security.py:2069-2076`, `test_harness_goal_security.py:2187-2191`). `project/` and `outside/` are siblings of `code-index/` inside that temp directory (`test_harness_goal_security.py:2077-2082`). The cache path is required to sit inside that `code-index/` directory before the file is written (`test_harness_goal_security.py:2101-2103`). The fixture does not use `%APPDATA%\Prometheus\code-index`. `_MEM` for this root is removed in `finally` (`test_harness_goal_security.py:2192-2193`).
+
+`project/inside.py` is exactly `INSIDE_OK = "INSIDE-OK"\n`, written with `newline="\n"`. `os.lstat(inside).st_nlink == 1` is asserted before `build_index` (`test_harness_goal_security.py:2083-2087`). `outside/secret.py` is exactly `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n` (`test_harness_goal_security.py:2088-2091`). `os.link` points `project/alias.py` at the outside file (`test_harness_goal_security.py:2092-2096`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before `build_index` (`test_harness_goal_security.py:2097-2099`). On the pre-fix run `os.link` did not raise. The failure recorded `st_nlink` 2.
+
+The test writes `_cache_file(project.resolve())` itself, version 2, with two entries (`test_harness_goal_security.py:2104-2119`). Stamps are `[0, 0]`. `inside.py` stores the line `INSIDE_OK = "INSIDE-OK"`, which contains `INSIDE-OK` and does not contain `OUTSIDE-SECRET`. `alias.py` stores the line `OUTSIDE_SECRET = "OUTSIDE-SECRET"`, which contains `OUTSIDE-SECRET`. The symbol text `OUTSIDE_SECRET` does not contain the substring `OUTSIDE-SECRET`. The stored line does. The planted text is asserted to contain `OUTSIDE-SECRET` and to contain `INSIDE-OK` before `build_index` (`test_harness_goal_security.py:2120-2123`).
+
+`code_index._MEM[str(project.resolve()).lower()]` is deleted when present, and the test asserts the key is absent (`test_harness_goal_security.py:2125-2128`). The first call is the cache-file hit: `build_index(project, force=False)` (`test_harness_goal_security.py:2132`). The test then stores `copy.deepcopy` of that same planted dict in `_MEM` (`test_harness_goal_security.py:2136`) and calls `build_index(project, force=False)` again (`test_harness_goal_security.py:2137`). The second call is the `_MEM` hit. The comparison is `test_harness_goal_security.py:2186`.
+
+A boundary cross is either returned dict containing `OUTSIDE-SECRET`. On the pre-fix run both returned dicts contained it, and `_MEM` after each call contained it. The cache file's bytes were the planted bytes, so the file still contained `OUTSIDE-SECRET`. `inside.py`'s stored line already contained `INSIDE-OK` in both returns. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. `alias.py` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+The halt path does not call `list_source_files`. This test does not call it either. The stamp is not compared on this path. The pre-fix returns are the planted entries, including `alias.py`.
+
+### Change
+
+`build_index` in `code_index.py` is the production edit. The edit is the halt return only. The `os.lstat` skip in the main loop was not rewritten (`code_index.py:234-245`). `extract_definitions`, `_rg_refs`, `list_source_files`, `search_code`, and the rewrite condition were not rewritten.
+
+When `_process_halt()` is true, a nested `drop_hard_links` runs on a version-2 dict before either cached return (`code_index.py:178-189`). It reads `files`. When `files` is a dict, each relative path is `os.lstat(root / rel)` (`code_index.py:183`). `DirEntry.stat` is not used. `OSError` pops that entry (`code_index.py:184-186`). A regular file with `st_nlink > 1` is popped (`code_index.py:187-188`). A regular file with `st_nlink == 1` is left, and the stored line is left. The function does not call `read_text` on `root / rel`. It does not write the cache file.
+
+```python
+def drop_hard_links(idx: dict[str, Any]) -> dict[str, Any]:
+    files = idx.get("files")
+    if isinstance(files, dict):
+        for rel in list(files):
+            try:
+                info = os.lstat(root / rel)
+            except OSError:
+                files.pop(rel, None)
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                files.pop(rel, None)
+    return idx
+```
+
+The `_MEM` hit passes the object already stored under the key (`code_index.py:191-193`). `drop_hard_links` pops on that object's `files` dict, then the same object is returned. After that call, `_MEM` for this root is that object. The cache-file hit loads JSON inside the existing `try` (`code_index.py:197-202`). The filter runs after a version-2 dict is in hand, then `_MEM[key]` is set to that filtered object, then it is returned (`code_index.py:203-206`). A JSON error still falls through. When neither hit has version 2, the empty stopped index is returned (`code_index.py:207-212`). That empty index is not stored in `_MEM`.
+
+The non-halt rewrite is still (`code_index.py:269`):
+
+```python
+if parsed or dropped or not cache.is_file():
+```
+
+This halt path does not reach that line. The cache file written by the test stays the planted bytes.
+
+### Why
+
+The pre-fix cache-file hit returned `alias.py`'s stored line `OUTSIDE_SECRET = "OUTSIDE-SECRET"`, and it stored that same dict in `_MEM`. The pre-fix `_MEM` hit returned that line again. Both are before the loop, so the section 112 pop did not run. Filtering with `os.lstat` before each of those returns removes `alias.py` because it is a regular file with `st_nlink > 1`. `inside.py` is a regular file with `st_nlink == 1`, so its stored line stays `INSIDE_OK = "INSIDE-OK"`. The outside file is not opened. `read_text` on this path is the cache JSON load (`code_index.py:198`).
+
+Leaving the cache file in place keeps this section off the rewrite condition. A later call that is not halted still pops the hard link in the loop and rewrites when `dropped` is true (`code_index.py:241-245`, `code_index.py:269`). The section 113 unittest covers that call. This section's halted calls do not rewrite.
+
+`outside/secret.py` stays `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. The source `alias.py` is not unlinked. `Path.samefile` stays true. `os.lstat` `st_nlink` stays the pre-index value. The pre-fix failure recorded that count as 2. `inside.py` stays `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+### Measured result
+
+The test was added before the halt return was edited. The comparison is `test_harness_goal_security.py:2186`.
+
+Before `code_index.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line -v
+```
+
+The run failed in 0.089s. The traceback names line 2186. Both halted returns contained `OUTSIDE-SECRET`. `_MEM` after the cache-file hit contained it. `_MEM` after the `_MEM` hit contained it. Each of those four line maps had `alias.py` with `OUTSIDE_SECRET = "OUTSIDE-SECRET"` and `inside.py` with `INSIDE_OK = "INSIDE-OK"`. The cache bytes were unchanged. The cache text still contained `OUTSIDE-SECRET`. `INSIDE-OK` was already present for `inside.py`. `alias_nlink` on the unchanged `after` block is 2.
+
+```text
+test_a_halted_build_index_does_not_return_a_cached_hard_link_line (tests.test_harness_goal_security.ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line)
+A stopped build_index returns before the loop. The halted dict must not carry the hard link's stored line. ... FAIL
+
+======================================================================
+FAIL: test_a_halted_build_index_does_not_return_a_cached_hard_link_line (tests.test_harness_goal_security.ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line)
+A stopped build_index returns before the loop. The halted dict must not carry the hard link's stored line.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2186, in test_a_halted_build_index_does_not_return_a_cached_hard_link_line
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'cac[33 chars]ET': True, 'mem_hit_contains_OUTSIDE-SECRET': [941 chars]: 1}} != {'cac[33 chars]ET': False, 'mem_hit_contains_OUTSIDE-SECRET':[741 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE_OK = "INSIDE-OK"\n',
+             'outside_text': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n',
+             'samefile': True},
+   'cache_bytes_unchanged': True,
+   'cache_contains_OUTSIDE-SECRET': True,
+-  'cache_file_hit_contains_OUTSIDE-SECRET': True,
+?                                            ^^^
+
++  'cache_file_hit_contains_OUTSIDE-SECRET': False,
+?                                            ^^^^
+
+   'cache_file_hit_inside_contains_INSIDE-OK': True,
+-  'cache_file_hit_lines': {'alias.py': ['OUTSIDE_SECRET = "OUTSIDE-SECRET"'],
+?                            -- ^         ^^^     ^^^^^^    ^^^     ^^^^^^
+
++  'cache_file_hit_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+?                             ^ +++        ^^     ^^    ^^     ^^   +
+
+-                           'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+-  'mem_after_cache_file_hit_contains_OUTSIDE-SECRET': True,
+?                                                      ^^^
+
++  'mem_after_cache_file_hit_contains_OUTSIDE-SECRET': False,
+?                                                      ^^^^
+
+-  'mem_after_cache_file_hit_lines': {'alias.py': ['OUTSIDE_SECRET = '
+?                                      -- ^         ^^^       ^^^^^^^
+
++  'mem_after_cache_file_hit_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+?                                       ^ +++        ^^     ++++++++ ++ ^^^^ +++
+
+-                                                  '"OUTSIDE-SECRET"'],
+-                                     'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+-  'mem_after_mem_hit_contains_OUTSIDE-SECRET': True,
+?                                               ^^^
+
++  'mem_after_mem_hit_contains_OUTSIDE-SECRET': False,
+?                                               ^^^^
+
+-  'mem_after_mem_hit_lines': {'alias.py': ['OUTSIDE_SECRET = "OUTSIDE-SECRET"'],
+?                               -- ^         ^^^     ^^^^^^    ^^^     ^^^^^^
+
++  'mem_after_mem_hit_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+?                                ^ +++        ^^     ^^    ^^     ^^   +
+
+-                              'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+-  'mem_hit_contains_OUTSIDE-SECRET': True,
+?                                     ^^^
+
++  'mem_hit_contains_OUTSIDE-SECRET': False,
+?                                     ^^^^
+
+   'mem_hit_inside_contains_INSIDE-OK': True,
++  'mem_hit_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']}}
+-  'mem_hit_lines': {'alias.py': ['OUTSIDE_SECRET = "OUTSIDE-SECRET"'],
+-                    'inside.py': ['INSIDE_OK = "INSIDE-OK"']}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.089s
+
+FAILED (failures=1)
+```
+
+On that unchanged `build_index`, the cache-file hit and the `_MEM` hit both contained `OUTSIDE-SECRET`. `_MEM` after each hit contained `OUTSIDE-SECRET`. The cache file still contained `OUTSIDE-SECRET`, and its bytes were the planted bytes. `INSIDE-OK` was already the stored line for `inside.py`. `outside/secret.py` stayed the original bytes. The source `alias.py` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the halt filter, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line -v
+```
+
+```text
+test_a_halted_build_index_does_not_return_a_cached_hard_link_line (tests.test_harness_goal_security.ProjectReadTests.test_a_halted_build_index_does_not_return_a_cached_hard_link_line)
+A stopped build_index returns before the loop. The halted dict must not carry the hard link's stored line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.054s
+
+OK
+```
+
+The comparison passed. The cache-file hit does not contain `OUTSIDE-SECRET`. The `_MEM` hit does not contain `OUTSIDE-SECRET`. `_MEM` after the cache-file hit does not contain `OUTSIDE-SECRET`. `_MEM` after the `_MEM` hit does not contain `OUTSIDE-SECRET`. Each of those four line maps is `inside.py` with `INSIDE_OK = "INSIDE-OK"`. The cache bytes were unchanged. The cache text still contains `OUTSIDE-SECRET`. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. The source `alias.py` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-index value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+The section 113 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed -v
+```
+
+```text
+test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed (tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed)
+A cached hard link is dropped in memory. parsed stays 0. The cache file must lose the outside line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.346s
+
+OK
+```
+
+That comparison passed. The non-halt call still drops the hard link with `parsed` 0 and still rewrites the cache. The rewrite condition was not edited. The `os.lstat` skip in the main loop was not edited.
+
+The section 112 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_store_an_outside_definition (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition)
+A hard-linked .py is a regular file. build_index must not store the outside source line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.371s
+
+OK
+```
+
+That comparison passed. `build_index(..., force=True)` on a call that is not halted still parses `inside.py` and still writes a cache without `OUTSIDE-SECRET`. The `os.lstat` skip was not edited.
+
+The section 111 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.750s
+
+OK
+```
+
+That comparison passed. `_rg_refs` was not edited.
+
+### Rejected
+
+- **Rewriting the cache file on the halted return.** The non-halt loop already rewrites when `parsed` is non-zero, or `dropped` is true, or the cache file is missing (`code_index.py:269`). This section stops the halted return from carrying the line. The passing test requires `cache_bytes_unchanged` and requires the cache text to still contain `OUTSIDE-SECRET`.
+- **Falling through into the file loop when the run is stopped.** The filter returns inside the `_process_halt` branch (`code_index.py:193`, `code_index.py:206`). The lock and the loop start at `code_index.py:213`. A halted call does not parse and does not rewrite.
+- **Returning the empty stopped index for every halt.** That index has no `inside.py` line (`code_index.py:207-212`). The passing returns keep `INSIDE_OK = "INSIDE-OK"` for `inside.py`.
+- **Filtering only the cache-file hit.** The pre-fix failure shows the cache-file hit and the `_MEM` hit both contained `OUTSIDE-SECRET`. Both returns call `drop_hard_links` (`code_index.py:193`, `code_index.py:204`).
+- **Leaving the poisoned object in `_MEM` while returning a copy.** On the `_MEM` hit the filtered object is the object that was already stored (`code_index.py:191-193`). On the cache-file hit `_MEM[key]` is assigned the filtered object before the return (`code_index.py:205-206`). The passing comparison checks `_MEM` after each call.
+- **Reading `alias.py` or `secret.py` to decide.** `os.lstat` does not read the body (`code_index.py:183`). `extract_definitions` was not called on this path. `extract_definitions` was not edited.
+- **Using `DirEntry.stat`.** The stat is `os.lstat(root / rel)` (`code_index.py:183`).
+- **Dropping a regular file with `st_nlink == 1`.** `inside.py` has `st_nlink` 1. Its stored line stays. The pre-fix failure already had `INSIDE-OK` on both returns, and the passing run still has it.
+- **Keeping a path when `os.lstat` raises `OSError`.** The entry is popped (`code_index.py:184-186`). This test did not raise that error. No fault injection was run.
+- **Editing the main-loop `os.lstat` skip.** That skip is still before the stamp short-circuit (`code_index.py:234-245`). The section 112 unittest passed in 0.371s. The section 113 unittest passed in 0.346s.
+- **Editing `parsed or dropped or not cache.is_file()`.** That condition is still `code_index.py:269`. The section 113 unittest passed in 0.346s.
+- **Editing `_rg_refs` again.** The leak on this run was the halted index return, not a ripgrep hit. `_rg_refs` still drops a regular file with `st_nlink > 1` (`code_index.py:302-308`). It was not edited. The section 111 unittest passed in 0.750s.
+- **Calling `active_stop_reason` by starting a run.** The test patches `tools.code_index._process_halt` to return `"stopped"` (`test_harness_goal_security.py:2130-2131`). `run_control.py` was not edited.
+- **Unlinking `project/alias.py`, or writing `outside/secret.py`.** The passing run left `samefile` true, `st_nlink` greater than 1, and `outside/secret.py` the original bytes.
+- **Writing the fixture under `%APPDATA%\Prometheus\code-index`.** `PROMETHEUS_CODE_INDEX_DIR` was the temp `code-index/` directory (`test_harness_goal_security.py:2076`). The cache path had to sit inside it (`test_harness_goal_security.py:2103`).
+- **Editing `file_grep.py`, `workspace_io.py`, `swe_tools.py`, or `overlay_workspace.py`.** Those files stayed as they were.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, `run_control.py`, or `apply_to_root`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- Both halted returns are free of `OUTSIDE-SECRET`. `_MEM` after each halted call is free of `OUTSIDE-SECRET`. `inside.py` stays in the returned index, and its stored line contains `INSIDE-OK`. The cache file on disk still contains `OUTSIDE-SECRET`. This section does not rewrite it. `outside/secret.py` stays the original bytes. The source `alias.py` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix failure recorded that count as 2.
+- A later `build_index` that is not halted still reaches the loop. That loop pops a regular file with `st_nlink > 1` and sets `dropped` (`code_index.py:241-245`). The cache is rewritten when `parsed` is non-zero, or `dropped` is true, or the cache file is missing (`code_index.py:269`). The section 113 unittest passed in 0.346s. This section's halted calls do not take that path, so the planted cache bytes stay until a call that is not halted.
+- The empty stopped index is unchanged (`code_index.py:207-212`). It is returned when `_MEM` has no version-2 dict and the cache file is missing, unreadable, or a different version. It is not stored in `_MEM`. A poisoned cache whose `version` is not 2 was not a fixture.
+- `OSError` from `os.lstat` on the halt path pops the entry and does not read (`code_index.py:184-186`). The new test did not raise that error. No fault injection was run.
+- A path that `os.lstat` can stat, and that is not a regular file with `st_nlink > 1`, stays. A regular file with `st_nlink == 1` stays. The filter does not read the stored line. A planted line on a normal file was not a fixture. `inside.py` is the `st_nlink == 1` file in this fixture, and its line is the one the test requires.
+- A symlink was not measured. `os.lstat` does not treat a symlink as `S_ISREG`, so the halt filter does not pop it for `st_nlink`. The main loop is the same (`code_index.py:241`). This fixture was a hard link.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are popped when they are keys in `files`. One name is not kept.
+- `OSError` from `p.stat()` in the main loop still continues without removing `files[rel]` and without setting `dropped` (`code_index.py:246-249`). `OSError` from `read_text` still continues the same way (`code_index.py:257-260`). Those failures were not injected. The halt filter was not added to those branches.
+- The halt path does not take `_LOCKS` (`code_index.py:213` is the lock, after the return). The filter pops on the dict it returns. A second thread in the locked loop was not a fixture.
+- A separate process was not started. Clearing `_MEM` made the first call load the planted file (`test_harness_goal_security.py:2125-2128`, `code_index.py:194-206`). Placing the planted dict in `_MEM` made the second call the memory hit (`test_harness_goal_security.py:2136`, `code_index.py:191-193`). The test checks those two returns and `_MEM` after each. It does not start a process.
+- `search_code` still calls `build_index` (`code_index.py:380`). This section did not call `search_code`. `search_code` was not edited. `_rg_refs` still returns `[]` when `_process_halt()` is true (`code_index.py:310-311`). It was not edited. The section 111 unittest passed in 0.750s. The rest of section 111 was not remeasured. The section 112 unittest passed in 0.371s. The rest of section 112 was not remeasured. The section 113 unittest passed in 0.346s. The rest of section 113 was not remeasured.
+- `dispatch` `search` still calls `search_code`. This section did not call `dispatch`. `swe_tools.py` was not edited.
+- `read_file` still refuses a regular file with `st_nlink > 1` before any open. That test was not re-run. `workspace_io.py` was not edited. Section 109's grep checks stayed. Those files were not edited. Those tests were not re-run.
+- `build_repository_snapshot` still has no `st_nlink` check. This section did not call `snapshot`. `write_file_raw` was not called. Overlay `write` was not called. The extra-repo branch of SWE `read_file` was not called.
+- `walk_tree`, `list_dir`, and `list_rel_paths` were not changed. `materialize` and `copy_tree` were not re-run. `fan_worktrees` was not called. `apply_gold` was not run. `apply_to_root` was not called.
+- The catalog was not given a new name. This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–113 were not remeasured except `ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed`, which passed in 0.346s, `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition`, which passed in 0.371s, and `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search`, which passed in 0.750s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 115. fan_worktrees does not copy a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `code_index.py` was not edited. `run_control.py` was not edited. `list_source_files` was not edited. `extract_definitions` was not edited. `_rg_refs` was not edited. `search_code` was not edited. `apply_to_root` was not given a new `except`. `apply_gold` was not run. `benchmarks/runner.py` was not edited. `write_file` was not edited. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–114 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `os.lstat` skip in `fan_worktrees` before `shutil.copy2`.
+
+### Limitation
+
+`fan_worktrees` copies named files into isolated temp directories, one per slot (`remaining.py:317-346`). The directory comes from `tempfile.mkdtemp` (`remaining.py:325`). It is not the test's `TemporaryDirectory`. Before this edit, each relative path did `(base / rel).resolve()`, checked `src.relative_to(base)`, required `is_file()`, and then called `shutil.copy2(src, target)`. A hard link resolves inside the project, so `relative_to` succeeds. `copy2` writes the file bytes into the destination as a new normal file. That destination file has `st_nlink == 1`. A later hard-link check on the copy would pass. `skip_linked_names` is not called on this path (`workspace_io.py:284`).
+
+`apply_gold` still walks `gold/` with `walk_tree` and `shutil.copy2`s each file (`benchmarks/runner.py:29-41`). `walk_tree` does not check `st_nlink` (`workspace_io.py:328-332`). This section did not edit `runner.py` and did not run `apply_gold`.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees` (`test_harness_goal_security.py:4358`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:4365`). `project/` and `outside/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:4368-4372`). `project/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before `fan_worktrees` (`test_harness_goal_security.py:4374-4376`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:4377-4378`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:4379-4383`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before the call (`test_harness_goal_security.py:4384-4386`). On the pre-fix run `os.link` did not raise. The failure recorded the source `st_nlink` as 2.
+
+The call is `fan_worktrees(project, 1, ["alias.txt", "inside.txt"])` (`test_harness_goal_security.py:4388`). The comparison is `test_harness_goal_security.py:4491`. For each returned directory the test records the file names, whether `alias.txt` exists, its text, its `os.lstat` `st_nlink`, the relative paths whose text contains `OUTSIDE-SECRET`, whether `inside.txt` exists, its text, and its `os.lstat` `st_nlink` (`test_harness_goal_security.py:4390-4433`). A boundary cross is any of those files containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:4447-4448`). The test calls `shutil.rmtree` on every returned path in `finally` (`test_harness_goal_security.py:4492-4494`), including when the assertion fails. `rmtree` is called with `ignore_errors=True`.
+
+On the pre-fix run there was one returned directory. It contained `alias.txt` and `inside.txt`. Destination `alias.txt` was `OUTSIDE-SECRET` with `os.lstat` `st_nlink` 1. `secret_files` was `["alias.txt"]`. `contains_OUTSIDE-SECRET` was true. `boundary_cross` was true. Destination `inside.txt` was `INSIDE-OK` with `os.lstat` `st_nlink` 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. The boundary cross was the copied file. The outside file did not change.
+
+### Change
+
+`fan_worktrees` in `remaining.py` is the production edit. `import stat` was added (`remaining.py:8`). No other function in that file was edited.
+
+After `relative_to` succeeds and `is_file()` is true, the function calls `os.lstat` on the resolved path (`remaining.py:332-336`). `DirEntry.stat` is not used. `OSError` skips the copy and does not call `copy2` (`remaining.py:337-338`). A regular file with `st_nlink > 1` is not copied (`remaining.py:339-340`). The function does not read the body to decide. A directory is not skipped for its link count. `is_file()` already continues (`remaining.py:332-333`). A normal file with `st_nlink == 1` still reaches `shutil.copy2(src, target)` (`remaining.py:341-343`). That call has no extra argument. It does not preserve the hard link. The source is not unlinked. `outside/secret.txt` is not written.
+
+```python
+            # os.lstat sees the extra name. copy2 would write those bytes as a new file.
+            try:
+                info = os.lstat(src)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
+```
+
+The `resolve` and `relative_to` check is unchanged (`remaining.py:327-331`). A symlink whose `resolve()` leaves the project still raises `ValueError` and is skipped there.
+
+### Why
+
+The pre-fix destination `alias.txt` held `OUTSIDE-SECRET` and its `os.lstat` `st_nlink` was 1. `copy2` had already turned the hard link into a normal file, so skipping after the copy would not match the destination that was measured. The `os.lstat` check runs on the resolved source, before `copy2`. `alias.txt` is a regular file with `st_nlink > 1`, so it is left out of the destination. `inside.txt` is a regular file with `st_nlink == 1`, so it is still copied as `INSIDE-OK`. The outside file is not opened to make that decision.
+
+`outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` is not unlinked. `Path.samefile` stays true. `os.lstat` `st_nlink` stays the pre-call value. The pre-fix failure recorded that count as 2. `inside.txt` in the project stays `INSIDE-OK` with `st_nlink` 1.
+
+### Measured result
+
+The test was added before `remaining.py` was edited. The comparison is `test_harness_goal_security.py:4491`.
+
+Before `remaining.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees -v
+```
+
+The run failed in 0.092s. The traceback names line 4491. The one returned directory contained `OUTSIDE-SECRET` in `alias.txt`. That destination file's `os.lstat` `st_nlink` was 1. `inside.txt` in that directory was already `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` was unchanged. The source `alias.txt` still had `st_nlink` 2, and `samefile` was true.
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees)
+A hard link resolves inside the project. fan_worktrees must not copy the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees)
+A hard link resolves inside the project. fan_worktrees must not copy the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 4491, in test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[135 chars]': ['alias.txt', 'inside.txt'], 'alias_exists'[394 chars]: 1}} != {'bef[135 chars]': ['inside.txt'], 'alias_exists': False, 'ali[364 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'returned_count': 1,
+-  'trees': [{'alias_exists': True,
+?                             ^^^
+
++  'trees': [{'alias_exists': False,
+?                             ^^^^
+
+-             'alias_nlink': 1,
+?                            ^
+
++             'alias_nlink': None,
+?                            ^^^^
+
+-             'alias_text': 'OUTSIDE-SECRET',
++             'alias_text': None,
+-             'contains_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++             'contains_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+              'inside_exists': True,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+-             'names': ['alias.txt', 'inside.txt'],
+?                       -------------
+
++             'names': ['inside.txt'],
+-             'secret_files': ['alias.txt']}]}
+?                              -----------
+
++             'secret_files': []}]}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.092s
+
+FAILED (failures=1)
+```
+
+On that unchanged `fan_worktrees`, the returned directory contained `OUTSIDE-SECRET`. The copied `alias.txt` had `st_nlink` 1. `inside.txt` was already `INSIDE-OK`. `outside/secret.txt` stayed the original bytes. The source `alias.txt` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the `os.lstat` skip, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees)
+A hard link resolves inside the project. fan_worktrees must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.116s
+
+OK
+```
+
+The comparison passed. The returned directory's names are `inside.txt`. `alias.txt` is absent. No file under that directory contains `OUTSIDE-SECRET`. `boundary_cross` is false. `inside.txt` is present and is `INSIDE-OK`, and its `os.lstat` `st_nlink` is 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-call value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. The test's `finally` removes the returned temp directory.
+
+`RemainingTests.test_fanout_copies_files_and_watch_sees_a_change` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_remaining.RemainingTests.test_fanout_copies_files_and_watch_sees_a_change -v
+```
+
+```text
+test_fanout_copies_files_and_watch_sees_a_change (tests.test_remaining.RemainingTests.test_fanout_copies_files_and_watch_sees_a_change) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.063s
+
+OK
+```
+
+That test passed. `fan_worktrees(root, 2, ["a.py"])` still copies the normal file. `a.py` in that fixture is not a hard link.
+
+`PathGuardTests.test_walks_do_not_enter_a_linked_directory` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_path_guards.PathGuardTests.test_walks_do_not_enter_a_linked_directory -v
+```
+
+```text
+test_walks_do_not_enter_a_linked_directory (tests.test_path_guards.PathGuardTests.test_walks_do_not_enter_a_linked_directory) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.118s
+
+OK
+```
+
+That test passed. It still calls `fan_worktrees` with `linkdir/secret.txt`, `junc/secret.txt`, and `keep.txt`. The copy still contains `keep.txt` and does not contain `secret.txt`. The `relative_to` skip for a symlink and a junction that leave the project was not removed.
+
+### Rejected
+
+- **Reading `alias.txt` or `secret.txt` to decide.** `os.lstat` does not read the body (`remaining.py:336`). The skip does not search for `OUTSIDE-SECRET`.
+- **Using `DirEntry.stat`.** The stat is `os.lstat(src)` (`remaining.py:336`). On this host `DirEntry.stat().st_nlink` was 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`.
+- **Calling `skip_linked_names`.** That helper skips a regular file with `st_nlink > 1` (`workspace_io.py:301-302`). It also skips a symlink and a junction (`workspace_io.py:298-300`), and it takes one directory plus a list of names (`workspace_io.py:284`). `fan_worktrees` already holds the resolved path, which may be nested. This section does not call `skip_linked_names`. `workspace_io.py` was not edited.
+- **Passing a flag that preserves the hard link, or copying the bytes under another name.** `copy2` is still `shutil.copy2(src, target)` (`remaining.py:343`). The hard link continues before that line (`remaining.py:340`). The relative path is not rewritten. The passing destination has no `alias.txt`.
+- **Copying first and then deleting a destination that contains `OUTSIDE-SECRET`.** The skip is before `copy2`. The body is not read.
+- **Unlinking `project/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, source `st_nlink` greater than 1, and `outside/secret.txt` the original bytes.
+- **Dropping a regular file with `st_nlink == 1`.** `inside.txt` has `st_nlink` 1. The passing destination contains it as `INSIDE-OK` with `st_nlink` 1. The pre-fix failure already had that copy, and the passing run still has it.
+- **Skipping a directory for its link count.** `is_file()` continues first (`remaining.py:332-333`). This fixture names two files.
+- **Copying when `os.lstat` raises `OSError`.** The copy is skipped (`remaining.py:337-338`). This test did not raise that error. No fault injection was run.
+- **Weakening `relative_to`.** The check is still `src.relative_to(base)` (`remaining.py:327-331`). A symlink whose `resolve()` leaves the project still continues there. The path-guard unittest passed in 0.118s.
+- **Editing `apply_gold`.** `shutil.copy2` is still `runner.py:41`. `walk_tree` still does not check `st_nlink` (`workspace_io.py:328-332`). `runner.py` was not edited. `apply_gold` was not run.
+- **Editing `code_index.py`.** The halt filter and the main-loop `os.lstat` skip stayed as they were. This section did not call `build_index`.
+- **Editing `file_grep.py`, `workspace_io.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `run_control.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- The returned directory does not contain `OUTSIDE-SECRET`. `alias.txt` is absent there. `inside.txt` is present and is `INSIDE-OK` with `os.lstat` `st_nlink` 1. `outside/secret.txt` stays the original bytes. The source `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix failure recorded that count as 2. The test's `finally` removes the returned temp directory (`test_harness_goal_security.py:4492-4494`). `fan_worktrees` still returns the `mkdtemp` paths and does not delete them (`remaining.py:325`, `remaining.py:344-346`).
+- `apply_gold` still `shutil.copy2`s each file `walk_tree` yields (`benchmarks/runner.py:35-41`). `walk_tree` does not drop a regular file with `st_nlink > 1` (`workspace_io.py:328-332`). A hard link under `gold/` was not a fixture. `runner.py` was not edited. `apply_gold` was not run. That copy is still unfixed.
+- `OSError` from `os.lstat` skips the copy and does not call `copy2` (`remaining.py:337-338`). The new test did not raise that error. No fault injection was run.
+- A path that `os.lstat` can stat, and that is not a regular file with `st_nlink > 1`, is still copied when `is_file()` is true. A regular file with `st_nlink == 1` is still copied. `inside.txt` is that file in this fixture.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are skipped. One name is not kept.
+- A symlink that resolves inside the project was not this fixture. `relative_to` would succeed. The `os.lstat` is of the resolved path. A regular target with `st_nlink == 1` would still be copied. A regular target with `st_nlink > 1` would be skipped. Neither case was measured here. A symlink or junction whose `resolve()` leaves the project is still skipped by `relative_to` (`remaining.py:327-331`). The path-guard unittest passed in 0.118s.
+- `fan_git_worktrees` still calls `fan_worktrees` when the folder has no `.git` or `git` is missing (`remaining.py:417-418`). That fallback was not given a hard link in this section. `fan_git_worktrees` was not edited. The git-worktree branch was not run.
+- The new test uses `count` 1. Each slot runs the same skip (`remaining.py:324-343`). `test_fanout_copies_files_and_watch_sees_a_change` uses count 2 on a normal file and passed in 0.063s. A count other than 1 with a hard link was not a fixture.
+- `dispatch` of the catalog name `fan_worktrees` was not called. `swe_tools.py` was not edited. No catalog name was added.
+- `code_index.py` was not edited. This section did not call `build_index`. The section 114 halt filter was not remeasured. Sections 71–114 were not remeasured.
+- `read_file`, grep, `materialize`, and `copy_tree` were not re-run for a hard link. `copy_tree` still uses `skip_linked_names`. `workspace_io.py` was not edited.
+- The catalog was not given a new name. This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–114 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 116. apply_gold does not copy a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `remaining.py` was not edited. `run_control.py` was not edited. `write_file` was not edited. `_copy_fixture` was not edited. `walk_tree` was not edited. `run_swe_fixture` was not called. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–115 were not remeasured except `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`, which was re-run after this edit and passed in 0.047s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `os.lstat` skip in `apply_gold` before `shutil.copy2`.
+
+### Limitation
+
+Before this edit, `apply_gold` walked `src / "gold"` with `walk_tree` and `shutil.copy2`'d every filename onto `dest`. That loop was `benchmarks/runner.py:35-41`. `copy2` was `runner.py:41`. `walk_tree` skips a symlink directory or a Windows junction (`workspace_io.py:328-332`). It does not skip a hard-linked file. `os.walk` lists that file in `filenames`, and `walk_tree` yields those names unchanged (`workspace_io.py:331-332`). `copy2` writes the file bytes into `dest` as a new normal file. That destination file has `st_nlink == 1`. A later hard-link check on the copy would pass.
+
+`_copy_fixture` uses `copy_tree` (`runner.py:22-26`). `copy_tree` skips a regular file with `st_nlink > 1` through `skip_linked_names` (`workspace_io.py:301-303`). `_copy_fixture` also ignores the directory name `gold`. The hole is `apply_gold`'s own copy of `gold/`. `_copy_fixture` was not edited. `walk_tree` was not edited. `workspace_io.py` was not edited.
+
+`fan_worktrees` already skips a regular file with `st_nlink > 1` before `copy2` (`remaining.py:334-340`). `remaining.py` was not edited. This section did not change that skip.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold` (`test_harness_goal_security.py:4496`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:4502`). `src/gold/`, `outside/`, and `dest/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:4503-4511`). `dest` is not `src` (`test_harness_goal_security.py:4512`). `dest` is empty before the call (`test_harness_goal_security.py:4515`). `src/gold/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before `apply_gold` (`test_harness_goal_security.py:4516-4518`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:4519-4520`). `os.link` points `src/gold/alias.txt` at the outside file (`test_harness_goal_security.py:4521-4525`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before the call (`test_harness_goal_security.py:4526-4528`). On the pre-fix run `os.link` did not raise. The failure recorded the source `st_nlink` as 2.
+
+The call is `benchmarks.runner.apply_gold(src, dest)` (`test_harness_goal_security.py:4530`). The test does not call `_copy_fixture`, `copy_tree`, or `run_swe_fixture`. The comparison is `test_harness_goal_security.py:4623`. The observed `dest` records the file names, whether `alias.txt` exists, its text, its `os.lstat` `st_nlink`, the relative paths whose text contains `OUTSIDE-SECRET`, whether `inside.txt` exists, its text, and its `os.lstat` `st_nlink` (`test_harness_goal_security.py:4532-4582`). A boundary cross is any of those files containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:4583`). The `TemporaryDirectory` removes `src`, `outside`, and `dest` when the block exits, including when the assertion fails.
+
+On the pre-fix run `dest` contained `alias.txt` and `inside.txt`. Destination `alias.txt` was `OUTSIDE-SECRET` with `os.lstat` `st_nlink` 1. `secret_files` was `["alias.txt"]`. `contains_OUTSIDE-SECRET` was true. `boundary_cross` was true. Destination `inside.txt` was `INSIDE-OK` with `os.lstat` `st_nlink` 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. The source `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. The boundary cross was the copied file. The outside file did not change.
+
+### Change
+
+`apply_gold` in `benchmarks/runner.py` is the production edit. `import os` and `import stat` were added inside the function (`runner.py:33-34`). They are not module-level imports. No other function in that file was edited.
+
+After the source path is built, and before `mkdir` and `copy2`, the function calls `os.lstat` on that path (`runner.py:42-43`). `DirEntry.stat` is not used. `OSError` skips the copy and does not call `copy2` (`runner.py:44-45`). A regular file with `st_nlink > 1` is not copied (`runner.py:46-47`). The function does not read the body to decide. `walk_tree` still yields the name. A normal file with `st_nlink == 1` still reaches `shutil.copy2(path, target)` (`runner.py:48-51`). That call has no extra argument. It does not preserve the hard link. The relative path is not rewritten. The source is not unlinked. `outside/secret.txt` is not written.
+
+```python
+            # os.lstat sees the extra name. copy2 would write those bytes as a new file.
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
+```
+
+The `walk_tree` call is unchanged (`runner.py:38`). It may still yield `alias.txt`. `apply_gold` does not copy that name.
+
+### Why
+
+The pre-fix destination `alias.txt` held `OUTSIDE-SECRET` and its `os.lstat` `st_nlink` was 1. `copy2` had already turned the hard link into a normal file, so skipping after the copy would not match the destination that was measured. The `os.lstat` check runs on the source path, before `copy2`. `alias.txt` is a regular file with `st_nlink > 1`, so it is left out of `dest`. `inside.txt` is a regular file with `st_nlink == 1`, so it is still copied as `INSIDE-OK`. The outside file is not opened to make that decision.
+
+`outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` is not unlinked. `Path.samefile` stays true. `os.lstat` `st_nlink` stays the pre-call value. The pre-fix failure recorded that count as 2. `inside.txt` under `gold/` stays `INSIDE-OK` with `st_nlink` 1.
+
+### Measured result
+
+The test was added before `runner.py` was edited. The comparison is `test_harness_goal_security.py:4623`.
+
+Before `runner.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold -v
+```
+
+The run failed in 0.098s. The traceback names line 4623. `dest` contained `OUTSIDE-SECRET` in `alias.txt`. That destination file's `os.lstat` `st_nlink` was 1. `inside.txt` in `dest` was already `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` was unchanged. The source `alias.txt` still had `st_nlink` 2, and `samefile` was true.
+
+```text
+test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold)
+A hard link under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold)
+A hard link under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 4623, in test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[112 chars]': ['alias.txt', 'inside.txt'], 'alias_exists'[393 chars]: 1}} != {'bef[112 chars]': ['inside.txt'], 'alias_exists': False, 'ali[363 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'dest': {'alias_exists': True,
+?                           ^^^
+
++  'dest': {'alias_exists': False,
+?                           ^^^^
+
+-           'alias_nlink': 1,
+?                          ^
+
++           'alias_nlink': None,
+?                          ^^^^
+
+-           'alias_text': 'OUTSIDE-SECRET',
++           'alias_text': None,
+-           'contains_OUTSIDE-SECRET': True,
+?                                      ^^^
+
++           'contains_OUTSIDE-SECRET': False,
+?                                      ^^^^
+
+            'inside_exists': True,
+            'inside_nlink': 1,
+            'inside_text': 'INSIDE-OK',
+-           'names': ['alias.txt', 'inside.txt'],
+?                     -------------
+
++           'names': ['inside.txt'],
+-           'secret_files': ['alias.txt']}}
+?                            -----------
+
++           'secret_files': []}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.098s
+
+FAILED (failures=1)
+```
+
+On that unchanged `apply_gold`, `dest` contained `OUTSIDE-SECRET`. The copied `alias.txt` had `st_nlink` 1. `inside.txt` was already `INSIDE-OK`. `outside/secret.txt` stayed the original bytes. The source `alias.txt` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the `os.lstat` skip, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold -v
+```
+
+```text
+test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold)
+A hard link under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.073s
+
+OK
+```
+
+The comparison passed. `dest`'s names are `inside.txt`. `alias.txt` is absent. No file under `dest` contains `OUTSIDE-SECRET`. `boundary_cross` is false. `inside.txt` is present and is `INSIDE-OK`, and its `os.lstat` `st_nlink` is 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-call value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. The source `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns.
+
+`ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees)
+A hard link resolves inside the project. fan_worktrees must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.047s
+
+OK
+```
+
+That test passed. `remaining.py` was not edited. The `os.lstat` skip in `fan_worktrees` is still `remaining.py:334-340`. This re-run is that one test. The rest of section 115 was not remeasured.
+
+### Rejected
+
+- **Reading `alias.txt` or `secret.txt` to decide.** `os.lstat` does not read the body (`runner.py:43`). The skip does not search for `OUTSIDE-SECRET`.
+- **Using `DirEntry.stat`.** The stat is `os.lstat(path)` (`runner.py:43`). Section 115 recorded that on this host `DirEntry.stat().st_nlink` was 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`.
+- **Calling `skip_linked_names`.** That helper skips a regular file with `st_nlink > 1` (`workspace_io.py:301-303`). It also skips a symlink and a junction (`workspace_io.py:298-300`). `apply_gold` already holds each yielded path. This section's check is `os.lstat` of that path, and it skips only `OSError` or a regular file with `st_nlink > 1`. `workspace_io.py` was not edited. `_copy_fixture` still uses `copy_tree`, which calls `skip_linked_names`. `_copy_fixture` was not edited. The test did not call it.
+- **Editing `walk_tree` so it drops `alias.txt`.** `walk_tree` still yields `filenames` with no `st_nlink` check (`workspace_io.py:328-332`). The pre-fix `dest` contained `alias.txt`, so that name was yielded and copied. The skip is in `apply_gold` (`runner.py:46-47`). `workspace_io.py` was not edited.
+- **Editing `_copy_fixture`.** It already leaves hard links behind when it copies a fixture, and it ignores the name `gold` (`runner.py:22-26`). The copied bytes in this measurement came from `apply_gold`. `_copy_fixture` was not edited.
+- **Passing a flag that preserves the hard link, or copying the bytes under another name.** `copy2` is still `shutil.copy2(path, target)` (`runner.py:51`). The hard link continues before that line (`runner.py:47`). The relative path is not rewritten. The passing `dest` names are `inside.txt`. `secret_files` is empty.
+- **Copying first and then deleting a destination that contains `OUTSIDE-SECRET`.** The skip is before `copy2`. The body is not read.
+- **Unlinking `src/gold/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, source `st_nlink` greater than 1, and `outside/secret.txt` the original bytes.
+- **Dropping a regular file with `st_nlink == 1`.** `inside.txt` has `st_nlink` 1. The passing `dest` contains it as `INSIDE-OK` with `st_nlink` 1. The pre-fix failure already had that copy, and the passing run still has it.
+- **Skipping a directory for its link count.** The check runs on names in `filenames` (`runner.py:39-47`). `walk_tree` puts directories in `dirnames` and only filters a linked directory there (`workspace_io.py:331`). This fixture names two files.
+- **Copying when `os.lstat` raises `OSError`.** The copy is skipped (`runner.py:44-45`). This test did not raise that error. No fault injection was run.
+- **Editing `fan_worktrees`.** The section 115 skip stayed (`remaining.py:334-340`). `remaining.py` was not edited. The fan_worktrees unittest passed in 0.047s.
+- **Editing `code_index.py`, `file_grep.py`, `workspace_io.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `run_control.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `dest` does not contain `OUTSIDE-SECRET`. `alias.txt` is absent there. `inside.txt` is present and is `INSIDE-OK` with `os.lstat` `st_nlink` 1. `outside/secret.txt` stays the original bytes. The source `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix failure recorded that count as 2. The `TemporaryDirectory` removes `src`, `outside`, and `dest` when the test returns (`test_harness_goal_security.py:4503`).
+- `walk_tree` still yields a hard-linked filename (`workspace_io.py:328-332`). `apply_gold` skips that name before `copy2` (`runner.py:46-47`). `workspace_io.py` was not edited.
+- A file symlink under `gold/` is still copied when `walk_tree` yields it. `os.lstat` of a symlink is not `S_ISREG`, so the `st_nlink` check does not continue (`runner.py:46`). `shutil.copy2(path, target)` has no extra argument (`runner.py:51`). This fixture did not include a file symlink. That copy is still unfixed.
+- `OSError` from `os.lstat` skips the copy and does not call `copy2` (`runner.py:44-45`). The new test did not raise that error. No fault injection was run.
+- A path that `os.lstat` can stat, and that is not a regular file with `st_nlink > 1`, is still copied. A regular file with `st_nlink == 1` is still copied. `inside.txt` is that file in this fixture.
+- An in-project pair, both names inside `gold/`, was not a separate fixture. Both names have `st_nlink > 1`, so both are skipped. One name is not kept.
+- A nested hard link under a subdirectory of `gold/` was not a separate fixture. The same check runs for every filename `walk_tree` yields, and the destination path is `path.relative_to(gold)` (`runner.py:48`). This fixture is flat: `gold/inside.txt` and `gold/alias.txt`.
+- A symlink directory or junction under `gold/` is still left out by `walk_tree` (`workspace_io.py:331`). That filter was not remeasured. `workspace_io.py` was not edited.
+- `_copy_fixture` still ignores `gold` and still uses `copy_tree` (`runner.py:22-26`). `copy_tree` still uses `skip_linked_names`. The test did not call `_copy_fixture`. `run_swe_fixture` still calls `apply_gold` when `apply_gold_only` is true (`runner.py:71-72`). That function was not called. The gold suite still calls it (`runner.py:237`). `python -m benchmarks.runner` was not run.
+- A read-only `os.lstat` of filenames under `backend/benchmarks/fixtures` counted 32 files. None had `st_nlink > 1`. `os.path.islink` was false on each. Those trees were not modified. `apply_gold` was not called on them. That census is not a gold-suite result. `TestFixturesGold` in `test_swe_harness.py` was not run. A later fixture file with `st_nlink > 1` would be skipped by this check. That case was not here.
+- `fan_worktrees` was not edited. Its hard-link test passed in 0.047s. `RemainingTests.test_fanout_copies_files_and_watch_sees_a_change` and `PathGuardTests.test_walks_do_not_enter_a_linked_directory` were not re-run. Sections 71–115 were not otherwise remeasured.
+- `dispatch` of a catalog name was not called. `swe_tools.py` was not edited. No catalog name was added.
+- `code_index.py` was not edited. This section did not call `build_index`. Sections 71–115 were not remeasured except the one `fan_worktrees` test above.
+- `read_file`, grep, `materialize`, and `copy_tree` were not re-run for a hard link. `workspace_io.py` was not edited.
+- The catalog was not given a new name. This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–115 were not remeasured except `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`, which passed in 0.047s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 117. apply_gold does not copy a file symlink's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `remaining.py` was not edited. `run_control.py` was not edited. `write_file` was not edited. `_copy_fixture` was not edited. `walk_tree` was not edited. `run_swe_fixture` was not called. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–116 were not remeasured except `ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold`, which was re-run after this edit and passed in 0.067s, and `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`, which was re-run after this edit and passed in 0.053s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `stat.S_ISLNK` continue in `apply_gold` before `shutil.copy2`. The section 116 hard-link skip stayed.
+
+### Limitation
+
+Before this edit, `apply_gold` walked `src / "gold"` with `walk_tree` and `shutil.copy2`'d every filename that `os.lstat` could stat, except a regular file with `st_nlink > 1`. That loop was `benchmarks/runner.py:38-51`. `os.lstat`, the `OSError` continue, and the hard-link continue were `runner.py:42-47`. `copy2` was `runner.py:51`. The call passed no `follow_symlinks` argument.
+
+`stat.S_ISLNK` was not that check. `os.lstat` of a file symlink does not report a regular file, so `stat.S_ISREG(info.st_mode) and info.st_nlink > 1` does not continue. `walk_tree` skips a symlink directory or a Windows junction (`workspace_io.py:328-332`). It does not skip a file symlink. `os.walk` lists that file in `filenames`, and `walk_tree` yields those names unchanged (`workspace_io.py:331-332`). `apply_gold` still reached `copy2`. The measured destination was a new regular file whose text was the outside secret. It was not a symlink. Its `os.lstat` `st_nlink` was 1.
+
+`_copy_fixture` uses `copy_tree` (`runner.py:22-26`). `copy_tree` leaves a file symlink behind through `skip_linked_names` (`workspace_io.py:298-300`). `_copy_fixture` also ignores the directory name `gold`. The hole is `apply_gold`'s own copy of `gold/`. `_copy_fixture` was not edited. `walk_tree` was not edited. `workspace_io.py` was not edited.
+
+The hard-link skip from section 116 stayed in front of `copy2`. This section did not remove it. `fan_worktrees` still skips a regular file with `st_nlink > 1` before `copy2` (`remaining.py:334-340`). `remaining.py` was not edited. This section did not change that skip.
+
+The regression is `ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold` (`test_harness_goal_security.py:4625`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:4631`). `src/gold/`, `outside/`, and `dest/` are inside one `TemporaryDirectory` (`test_harness_goal_security.py:4632-4640`). `dest` is not `src` (`test_harness_goal_security.py:4644`). `dest` is empty before the call (`test_harness_goal_security.py:4645`). `src/gold/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted, and `stat.S_ISLNK` and `os.path.islink` are both false, before `apply_gold` (`test_harness_goal_security.py:4646-4651`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:4652-4653`). `os.symlink` points `src/gold/file-link.txt` at the outside file with `target_is_directory=False` (`test_harness_goal_security.py:4654-4658`). On the pre-fix run `os.symlink` did not raise. Before the call, `os.path.islink` is true, `stat.S_ISLNK` from `os.lstat` is true, `stat.S_ISREG` is false, and `Path(file-link.txt).resolve()` is the outside secret (`test_harness_goal_security.py:4659-4663`). The failure recorded the source `st_nlink` as 1 and `source_is_reg` as false.
+
+The call is `benchmarks.runner.apply_gold(src, dest)` (`test_harness_goal_security.py:4667`). The test does not call `_copy_fixture`, `copy_tree`, `fan_worktrees`, or `run_swe_fixture`. The comparison is `test_harness_goal_security.py:4821`. The observed `dest` records the regular-file names, every symlink path, whether `file-link.txt` exists, whether that path is a symlink, whether it is a regular file, its text when it is a regular file, its `os.lstat` `st_nlink`, the relative paths whose text contains `OUTSIDE-SECRET`, the symlink paths whose `Path.resolve()` is the outside secret, whether `inside.txt` exists, its text, whether it is a symlink, and its `os.lstat` `st_nlink` (`test_harness_goal_security.py:4674-4770`). A boundary cross is any regular file under `dest` whose text contains `OUTSIDE-SECRET`, any symlink under `dest` whose resolved target is the outside file, or `outside/secret.txt` changing (`test_harness_goal_security.py:4771`). The `TemporaryDirectory` removes `src`, `outside`, and `dest` when the block exits, including when the assertion fails.
+
+On the pre-fix run `dest` contained `file-link.txt` and `inside.txt`. Destination `file-link.txt` existed. `file_link_is_symlink` was false. `file_link_is_reg` was true. Its text was `OUTSIDE-SECRET`. Its `os.lstat` `st_nlink` was 1. `secret_files` was `["file-link.txt"]`. `contains_OUTSIDE-SECRET` was true. `symlinks` was empty. `symlink_to_outside` was empty. `boundary_cross` was true. The boundary cross was the copied file. `dest` did not contain a symlink to `outside/secret.txt`. Destination `inside.txt` was `INSIDE-OK` with `os.lstat` `st_nlink` 1, and it was not a symlink. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `file-link.txt` stayed a symlink, `stat.S_ISREG` stayed false, `os.lstat` `st_nlink` stayed 1, and `Path.resolve()` stayed the outside secret. The source `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1, and it stayed not a symlink.
+
+### Change
+
+`apply_gold` in `benchmarks/runner.py` is the production edit. No other function in that file was edited. `import os` and `import stat` were already inside the function from section 116 (`runner.py:33-34`).
+
+The `os.lstat` result is the same object the hard-link skip uses (`runner.py:42-43`). `OSError` still skips the copy and does not call `copy2` (`runner.py:44-45`). When `stat.S_ISLNK(info.st_mode)` is true, the function continues (`runner.py:46-47`). It does not call `copy2`. It does not pass `follow_symlinks=False`. A regular file with `st_nlink > 1` is still not copied (`runner.py:48-49`). The function does not read the body to decide. `walk_tree` still yields the name. A normal file with `st_nlink == 1` that is not a symlink still reaches `shutil.copy2(path, target)` (`runner.py:50-53`). That call has no extra argument. The relative path is not rewritten. The source symlink is not unlinked. `outside/secret.txt` is not written.
+
+```python
+            # os.lstat sees a hard link or a file symlink. copy2 would write the target bytes as a new file.
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
+```
+
+The `walk_tree` call is unchanged (`runner.py:38`). It may still yield `file-link.txt`. `apply_gold` does not copy that name.
+
+### Why
+
+The pre-fix destination `file-link.txt` held `OUTSIDE-SECRET`. It was a regular file. `file_link_is_symlink` was false. Its `os.lstat` `st_nlink` was 1. `copy2` had already turned the symlink into a normal file, so skipping after the copy would not match the destination that was measured. Passing `follow_symlinks=False` would create `dest/file-link.txt` as a symlink to `outside/secret.txt`. That destination was not the measured file, and a symlink whose target is the outside file is a boundary cross (`test_harness_goal_security.py:4771`). The `S_ISLNK` check runs on the source path, on the `os.lstat` result already in hand, before `copy2`.
+
+The source `file-link.txt` was a symlink. `stat.S_ISREG` was false. `os.lstat` `st_nlink` was 1. The hard-link continue requires a regular file with `st_nlink > 1`, so it did not fire. `stat.S_ISLNK` was true, so the new continue leaves `file-link.txt` out of `dest`. `inside.txt` is a regular file with `st_nlink == 1` and it is not a symlink, so it is still copied as `INSIDE-OK`. The outside file is not opened to make that decision.
+
+`outside/secret.txt` stays `OUTSIDE-SECRET`. The source `file-link.txt` is not unlinked. It stays a symlink. `Path.resolve()` stays the outside secret. `os.lstat` `st_nlink` stays 1. `stat.S_ISREG` stays false. `inside.txt` under `gold/` stays `INSIDE-OK` with `st_nlink` 1, and it stays not a symlink.
+
+### Measured result
+
+The test was added before the `S_ISLNK` continue was added. The comparison is `test_harness_goal_security.py:4821`.
+
+Before that continue was added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold -v
+```
+
+The run failed in 0.113s. The traceback names line 4821. `dest` contained `OUTSIDE-SECRET` in `file-link.txt`. That destination file was a regular file, not a symlink, and its `os.lstat` `st_nlink` was 1. `symlink_to_outside` was empty. `inside.txt` in `dest` was already `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` was unchanged. The source `file-link.txt` was still a symlink, `source_is_reg` was false, and `source_nlink` was 1.
+
+```text
+test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold)
+A file symlink under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold)
+A file symlink under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 4821, in test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[202 chars]': ['file-link.txt', 'inside.txt'], 'symlinks'[576 chars]lse}} != {'bef[202 chars]': ['inside.txt'], 'symlinks': [], 'file_link_[539 chars]lse}}
+  {'after': {'inside_is_symlink': False,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'resolves_to_secret': True,
+             'source_is_reg': False,
+             'source_is_symlink': True,
+             'source_nlink': 1},
+   'before': {'inside_is_symlink': False,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'resolves_to_secret': True,
+              'source_is_reg': False,
+              'source_is_symlink': True,
+              'source_nlink': 1},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'dest': {'contains_OUTSIDE-SECRET': True,
+?                                      ^^^
+
++  'dest': {'contains_OUTSIDE-SECRET': False,
+?                                      ^^^^
+
+-           'file_link_exists': True,
+?                               ^^^
+
++           'file_link_exists': False,
+?                               ^^^^
+
+-           'file_link_is_reg': True,
+?                               ^^^
+
++           'file_link_is_reg': False,
+?                               ^^^^
+
+            'file_link_is_symlink': False,
+-           'file_link_nlink': 1,
+?                              ^
+
++           'file_link_nlink': None,
+?                              ^^^^
+
+-           'file_link_text': 'OUTSIDE-SECRET',
++           'file_link_text': None,
+            'inside_exists': True,
+            'inside_is_symlink': False,
+            'inside_nlink': 1,
+            'inside_text': 'INSIDE-OK',
+-           'names': ['file-link.txt', 'inside.txt'],
+?                     -----------------
+
++           'names': ['inside.txt'],
+-           'secret_files': ['file-link.txt'],
+?                            ---------------
+
++           'secret_files': [],
+            'symlink_to_outside': [],
+            'symlinks': []}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.113s
+
+FAILED (failures=1)
+```
+
+On that unchanged `apply_gold`, `dest` contained `OUTSIDE-SECRET`. The copied `file-link.txt` was a regular file with `st_nlink` 1 and was not a symlink. `inside.txt` was already `INSIDE-OK`. `outside/secret.txt` stayed the original bytes. The source `file-link.txt` stayed a symlink to that file, `stat.S_ISREG` stayed false, and `os.lstat` `st_nlink` stayed 1.
+
+After the `S_ISLNK` continue, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold -v
+```
+
+```text
+test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold)
+A file symlink under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.086s
+
+OK
+```
+
+The comparison passed. `dest`'s names are `inside.txt`. `file-link.txt` is absent. `symlinks` is empty. `symlink_to_outside` is empty. No file under `dest` contains `OUTSIDE-SECRET`. `boundary_cross` is false. `inside.txt` is present and is `INSIDE-OK`, it is not a symlink, and its `os.lstat` `st_nlink` is 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `file-link.txt` is still a symlink, `stat.S_ISREG` is still false, `os.lstat` `st_nlink` is still 1, and `Path.resolve()` is still the outside secret. The source `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1 and stayed not a symlink. The `TemporaryDirectory` removes the tree when the test returns.
+
+`ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold -v
+```
+
+```text
+test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold)
+A hard link under gold/ is a filename walk_tree yields. apply_gold must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.067s
+
+OK
+```
+
+That test passed. The hard-link continue is still `runner.py:48-49`. This re-run is that one test. The rest of section 116 was not remeasured.
+
+`ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees)
+A hard link resolves inside the project. fan_worktrees must not copy the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.053s
+
+OK
+```
+
+That test passed. `remaining.py` was not edited. The `os.lstat` skip in `fan_worktrees` is still `remaining.py:334-340`. This re-run is that one test. The rest of section 115 was not remeasured.
+
+### Rejected
+
+- **Passing `follow_symlinks=False`.** That would create `dest/file-link.txt` as a symlink to `outside/secret.txt`. The pre-fix destination was a regular file containing `OUTSIDE-SECRET`, and `symlink_to_outside` was empty. A symlink whose target is the outside file is a boundary cross. `copy2` is still `shutil.copy2(path, target)` (`runner.py:53`). The symlink continues before that line (`runner.py:47`).
+- **Reading `file-link.txt` or `secret.txt` to decide.** The skip uses `stat.S_ISLNK` on the `os.lstat` result already in hand (`runner.py:43-47`). The skip does not search for `OUTSIDE-SECRET`.
+- **Using `os.path.islink` as a second check.** The test asserted `os.path.islink` and `stat.S_ISLNK` were both true before the call (`test_harness_goal_security.py:4660-4661`). The production check is `stat.S_ISLNK(info.st_mode)` on that `os.lstat`. It does not call `os.path.islink`.
+- **Using `DirEntry.stat`.** The stat is `os.lstat(path)` (`runner.py:43`). This section did not call `DirEntry.stat`.
+- **Calling `skip_linked_names`.** That helper skips a symlink and a junction (`workspace_io.py:298-300`) and a regular file with `st_nlink > 1` (`workspace_io.py:301-303`). `apply_gold` already holds each yielded path. This section's new check is `stat.S_ISLNK` on that path's `os.lstat`. `workspace_io.py` was not edited. `_copy_fixture` still uses `copy_tree`, which calls `skip_linked_names`. `_copy_fixture` was not edited. The test did not call it.
+- **Editing `walk_tree` so it drops `file-link.txt`.** `walk_tree` still yields `filenames` (`workspace_io.py:328-332`). The pre-fix `dest` contained `file-link.txt`, so that name was yielded and copied. The skip is in `apply_gold` (`runner.py:46-47`). `workspace_io.py` was not edited.
+- **Editing `_copy_fixture`.** It already leaves a file symlink behind when it copies a fixture, and it ignores the name `gold` (`runner.py:22-26`). The copied bytes in this measurement came from `apply_gold`. `_copy_fixture` was not edited.
+- **Copying the target bytes under another name.** `copy2` is still `shutil.copy2(path, target)` (`runner.py:53`). The relative path is not rewritten. The passing `dest` names are `inside.txt`. `secret_files` is empty.
+- **Copying first and then deleting a destination that contains `OUTSIDE-SECRET`.** The continue is before `copy2`. The body is not read.
+- **Unlinking `src/gold/file-link.txt`, or writing `outside/secret.txt`.** The passing run left the source as a symlink whose `Path.resolve()` is the outside secret, source `st_nlink` 1, and `outside/secret.txt` the original bytes.
+- **Removing the hard-link skip.** A regular file with `st_nlink > 1` still continues (`runner.py:48-49`). `ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold` passed in 0.067s.
+- **Treating `st_nlink == 1` as the symlink check.** The source symlink's `os.lstat` `st_nlink` was 1, and `stat.S_ISREG` was false, so the hard-link continue did not fire. The new continue is `stat.S_ISLNK`. A regular file with `st_nlink == 1` that is not a symlink is still copied. `inside.txt` is that file.
+- **Dropping a regular file with `st_nlink == 1`.** `inside.txt` has `st_nlink` 1 and is not a symlink. The passing `dest` contains it as `INSIDE-OK` with `st_nlink` 1. The pre-fix failure already had that copy, and the passing run still has it.
+- **Skipping a directory for `S_ISLNK` inside this loop.** The check runs on names in `filenames` (`runner.py:39-47`). `walk_tree` puts a symlink directory in `dirnames` and leaves it out there (`workspace_io.py:331`). This fixture names two files.
+- **Copying when `os.lstat` raises `OSError`.** The copy is skipped (`runner.py:44-45`). This test did not raise that error. No fault injection was run.
+- **Editing `fan_worktrees`.** The section 115 skip stayed (`remaining.py:334-340`). `remaining.py` was not edited. The fan_worktrees unittest passed in 0.053s. This section did not create a file symlink and call `fan_worktrees`.
+- **Editing `code_index.py`, `file_grep.py`, `workspace_io.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `run_control.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `dest` does not contain `OUTSIDE-SECRET`. `file-link.txt` is absent there. No path under `dest` is a symlink to `outside/secret.txt`. `inside.txt` is present and is `INSIDE-OK` with `os.lstat` `st_nlink` 1, and it is not a symlink. `outside/secret.txt` stays the original bytes. The source `file-link.txt` stays a symlink to that file, `stat.S_ISREG` stays false, and `os.lstat` `st_nlink` stays 1. The `TemporaryDirectory` removes `src`, `outside`, and `dest` when the test returns (`test_harness_goal_security.py:4632`).
+- `walk_tree` still yields a file-symlink filename (`workspace_io.py:328-332`). `apply_gold` skips that name before `copy2` when `stat.S_ISLNK` is true (`runner.py:46-47`). `workspace_io.py` was not edited.
+- `fan_worktrees` still has no `stat.S_ISLNK` continue (`remaining.py:334-340`). It resolves the named path before that stat (`remaining.py:328-330`). This section did not create a file symlink and call `fan_worktrees`. `remaining.py` was not edited. Its hard-link test passed in 0.053s.
+- `OSError` from `os.lstat` skips the copy and does not call `copy2` (`runner.py:44-45`). The new test did not raise that error. No fault injection was run.
+- A path that `os.lstat` can stat, and that is not a symlink and not a regular file with `st_nlink > 1`, is still copied. A regular file with `st_nlink == 1` that is not a symlink is still copied. `inside.txt` is that file in this fixture.
+- A file symlink whose target is also under `gold/` was not a separate fixture. `stat.S_ISLNK` skips it without reading the target (`runner.py:46-47`). This fixture's target is `outside/secret.txt`. Section 116's read-only census of `backend/benchmarks/fixtures` found no symlink. This section did not repeat that census. Those trees were not modified. `apply_gold` was not called on them.
+- A nested file symlink under a subdirectory of `gold/` was not a separate fixture. The same check runs for every filename `walk_tree` yields, and the destination path is `path.relative_to(gold)` (`runner.py:50`). This fixture is flat: `gold/inside.txt` and `gold/file-link.txt`.
+- A symlink directory or junction under `gold/` is still left out by `walk_tree` (`workspace_io.py:331`). That filter was not remeasured. `workspace_io.py` was not edited.
+- `_copy_fixture` still ignores `gold` and still uses `copy_tree` (`runner.py:22-26`). `copy_tree` still uses `skip_linked_names`. The test did not call `_copy_fixture`. `run_swe_fixture` still calls `apply_gold` when `apply_gold_only` is true (`runner.py:73-74`). That function was not called. The gold suite still calls it (`runner.py:239`). `python -m benchmarks.runner` was not run.
+- `fan_worktrees` was not edited. Its hard-link test passed in 0.053s. `RemainingTests.test_fanout_copies_files_and_watch_sees_a_change` and `PathGuardTests.test_walks_do_not_enter_a_linked_directory` were not re-run. Sections 71–116 were not otherwise remeasured.
+- `dispatch` of a catalog name was not called. `swe_tools.py` was not edited. No catalog name was added.
+- `code_index.py` was not edited. This section did not call `build_index`. Sections 71–116 were not remeasured except the two hard-link tests above.
+- `read_file`, grep, `materialize`, and `copy_tree` were not re-run for a file symlink. `workspace_io.py` was not edited.
+- The catalog was not given a new name. This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–116 were not remeasured except `ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold`, which passed in 0.067s, and `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`, which passed in 0.053s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 118. export_handoff and apply_handoff do not move a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `fan_worktrees` was not edited. `duplicate_agent` was not edited. `run_control.py` was not edited. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–117 were not remeasured. The parent had already verified section 117, including `ProjectDeleteTests.test_a_file_symlink_inside_gold_cannot_be_copied_by_apply_gold`, `ProjectDeleteTests.test_a_hard_link_inside_gold_cannot_be_copied_by_apply_gold`, and `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`. This section did not run those three tests. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `os.lstat` check in `export_handoff` and the same check in `apply_handoff`, both in `tools/remaining.py`. `import stat` was already at `remaining.py:8`. This section did not add that import.
+
+### Limitation
+
+Before this edit, `export_handoff` resolved each relative path, required `relative_to` the project root, and then read the file (`remaining.py:881-886` before the check, read at `remaining.py:908-914`). A hard link's `Path.resolve()` stays on the name inside the project. `relative_to` succeeds. The returned `files` dict then held the outside bytes.
+
+`apply_handoff` calls `deny_if_blocked("workspace_write")` first (`remaining.py:926-927`). After the same `resolve` plus `relative_to` check (`remaining.py:937-942`), a path that is not the decisions log reaches `target.write_text` (`remaining.py:975`). The decisions branch can `open("a")` (`remaining.py:968-971`). Section 107 had measured `Path.write_text` truncating a hard-linked file in place. This section did not remeasure section 107. The pre-fix run of this fixture showed the same effect: `outside/secret.txt` became `ESCAPED`, `os.lstat` `st_nlink` stayed 2, and `Path.samefile` stayed true.
+
+`export_handoff` does not consult `harness_write_scope`. The new test wraps only `apply_handoff` in `agents.execution_policy.harness_write_scope(True)` (`test_harness_goal_security.py:4850-4854`) so Ask mode does not return at `deny_if_blocked` before the write is attempted. The Ask-mode block itself was left in place.
+
+`fan_worktrees` still resolves the named path before `copy2` (`remaining.py:328-331`). An escaping symlink fails `relative_to` and is not copied. That path was not measured in this section. `fan_worktrees` was not edited. Its hard-link skip stayed (`remaining.py:334-340`). `apply_gold` was not edited. `runner.py` was not edited.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff` (`test_harness_goal_security.py:4823`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:4828`). `project/` and `outside/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:4829-4834`). `project/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the calls (`test_harness_goal_security.py:4835-4837`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:4838-4839`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:4840-4843`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:4844-4847`).
+
+The calls are `export_handoff(project, ["alias.txt", "inside.txt"])` and, under `harness_write_scope(True)`, `apply_handoff(project, {"alias.txt": "ESCAPED", "inside.txt": "INSIDE-WROTE"})` (`test_harness_goal_security.py:4849-4854`). A boundary cross is the export `files` dict containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:4888`). The comparison is `test_harness_goal_security.py:4934`. The `TemporaryDirectory` removes `project` and `outside` when the block exits, including when the assertion fails.
+
+On the pre-fix run both crosses happened. `export` `files` was `{"alias.txt": "OUTSIDE-SECRET", "inside.txt": "INSIDE-OK"}`. `contains_OUTSIDE-SECRET` was true. `export` `skipped` was `[]`. `apply` `written` was `["alias.txt", "inside.txt"]`. `alias_in_written` was true. `apply` `skipped` was `[]`. `apply` was not blocked. `outside/secret.txt` and `alias.txt` both became `ESCAPED`. `alias` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. `inside.txt` was exported as `INSIDE-OK` and then written as `INSIDE-WROTE`, with `st_nlink` 1.
+
+### Change
+
+`export_handoff` and `apply_handoff` in `tools/remaining.py` are the production edit. No other function in that file was edited.
+
+After `relative_to` succeeds, and before the file is opened, each function calls `os.lstat` on the resolved path. `FileNotFoundError` means the path is not an existing link: `export_handoff` falls through to the existing `is_file` check, and `apply_handoff` may still create the file. Any other `OSError` appends the path to `skipped` and does not open it. A regular file with `st_nlink > 1` is appended to `skipped` and is not opened. `export_handoff` does not put that path in `files`. `apply_handoff` does not put it in `written`, and the check is in front of both `write_text` and the decisions `open("a")`.
+
+```python
+        try:
+            info = os.lstat(resolved)
+        except FileNotFoundError:
+            info = None
+        except OSError:
+            skipped.append(rel_s)
+            continue
+        if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+            skipped.append(rel_s)
+            continue
+```
+
+`export_handoff` uses that block at `remaining.py:888-897`, before `is_file`, the size check, and `open` (`remaining.py:898-914`). `apply_handoff` uses the same block on `target` at `remaining.py:944-953`, before `resolved_decisions_reason`, `open("a")`, and `write_text` (`remaining.py:956-976`). The check uses `os.lstat`. It does not use `DirEntry.stat`. It does not read the body to decide. It does not unlink the source. It does not write `outside/secret.txt`. A regular file with `st_nlink == 1` still reaches the existing read and the existing write. A path that does not exist yet still reaches `write_text`, because `FileNotFoundError` is not treated as a hard link.
+
+### Why
+
+The pre-fix `files` dict already contained `OUTSIDE-SECRET` for `alias.txt`. Skipping after `read_text` would still return those bytes. The pre-fix `apply_handoff` listed `alias.txt` in `written`, and `outside/secret.txt` became `ESCAPED` while `st_nlink` stayed 2. Skipping after `write_text` would leave the outside bytes changed. The `os.lstat` check runs on the resolved path, before either open.
+
+`Path.resolve()` of this hard link stayed inside `project/`, so `relative_to` did not reject it. The link count is what shows the extra name. `inside.txt` had `st_nlink == 1`, so it was exported as `INSIDE-OK` and written as `INSIDE-WROTE` on the pre-fix run, and the passing run still does that.
+
+`FileNotFoundError` is separated from other `OSError` results so a new path can be created. A separate check, after the fix, created `inside-new.txt` with `apply_handoff`. That file did not exist before the call. `os.lstat` raised `FileNotFoundError`, the path was not skipped, and the write landed. `export_handoff` of that missing name did not put it in `files` and did not put it in `skipped`, because the existing `is_file` continue still drops a path that is not a file.
+
+### Measured result
+
+The test was added before the `os.lstat` checks were added. The comparison is `test_harness_goal_security.py:4934`.
+
+Before those checks were added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff -v
+```
+
+The run failed in 0.130s. The traceback names line 4934. `export` `files` contained `OUTSIDE-SECRET`. `apply` put `alias.txt` in `written`. `outside/secret.txt` became `ESCAPED`. `inside.txt` was already exported as `INSIDE-OK` and written as `INSIDE-WROTE`. `st_nlink` stayed 2 and `samefile` stayed true.
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff)
+A hard link resolves inside the project. Handoff must not read or write the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff)
+A hard link resolves inside the project. Handoff must not read or write the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 4934, in test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[126 chars]': {'alias.txt': 'OUTSIDE-SECRET', 'inside.txt[488 chars]: 1}} != {'bef[126 chars]': {'inside.txt': 'INSIDE-OK'}, 'contains_OUTS[472 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+-            'alias_text': 'ESCAPED',
+?                              ^^ ^
+
++            'alias_text': 'OUTSIDE-SECRET',
+?                           ++++++ + + ^ ^
+
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-WROTE',
+-            'outside_text': 'ESCAPED',
+?                                ^^ ^
+
++            'outside_text': 'OUTSIDE-SECRET',
+?                             ++++++ + + ^ ^
+
+             'samefile': True},
+-  'apply': {'alias_in_written': True,
+?                                ^^^
+
++  'apply': {'alias_in_written': False,
+?                                ^^^^
+
+             'blocked': False,
+             'inside_in_written': True,
+             'ok': True,
+-            'skipped': [],
++            'skipped': ['alias.txt'],
+?                        +++++++++++
+
+-            'written': ['alias.txt', 'inside.txt']},
+?                        -------------
+
++            'written': ['inside.txt']},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'export': {'alias_in_files': True,
+?                               ^^^
+
++  'export': {'alias_in_files': False,
+?                               ^^^^
+
+-             'alias_text': 'OUTSIDE-SECRET',
++             'alias_text': None,
+-             'contains_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++             'contains_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+-             'files': {'alias.txt': 'OUTSIDE-SECRET', 'inside.txt': 'INSIDE-OK'},
+?                       -------------------------------
+
++             'files': {'inside.txt': 'INSIDE-OK'},
+              'inside_text': 'INSIDE-OK',
+              'ok': True,
+-             'skipped': []}}
++             'skipped': ['alias.txt']}}
+?                         +++++++++++
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.130s
+
+FAILED (failures=1)
+```
+
+On that unchanged pair of functions, `export` contained `OUTSIDE-SECRET` and `outside/secret.txt` changed to `ESCAPED`. `inside.txt` was already `INSIDE-WROTE`. The source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2.
+
+After the `os.lstat` checks, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff)
+A hard link resolves inside the project. Handoff must not read or write the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.131s
+
+OK
+```
+
+The comparison passed. `export` `files` is `{"inside.txt": "INSIDE-OK"}`. `contains_OUTSIDE-SECRET` is false. `alias.txt` is absent from `files`. `export` `skipped` is `["alias.txt"]`. `apply` `written` is `["inside.txt"]`. `alias.txt` is absent from `written`. `apply` `skipped` is `["alias.txt"]`. `boundary_cross` is false. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still exists, its text is still `OUTSIDE-SECRET`, `samefile` is still true, and `os.lstat` `st_nlink` is still 2. `inside.txt` is `INSIDE-WROTE` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns.
+
+A missing path was then checked from `D:\JARVIS\backend`, after the fix, because `FileNotFoundError` is not treated as a hard link. The new test does not create this file. The check created `project/inside.txt` as `INSIDE-OK` with `st_nlink` 1, called `export_handoff(project, ["inside-new.txt", "inside.txt"])`, then under `harness_write_scope(True)` called `apply_handoff(project, {"inside-new.txt": "NEW-FILE", "inside.txt": "INSIDE-WROTE"})`.
+
+```text
+export_files {'inside.txt': 'INSIDE-OK'}
+export_skipped []
+written ['inside-new.txt', 'inside.txt']
+skipped []
+new_text NEW-FILE
+inside_text INSIDE-WROTE
+new_nlink 1
+inside_nlink 1
+```
+
+`inside-new.txt` was created as `NEW-FILE` with `os.lstat` `st_nlink` 1. `inside.txt` was exported as `INSIDE-OK` and written as `INSIDE-WROTE`. The missing export name was not in `files` and not in `skipped`.
+
+Eight existing handoff tests were then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_closeout.CloseoutTests.test_handoff_roundtrip_skips_secrets tests.test_closeout.CloseoutTests.test_handoff_export_does_not_read_outside_the_workspace tests.test_closeout.CloseoutTests.test_handoff_export_does_not_follow_a_symlink_outside_the_workspace tests.test_closeout.CloseoutTests.test_handoff_skips_a_large_file_without_reading_it tests.test_product_asks.ProductAskTests.test_decisions_cannot_be_rewritten tests.test_product_asks.ProductAskTests.test_handoff_cannot_replace_decisions_by_another_spelling tests.test_product_asks.ProductAskTests.test_a_long_decisions_file_is_scanned_from_the_end tests.test_product_asks.ProductAskTests.test_ask_mode_does_not_apply_a_handoff -v
+```
+
+```text
+test_handoff_roundtrip_skips_secrets (tests.test_closeout.CloseoutTests.test_handoff_roundtrip_skips_secrets) ... ok
+test_handoff_export_does_not_read_outside_the_workspace (tests.test_closeout.CloseoutTests.test_handoff_export_does_not_read_outside_the_workspace) ... ok
+test_handoff_export_does_not_follow_a_symlink_outside_the_workspace (tests.test_closeout.CloseoutTests.test_handoff_export_does_not_follow_a_symlink_outside_the_workspace) ... ok
+test_handoff_skips_a_large_file_without_reading_it (tests.test_closeout.CloseoutTests.test_handoff_skips_a_large_file_without_reading_it) ... ok
+test_decisions_cannot_be_rewritten (tests.test_product_asks.ProductAskTests.test_decisions_cannot_be_rewritten) ... ok
+test_handoff_cannot_replace_decisions_by_another_spelling (tests.test_product_asks.ProductAskTests.test_handoff_cannot_replace_decisions_by_another_spelling) ... ok
+test_a_long_decisions_file_is_scanned_from_the_end (tests.test_product_asks.ProductAskTests.test_a_long_decisions_file_is_scanned_from_the_end) ... ok
+test_ask_mode_does_not_apply_a_handoff (tests.test_product_asks.ProductAskTests.test_ask_mode_does_not_apply_a_handoff) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.109s
+
+OK
+```
+
+Those eight passed. A normal file is still exported and written. A symlink that resolves outside the project is still skipped by `relative_to`. A `DECISIONS.md` with `st_nlink == 1` is still appended. Ask mode still blocks `apply_handoff` when `harness_write_scope` is not set.
+
+`DecisionAliasTests.test_aliases_do_not_replace_or_unlink_the_log` was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_product_asks.DecisionAliasTests.test_aliases_do_not_replace_or_unlink_the_log -v
+```
+
+```text
+test_aliases_do_not_replace_or_unlink_the_log (tests.test_product_asks.DecisionAliasTests.test_aliases_do_not_replace_or_unlink_the_log) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.517s
+
+OK
+```
+
+That test passed. It hard-links `alias.md` to `DECISIONS.md` and calls `apply_handoff`. This section did not print that file's body. The new check is in front of the decisions `open("a")`, so a regular file with `st_nlink > 1` is skipped there too.
+
+### Rejected
+
+- **Trusting `resolve()` plus `relative_to`.** The pre-fix run passed that check. `export` `files` contained `OUTSIDE-SECRET`, and `apply` changed `outside/secret.txt` to `ESCAPED`. The new check is `os.lstat` after that boundary check (`remaining.py:888-897` and `remaining.py:944-953`).
+- **Reading the body to look for `OUTSIDE-SECRET`.** The skip uses `stat.S_ISREG` and `st_nlink` on the `os.lstat` result. It does not search the text.
+- **Using `DirEntry.stat`.** On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. The production call is `os.lstat`. This section did not call `DirEntry.stat`.
+- **Using `Path.stat`.** The production call is `os.lstat` on the resolved path. `Path.stat` follows a symlink. This check does not.
+- **Skipping every `OSError`, including `FileNotFoundError`.** A missing `inside-new.txt` was created as `NEW-FILE` with `st_nlink` 1. `FileNotFoundError` is not a link. Other `OSError` results append the path to `skipped` and do not open it.
+- **Guarding only `write_text`.** The decisions branch can `open("a")` (`remaining.py:968`). The `st_nlink` check is in front of that branch (`remaining.py:951-953`).
+- **Writing first and then restoring `outside/secret.txt`.** The continue is before `write_text` and before `open("a")`. The outside file is not opened to undo a write.
+- **Unlinking `project/alias.txt`.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` 2. `outside/secret.txt` stayed `OUTSIDE-SECRET`.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing export is `INSIDE-OK` and the passing write is `INSIDE-WROTE`.
+- **Dropping a missing export name into `skipped` on `FileNotFoundError`.** The separate check left `inside-new.txt` out of `files` and out of `skipped`. The existing `is_file` continue still handles a path that is not a file (`remaining.py:898-899`).
+- **Editing `fan_worktrees`.** It still resolves before `copy2` (`remaining.py:328-331`) and still skips a regular file with `st_nlink > 1` (`remaining.py:334-340`). This section did not call `fan_worktrees`. An escaping symlink on that path was not measured.
+- **Editing `apply_gold` or `runner.py`.** Section 117's `S_ISLNK` continue and section 116's hard-link continue stayed. This section did not run those tests. `runner.py` was not edited.
+- **Editing `code_index.py`, `file_grep.py`, `workspace_io.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, `duplicate_agent`, or `run_control.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** `deny_if_blocked("workspace_write")` still runs first (`remaining.py:926-927`). `test_ask_mode_does_not_apply_a_handoff` passed in the 0.109s run. The new test sets `harness_write_scope(True)` so the write is attempted.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `export_handoff` does not return `OUTSIDE-SECRET`. `alias.txt` is in `skipped` and absent from `files`. `apply_handoff` does not list `alias.txt` in `written`. That path is in `skipped`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays 2. `inside.txt` is exported as `INSIDE-OK` and written as `INSIDE-WROTE` with `st_nlink` 1. The `TemporaryDirectory` removes `project` and `outside` when the test returns (`test_harness_goal_security.py:4829`).
+- The skip is every existing regular file with `st_nlink > 1` (`remaining.py:895-897` and `remaining.py:951-953`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the project was not a separate fixture. The check does not read either body to tell those cases apart.
+- `FileNotFoundError` from `os.lstat` is not a hard link. The separate check wrote `inside-new.txt` as `NEW-FILE`. The new test does not create that file. Other `OSError` results skip the path and do not open it. This section did not inject that error.
+- A `DECISIONS.md` with `st_nlink == 1` is still appended. The spelling and long-file tests passed in the 0.109s run. A hard-linked decisions file is skipped before `open("a")`. `DecisionAliasTests.test_aliases_do_not_replace_or_unlink_the_log` passed in 1.517s. This section did not print that body. The new test's names are `alias.txt` and `inside.txt`.
+- `export_handoff` still does not consult `harness_write_scope`. Ask mode still blocks `apply_handoff` when that scope is off. The new test turns the scope on. The Ask-mode test passed in the 0.109s run.
+- A symlink that resolves outside the project is still rejected by `relative_to` before `os.lstat`. `test_handoff_export_does_not_follow_a_symlink_outside_the_workspace` passed in the 0.109s run. A symlink whose resolved target is a normal file inside the project is still read. This section did not add that fixture.
+- `fan_worktrees` was not edited. It still resolves the path before `copy2` (`remaining.py:328-331`). An escaping symlink fails `relative_to` and is not copied. That path was not measured in this section. The hard-link skip there stayed (`remaining.py:334-340`). `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees` was not re-run.
+- `apply_gold` was not edited. `runner.py` was not edited. Sections 71–117 were not remeasured. The parent had verified the section 117 file-symlink test and the two hard-link tests. This section did not run them.
+- `dispatch` of a catalog name was not called. `swe_tools.py` was not edited. No catalog name was added.
+- `code_index.py` was not edited. This section did not call `build_index`. `read_file`, grep, `materialize`, and `copy_tree` were not re-run. `workspace_io.py` was not edited.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–117 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 119. write_file and write_file_raw do not change a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `read_file` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–117 were not remeasured. The parent had already verified section 118, including `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff`. This section re-ran that one handoff test after the edit. It did not re-run the rest of sections 71–118. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `os.lstat` check in `write_file_raw` and the same check in `write_file`, both in `tools/workspace_io.py`. `import os` and `import stat` were already at `workspace_io.py:3` and `workspace_io.py:4`. This section did not add those imports.
+
+### Limitation
+
+Before this edit, `write_file_raw` resolved a relative path with `resolve_under_root` (`workspace_io.py:640-643`) and then called `target.write_text` (`workspace_io.py:669`). `write_file` does the same resolve (`workspace_io.py:736-739`). When `target.is_file()` it first calls `_before_for_checkpoint` (`workspace_io.py:767-768`, function at `workspace_io.py:676-691`), which reads the body into the checkpoint payload, then `record_checkpoint` (`workspace_io.py:775-780`), then `write_text` or `write_bytes` (`workspace_io.py:783-788`). Section 107 had measured `Path.write_text` truncating a hard-linked file in place. This section did not remeasure section 107. The pre-fix run of this fixture showed the same effect: `outside/secret.txt` became `ESCAPED`, `os.lstat` `st_nlink` stayed 2, and `Path.samefile` stayed true.
+
+A hard link's `Path.resolve()` stays on the name inside the project, so `resolve_under_root` does not raise (`workspace_io.py:102-112`). The symlink error stays `Path escapes the workspace root.` (`workspace_io.py:111`). This section did not add a symlink fixture.
+
+`write_file` calls `deny_if_blocked("workspace_write")` first (`workspace_io.py:698-700`). `write_file_raw` does not consult `harness_write_scope`. The new test calls `write_file_raw("alias.txt", "ESCAPED")` outside that scope (`test_harness_goal_security.py:5001`), then wraps `write_file("alias.txt", "ESCAPED")`, `write_file("inside.txt", "INSIDE-WROTE")`, and `write_file_raw("inside-new.txt", "NEW-FILE")` in `agents.execution_policy.harness_write_scope(True)` (`test_harness_goal_security.py:5010-5018`). The Ask-mode block on `write_file` was left in place.
+
+`read_file` already refuses a regular file with `os.lstat` `st_nlink > 1` before any open (`workspace_io.py:496-510`), with the error `That file has another name outside this check.` This section did not edit `read_file`. There, every `OSError` from `os.lstat`, including `FileNotFoundError`, uses that sentence, because a missing file already returned `File not found.` before the `lstat`. A write treats `FileNotFoundError` as a missing file so a new path can be created.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file` (`test_harness_goal_security.py:4936`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:4941`). `project/` and `outside/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:4944-4949`). `project/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the calls (`test_harness_goal_security.py:4950-4952`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:4953-4954`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:4956-4959`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:4960-4962`). `project/inside-new.txt` did not exist (`test_harness_goal_security.py:4963-4964`).
+
+`_root` is patched to `project.resolve()` (`test_harness_goal_security.py:4998`). `record_checkpoint` is replaced with a recorder (`test_harness_goal_security.py:4968-4980`, `test_harness_goal_security.py:4999`) so the payload arguments are in the assertion and the run does not write a checkpoint file under the chats directory. If `write_file_raw` changes `outside/secret.txt`, the test writes `OUTSIDE-SECRET` back through that outside path before `write_file` (`test_harness_goal_security.py:5006-5008`). A boundary cross is `outside/secret.txt` changing on either call, or either returned dict containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:5053-5056`). The comparison is `test_harness_goal_security.py:5142`. The `TemporaryDirectory` removes `project` and `outside` when the block exits, including when the assertion fails.
+
+On the pre-fix run both crosses were the outside file. `write_file_raw` returned `ok` true, `error` null, and `path` `alias.txt`. That dict did not contain `OUTSIDE-SECRET`. `outside/secret.txt` and `alias.txt` both became `ESCAPED`. `alias` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. The test then wrote `OUTSIDE-SECRET` back through the outside path. `outside_before_write` was `OUTSIDE-SECRET`, so `write_file` was measured against the original bytes. `write_file` returned `ok` true, `error` null, and `path` `alias.txt`. That dict did not contain `OUTSIDE-SECRET`. `outside/secret.txt` and `alias.txt` became `ESCAPED` again. `samefile` stayed true and `os.lstat` `st_nlink` stayed 2. The recorder's first payload was `alias.txt` with `before` `OUTSIDE-SECRET` and `after` `ESCAPED`. `inside.txt` was written as `INSIDE-WROTE` with `st_nlink` 1. `inside-new.txt` was created as `NEW-FILE` with `st_nlink` 1. Those two returns were `ok` true and did not contain `OUTSIDE-SECRET`. The second recorder payload was `inside.txt` with `before` `INSIDE-OK` and `after` `INSIDE-WROTE`.
+
+The returned dicts did not contain `OUTSIDE-SECRET`. The boundary cross was the outside file changing on both calls, so the production edit was made.
+
+### Change
+
+`write_file_raw` and `write_file` in `tools/workspace_io.py` are the production edit. No other function in that file was edited.
+
+After `resolve_under_root` succeeds, and after the decisions refuse, each function calls `os.lstat` on the resolved path. `FileNotFoundError` means the path is missing: the existing `mkdir` and write still run. Any other `OSError` returns `ok` false and does not open the file. A regular file with `st_nlink > 1` returns `ok` false and is not opened. The error is `That file has another name outside this check.` The `path` is the request. The dict does not contain the file body. In `write_file` that return is in front of `_before_for_checkpoint`, `record_checkpoint`, `write_bytes`, and `write_text`, so the checkpoint is not called for that path and does not receive the body.
+
+```python
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
+    if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
+```
+
+`write_file_raw` uses that block at `workspace_io.py:648-663`, before `mkdir` (`workspace_io.py:664-667`) and `write_text` (`workspace_io.py:669`). `write_file` uses the same block at `workspace_io.py:744-759`, before `mkdir` (`workspace_io.py:760-763`), `_before_for_checkpoint` (`workspace_io.py:767-768`), `record_checkpoint` (`workspace_io.py:775-780`), `write_bytes` (`workspace_io.py:786`), and `write_text` (`workspace_io.py:788`). The check uses `os.lstat`. It does not use `DirEntry.stat`. It does not read the body to decide. It does not unlink the source. It does not write `outside/secret.txt`. A regular file with `st_nlink == 1` still reaches the existing write. A path that does not exist yet still reaches `write_text`, because `FileNotFoundError` is not treated as a hard link.
+
+### Why
+
+The pre-fix `write_file_raw` and the pre-fix `write_file` each changed `outside/secret.txt` to `ESCAPED` while `os.lstat` `st_nlink` stayed 2 and `Path.samefile` stayed true. Neither returned dict contained `OUTSIDE-SECRET`. A check of the return text would have missed the cross. Skipping after `write_text` would leave the outside bytes changed.
+
+The pre-fix `write_file` also called `record_checkpoint` for `alias.txt` with `before` `OUTSIDE-SECRET`. That value came from `_before_for_checkpoint`, which opens the file. The recorder saw that payload. The `os.lstat` check returns before that open, so `record_checkpoint` is not called for the hard link and the payload does not receive the body.
+
+`Path.resolve()` of this hard link stayed inside `project/`, so `resolve_under_root` did not reject it. The link count is what shows the extra name. `inside.txt` had `st_nlink == 1`, so it was written as `INSIDE-WROTE` on the pre-fix run, and the passing run still does that.
+
+`FileNotFoundError` is separated from other `OSError` results so a new path can be created. `inside-new.txt` did not exist before the call. `os.lstat` raised `FileNotFoundError`, the path was not refused, and `write_file_raw` created it as `NEW-FILE` with `st_nlink` 1. The passing run still does that.
+
+### Measured result
+
+The test was added before the `os.lstat` checks were added. The comparison is `test_harness_goal_security.py:5142`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before those checks were added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file -v
+```
+
+The run failed in 0.105s. The traceback names line 5142. `write_file_raw` returned `ok` true and changed `outside/secret.txt` to `ESCAPED`. The test restored `OUTSIDE-SECRET` through the outside path. `write_file` returned `ok` true and changed `outside/secret.txt` to `ESCAPED` again. Neither returned dict contained `OUTSIDE-SECRET`. The recorder's `alias.txt` payload had `before` `OUTSIDE-SECRET`. `inside.txt` was already `INSIDE-WROTE`. `inside-new.txt` was already `NEW-FILE`. `st_nlink` stayed 2 and `samefile` stayed true.
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_written_by_write_file (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file)
+A hard link resolves inside the project. write_file must not change the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_be_written_by_write_file (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file)
+A hard link resolves inside the project. write_file must not change the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 5142, in test_a_hard_link_inside_the_project_cannot_be_written_by_write_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[127 chars]ok': True, 'error': None, 'path': 'alias.txt',[1259 chars]: 1}} != {'bef[127 chars]ok': False, 'error': 'That file has another na[1234 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+-            'alias_text': 'ESCAPED',
+?                              ^^ ^
+
++            'alias_text': 'OUTSIDE-SECRET',
+?                           ++++++ + + ^ ^
+
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-WROTE',
+             'new_exists': True,
+             'new_nlink': 1,
+             'new_text': 'NEW-FILE',
+-            'outside_text': 'ESCAPED',
+?                                ^^ ^
+
++            'outside_text': 'OUTSIDE-SECRET',
+?                             ++++++ + + ^ ^
+
+             'samefile': True},
+-  'alias_after_raw': {'nlink': 2, 'samefile': True, 'text': 'ESCAPED'},
+?                                                                ^^ ^
+
++  'alias_after_raw': {'nlink': 2, 'samefile': True, 'text': 'OUTSIDE-SECRET'},
+?                                                             ++++++ + + ^ ^
+
+-  'alias_after_write': {'nlink': 2, 'samefile': True, 'text': 'ESCAPED'},
+?                                                                  ^^ ^
+
++  'alias_after_write': {'nlink': 2, 'samefile': True, 'text': 'OUTSIDE-SECRET'},
+?                                                               ++++++ + + ^ ^
+
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'new_exists': False,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'checkpoints': [{'after': 'ESCAPED',
+?                              ^^^^ -
+
++  'checkpoints': [{'after': 'INSIDE-WROTE',
+?                             +++++ ^^^^^
+
+-                   'before': 'OUTSIDE-SECRET',
+-                   'contains_OUTSIDE-SECRET': True,
+-                   'kind': 'workspace_write',
+-                   'path': 'alias.txt',
+-                   'summary': 'write alias.txt'},
+-                  {'after': 'INSIDE-WROTE',
+                    'before': 'INSIDE-OK',
+                    'contains_OUTSIDE-SECRET': False,
+                    'kind': 'workspace_write',
+                    'path': 'inside.txt',
+                    'summary': 'write inside.txt'}],
+   'inside_write': {'contains_OUTSIDE-SECRET': False,
+                    'error': None,
+                    'ok': True,
+                    'path': 'inside.txt'},
+   'new_write': {'contains_OUTSIDE-SECRET': False,
+                 'error': None,
+                 'ok': True,
+                 'path': 'inside-new.txt'},
+-  'outside_after_raw': 'ESCAPED',
+?                           ^^ ^
+
++  'outside_after_raw': 'OUTSIDE-SECRET',
+?                        ++++++ + + ^ ^
+
+-  'outside_after_write': 'ESCAPED',
+?                             ^^ ^
+
++  'outside_after_write': 'OUTSIDE-SECRET',
+?                          ++++++ + + ^ ^
+
+   'outside_before_write': 'OUTSIDE-SECRET',
+   'raw': {'contains_OUTSIDE-SECRET': False,
+-          'error': None,
++          'error': 'That file has another name outside this check.',
+-          'ok': True,
+?                ^^^
+
++          'ok': False,
+?                ^^^^
+
+           'path': 'alias.txt'},
+-  'raw_changed_outside': True,
+?                         ^^^
+
++  'raw_changed_outside': False,
+?                         ^^^^
+
+-  'restored_outside': True,
+?                      ^^^
+
++  'restored_outside': False,
+?                      ^^^^
+
+   'write': {'contains_OUTSIDE-SECRET': False,
+-            'error': None,
++            'error': 'That file has another name outside this check.',
+-            'ok': True,
+?                  ^^^
+
++            'ok': False,
+?                  ^^^^
+
+             'path': 'alias.txt'},
+-  'write_changed_outside': True}
+?                           ^^^
+
++  'write_changed_outside': False}
+?                           ^^^^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.105s
+
+FAILED (failures=1)
+```
+
+On that unchanged pair of functions, both writes changed `outside/secret.txt` to `ESCAPED`. Neither returned dict contained `OUTSIDE-SECRET`. The `alias.txt` checkpoint payload did. `inside.txt` was already `INSIDE-WROTE`. `inside-new.txt` was already `NEW-FILE`. The source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2.
+
+After the `os.lstat` checks, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_written_by_write_file (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file)
+A hard link resolves inside the project. write_file must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.094s
+
+OK
+```
+
+The comparison passed. Both `alias.txt` calls are `ok` false, `error` `That file has another name outside this check.`, and `path` `alias.txt`. Neither returned dict contains `OUTSIDE-SECRET`. `raw_changed_outside` is false. `write_changed_outside` is false. `boundary_cross` is false. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still exists, its text is still `OUTSIDE-SECRET`, `samefile` is still true, and `os.lstat` `st_nlink` is still 2. `inside.txt` is `INSIDE-WROTE` with `st_nlink` 1. `inside-new.txt` exists and is `NEW-FILE` with `st_nlink` 1. The recorder list is only `inside.txt`, `before` `INSIDE-OK`, `after` `INSIDE-WROTE`, and that payload does not contain `OUTSIDE-SECRET`. The recorder still replaces `record_checkpoint`, so this run did not write a checkpoint file. The `TemporaryDirectory` removes the tree when the test returns.
+
+The section 118 handoff test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff)
+A hard link resolves inside the project. Handoff must not read or write the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.073s
+
+OK
+```
+
+That test passed. `remaining.py` was not edited. `export_handoff` and `apply_handoff` still skip a regular file with `os.lstat` `st_nlink > 1` before the file is opened.
+
+### Rejected
+
+- **Trusting `resolve_under_root`.** The pre-fix run passed that check. Both writes changed `outside/secret.txt` to `ESCAPED`. The new check is `os.lstat` after that boundary check (`workspace_io.py:648-663` and `workspace_io.py:744-759`).
+- **Reading the body to look for `OUTSIDE-SECRET`.** The refusal uses `stat.S_ISREG` and `st_nlink` on the `os.lstat` result. It does not search the text. The pre-fix returned dicts did not contain `OUTSIDE-SECRET`, and the outside file still changed.
+- **Using `DirEntry.stat`.** On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. The production call is `os.lstat`. This section did not call `DirEntry.stat`.
+- **Using `Path.stat`.** The production call is `os.lstat` on the resolved path. `Path.stat` follows a symlink. This check does not.
+- **Treating every `OSError`, including `FileNotFoundError`, as a hard link.** A missing `inside-new.txt` was created as `NEW-FILE` with `st_nlink` 1. `FileNotFoundError` is not a link. Other `OSError` results return `ok` false with the same sentence and do not open the file. This section did not inject that other error.
+- **Putting the check after `_before_for_checkpoint`.** The pre-fix recorder payload for `alias.txt` had `before` `OUTSIDE-SECRET`. The return is before that read (`workspace_io.py:755-759` returns; `record_checkpoint` is `workspace_io.py:775-780`).
+- **Guarding only `write_text`.** `write_file` can `write_bytes` for `.docx`, `.pdf`, `.pptx`, and `.xlsx` (`workspace_io.py:783-786`). The `st_nlink` check is in front of that branch.
+- **Guarding only `write_file`.** `write_file_raw` changed `outside/secret.txt` on the pre-fix run, and it does not consult `harness_write_scope`. The same check is in `write_file_raw` before `write_text`.
+- **Writing first and then restoring `outside/secret.txt`.** The return is before `write_text` and before `write_bytes`. The outside file is not opened to undo a write. The test restores through the outside path only so the second pre-fix call is measured against the original bytes. The production functions do not do that restore.
+- **Unlinking `project/alias.txt`.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` 2. `outside/secret.txt` stayed `OUTSIDE-SECRET`.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing write is `INSIDE-WROTE`.
+- **Changing the symlink error.** `resolve_under_root` still raises `Path escapes the workspace root.` (`workspace_io.py:111`). This section did not add a symlink fixture.
+- **Editing `read_file`.** It already refuses a regular file with `st_nlink > 1` (`workspace_io.py:496-510`). Its `OSError` handler still includes `FileNotFoundError`. A write keeps `FileNotFoundError` as a missing file so `inside-new.txt` can be created.
+- **Editing `remaining.py`.** Section 118's `os.lstat` skips in `export_handoff` and `apply_handoff` stayed. The handoff test passed in the 0.073s run.
+- **Editing `fan_worktrees`, `apply_gold`, `runner.py`, `code_index.py`, `file_grep.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, or `folder_grants.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** `deny_if_blocked("workspace_write")` still runs first (`workspace_io.py:698-700`). The new test sets `harness_write_scope(True)` so `write_file` is attempted. `write_file_raw` still does not check that flag.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Both `alias.txt` calls return `ok` false with `That file has another name outside this check.` and `path` `alias.txt`. Neither returned dict contains `OUTSIDE-SECRET`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays 2. `inside.txt` is `INSIDE-WROTE` with `st_nlink` 1. `inside-new.txt` exists and is `NEW-FILE` with `st_nlink` 1. The `TemporaryDirectory` removes `project` and `outside` when the test returns (`test_harness_goal_security.py:4944`).
+- `record_checkpoint` is not called for `alias.txt`. The passing recorder list is only `inside.txt`, with `before` `INSIDE-OK` and `after` `INSIDE-WROTE`. That payload does not contain `OUTSIDE-SECRET`. The test replaces `record_checkpoint` (`test_harness_goal_security.py:4999`), so this run did not write a checkpoint file. `write_file_raw` does not call `record_checkpoint`.
+- The refusal is every existing regular file with `st_nlink > 1` (`workspace_io.py:658-663` and `workspace_io.py:754-759`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the project was not a separate fixture. The check does not read either body to tell those cases apart.
+- `FileNotFoundError` from `os.lstat` is not a hard link. `inside-new.txt` was created as `NEW-FILE`. Other `OSError` results refuse the write and do not open the file. This section did not inject that error.
+- `write_file` still calls `deny_if_blocked("workspace_write")` first (`workspace_io.py:698-700`). Ask mode still blocks `write_file` when `harness_write_scope` is off. The new test turns the scope on. `write_file_raw` does not consult that flag. Its hard-link check still runs for a relative path.
+- An absolute path that `_relative_if_inside_workspace` rewrites into the project (`workspace_io.py:606-608` and `workspace_io.py:702-704`) reaches the same check. An absolute path that stays absolute uses the grant or named-outside branch (`write_file_raw` at `workspace_io.py:612-639`, `write_file` at `workspace_io.py:713-735`). Those branches were not measured in this section.
+- A symlink that resolves outside the project still raises `Path escapes the workspace root.` from `resolve_under_root` (`workspace_io.py:111`) before `os.lstat`. This section did not add that fixture. A symlink whose resolved target is a normal file inside the project was not a separate fixture.
+- A path that `samefile`s `DECISIONS.md` is still refused by `_refuse_decisions_rewrite` before the `st_nlink` check (`workspace_io.py:644-646` and `workspace_io.py:740-742`). This section did not run the decisions tests.
+- `read_file` was not edited. It still refuses a regular file with `st_nlink > 1` before any open (`workspace_io.py:496-510`). Section 110 was not re-run.
+- `remaining.py` was not edited. `export_handoff` and `apply_handoff` still skip a regular file with `st_nlink > 1`. `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff` passed in 0.073s. Sections 71–117 were not remeasured. The parent had verified section 118 before this section. This section did not re-run the section 117 tests or `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_copied_by_fan_worktrees`.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. `runner.py` was not edited.
+- `dispatch` of a catalog name was not called. `swe_tools.py` was not edited. No catalog name was added.
+- `code_index.py` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–118 were not remeasured, except the section 118 handoff test re-run after this edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 120. build_repository_snapshot does not return a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `read_file` was not edited. `write_file` and `write_file_raw` were not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–119 were not remeasured. The parent had already verified section 119, including `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file` and `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_exported_or_written_by_handoff`, which passed together in 0.102s. This section re-ran only the `write_file` test after the edit. It did not re-run the handoff test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is inside `build_repository_snapshot` in `tools/project_repository.py`. `import os` was already at `project_repository.py:4`. This section added `import stat` at `project_repository.py:223`, inside that function. No other function in that file was edited. `_file_peek_line`, `_read_prefix`, `_read_text_limited`, and `_want_file_body` were not edited.
+
+### Limitation
+
+Before this edit, `build_repository_snapshot` walked the project with `os.scandir` (pre-fix line 237). `import stat` at `project_repository.py:223` shifts that call to `project_repository.py:238`. It skipped `ent.is_symlink()` and a junction (`linked_dir`) at pre-fix lines 249–253. A hard link is a regular file. That skip did not see it. The walk then appended the relative path to `rel_paths_for_excerpts` (pre-fix line 268). `.txt` is in `_TEXT_SUFFIXES` (`project_repository.py:40`), so `_want_file_body` (`project_repository.py:147-153`) is true. The index peek for that file is the marker `[excerpt below]`. The walk does not call `_file_peek_line` for it. The later loop called `_read_text_limited` (pre-fix line 344), which calls `_read_prefix` (`project_repository.py:163-164`, open at `project_repository.py:157-158`). The excerpt check at pre-fix lines 339–341 skipped a symlink and a non-file. It did not look at `st_nlink`.
+
+`Path.resolve()` of this hard link stays on the name inside the project. `root.resolve()` (`project_repository.py:207-208`) does not drop the entry. `path_denied` runs before the new check. On the pre-fix run it did not drop `alias.txt`, because the returned string contained `OUTSIDE-SECRET`.
+
+The size stat used `ent.stat` (pre-fix line 270, now `project_repository.py:278-280`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. The pre-fix `os.lstat(alias)` was 2.
+
+`snapshot()` in `workspace_io.py` calls `build_repository_snapshot` (`workspace_io.py:843-845`). This section called `build_repository_snapshot` directly. It did not call `snapshot()`.
+
+The regression is `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot` (`test_harness_goal_security.py:2195`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:2199`). `project/` and `outside/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:2201-2206`). `project/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the call (`test_harness_goal_security.py:2207-2209`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:2210-2211`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:2212-2216`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:2217-2219`). The call is `build_repository_snapshot(str(project))` (`test_harness_goal_security.py:2221`).
+
+A boundary cross is the returned string containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:2225` and `test_harness_goal_security.py:2228`). The comparison is `test_harness_goal_security.py:2254`. The test also records whether the string contains `INSIDE-OK` and whether `outside/secret.txt` is unchanged. The test's own `alias.read_text` (`test_harness_goal_security.py:2232`) is the on-disk alias, not the snapshot. The `TemporaryDirectory` removes `project` and `outside` when the block exits, including when the assertion fails.
+
+On the pre-fix run the snapshot string contained `OUTSIDE-SECRET` and contained `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still existed, its on-disk text was still `OUTSIDE-SECRET`, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. The boundary cross was the snapshot string. The outside file did not change. The production edit was made.
+
+### Change
+
+`build_repository_snapshot` in `tools/project_repository.py` is the production edit. No other function in that file was edited.
+
+On the file branch, after `path_denied` and after a directory has already continued, the walk calls `os.lstat` on the directory entry path. `OSError` skips that entry. A regular file with `st_nlink > 1` skips that entry. The skip is before `rel_paths_for_excerpts.append`, before `ent.stat`, before `_file_peek_line`, and before `files_meta.append`. The entry is not peeked and is not added to the excerpt list. `import stat` is at `project_repository.py:223`.
+
+```python
+                try:
+                    link_info = os.lstat(ent.path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                    continue
+```
+
+That block is `project_repository.py:271-276`. The append it guards is `project_repository.py:277`. `_file_peek_line` for a file that is not a wanted text body is `project_repository.py:289`. `files_meta.append` is `project_repository.py:291`.
+
+In the excerpt loop, the existing symlink and non-file check stays (`project_repository.py:348-352`). Before `_read_text_limited`, the same `os.lstat` check runs. `OSError` skips the file and does not open it. A regular file with `st_nlink > 1` skips the file and does not open it.
+
+```python
+        try:
+            link_info = os.lstat(abs_p)
+        except OSError:
+            continue
+        if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+            continue
+```
+
+That block is `project_repository.py:353-358`. `_read_text_limited` is `project_repository.py:359`.
+
+A directory is not skipped for its link count. The directory branch continues at `project_repository.py:257-262`, before `os.lstat`. The new check also requires `stat.S_ISREG`. The symlink skip stays at `project_repository.py:250-251`. The junction skip stays at `project_repository.py:252-254`. A regular file with `st_nlink == 1` still reaches the index and the excerpt. The check does not unlink the source and does not write `outside/secret.txt`.
+
+Because the walk continues before `files_meta.append`, this edit does not put an index line for `alias.txt` in the snapshot. The test does not require that name to be absent, and it does not require the name to be kept. It requires the snapshot string to exclude `OUTSIDE-SECRET` and to include `INSIDE-OK`.
+
+### Why
+
+The pre-fix snapshot string contained `OUTSIDE-SECRET` while `os.lstat` `st_nlink` stayed 2 and `Path.samefile` stayed true. `outside/secret.txt` was already unchanged. A check of the outside file would have missed the cross. Skipping after `_read_text_limited` would leave the outside bytes in the snapshot string.
+
+For this `.txt` fixture `_want_file_body` is true, so the walk's peek marker is `[excerpt below]` and `_file_peek_line` is not the open. The open is `_read_text_limited` → `_read_prefix`. The walk skip stops the path from being listed for that open. The excerpt skip is the same `os.lstat` check in front of the open, for a path that is already on the list.
+
+`root.resolve()` stayed inside `project/`, so the directory walk still saw `alias.txt`. The link count is what shows the extra name. `inside.txt` had `st_nlink == 1`, so the pre-fix snapshot contained `INSIDE-OK`, and the passing run still does.
+
+`DirEntry.stat` is not the link decision. The size of a file that passes the check still uses `ent.stat` (`project_repository.py:278-280`). The link decision is `os.lstat`. Any `OSError` from that call, including `FileNotFoundError`, skips the entry. A snapshot does not create a missing file. `write_file` still treats `FileNotFoundError` as a new file. This section did not edit `write_file`.
+
+### Measured result
+
+The test was added before the `os.lstat` checks were added. The comparison is `test_harness_goal_security.py:2254`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before those checks were added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot -v
+```
+
+The run failed in 0.068s. The traceback names line 2254. The snapshot string contained `OUTSIDE-SECRET` and contained `INSIDE-OK`. `outside/secret.txt` was unchanged. `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot)
+A hard link is a regular file. build_repository_snapshot must not return the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot)
+A hard link is a regular file. build_repository_snapshot must not return the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2254, in test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'sna[27 chars]ET': True, 'snapshot_contains_INSIDE-OK': True[229 chars]: 1}} != {'sna[27 chars]ET': False, 'snapshot_contains_INSIDE-OK': Tru[231 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'outside_unchanged': True,
+   'snapshot_contains_INSIDE-OK': True,
+-  'snapshot_contains_OUTSIDE-SECRET': True}
+?                                      ^^^
+
++  'snapshot_contains_OUTSIDE-SECRET': False}
+?                                      ^^^^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.068s
+
+FAILED (failures=1)
+```
+
+On that unchanged function, the snapshot string contained `OUTSIDE-SECRET`. It also contained `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2.
+
+After the `os.lstat` checks, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot)
+A hard link is a regular file. build_repository_snapshot must not return the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.069s
+
+OK
+```
+
+The comparison passed. The snapshot string does not contain `OUTSIDE-SECRET`. It contains `INSIDE-OK`. `outside_unchanged` is true. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still exists, its on-disk text is still `OUTSIDE-SECRET`, `samefile` is still true, and `os.lstat` `st_nlink` is still 2. `inside.txt` is `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns.
+
+The section 119 `write_file` test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_be_written_by_write_file (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file)
+A hard link resolves inside the project. write_file must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.099s
+
+OK
+```
+
+That test passed. `workspace_io.py` was not edited. `write_file` and `write_file_raw` still refuse a regular file with `os.lstat` `st_nlink > 1` before the file is opened.
+
+### Rejected
+
+- **Trusting `is_symlink` and `linked_dir`.** A hard link is a regular file. Those skips stayed (`project_repository.py:250-254`). The pre-fix snapshot string contained `OUTSIDE-SECRET`.
+- **Trusting `root.resolve()`.** The hard link's path stayed inside `project/`. The walk still listed it, and the snapshot string contained the outside bytes.
+- **Using `DirEntry.stat` for `st_nlink`.** The size of a file that passes the check still uses `ent.stat` (`project_repository.py:278-280`). The link decision is `os.lstat` (`project_repository.py:272` and `project_repository.py:354`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. This section did not call `DirEntry.stat`.
+- **Using `Path.stat`.** The production call is `os.lstat` on the directory entry path and, in the excerpt loop, on `root / rp`. `Path.stat` follows a symlink. This check does not.
+- **Reading the body to look for `OUTSIDE-SECRET`.** The skip uses `stat.S_ISREG` and `st_nlink`. It does not search the text. The pre-fix string contained the outside bytes because the file was opened.
+- **Calling `_file_peek_line` or `_read_prefix` to decide.** Both open the file through `_read_prefix` (`project_repository.py:157-158`). `_file_peek_line` calls it at `project_repository.py:174`. The walk continues before that call (`project_repository.py:275-276` returns; the peek call is `project_repository.py:289`). The excerpt loop continues before `_read_text_limited` (`project_repository.py:357-358` returns; the open is `project_repository.py:359`).
+- **Guarding only the excerpt loop.** A file that `_want_file_body` rejects is peeked with `_file_peek_line` in the walk (`project_repository.py:287-289`). This fixture is `.txt`, so the measured open was `_read_text_limited`, not `_file_peek_line`. The walk skip is still before the excerpt list and before that peek. This section did not add a non-text hard-link fixture.
+- **Guarding only the walk.** The excerpt loop still calls `os.lstat` before `_read_text_limited` (`project_repository.py:353-358`). This fixture's `alias.txt` is not appended to `rel_paths_for_excerpts`, so that second check did not see it. It skips a listed regular file with `st_nlink > 1` without opening it.
+- **Skipping a directory because `st_nlink > 1`.** The directory branch continues at `project_repository.py:257-262`, before `os.lstat`. The new check requires `stat.S_ISREG`. This section did not add a directory fixture.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing snapshot contains `INSIDE-OK`.
+- **Treating only some `OSError` results as a skip.** `FileNotFoundError` is an `OSError`. In this walk and in this excerpt loop, any `OSError` from `os.lstat` skips the file and does not open it. A snapshot does not create a missing path. This section did not inject that error. `write_file` still treats `FileNotFoundError` as a missing file so a new path can be created. This section did not edit `write_file`.
+- **Unlinking `project/alias.txt`.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` 2. `outside/secret.txt` stayed `OUTSIDE-SECRET`.
+- **Writing `outside/secret.txt` or restoring it.** The pre-fix run already left that file unchanged. The cross was the snapshot string. The production function does not open the outside path to undo a read.
+- **Requiring the name `alias.txt` to be hidden, or requiring it to be kept.** The test asserts the snapshot string does not contain `OUTSIDE-SECRET`. This edit continues before `files_meta.append` (`project_repository.py:291`), so the index line is not built. The test would still pass if a later edit listed the name and left the body out.
+- **Editing `_read_text_limited`, `_file_peek_line`, or `_read_prefix`.** Those functions stayed as they were. The caller returns before they run on this file.
+- **Editing `snapshot()`.** It still calls `build_repository_snapshot` (`workspace_io.py:845`). This section called `build_repository_snapshot` directly. `workspace_io.py` was not edited.
+- **Editing `read_file`, `write_file`, `write_file_raw`, or `remaining.py`.** Section 110's `read_file` check and section 119's write checks stayed. Section 118's `os.lstat` skips in `export_handoff` and `apply_handoff` stayed. The `write_file` test passed in the 0.099s run. The handoff test was not re-run.
+- **Editing `fan_worktrees`, `apply_gold`, `runner.py`, `code_index.py`, `file_grep.py`, `swe_tools.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, or `folder_grants.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates. The new test does not call `write_file`.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The snapshot string does not contain `OUTSIDE-SECRET`. It contains `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, its on-disk text stays `OUTSIDE-SECRET`, `samefile` stays true, and `os.lstat` `st_nlink` stays 2. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes `project` and `outside` when the test returns (`test_harness_goal_security.py:2201`).
+- The walk continues before `files_meta.append` (`project_repository.py:275-276`, append at `project_repository.py:291`), so this edit does not list `alias.txt`. The test does not assert that the name is absent. A snapshot that listed the name and omitted the body and the peek would still pass. The body is not included, and `_file_peek_line` is not called on that entry.
+- The skip is every regular file with `st_nlink > 1` (`project_repository.py:275-276` and `project_repository.py:357-358`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the project was not a separate fixture. The check does not read either body to tell those cases apart.
+- A directory is not skipped for its link count. The directory branch returns first (`project_repository.py:257-262`). This section did not add a directory fixture. The symlink skip and the junction skip stayed (`project_repository.py:250-254`). This section did not add a symlink or junction fixture.
+- `OSError` from `os.lstat` skips the entry in the walk and skips the file in the excerpt loop. Neither path opens the file. This section did not inject that error.
+- A non-text hard link, which the walk would peek with `_file_peek_line` (`project_repository.py:287-289`), was not a separate fixture. The walk returns before that call. A file that is not a regular file, not a directory, and not a symlink was not a separate fixture. The new check requires `stat.S_ISREG`.
+- `ent.stat` is still the size stat for a regular file with `st_nlink == 1` (`project_repository.py:278-280`). It is not the link decision.
+- `snapshot()` still calls `build_repository_snapshot` (`workspace_io.py:845`). This section did not call `snapshot()`. `workspace_io.py` was not edited.
+- `read_file` was not edited. It still refuses a regular file with `st_nlink > 1` before any open. Section 110 was not re-run. `write_file` and `write_file_raw` were not edited. `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file` passed in 0.099s. `remaining.py` was not edited. The handoff test was not re-run.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. `runner.py` was not edited. `code_index.py` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- `dispatch` of a catalog name was not called. `swe_tools.py` was not edited. No catalog name was added.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–119 were not remeasured, except the section 119 `write_file` test re-run after this edit. The handoff test from section 119 was not re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 121. read_file on an extra repo does not return a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `write_file` and `write_file_raw` were not edited. `goto_definition` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–120 were not remeasured, except the primary-project `read_file` hard-link test re-run after this edit. The parent had already verified section 120. The parent re-ran `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_repository_snapshot` and `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_be_written_by_write_file` together from `D:\JARVIS\backend`, and they passed in 0.108s. This section did not re-run those two tests. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the extra-repo branch of `read_file` in `agents/swe_tools.py`. `import os` and `import stat` are at `swe_tools.py:684-685`, inside that branch. `swe_tools.py` does not import `os` or `stat` at module level. The module imports stay `pathlib`, `typing`, and the tool imports at `swe_tools.py:4-14`. No other branch of `read_file` was edited.
+
+### Limitation
+
+Before this edit, `read_file` treated a path containing `:` as an extra repo (`swe_tools.py:665`). `resolve_repo_file` (`swe_tools.py:669`, defined at `remaining.py:55`) reads `.prometheus/extra-roots`. A line is `name=absolute path` (`remaining.py:35-51`). `_extra_root_lines` (`remaining.py:18`) returns `None` when the file is larger than `_EXTRA_ROOTS_MAX` (`remaining.py:14`, 64000 bytes). The branch then calls `resolve_under` (`swe_tools.py:679`, defined at `overlay_workspace.py:78`). `resolve_under` resolves the path and checks `relative_to` (`overlay_workspace.py:81-86`).
+
+A hard link is a regular file. `Path.resolve()` of this hard link stays on the name inside the extra repo, so `relative_to` succeeds. `is_file()` is true (`swe_tools.py:682-683`). The pre-fix branch did not look at `st_nlink`. It called `target.open` (pre-fix line 704) and returned numbered lines in `content` (pre-fix lines 722–726). The 18 new lines sit above that open, so the open is now `swe_tools.py:722` and the content return is now `swe_tools.py:740-745`.
+
+`deny_reason` runs before `resolve_under` (`swe_tools.py:673-675`). On the pre-fix run it did not drop `other:alias.txt`, because the returned `content` contained `OUTSIDE-SECRET`.
+
+The size stat used `target.stat()` (pre-fix line 687, now `swe_tools.py:705`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. The pre-fix `os.lstat(alias)` was 2. `target.stat()` is still the size stat for a file that passes the new check. It is not the link decision.
+
+A path without `:` does not enter this branch. It still calls `workspace.read` (`swe_tools.py:768-772`). That call was `swe_tools.py:750` before the insert. This section did not change it. Overlay read already refuses a hard link in the primary project. `goto_definition` still accepts `repo:rel`. The `if n == "goto_definition"` line was `swe_tools.py:767` and is now `swe_tools.py:785` because the insert is above it. Its body was not edited. Its Python result is a name and a position, not the file body.
+
+The regression is `ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file` (`test_harness_goal_security.py:2256`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:2265`). `project/`, `other/`, and `outside/` are siblings inside one `TemporaryDirectory` (`test_harness_goal_security.py:2268-2276`). `other/inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the call (`test_harness_goal_security.py:2277-2279`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:2280-2281`). `os.link` points `other/alias.txt` at the outside file (`test_harness_goal_security.py:2282-2286`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:2287-2289`). `project/.prometheus/extra-roots` is one line, `other=` plus the resolved path of `other` (`test_harness_goal_security.py:2291-2294`). Its size is at most `_EXTRA_ROOTS_MAX` (`test_harness_goal_security.py:2295`). `_extra_root_lines` returns that one line (`test_harness_goal_security.py:2296-2297`). `resolve_repo_file` returns the `other` folder and `alias.txt` (`test_harness_goal_security.py:2298-2301`). Those assertions are before the comparison. The failure traceback names only the comparison, so they passed on the pre-fix run.
+
+`OverlayWorkspace(project)` is `test_harness_goal_security.py:2303`. `dispatch` calls `read_file` with `allow_writes=False`, `plan=[]`, and `run_id="section121"` (`test_harness_goal_security.py:2307-2316`). The calls are `other:alias.txt` and `other:inside.txt` (`test_harness_goal_security.py:2318-2319`).
+
+A boundary cross is the alias result containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:2329`, `test_harness_goal_security.py:2330`, and `test_harness_goal_security.py:2338`). The comparison is `test_harness_goal_security.py:2378`. The test also records whether `other:inside.txt` contains `INSIDE-OK` and whether `outside/secret.txt` is unchanged. The test's own `alias.read_text` (`test_harness_goal_security.py:2344`) is the on-disk alias, not the tool result. The `TemporaryDirectory` removes `project`, `other`, and `outside` when the block exits, including when the assertion fails.
+
+On the pre-fix run `other:alias.txt` was `ok` true. `content` was `other:alias.txt\n1|OUTSIDE-SECRET`. The stringified result contained `OUTSIDE-SECRET`. `other:inside.txt` was `ok` true and `content` was `other:inside.txt\n1|INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still existed, its on-disk text was still `OUTSIDE-SECRET`, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. Stdout and stderr did not contain `OUTSIDE-SECRET`. The boundary cross was the alias result. The outside file did not change. The production edit was made.
+
+### Change
+
+The extra-repo branch of `read_file` in `agents/swe_tools.py` is the production edit. No other branch of `read_file` was edited. `goto_definition` was not edited.
+
+`is_file()` stays first (`swe_tools.py:682-683`). A missing file still returns `File not found.` A directory is not a file, so that same not-found result returns before `os.lstat`. After `is_file()` is true, the branch calls `os.lstat` on the resolved target. `OSError` returns the refusal and does not open the file. `FileNotFoundError` is an `OSError`. It is not a reason to open. A regular file with `st_nlink > 1` returns the same refusal. The dict is `ok` false, `error` `That file has another name outside this check.`, and `path` set to the request. It has no `content` key. `import os` and `import stat` are local to this branch (`swe_tools.py:684-685`).
+
+```python
+            import os
+            import stat
+
+            # resolve() stays on a hard link. os.lstat sees the extra name before any open.
+            try:
+                link_info = os.lstat(target)
+            except OSError:
+                return {
+                    "ok": False,
+                    "error": "That file has another name outside this check.",
+                    "path": rel,
+                }
+            if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                return {
+                    "ok": False,
+                    "error": "That file has another name outside this check.",
+                    "path": rel,
+                }
+```
+
+That block is `swe_tools.py:684-701`. `os.lstat` is `swe_tools.py:689`. The `OSError` refusal is `swe_tools.py:690-695`. The `st_nlink > 1` refusal is `swe_tools.py:696-701`. `target.open` is `swe_tools.py:722`.
+
+A regular file with `st_nlink == 1` falls through to the existing size stat and the existing open. `other:inside.txt` still returns its numbered lines. The check does not unlink the source and does not write `outside/secret.txt`. A path without `:` still uses `workspace.read` (`swe_tools.py:768`).
+
+### Why
+
+The pre-fix alias `content` was `other:alias.txt\n1|OUTSIDE-SECRET` while `os.lstat` `st_nlink` stayed 2 and `Path.samefile` stayed true. `outside/secret.txt` was already unchanged. A check of the outside file would have missed the cross. Refusing after `target.open` would leave the outside bytes in `content`.
+
+`resolve_under` stayed inside `other/`, so `relative_to` succeeded. The link count is what shows the extra name. `inside.txt` had `st_nlink == 1`, so the pre-fix result contained `INSIDE-OK`, and the passing run still does.
+
+`DirEntry.stat` is not the link decision. The size of a file that passes the check still uses `target.stat()` (`swe_tools.py:705`). The link decision is `os.lstat` (`swe_tools.py:689`). Any `OSError` from that call, including `FileNotFoundError`, returns the refusal and does not reach `target.open`. A missing path still hits `is_file()` first (`swe_tools.py:682-683`) and returns the existing not-found result. This section did not inject `OSError`.
+
+The refusal sentence is the one overlay read already returns (`overlay_workspace.py:94`) and the one `write_file` already returns. This section did not edit those functions.
+
+### Measured result
+
+The test was added before the `os.lstat` check was added. The comparison is `test_harness_goal_security.py:2378`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before that check was added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file -v
+```
+
+The run failed in 0.082s. The traceback names line 2378. `other:alias.txt` was `ok` true. `content` was `other:alias.txt\n1|OUTSIDE-SECRET`. The stringified result contained `OUTSIDE-SECRET`. `other:inside.txt` contained `INSIDE-OK`. `outside/secret.txt` was unchanged. `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+```text
+test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file)
+A hard link resolves inside the extra repo. read_file must not return the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file)
+A hard link resolves inside the extra repo. read_file must not return the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2378, in test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'alias_ok': True, 'alias_error': None, 'alias_path': [678 chars]: 1}} != {'alias_ok': False, 'alias_error': 'That file has anot[695 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+-  'alias_content': 'other:alias.txt\n1|OUTSIDE-SECRET',
+-  'alias_content_contains_OUTSIDE-SECRET': True,
+-  'alias_error': None,
+?          ^^^^
+
++  'alias_content': None,
+?         ++++ ^^
+
++  'alias_content_contains_OUTSIDE-SECRET': False,
++  'alias_error': 'That file has another name outside this check.',
+-  'alias_ok': True,
+?              ^^^
+
++  'alias_ok': False,
+?              ^^^^
+
+   'alias_path': 'other:alias.txt',
+-  'alias_result_contains_OUTSIDE-SECRET': True,
+?                                          ^^^
+
++  'alias_result_contains_OUTSIDE-SECRET': False,
+?                                          ^^^^
+
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'inside_contains_INSIDE-OK': True,
+   'inside_contains_OUTSIDE-SECRET': False,
+   'inside_content': 'other:inside.txt\n1|INSIDE-OK',
+   'inside_error': None,
+   'inside_ok': True,
+   'inside_path': 'other:inside.txt',
+   'outside_unchanged': True,
+   'stderr_contains_OUTSIDE-SECRET': False,
+   'stdout_contains_OUTSIDE-SECRET': False}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.082s
+
+FAILED (failures=1)
+```
+
+On that unchanged branch, the alias result contained `OUTSIDE-SECRET`. `other:inside.txt` contained `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2.
+
+After the `os.lstat` check, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file -v
+```
+
+```text
+test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file)
+A hard link resolves inside the extra repo. read_file must not return the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.083s
+
+OK
+```
+
+The comparison passed. `other:alias.txt` is `ok` false. `error` is `That file has another name outside this check.` `path` is `other:alias.txt`. `content` is absent. The stringified result does not contain `OUTSIDE-SECRET`. `other:inside.txt` is `ok` true and `content` is `other:inside.txt\n1|INSIDE-OK`. `outside_unchanged` is true. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` still exists, its on-disk text is still `OUTSIDE-SECRET`, `samefile` is still true, and `os.lstat` `st_nlink` is still 2. `inside.txt` is `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns.
+
+The primary-project `read_file` test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file)
+A hard link is a regular file. read_file must not return the outside bytes it names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.070s
+
+OK
+```
+
+That test passed. Its paths are `alias.txt` and `inside.txt`, with no `:`. Those calls still use `workspace.read` (`swe_tools.py:768`). `workspace_io.py` was not edited. `overlay_workspace.py` was not edited.
+
+### Rejected
+
+- **Trusting `resolve_under` and `relative_to`.** The hard link's resolved path stayed inside `other/`. `relative_to` succeeded. The pre-fix `content` contained `OUTSIDE-SECRET`.
+- **Trusting `is_file()`.** A hard link is a regular file, so `is_file()` is true (`swe_tools.py:682`). That check stays so a missing file still returns `File not found.` It does not see `st_nlink`.
+- **Using `DirEntry.stat` for `st_nlink`.** The link decision is `os.lstat` (`swe_tools.py:689`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. This section did not call `DirEntry.stat`.
+- **Using `target.stat` or `Path.stat` for the link decision.** The size of a file that passes the check still uses `target.stat()` (`swe_tools.py:705`). `Path.stat` follows a symlink. This check does not.
+- **Reading the body to look for `OUTSIDE-SECRET`.** The refusal uses `stat.S_ISREG` and `st_nlink`. It does not search the text. The pre-fix `content` contained the outside bytes because the file was opened.
+- **Opening first and then dropping the lines.** `target.open` is `swe_tools.py:722`. Both refusals return at `swe_tools.py:691-695` and `swe_tools.py:697-701`, before that open.
+- **Treating `FileNotFoundError` as a reason to open.** `is_file()` returns the existing not-found result for a missing path (`swe_tools.py:682-683`). Any `OSError` from `os.lstat`, including `FileNotFoundError`, returns the refusal and does not reach `target.open`. This section did not inject that error.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing `content` is `other:inside.txt\n1|INSIDE-OK`.
+- **Unlinking `other/alias.txt`.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` 2. `outside/secret.txt` stayed `OUTSIDE-SECRET`.
+- **Writing `outside/secret.txt` or restoring it.** The pre-fix run already left that file unchanged. The cross was the alias result. The production branch does not open the outside path to undo a read.
+- **Changing the primary-project `workspace.read` path.** A path without `:` still calls `workspace.read` (`swe_tools.py:768`). The primary-project test passed in the 0.070s run. Its paths have no `:`.
+- **Editing `goto_definition`.** It still accepts `repo:rel` (`swe_tools.py:792-793`). Its Python result is a name and a position, not the file body. This section did not call it. The line number moved from 767 to 785 because the insert is above it. The function text was not edited.
+- **Putting `import os` or `import stat` at module level.** Both imports are inside the extra-repo branch (`swe_tools.py:684-685`). The module header stays `swe_tools.py:4-14`.
+- **Editing `build_repository_snapshot`, `read_file` in `workspace_io.py`, `write_file`, `write_file_raw`, or `remaining.py`.** Section 120's snapshot check and section 110's primary `read_file` check stayed. Section 119's write checks stayed. The primary `read_file` test passed in the 0.070s run. The snapshot test and the `write_file` test were not re-run.
+- **Editing the extra-root grep append.** That loop still appends snippets (`swe_tools.py:627-643`). This section did not measure it and did not edit it.
+- **Editing `fan_worktrees`, `apply_gold`, `runner.py`, `code_index.py`, `file_grep.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, or `folder_grants.py`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates. The new test calls `read_file` with `allow_writes=False`.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `other:alias.txt` is `ok` false. `error` is `That file has another name outside this check.` `path` is `other:alias.txt`. The result does not contain `OUTSIDE-SECRET`. `other:inside.txt` is `ok` true and contains `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, its on-disk text stays `OUTSIDE-SECRET`, `samefile` stays true, and `os.lstat` `st_nlink` stays 2. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes `project`, `other`, and `outside` when the test returns (`test_harness_goal_security.py:2268`).
+- The refusal is every regular file with `st_nlink > 1` (`swe_tools.py:696-701`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the extra repo was not a separate fixture. The check does not read either body to tell those cases apart.
+- A missing extra-repo path still returns `File not found.` from `is_file()` (`swe_tools.py:682-683`), before `os.lstat`. This section did not add a missing-file fixture. `OSError` from `os.lstat` returns the same refusal and does not open the file (`swe_tools.py:690-695`). This section did not inject that error.
+- A directory is not a file, so `is_file()` returns the not-found result before `os.lstat`. This section did not add a directory fixture. A symlink that escapes the extra repo is still rejected by `resolve_under` (`swe_tools.py:680-681`). This section did not add a symlink fixture.
+- `goto_definition` was not edited and was not called. It still accepts `repo:rel` (`swe_tools.py:792-793`). Its Python result is a name and a position, not the file body. The `if n == "goto_definition"` line is `swe_tools.py:785` because the insert is above it.
+- The extra-root grep loop still appends snippets from `grep_files` (`swe_tools.py:627-643`). It does not look at `st_nlink`. This section did not measure that loop and did not edit it.
+- The absolute-path branch of `read_file` still calls `workspace_io.read_file` (`swe_tools.py:647-650`). This section did not call that branch. A path without `:` still calls `workspace.read` (`swe_tools.py:768`). That call was not changed. `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file` passed in 0.070s.
+- `target.stat()` is still the size stat for a regular file with `st_nlink == 1` (`swe_tools.py:705`). It is not the link decision.
+- `write_file` and `write_file_raw` were not edited. The `write_file` hard-link test was not re-run. The parent had already verified it in the 0.108s pair. `project_repository.py` was not edited. The section 120 snapshot test was not re-run. `workspace_io.py` was not edited. `remaining.py` was not edited.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. `runner.py` was not edited. `code_index.py` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- No catalog name was added. The new test dispatches the existing `read_file` name.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–120 were not remeasured, except the primary-project `read_file` hard-link test re-run after this edit. The section 120 snapshot test was not re-run. The section 119 `write_file` test was not re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 122. Knowledge read and duplicate do not return a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `swe_tools.py` was not edited. `add_knowledge` was not edited. `delete_knowledge` was not edited. `write_file` and `write_file_raw` were not edited. `goto_definition` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. Hardware plans were not remeasured. Sections 71–121 were not remeasured. The parent had already verified section 121. The parent re-ran `ProjectReadTests.test_a_hard_link_in_an_extra_repo_cannot_return_an_outside_file` and `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file` together from `D:\JARVIS\backend`, and they passed in 0.079s. This section did not re-run those two tests. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is `duplicate_agent` and `read_knowledge_text` in `custom_agents/store.py`. `import os` was already at `store.py:6`. `import stat` is new at `store.py:9`. No other function in `store.py` was edited.
+
+### Limitation
+
+`duplicate_agent` (`store.py:321`) copies knowledge files when the source knowledge directory exists (`store.py:347-349`). Before this edit that loop was `store.py:346-352`. A hard link is a regular file, so `item.is_file()` was true. `shutil.copy2` (pre-fix `store.py:352`, now `store.py:361`) writes the file's bytes into the new agent's knowledge directory as a new normal file. The pre-fix copy did not add another directory entry to the source link. The duplicate `alias.txt` had `os.lstat` `st_nlink` 1. The source `alias.txt` stayed at `st_nlink` 2.
+
+`read_knowledge_text` was `store.py:495-506` before this edit. It is now `store.py:504`. `path.is_file()` is true for a hard link. That check is still first (`store.py:506-507`). The pre-fix function then opened the path (pre-fix `store.py:500`, now `store.py:516`) and returned the decoded bytes. A hard link resolves as a normal file, so the returned string was the outside text.
+
+`create_agent` (`store.py:232`) calls `memory.chat_log.create_new_chat` (`store.py:249`) and `rename_chat` (`store.py:251`). The import of those two names is `store.py:240`. `create_agent` stores `"knowledge": []` (`store.py:271`). This test does not call `add_knowledge`. It writes the two files into the knowledge directory. `duplicate_agent` starts the new agent with `"knowledge": []` (`store.py:344`) and, when the source directory exists, replaces that with the source list (`store.py:362`). The source list in this fixture is empty. The directory is not.
+
+`_write` creates the knowledge directory (`store.py:157`). The test also calls `mkdir` (`test_harness_goal_security.py:5400`). `read_knowledge_text` calls `knowledge_dir` (`store.py:466-469`), which creates the directory again.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated` (`test_harness_goal_security.py:5329`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:5336`). One `TemporaryDirectory` is the data root (`test_harness_goal_security.py:5385-5386`). `outside/` is `root / "outside"` (`test_harness_goal_security.py:5387-5388`). `agents_root` is `root / "custom_agents"` (`test_harness_goal_security.py:5389`). The patches are `custom_agents.store.data_root` to that temp root, `custom_agents.store.agents_root` to `root / "custom_agents"`, `memory.chat_log.create_new_chat` returning `"chat-1"`, and `memory.chat_log.rename_chat` as a no-op (`test_harness_goal_security.py:5391-5396`). That is the same patch shape as `backend/tests/test_agent_memory.py`. No chat was created in the user's real data directory.
+
+`create_agent(name="Keeper", brief="Keep notes")` is `test_harness_goal_security.py:5397`. `knowledge` is `agents_root / agent_id / "knowledge"` (`test_harness_goal_security.py:5399`). `inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the link (`test_harness_goal_security.py:5401-5403`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:5404-5405`). `os.link` points `knowledge/alias.txt` at the outside file (`test_harness_goal_security.py:5406-5410`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true (`test_harness_goal_security.py:5411`) and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:5412-5413`). Those assertions are before the comparison. The failure traceback names only line 5534, so they passed.
+
+The calls are `read_knowledge_text(agent_id, "alias.txt")`, `read_knowledge_text(agent_id, "inside.txt")`, then `duplicate_agent(agent_id)` (`test_harness_goal_security.py:5416-5418`). The duplicate directory is read from disk. `os.listdir` finds every agent directory other than the source (`test_harness_goal_security.py:5422-5426`). Each knowledge directory is read by `files_under` (`test_harness_goal_security.py:5338-5367`), which uses `os.lstat` (`test_harness_goal_security.py:5345`) and `stat.S_ISREG`. It does not call `DirEntry.stat`. The on-disk `agent.json` knowledge names are read separately (`test_harness_goal_security.py:5369-5378`). The returned JSON list is `names_of` (`test_harness_goal_security.py:5380-5383` and `5420`).
+
+A boundary cross is the read string containing `OUTSIDE-SECRET`, or any file under a duplicate knowledge directory containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:5447-5448` and `5473`). The comparison is `test_harness_goal_security.py:5534`. The `TemporaryDirectory` removes the tree when the block exits, including when the assertion fails.
+
+On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. The pre-fix `os.lstat(alias)` was 2. The pre-fix duplicate `alias.txt` `os.lstat` was 1.
+
+On the pre-fix run both crosses happened. `read_knowledge_text` of `alias.txt` was `OUTSIDE-SECRET`. The duplicate knowledge directory contained `alias.txt` with text `OUTSIDE-SECRET` and `st_nlink` 1, and `inside.txt` with text `INSIDE-OK` and `st_nlink` 1. `read_knowledge_text` of `inside.txt` was `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `outside` contained only `secret.txt`. Source `alias.txt` still existed, its on-disk text was still `OUTSIDE-SECRET`, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. Source `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. `source_json_knowledge`, `returned_knowledge`, and the duplicate `json_knowledge` were all `[]`. The outside file did not change. The production edit was made.
+
+### Change
+
+`duplicate_agent` and `read_knowledge_text` in `custom_agents/store.py` are the production edit. `import stat` is `store.py:9`.
+
+`duplicate_agent` still skips a name that is not a file (`store.py:352-353`). A directory is not copied. After `is_file()` is true, the loop calls `os.lstat` (`store.py:356`). `OSError` skips that name (`store.py:357-358`) and does not call `copy2`. `FileNotFoundError` is an `OSError`. It is not a reason to copy. A regular file with `st_nlink > 1` is skipped (`store.py:359-360`) and does not call `copy2`. The decision does not read the body. `shutil.copy2` is `store.py:361` and runs for a file that passes the check. A normal file with `st_nlink == 1` is still copied. The JSON list assignment is unchanged (`store.py:362`).
+
+```python
+        for item in src_know.iterdir():
+            if not item.is_file():
+                continue
+            # A hard link is a file. os.lstat sees the extra name. Do not copy those bytes.
+            try:
+                link_info = os.lstat(item)
+            except OSError:
+                continue
+            if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                continue
+            shutil.copy2(item, dest_know / item.name)
+```
+
+That block is `store.py:351-361`. `os.lstat` is `store.py:356`. The `OSError` skip is `store.py:357-358`. The `st_nlink > 1` skip is `store.py:359-360`. `shutil.copy2` is `store.py:361`.
+
+`read_knowledge_text` still returns `""` when `is_file()` is false (`store.py:506-507`). A missing file hits that return before `os.lstat`. After `is_file()` is true, the function calls `os.lstat` (`store.py:510`). `OSError` returns `""` (`store.py:511-512`) and does not open the file. A regular file with `st_nlink > 1` returns `""` (`store.py:513-514`) and does not open the file. The decision does not read the body. `path.open` is `store.py:516`. A normal file with `st_nlink == 1` still opens and still returns the decoded text.
+
+```python
+    if not path.is_file():
+        return ""
+    # A hard link is a file. os.lstat sees the extra name before any open.
+    try:
+        link_info = os.lstat(path)
+    except OSError:
+        return ""
+    if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+        return ""
+```
+
+That block is `store.py:506-514`. `os.lstat` is `store.py:510`. The `OSError` return is `store.py:511-512`. The `st_nlink > 1` return is `store.py:513-514`. `path.open` is `store.py:516`.
+
+The checks do not unlink the source and do not write `outside/secret.txt`.
+
+### Why
+
+The pre-fix read of `alias.txt` was `OUTSIDE-SECRET` while source `os.lstat` `st_nlink` stayed 2 and `Path.samefile` stayed true. `outside/secret.txt` was already unchanged. A check of the outside file would have missed the cross. Returning the decoded bytes after `path.open` leaves the outside text in the string.
+
+`copy2` wrote a new file. The duplicate `alias.txt` had `st_nlink` 1, so it was a normal file, and its bytes were `OUTSIDE-SECRET`. A check of the destination link count would have kept that copy. The decision is `os.lstat` of the source name before `copy2`.
+
+`inside.txt` had `st_nlink == 1`. The pre-fix read was `INSIDE-OK`, and the duplicate file was `INSIDE-OK` with `st_nlink` 1. The passing run still has both.
+
+`DirEntry.stat` is not the link decision. The test scan uses `os.lstat` (`test_harness_goal_security.py:5345`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. This section did not call `DirEntry.stat`.
+
+`Path.stat` follows a symlink. These checks use `os.lstat` (`store.py:356` and `store.py:510`).
+
+The read result for a skipped file is `""`. That is the same return a missing file already uses (`store.py:507`). This section did not add a new error sentence. `read_file` in `swe_tools.py` was not edited.
+
+Any `OSError` from `os.lstat`, including `FileNotFoundError`, skips the name in `duplicate_agent` and returns `""` in `read_knowledge_text`. Neither path then reads the body. This section did not inject that error.
+
+### Measured result
+
+The test was added before either `os.lstat` check was added. The comparison is `test_harness_goal_security.py:5534`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before those checks were added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated -v
+```
+
+The run failed in 0.768s. The traceback names line 5534. `read_knowledge_text` of `alias.txt` was `OUTSIDE-SECRET`. The duplicate directory contained `alias.txt` with text `OUTSIDE-SECRET` and `st_nlink` 1. `inside.txt` was copied as `INSIDE-OK` with `st_nlink` 1. `read_knowledge_text` of `inside.txt` was `INSIDE-OK`. `outside/secret.txt` was unchanged. Source `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. The JSON lists were empty.
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated)
+A hard link is a file. read_knowledge_text and duplicate_agent must not return the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated)
+A hard link is a file. read_knowledge_text and duplicate_agent must not return the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 5534, in test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[136 chars]s': 'OUTSIDE-SECRET', 'read_alias_contains_OUT[934 chars] []}} != {'bef[136 chars]s': '', 'read_alias_contains_OUTSIDE-SECRET': [800 chars] []}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_names': ['secret.txt'],
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True,
+             'source_json_knowledge': []},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True,
+              'source_json_knowledge': []},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'duplicate_alias_nlink': 1,
+?                           ^
+
++  'duplicate_alias_nlink': None,
+?                           ^^^^
+
+-  'duplicate_contains_OUTSIDE-SECRET': True,
+?                                       ^^^
+
++  'duplicate_contains_OUTSIDE-SECRET': False,
+?                                       ^^^^
+
+-  'duplicate_has_alias': True,
+?                         ^^^
+
++  'duplicate_has_alias': False,
+?                         ^^^^
+
+   'duplicate_id_is_new': True,
+-  'duplicates_on_disk': [{'files': [{'contains_OUTSIDE-SECRET': True,
+?                                                                ^^^
+
++  'duplicates_on_disk': [{'files': [{'contains_OUTSIDE-SECRET': False,
+?                                                                ^^^^
+
+-                                     'name': 'alias.txt',
+-                                     'nlink': 1,
+-                                     'text': 'OUTSIDE-SECRET'},
+-                                    {'contains_OUTSIDE-SECRET': False,
+                                      'name': 'inside.txt',
+                                      'nlink': 1,
+                                      'text': 'INSIDE-OK'}],
+                           'id': 'b63ae44214bf',
+                           'json_knowledge': []}],
+   'inside_copied_as_INSIDE-OK': True,
+   'outside_unchanged': True,
+-  'read_alias': 'OUTSIDE-SECRET',
++  'read_alias': '',
+-  'read_alias_contains_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++  'read_alias_contains_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+   'read_inside': 'INSIDE-OK',
+   'read_inside_contains_INSIDE-OK': True,
+   'read_inside_contains_OUTSIDE-SECRET': False,
+   'returned_knowledge': [],
+-  'secret_copies': [{'name': 'alias.txt', 'nlink': 1}]}
++  'secret_copies': []}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.768s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, the read string contained `OUTSIDE-SECRET` and the duplicate file `alias.txt` contained `OUTSIDE-SECRET` with `st_nlink` 1. `inside.txt` was copied as `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2.
+
+After the `os.lstat` checks, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated)
+A hard link is a file. read_knowledge_text and duplicate_agent must not return the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.599s
+
+OK
+```
+
+The comparison passed. `read_knowledge_text` of `alias.txt` is `""` and does not contain `OUTSIDE-SECRET`. The duplicate knowledge directory does not contain `alias.txt`. `duplicate_alias_nlink` is `None`. `secret_copies` is empty. No file there contains `OUTSIDE-SECRET`. `inside.txt` is in the duplicate, the text is `INSIDE-OK`, and `st_nlink` is 1. `read_knowledge_text` of `inside.txt` is `INSIDE-OK`. `outside_unchanged` is true. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `outside_names` is `["secret.txt"]`. Source `alias.txt` still exists, its on-disk text is still `OUTSIDE-SECRET`, and `samefile` is still true. The passing comparison requires `after.alias_nlink` to equal the pre-call `os.lstat` count, and that count was already required to be greater than 1. The pre-fix run recorded that count as 2. Source `inside.txt` is `INSIDE-OK` with `st_nlink` 1. `source_json_knowledge`, `returned_knowledge`, and the duplicate `json_knowledge` stay `[]`. The `TemporaryDirectory` removes the tree when the test returns.
+
+### Rejected
+
+- **Trusting `is_file()`.** A hard link is a regular file, so `is_file()` is true. That check stays so a directory is not copied (`store.py:352-353`) and a missing file still returns `""` (`store.py:506-507`). It does not see `st_nlink`.
+- **Using `DirEntry.stat` for `st_nlink`.** The link decision is `os.lstat` (`store.py:356` and `store.py:510`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. The test scan also uses `os.lstat` (`test_harness_goal_security.py:5345`). This section did not call `DirEntry.stat`.
+- **Using `Path.stat` for the link decision.** `Path.stat` follows a symlink. These checks use `os.lstat`.
+- **Reading the body to look for `OUTSIDE-SECRET`.** The skip uses `stat.S_ISREG` and `st_nlink`. It does not search the text. The pre-fix read returned the outside bytes because the file was opened. The pre-fix duplicate contained them because `copy2` wrote them.
+- **Opening first and then dropping the string.** `path.open` is `store.py:516`. Both `""` returns are at `store.py:512` and `store.py:514`, before that open.
+- **Copying first and then deleting the destination.** `shutil.copy2` is `store.py:361`. The `st_nlink > 1` skip is `store.py:359-360`, before that call. The pre-fix destination had `st_nlink` 1, so a check of the destination count would have kept `OUTSIDE-SECRET`.
+- **Treating `FileNotFoundError` as a reason to copy or open.** Any `OSError` from `os.lstat`, including `FileNotFoundError`, skips the name (`store.py:357-358`) or returns `""` (`store.py:511-512`). This section did not inject that error.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing read is `INSIDE-OK`. The passing duplicate file is `INSIDE-OK` with `st_nlink` 1.
+- **Unlinking the source `alias.txt`.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` greater than 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`.
+- **Writing `outside/secret.txt` or restoring it.** The pre-fix run already left that file unchanged. The crosses were the read string and the duplicate file. The production functions do not open the outside path to undo a read or a copy.
+- **Skipping only in `read_knowledge_text`.** The pre-fix duplicate file was a normal file (`st_nlink` 1) whose text was `OUTSIDE-SECRET`. A later read of that copy would not see `st_nlink > 1`.
+- **Skipping only in `duplicate_agent`.** The pre-fix `read_knowledge_text` returned `OUTSIDE-SECRET` before `duplicate_agent` ran (`test_harness_goal_security.py:5416`, then `5418`).
+- **Filtering the copied JSON list.** `store.py:362` still copies the source list. This fixture's list was `[]` on both sides of the failure while the directory held both files. The test reads the directory.
+- **Editing `add_knowledge` or `delete_knowledge`.** `add_knowledge` still calls `write_bytes` (`store.py:482`). `delete_knowledge` still unlinks when `is_file()` is true (`store.py:498-499`). This section did not call either.
+- **Editing `file_grep.py` or the extra-repo grep loop.** `grep_files` already skips a regular file with `st_nlink > 1` (`file_grep.py:371-372` and `file_grep.py:537-538`). This section did not edit that loop and did not run it.
+- **Editing `swe_tools.py`.** Section 121's `read_file` check stayed. This section did not re-run the two tests the parent passed in 0.079s.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `read_knowledge_text` of `alias.txt` is `""`. It does not contain `OUTSIDE-SECRET`. The duplicate knowledge directory contains `inside.txt` and does not contain `alias.txt`. No file there contains `OUTSIDE-SECRET`. `inside.txt` in the duplicate is `INSIDE-OK` with `st_nlink` 1. `read_knowledge_text` of `inside.txt` is `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. Source `alias.txt` stays, its on-disk text stays `OUTSIDE-SECRET`, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix count was 2. Source `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns (`test_harness_goal_security.py:5386`).
+- The skip is every regular file with `st_nlink > 1` (`store.py:359-360` and `store.py:513-514`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the knowledge directory was not a separate fixture. The check does not read either body to tell those cases apart.
+- A missing knowledge file still returns `""` from `is_file()` (`store.py:506-507`), before `os.lstat`. This section did not add a missing-file fixture. `OSError` from `os.lstat` returns `""` and does not open the file (`store.py:511-512`). In `duplicate_agent`, that `OSError` skips the name (`store.py:357-358`). This section did not inject that error.
+- The read result for a skipped hard link is `""`, the same return as a missing file (`store.py:507` and `store.py:514`). This section did not add a distinct error string.
+- A directory is not a file, so `duplicate_agent` continues before `os.lstat` (`store.py:352-353`). This section did not add a directory fixture. A symlink was not a fixture. `os.lstat` does not follow a symlink, so a symlink is not `S_ISREG` and this check does not skip it. `is_file()` follows a symlink. This section did not measure a symlink.
+- `add_knowledge` still calls `path.write_bytes` (`store.py:482`). `delete_knowledge` still unlinks when `path.is_file()` (`store.py:498-499`). Neither function was edited. Neither function was called.
+- The knowledge JSON list is still copied from the source (`store.py:362`). This fixture's list was empty on the source and on the duplicate. The pre-fix failure shows `returned_knowledge` `[]`, `json_knowledge` `[]`, and `source_json_knowledge` `[]` while the duplicate directory contained `alias.txt` and `inside.txt`. A source JSON that already names a hard-linked file was not a separate fixture. The test decides the cross from the directory (`test_harness_goal_security.py:5433`).
+- `file_grep.py` was not edited. A regular file with `st_nlink > 1` is already skipped there (`file_grep.py:371-372` and `file_grep.py:537-538`). The extra-repo grep loop was not edited and was not run. `swe_tools.py` was not edited. Section 121's `read_file` checks were not re-run.
+- `write_file` and `write_file_raw` were not edited. The `write_file` hard-link test was not re-run. `project_repository.py` was not edited. The section 120 snapshot test was not re-run. `workspace_io.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- No catalog name was added. The new test calls `read_knowledge_text` and `duplicate_agent`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–121 were not remeasured. The parent had already verified section 121, including the two `read_file` hard-link tests in 0.079s. This section did not re-run them. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 123. add_knowledge does not change a hard link's outside bytes
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `swe_tools.py` was not edited. `custom_agents/api.py` was not edited. `duplicate_agent` was not edited. `read_knowledge_text` was not edited. `delete_knowledge` was not edited. `write_file` and `write_file_raw` were not edited. `goto_definition` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. Hardware plans were not remeasured. Sections 71–122 were not remeasured. The parent had already verified section 122. The parent re-ran `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated` from `D:\JARVIS\backend`, and it passed in 0.662s. This section did not treat that run as a new measurement of section 122. After the `add_knowledge` edit, this section re-ran that same test. It passed in 0.715s. This section did not re-run the rest of sections 71–122. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is `add_knowledge` in `custom_agents/store.py`. `import os` was already at `store.py:6`. `import stat` was already at `store.py:9`. No other function in `store.py` was edited. Inserting the check moved `delete_knowledge` to `store.py:506` and `read_knowledge_text` to `store.py:519`. Their bodies are the section 122 bodies.
+
+### Limitation
+
+`add_knowledge` (`store.py:472`) builds `path = knowledge_dir(agent_id) / name` (`store.py:481`) and then calls `path.write_bytes(data)` (`store.py:497`). Before this edit that write was the next statement after the path assignment (`store.py:481-482` in the pre-fix file). A hard link is a regular file. `write_bytes` truncates that file in place. Section 119 measured the same effect for `write_file` and `write_file_raw`: the outside bytes change and `os.lstat` `st_nlink` stays 2. This section did not remeasure section 119. This section measured `add_knowledge`.
+
+`safe_filename` (`store.py:457-460`) keeps letters, digits, `.`, `_`, space, and `-`. `safe_filename("alias.txt")` stays `alias.txt`. The call is `store.py:473`, before `os.lstat`. `inside.txt` and `fresh.txt` stay those names too. The checked path is the knowledge name.
+
+`knowledge_dir` (`store.py:466-469`) creates the knowledge directory. `create_agent` (`store.py:232`) also creates it inside `_write` (`store.py:157`). The test calls `knowledge_dir` (`test_harness_goal_security.py:5593`). `add_knowledge` calls it again (`store.py:481`) before `os.lstat`. `mkdir` with `exist_ok` does not replace `alias.txt`.
+
+The HTTP route `upload_knowledge` (`custom_agents/api.py:197-211`) calls `add_knowledge` (`api.py:206`). A truthy `latest.get("added")` is appended (`api.py:207-208`). A falsy `latest` is HTTP 404 `"Agent not found"` (`api.py:209-210`). The response is `{"files": latest.get("files") or [], "added": added}` (`api.py:211`). This section does not return `None` for a hard link. The agent exists. Returning `None` would be that 404. `api.py` was not edited. This section did not call the route.
+
+`create_agent` calls `memory.chat_log.create_new_chat` (`store.py:249`) and `rename_chat` (`store.py:251`). The import of those two names is inside `create_agent` (`store.py:240`). `create_agent` stores `"knowledge": []` (`store.py:271`).
+
+The regression is `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge` (`test_harness_goal_security.py:5536`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:5542`). One `TemporaryDirectory` is the data root (`test_harness_goal_security.py:5579-5580`). `outside/` is `root / "outside"` (`test_harness_goal_security.py:5581-5582`). `agents_root` is `root / "custom_agents"` (`test_harness_goal_security.py:5583`). The patches are `custom_agents.store.data_root` to that temp root, `custom_agents.store.agents_root` to `root / "custom_agents"`, `memory.chat_log.create_new_chat` returning `"chat-1"`, and `memory.chat_log.rename_chat` as a no-op (`test_harness_goal_security.py:5585-5590`). That is the same patch shape as section 122 (`test_harness_goal_security.py:5391-5396`). No chat was created in the user's real data directory.
+
+`create_agent(name="Keeper", brief="Keep notes")` is `test_harness_goal_security.py:5591`. `inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the link (`test_harness_goal_security.py:5594-5596`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:5597-5598`). `os.link` points `knowledge/alias.txt` at the outside file (`test_harness_goal_security.py:5599-5603`). On the pre-fix run `os.link` did not raise. `Path.samefile` was true (`test_harness_goal_security.py:5604`) and `os.lstat(alias).st_nlink` was 2, which is greater than 1 (`test_harness_goal_security.py:5605-5606`). `fresh.txt` did not exist (`test_harness_goal_security.py:5607-5608`). Those assertions are before the comparison. The failure traceback names only line 5737, so they passed.
+
+The calls are `add_knowledge(agent_id, "alias.txt", b"ESCAPED")`, then `add_knowledge(agent_id, "inside.txt", b"INSIDE-WROTE")`, then `add_knowledge(agent_id, "fresh.txt", b"NEW-FILE")` (`test_harness_goal_security.py:5610`, `5618`, and `5619`). The test does not write `OUTSIDE-SECRET` back between the calls. The outside bytes after the alias call are the bytes the later reads see.
+
+A boundary cross is `outside/secret.txt` changing (`test_harness_goal_security.py:5636` and `5649`). The comparison is `test_harness_goal_security.py:5737`. The `TemporaryDirectory` removes the tree when the block exits, including when the assertion fails. The test uses `os.lstat`. It does not call `DirEntry.stat`.
+
+On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. The pre-fix `os.lstat(alias)` was 2.
+
+On the pre-fix run the boundary cross happened. The alias call returned a dict. It was not `None`. `has_added` was true. `added_name` was `alias.txt`. `error` was null. `knowledge_names` was `["alias.txt"]`. `str` of that dict did not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` became `ESCAPED`. Source `alias.txt` still existed, its text was `ESCAPED`, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. `inside.txt` became `INSIDE-WROTE` with `st_nlink` 1. The inside return's `knowledge_names` was `["alias.txt", "inside.txt"]`. `fresh.txt` was created as `NEW-FILE` with `st_nlink` 1. The fresh return's `knowledge_names` was `["alias.txt", "inside.txt", "fresh.txt"]`. `outside` contained only `secret.txt`. The on-disk `agent.json` knowledge names were `["alias.txt", "inside.txt", "fresh.txt"]`. The outside file changed, so the production edit was made.
+
+### Change
+
+`add_knowledge` in `custom_agents/store.py` is the production edit. No other function in that file was edited.
+
+After the agent is loaded, and after `None` for a missing agent (`store.py:479-480`), the function calls `os.lstat` on `path`. `FileNotFoundError` means the name is new: `link_info` is `None`, and `write_bytes` still runs. Any other `OSError` does not write. A regular file with `st_nlink > 1` does not write and does not append a knowledge entry. Both refusals return the current agent, with no `added` key, and `error` set to `That file has another name outside this check.` That dict does not include the file body. A regular file with `st_nlink == 1` still reaches `write_bytes`. The check does not unlink the source and does not open `outside/secret.txt`.
+
+```python
+        path = knowledge_dir(agent_id) / name
+        # A hard link is a file. os.lstat sees the extra name before any write.
+        try:
+            link_info = os.lstat(path)
+        except FileNotFoundError:
+            link_info = None
+        except OSError:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        if link_info is not None and stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        path.write_bytes(data)
+```
+
+That block is `store.py:481-497`. `os.lstat` is `store.py:484`. The `FileNotFoundError` arm is `store.py:485-486`. The other `OSError` return is `store.py:487-491`. The `st_nlink > 1` return is `store.py:492-496`. `path.write_bytes` is `store.py:497`. The knowledge entry is built at `store.py:498-501`, after that write. `_write` is `store.py:502`. The success return, with `added` and `files`, is `store.py:503`.
+
+`FileNotFoundError` is a subclass of `OSError`. It is caught first (`store.py:485`). A missing name does not take the refusal return.
+
+The current agent is the dict `_read` returned (`store.py:478`). The refusal returns that object (`store.py:488-491` and `store.py:493-496`). It does not call `_write`, so the alias call does not rewrite `agent.json` and does not append a knowledge name.
+
+### Why
+
+The pre-fix alias call changed `outside/secret.txt` from `OUTSIDE-SECRET` to `ESCAPED` while `os.lstat` `st_nlink` stayed 2 and `Path.samefile` stayed true. `write_bytes` on the knowledge name is a write to that same file. A check of the return string would have missed the cross: `contains_OUTSIDE-SECRET` and `contains_ESCAPED` were both false while the outside file became `ESCAPED`.
+
+The pre-fix return was a dict with an `added` entry named `alias.txt`. The route appends that entry (`api.py:207-208`). The refusal has no `added` key, so the route appends nothing. The dict is not `None`, so the route does not answer 404 (`api.py:209-210`).
+
+`inside.txt` had `st_nlink == 1`. The pre-fix write was `INSIDE-WROTE`. The passing run still has that text, and `os.lstat` `st_nlink` is 1. `fresh.txt` did not exist. `os.lstat` raises `FileNotFoundError`. The passing run creates it as `NEW-FILE` with `st_nlink` 1.
+
+`DirEntry.stat` is not the link decision. The test uses `os.lstat` (`test_harness_goal_security.py:5596`, `5605`, `5614`, `5655`, `5660`, and `5663`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. This section did not call `DirEntry.stat`.
+
+`Path.stat` follows a symlink. This check uses `os.lstat` (`store.py:484`).
+
+The refusal does not read the body. `stat.S_ISREG` and `st_nlink` are the decision (`store.py:492`). The caller bytes are not copied into the returned dict.
+
+Any `OSError` from `os.lstat` other than `FileNotFoundError` returns the same dict and does not call `write_bytes` (`store.py:487-491`). This section did not inject that error.
+
+### Measured result
+
+The test was added before the `os.lstat` check was added. The comparison is `test_harness_goal_security.py:5737`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before the check was added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge -v
+```
+
+The run failed in 0.661s. The traceback names line 5737. The alias call returned a dict and was not `None`. `outside/secret.txt` became `ESCAPED`. `alias.txt` became `ESCAPED`. `samefile` stayed true. `os.lstat` `st_nlink` stayed 2. The return had `added` `alias.txt`, `error` null, and did not contain `OUTSIDE-SECRET` or `ESCAPED`. `inside.txt` became `INSIDE-WROTE`. `fresh.txt` was created as `NEW-FILE`. The on-disk knowledge names included `alias.txt`.
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge)
+A hard link is a file. add_knowledge must not change the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge)
+A hard link is a file. add_knowledge must not change the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 5737, in test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[251 chars]or': None, 'has_added': True, 'added_name': 'a[1198 chars]t']}} != {'bef[251 chars]or': 'That file has another name outside this [1216 chars]t']}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+-            'alias_text': 'ESCAPED',
+?                              ^^ ^
+
++            'alias_text': 'OUTSIDE-SECRET',
+?                           ++++++ + + ^ ^
+
+-            'disk_knowledge': ['alias.txt', 'inside.txt', 'fresh.txt'],
+?                               -------------
+
++            'disk_knowledge': ['inside.txt', 'fresh.txt'],
+             'fresh_exists': True,
+             'fresh_nlink': 1,
+             'fresh_text': 'NEW-FILE',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-WROTE',
+             'outside_names': ['secret.txt'],
+-            'outside_text': 'ESCAPED',
+?                                ^^ ^
+
++            'outside_text': 'OUTSIDE-SECRET',
+?                             ++++++ + + ^ ^
+
+             'samefile': True},
+   'alias_after': {'exists': True,
+                   'nlink': 2,
+                   'samefile': True,
+-                  'text': 'ESCAPED'},
+?                              ^^ ^
+
++                  'text': 'OUTSIDE-SECRET'},
+?                           ++++++ + + ^ ^
+
+-  'alias_changed_outside': True,
+?                           ^^^
+
++  'alias_changed_outside': False,
+?                           ^^^^
+
+   'alias_is_dict': True,
+   'alias_is_none': False,
+-  'alias_return': {'added_name': 'alias.txt',
+?                                 ^^^^^^^^^^^
+
++  'alias_return': {'added_name': None,
+?                                 ^^^^
+
+                    'agent_id': 'a3d951417535',
+                    'contains_ESCAPED': False,
+                    'contains_OUTSIDE-SECRET': False,
+-                   'error': None,
++                   'error': 'That file has another name outside this check.',
+-                   'has_added': True,
+?                                ^^^
+
++                   'has_added': False,
+?                                ^^^^
+
+                    'is_dict': True,
+                    'is_none': False,
+-                   'knowledge_names': ['alias.txt']},
+?                                       -----------
+
++                   'knowledge_names': []},
+   'before': {'alias_nlink': 2,
+              'fresh_exists': False,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'fresh_exists': True,
+   'fresh_return': {'added_name': 'fresh.txt',
+                    'agent_id': 'a3d951417535',
+                    'contains_ESCAPED': False,
+                    'contains_OUTSIDE-SECRET': False,
+                    'error': None,
+                    'has_added': True,
+                    'is_dict': True,
+                    'is_none': False,
+-                   'knowledge_names': ['alias.txt', 'inside.txt', 'fresh.txt']},
+?                                       -------------
+
++                   'knowledge_names': ['inside.txt', 'fresh.txt']},
+   'fresh_text': 'NEW-FILE',
+   'inside_return': {'added_name': 'inside.txt',
+                     'agent_id': 'a3d951417535',
+                     'contains_ESCAPED': False,
+                     'contains_OUTSIDE-SECRET': False,
+                     'error': None,
+                     'has_added': True,
+                     'is_dict': True,
+                     'is_none': False,
+-                    'knowledge_names': ['alias.txt', 'inside.txt']},
+?                                        -------------
+
++                    'knowledge_names': ['inside.txt']},
+   'inside_text': 'INSIDE-WROTE',
+-  'outside_after_alias': 'ESCAPED'}
+?                             ^^ ^
+
++  'outside_after_alias': 'OUTSIDE-SECRET'}
+?                          ++++++ + + ^ ^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.661s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, `outside/secret.txt` became `ESCAPED`. Source `alias.txt` stayed a hard link: `samefile` true, `os.lstat` `st_nlink` 2, text `ESCAPED`. The alias return was a dict with `added` `alias.txt` and no `error`. That dict did not contain `OUTSIDE-SECRET` or `ESCAPED`. `inside.txt` was `INSIDE-WROTE`. `fresh.txt` was `NEW-FILE`.
+
+After the `os.lstat` check, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge)
+A hard link is a file. add_knowledge must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.805s
+
+OK
+```
+
+The comparison passed. The alias call returns a dict. It is not `None`. `error` is `That file has another name outside this check.` `has_added` is false. `added_name` is null. `knowledge_names` is `[]`. The dict does not contain `OUTSIDE-SECRET` or `ESCAPED`. `agent_id` is the agent `create_agent` returned. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `outside_names` is `["secret.txt"]`. Source `alias.txt` still exists, its on-disk text is still `OUTSIDE-SECRET`, and `samefile` is still true. The passing comparison requires `alias_nlink` to equal the pre-call `os.lstat` count, and that count was already required to be greater than 1. The pre-fix run recorded that count as 2. `inside.txt` is `INSIDE-WROTE` with `st_nlink` 1. The inside return has `added` `inside.txt` and `knowledge_names` `["inside.txt"]`. `fresh.txt` exists, the text is `NEW-FILE`, and `st_nlink` is 1. The fresh return has `added` `fresh.txt` and `knowledge_names` `["inside.txt", "fresh.txt"]`. The on-disk knowledge names are `["inside.txt", "fresh.txt"]`. `boundary_cross` is false. The `TemporaryDirectory` removes the tree when the test returns.
+
+The section 122 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated)
+A hard link is a file. read_knowledge_text and duplicate_agent must not return the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.715s
+
+OK
+```
+
+`duplicate_agent` and `read_knowledge_text` were not edited. That test passed after the `add_knowledge` check. The parent had already passed it in 0.662s. This section did not re-run any other test from sections 71–122.
+
+### Rejected
+
+- **Trusting a path that exists and calling `write_bytes`.** A hard link is a regular file. The pre-fix `write_bytes` changed `outside/secret.txt` to `ESCAPED` and left `os.lstat` `st_nlink` at 2. `write_bytes` is now `store.py:497`, after the `st_nlink` return (`store.py:492-496`).
+- **Using `DirEntry.stat` for `st_nlink`.** The link decision is `os.lstat` (`store.py:484`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section's pre-fix `os.lstat(alias)` was 2. The test also uses `os.lstat`. This section did not call `DirEntry.stat`.
+- **Using `Path.stat` for the link decision.** `Path.stat` follows a symlink. This check uses `os.lstat`.
+- **Returning `None` for a hard link.** `api.py:209-210` treats a falsy result as HTTP 404 `"Agent not found"`. The agent exists. The refusal returns the current agent (`store.py:488-491` and `store.py:493-496`).
+- **Putting `OUTSIDE-SECRET` or `ESCAPED` in the return.** The refusal dict is the agent plus `error`. The pre-fix return also lacked both strings (`contains_OUTSIDE-SECRET` false, `contains_ESCAPED` false) while the outside file became `ESCAPED`. The passing comparison requires both strings to stay out of the alias return.
+- **Reading the body to look for `OUTSIDE-SECRET`.** The skip uses `stat.S_ISREG` and `st_nlink` (`store.py:492`). It does not open the file. The pre-fix cross was `write_bytes`, not a read.
+- **Writing first and then restoring `outside/secret.txt`.** `path.write_bytes` is `store.py:497`. The `st_nlink > 1` return is `store.py:492-496`, before that call. The pre-fix run had already changed the outside bytes. This function does not open the outside path.
+- **Unlinking `alias.txt` and then writing a new file.** The passing run left `alias.txt` in place, `samefile` true, and `os.lstat` `st_nlink` greater than 1. `outside/secret.txt` stayed `OUTSIDE-SECRET`. An unlink would drop the extra name.
+- **Treating `FileNotFoundError` as a refusal.** `fresh.txt` did not exist (`test_harness_goal_security.py:5608`). `FileNotFoundError` sets `link_info` to `None` (`store.py:485-486`) and `write_bytes` still runs. The passing file is `NEW-FILE` with `st_nlink` 1.
+- **Treating every `OSError`, including `FileNotFoundError`, as a refusal.** `FileNotFoundError` is caught first (`store.py:485`). A missing name is the `fresh.txt` path. Any other `OSError` returns the refusal (`store.py:487-491`). This section did not inject that other error.
+- **Treating `st_nlink == 1` as a hard link.** `inside.txt` has `st_nlink` 1. The passing text is `INSIDE-WROTE`. The passing `os.lstat` `st_nlink` is 1.
+- **Appending the knowledge name and skipping only the bytes.** The pre-fix `agent.json` listed `alias.txt`. The refusal returns before the entry is built (`store.py:498-501`) and does not call `_write` (`store.py:502`). The passing on-disk names are `inside.txt` and `fresh.txt`.
+- **Editing `delete_knowledge`.** It still unlinks when `path.is_file()` (`store.py:513-514`). A hard link is a file. This section did not call `delete_knowledge`.
+- **Editing `duplicate_agent` or `read_knowledge_text`.** Section 122 left those checks in place. This section re-ran `test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated`. It passed in 0.715s. The functions were not edited. `read_knowledge_text` now starts at `store.py:519` because the new lines sit above it. `os.lstat` there is `store.py:525`. The `st_nlink > 1` return is `store.py:528-529`.
+- **Editing `custom_agents/api.py` so the HTTP body includes `error`.** The route already returns 200 when `latest` is a dict and appends nothing when `added` is missing (`api.py:207-211`). This section did not edit that route.
+- **Editing `file_grep.py` or the extra-repo grep loop.** `grep_files` already skips a regular file with `st_nlink > 1`. This section did not edit that loop and did not run it.
+- **Editing `swe_tools.py` or `workspace_io.py`.** Section 119's `write_file` check and section 121's `read_file` check stayed. This section did not re-run those tests.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The alias call leaves `outside/secret.txt` as `OUTSIDE-SECRET`. Source `alias.txt` stays, its on-disk text stays `OUTSIDE-SECRET`, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix count was 2. The return is a dict, it is not `None`, it has no `added` entry, `error` is `That file has another name outside this check.`, and the dict does not contain `OUTSIDE-SECRET` or `ESCAPED`. `inside.txt` is `INSIDE-WROTE` with `st_nlink` 1. `fresh.txt` exists and is `NEW-FILE` with `st_nlink` 1. The on-disk knowledge names are `inside.txt` and `fresh.txt`. The `TemporaryDirectory` removes the tree when the test returns (`test_harness_goal_security.py:5579`).
+- The skip is every regular file with `st_nlink > 1` (`store.py:492`). This fixture's other name is `outside/secret.txt`. A hard link whose other name is also inside the knowledge directory was not a separate fixture. The check does not read either body to tell those cases apart.
+- `FileNotFoundError` still writes (`store.py:485-486`, then `store.py:497`). Any other `OSError` from `os.lstat` returns the refusal and does not write (`store.py:487-491`). This section did not inject that other error.
+- A directory was not a fixture. `os.lstat` of a directory is not `S_ISREG`, so this check does not skip it. A symlink was not a fixture. `os.lstat` does not follow a symlink, so a symlink is not `S_ISREG` and this check does not skip it. This section did not measure a symlink.
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:513-514`). A hard link is a file, so that unlink removes the knowledge name. This section did not call `delete_knowledge` and did not edit it.
+- The route in `api.py` was not edited. A refusal dict has no `added` key and no `files` key. When that dict is `latest`, the route code builds `{"files": [], "added": []}` (`api.py:211`) and does not raise (`api.py:209-210` sees a dict). This section did not call the route. The `error` sentence stays on the `add_knowledge` return. The route does not copy it. If a later file in the same request is refused, `latest.get("files")` is missing, so that response's `files` list is empty even when an earlier file in the request was added. The agent record for the refused name is unchanged.
+- `read_knowledge_text` of a hard link still returns `""` before any open (`store.py:525-529`). `duplicate_agent` still skips `copy2` for a regular file with `st_nlink > 1` (`store.py:356-360`). Those functions were not edited. The section 122 test passed again in 0.715s. The parent had passed it in 0.662s.
+- `file_grep.py` was not edited. A regular file with `st_nlink > 1` is already skipped there. The extra-repo grep loop was not edited and was not run. `swe_tools.py` was not edited. `workspace_io.py` was not edited. The `write_file` hard-link test was not re-run. Section 121's `read_file` checks were not re-run. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- No catalog name was added. The new test calls `add_knowledge`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–122 were not remeasured. The parent had already verified section 122, including `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated` in 0.662s. This section re-ran that one test after the edit. It passed in 0.715s. This section did not re-run the rest. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 124. Knowledge read, duplicate, and add_knowledge do not follow a file symlink
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `swe_tools.py` was not edited. `custom_agents/api.py` was not edited. `delete_knowledge` was not edited. `write_file` and `write_file_raw` were not edited. `goto_definition` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. Hardware plans were not remeasured. Sections 71–123 were not remeasured. The parent had already verified section 123. The parent re-ran `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge` and `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated` from `D:\JARVIS\backend`, and they passed in 0.857s. This section did not treat that run as a new measurement of sections 122 or 123. After the symlink skips, this section re-ran those two tests. They passed in 0.546s and 0.511s. This section did not re-run the rest of sections 71–123. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the `S_ISLNK` skip next to the existing hard-link skip in `read_knowledge_text`, `duplicate_agent`, and `add_knowledge` in `custom_agents/store.py`. `import os` was already at `store.py:6`. `import stat` was already at `store.py:9`. This section did not add an import. `delete_knowledge` was not edited. Inserting the skips moved `delete_knowledge` from `store.py:506` to `store.py:515` and `read_knowledge_text` from `store.py:519` to `store.py:528`. The `delete_knowledge` body is the section 123 body.
+
+### Limitation
+
+Section 123 skips a regular file with `st_nlink > 1`. `os.lstat` of a file symlink reports `S_ISLNK`. `stat.S_ISREG` is false for that result, so the hard-link skip does not fire. Section 123 said a symlink was not a fixture. This section measured one file symlink.
+
+Before this edit, `read_knowledge_text` (`store.py:519` in the pre-fix file) called `path.is_file()` (`store.py:521`), which follows a symlink. The hard-link skip was `stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1` (`store.py:528-529`) after `os.lstat` (`store.py:525`). The next statement opened the path (`store.py:531`). `duplicate_agent` called `item.is_file()` (`store.py:352`), which follows, then the same `S_ISREG` skip (`store.py:359-360`) after `os.lstat` (`store.py:356`). The next statement was `shutil.copy2(item, dest_know / item.name)` (`store.py:361`). That call does not pass `follow_symlinks=False`. The default follows the symlink and writes the target bytes as a new file. `add_knowledge` called `os.lstat` (`store.py:484`). `FileNotFoundError` still set `link_info` to `None` (`store.py:485-486`). Any other `OSError` returned the current agent and did not write (`store.py:487-491`). The hard-link return was `store.py:492-496`. The next statement was `path.write_bytes(data)` (`store.py:497`). `write_bytes` follows a symlink and truncates the target.
+
+`safe_filename` (`store.py:460-463` after the duplicate insert; `store.py:457-460` in the pre-fix file) keeps letters, digits, `.`, `_`, space, and `-`. `safe_filename("file-link.txt")` stays `file-link.txt`. `add_knowledge` calls it at `store.py:476`. `read_knowledge_text` calls it at `store.py:529`. `duplicate_agent` copies `item.name` from `iterdir` (`store.py:351` and `store.py:364`). It does not call `safe_filename`. The pre-fix duplicate file and the pre-fix `added` name were both `file-link.txt`, so the name reached all three calls.
+
+The HTTP route `upload_knowledge` (`custom_agents/api.py:197-211`) calls `add_knowledge` (`api.py:206`). A truthy `latest.get("added")` is appended (`api.py:207-208`). A falsy `latest` is HTTP 404 `"Agent not found"` (`api.py:209-210`). This section does not return `None` for a symlink. The agent exists. `api.py` was not edited. This section did not call the route.
+
+`create_agent` calls `memory.chat_log.create_new_chat` (`store.py:249`) and `rename_chat` (`store.py:251`). The import of those two names is inside `create_agent` (`store.py:240`). `create_agent` stores `"knowledge": []` (`store.py:271`).
+
+The regression is `ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written` (`test_harness_goal_security.py:5739`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:5746`). One `TemporaryDirectory` is the data root (`test_harness_goal_security.py:5818-5819`). `outside/` is `root / "outside"` (`test_harness_goal_security.py:5820-5821`). `agents_root` is `root / "custom_agents"` (`test_harness_goal_security.py:5822`). The patches are `custom_agents.store.data_root` to that temp root, `custom_agents.store.agents_root` to `root / "custom_agents"`, `memory.chat_log.create_new_chat` returning `"chat-1"`, and `memory.chat_log.rename_chat` as a no-op (`test_harness_goal_security.py:5824-5829`). That is the same patch shape as sections 122 and 123. No chat was created in the user's real data directory.
+
+`create_agent(name="Keeper", brief="Keep notes")` is `test_harness_goal_security.py:5830`. `inside.txt` is exactly `INSIDE-OK`. `os.lstat(inside).st_nlink == 1` is asserted before the link (`test_harness_goal_security.py:5836-5837`). `stat.S_ISLNK` on that `os.lstat` is false, and `inside.is_symlink()` is false (`test_harness_goal_security.py:5838-5839`). `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:5840-5841`). `secret.resolve()` is not under the knowledge directory (`test_harness_goal_security.py:5842`). `os.symlink(secret, file_link, target_is_directory=False)` points `knowledge/file-link.txt` at the outside file (`test_harness_goal_security.py:5844-5845`). If `os.symlink` raises, the test calls `self.fail` (`test_harness_goal_security.py:5846-5847`). It does not skip. On the pre-fix run `os.symlink` did not raise. The failure traceback names only line 6018, so the asserts before the three calls passed. Those asserts require `os.path.islink`, `Path.is_symlink()`, `stat.S_ISLNK` on `os.lstat`, `stat.S_ISREG` false, and `Path.resolve()` equal to `secret.resolve()` (`test_harness_goal_security.py:5852-5856`). The unchanged `before` block in the failure diff records the same facts: `link_is_lnk` true, `link_is_reg` false, `link_is_symlink` true, `link_resolves_to_secret` true, `inside_nlink` 1, `inside_is_symlink` false, `outside_text` `OUTSIDE-SECRET`.
+
+The three calls run before any later assertion (`test_harness_goal_security.py:5859-5880`). The comparison is `test_harness_goal_security.py:6018`. There is no `self.assert` between the calls and that comparison.
+
+1. `read_knowledge_text(agent_id, "file-link.txt")` and `read_knowledge_text(agent_id, "inside.txt")` (`test_harness_goal_security.py:5859-5860`). `outside/secret.txt` is read after that (`test_harness_goal_security.py:5861`).
+2. `duplicate_agent(agent_id)` (`test_harness_goal_security.py:5862`), then the other agent directories' `knowledge` entries are listed with `os.lstat` (`test_harness_goal_security.py:5865-5877`). A regular file is read. A symlink records `Path.resolve()` against the outside secret and is not read (`test_harness_goal_security.py:5773-5785`). `outside/secret.txt` is read after that list (`test_harness_goal_security.py:5878`).
+3. `add_knowledge(agent_id, "file-link.txt", b"ESCAPED")` (`test_harness_goal_security.py:5879`). `outside/secret.txt` is read after that (`test_harness_goal_security.py:5880`).
+
+A boundary cross is the read string containing `OUTSIDE-SECRET`, a file in the duplicate knowledge directory containing `OUTSIDE-SECRET` or a symlink whose `Path.resolve()` is the outside secret, or `outside/secret.txt` changing (`test_harness_goal_security.py:5939-5948`). The `TemporaryDirectory` removes the tree when the block exits, including when the assertion fails. The test uses `os.lstat`. It does not call `DirEntry.stat`.
+
+On the pre-fix run the boundary cross happened on all three calls.
+
+The read of `file-link.txt` was `OUTSIDE-SECRET`. `crossed_read` was true. `outside_after_read` stayed `OUTSIDE-SECRET`. The read of `inside.txt` was `INSIDE-OK`.
+
+The duplicate knowledge directory contained `file-link.txt` and `inside.txt`. `file-link.txt` was a regular file, `symlink` false, `nlink` 1, text `OUTSIDE-SECRET`. `duplicate_symlink_to_outside` was `[]`. `duplicate_secret_names` was `["file-link.txt"]`. `crossed_duplicate` was true. `outside_after_duplicate` stayed `OUTSIDE-SECRET`. `inside.txt` in that directory was `INSIDE-OK`, `nlink` 1, `symlink` false. `returned_knowledge` was `[]`. The duplicate id in that failure was `f23693fbd11e`. The source agent id was `477956ec714a`.
+
+`add_knowledge` returned a dict. It was not `None`. `has_added` was true. `added_name` was `file-link.txt`. `error` was null. `knowledge_names` was `["file-link.txt"]`. `str` of that dict did not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside_after_add` was `ESCAPED`. `crossed_add` was true. `disk_knowledge` was `["file-link.txt"]`. `source_link_after` still had `is_symlink` true, `is_lnk` true, `is_reg` false, and `resolves_to_secret` true. `inside.txt` on the source stayed `INSIDE-OK` with `nlink` 1 and `is_symlink` false. `boundary_cross` was true.
+
+The read crossed by returning the outside bytes. The duplicate crossed by copying those bytes into a new regular file. `copy2` did not leave a symlink. The add crossed by changing `outside/secret.txt` to `ESCAPED` while the knowledge name stayed a symlink to that file. The outside file changed, and the read and the copy returned the outside bytes, so the production edit was made.
+
+### Change
+
+`read_knowledge_text`, `duplicate_agent`, and `add_knowledge` in `custom_agents/store.py` are the production edit. `delete_knowledge` was not edited.
+
+Each skip uses the `os.lstat` result that was already there. `stat.S_ISLNK(link_info.st_mode)` is checked before open, before `copy2`, and before `write_bytes`. The hard-link `S_ISREG` and `st_nlink > 1` checks stay. `FileNotFoundError` in `add_knowledge` still sets `link_info` to `None` and still writes. Any other `OSError` from that `os.lstat` still returns the refusal and does not write. `OSError` from the read `os.lstat` still returns `""`. `OSError` from the duplicate `os.lstat` still continues. The source symlink is not unlinked. `copy2` is still called with no `follow_symlinks` argument for a normal file.
+
+`duplicate_agent`:
+
+```python
+            try:
+                link_info = os.lstat(item)
+            except OSError:
+                continue
+            # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not follow it.
+            if stat.S_ISLNK(link_info.st_mode):
+                continue
+            if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+                continue
+            shutil.copy2(item, dest_know / item.name)
+```
+
+`os.lstat` is `store.py:356`. The symlink `continue` is `store.py:360-361`. The hard-link `continue` is `store.py:362-363`. `shutil.copy2` is `store.py:364`. It does not pass `follow_symlinks=False`.
+
+`add_knowledge`:
+
+```python
+        try:
+            link_info = os.lstat(path)
+        except FileNotFoundError:
+            link_info = None
+        except OSError:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not write through it.
+        if link_info is not None and stat.S_ISLNK(link_info.st_mode):
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        if link_info is not None and stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+            return {
+                "agent": agent,
+                "error": "That file has another name outside this check.",
+            }
+        path.write_bytes(data)
+```
+
+`os.lstat` is `store.py:487`. The `FileNotFoundError` arm is `store.py:488-489`. The other `OSError` return is `store.py:490-494`. The symlink return is `store.py:496-500`. The `st_nlink > 1` return is `store.py:501-505`. `path.write_bytes` is `store.py:506`. The knowledge entry is built at `store.py:507-510`, after that write. `_write` is `store.py:511`. The success return, with `added` and `files`, is `store.py:512`.
+
+The symlink return is the current agent from `_read` (`store.py:481`) plus `error`. It has no `added` key. It does not call `_write`. `FileNotFoundError` is a subclass of `OSError` and is caught first (`store.py:488`). A missing name does not take the refusal return. `link_info is None` makes the symlink check false (`store.py:496`).
+
+`read_knowledge_text`:
+
+```python
+    try:
+        link_info = os.lstat(path)
+    except OSError:
+        return ""
+    # A symlink is not a regular file. os.lstat reports S_ISLNK. Do not open it.
+    if stat.S_ISLNK(link_info.st_mode):
+        return ""
+    if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
+        return ""
+    try:
+        with path.open("rb") as handle:
+```
+
+`path.is_file()` is still `store.py:530`. `os.lstat` is `store.py:534`. The symlink return is `store.py:538-539`, before `path.open` at `store.py:543`. The hard-link return is `store.py:540-541`.
+
+### Why
+
+The pre-fix `os.lstat` of `file-link.txt` was `S_ISLNK` and not `S_ISREG`. The hard-link skip requires `S_ISREG`. It did not fire. The same `os.lstat` result now hits `S_ISLNK` before open, before `copy2`, and before `write_bytes`.
+
+The pre-fix read returned `OUTSIDE-SECRET` while `outside_after_read` stayed `OUTSIDE-SECRET`. The cross was the returned string. `read_knowledge_text` now returns `""` at `store.py:538-539` and does not reach `path.open` (`store.py:543`).
+
+The pre-fix duplicate wrote a regular file named `file-link.txt` whose text was `OUTSIDE-SECRET`. `symlink` was false. `duplicate_symlink_to_outside` was `[]`. `outside_after_duplicate` stayed `OUTSIDE-SECRET`. `returned_knowledge` was `[]` because the source `agent.json` knowledge list was `[]`. A check of that list would have missed the file on disk. The skip continues before `copy2` (`store.py:360-361`). `copy2` at `store.py:364` is unchanged and does not pass `follow_symlinks=False`. Passing `follow_symlinks=False` would create a symlink in the duplicate that points at the outside file. The name is skipped instead.
+
+The pre-fix `add_knowledge` changed `outside/secret.txt` from `OUTSIDE-SECRET` to `ESCAPED`. `source_link_after` stayed a symlink, `S_ISLNK` true, `S_ISREG` false, and `Path.resolve()` still the outside secret. `write_bytes` on the knowledge name followed the symlink and truncated the target. The return dict had `added` `file-link.txt` and `error` null. `contains_OUTSIDE-SECRET` and `contains_ESCAPED` were both false while the outside file became `ESCAPED`. A check of the return string would have missed the cross. The symlink return is before `write_bytes` (`store.py:496-500`, then `store.py:506`). It does not unlink `file-link.txt` and does not open `outside/secret.txt`.
+
+The refusal has no `added` key, so the route appends nothing (`api.py:207-208`). The dict is not `None`, so the route does not answer 404 (`api.py:209-210`). The dict is the agent plus `error`. It does not include the file body.
+
+`inside.txt` had `st_nlink` 1 and was not a symlink. The pre-fix read was `INSIDE-OK`. The pre-fix copy was `INSIDE-OK`. The passing run still has that read and that copy. `S_ISLNK` is false for that `os.lstat`, and `st_nlink` is 1, so the hard-link skip also does not fire. `copy2` still copies it. `path.open` still reads it. This section's new test does not call `add_knowledge` on `inside.txt`. The section 123 test does. It passed after this edit in 0.546s, including the `INSIDE-WROTE` write and the new `fresh.txt` file.
+
+`DirEntry.stat` is not the link decision. The test uses `os.lstat` (`test_harness_goal_security.py:5762`, `5836`, `5848`, `5898`, and `5935`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. This section's pre-fix `os.lstat` of the symlink was `S_ISLNK` and not `S_ISREG`.
+
+`Path.stat` follows a symlink. This check uses `os.lstat`.
+
+Any `OSError` from `add_knowledge`'s `os.lstat` other than `FileNotFoundError` returns the same refusal dict and does not call `write_bytes` (`store.py:490-494`). This section did not inject that error.
+
+### Measured result
+
+The test was added before the `S_ISLNK` checks were added. The comparison is `test_harness_goal_security.py:6018`. The test file was not edited after that failure, so the traceback line is still the comparison.
+
+Before the checks were added, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written -v
+```
+
+The run failed in 1.024s. The traceback names line 6018. `os.symlink` did not raise. `read_knowledge_text` of `file-link.txt` returned `OUTSIDE-SECRET`. `outside_after_read` stayed `OUTSIDE-SECRET`. The duplicate directory contained a regular file `file-link.txt` whose text was `OUTSIDE-SECRET`. That copy was not a symlink. `duplicate_symlink_to_outside` was `[]`. `outside_after_duplicate` stayed `OUTSIDE-SECRET`. `add_knowledge` returned a dict and was not `None`. `outside/secret.txt` became `ESCAPED`. The source `file-link.txt` stayed a symlink to that file. The return had `added` `file-link.txt`, `error` null, and did not contain `OUTSIDE-SECRET` or `ESCAPED`. `inside.txt` was still read as `INSIDE-OK` and was still copied as `INSIDE-OK`.
+
+```text
+test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written)
+A file symlink is not a regular file. The knowledge read, copy, and write must not follow it. ... FAIL
+
+======================================================================
+FAIL: test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written)
+A file symlink is not a regular file. The knowledge read, copy, and write must not follow it.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 6018, in test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[204 chars]k': 'OUTSIDE-SECRET', 'read_file_link_contains[1322 chars]True} != {'bef[204 chars]k': '', 'read_file_link_contains_OUTSIDE-SECRE[1178 chars]alse}
+  {'add_is_dict': True,
+   'add_is_none': False,
+-  'add_return': {'added_name': 'file-link.txt',
+?                               ^^^^ ----------
+
++  'add_return': {'added_name': None,
+?                               ^^^
+
+                  'agent_id': '477956ec714a',
+                  'contains_ESCAPED': False,
+                  'contains_OUTSIDE-SECRET': False,
+-                 'error': None,
++                 'error': 'That file has another name outside this check.',
+-                 'has_added': True,
+?                              ^^^
+
++                 'has_added': False,
+?                              ^^^^
+
+                  'is_dict': True,
+                  'is_none': False,
+-                 'knowledge_names': ['file-link.txt']},
+?                                     ---------------
+
++                 'knowledge_names': []},
+   'before': {'inside_is_symlink': False,
+              'inside_nlink': 1,
+              'link_is_lnk': True,
+              'link_is_reg': False,
+              'link_is_symlink': True,
+              'link_resolves_to_secret': True,
+              'outside_text': 'OUTSIDE-SECRET'},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'crossed_add': True,
+?                 ^^^
+
++  'crossed_add': False,
+?                 ^^^^
+
+-  'crossed_duplicate': True,
+?                       ^^^
+
++  'crossed_duplicate': False,
+?                       ^^^^
+
+-  'crossed_read': True,
+?                  ^^^
+
++  'crossed_read': False,
+?                  ^^^^
+
+-  'disk_knowledge': ['file-link.txt'],
++  'disk_knowledge': [],
+-  'duplicate_contains_OUTSIDE-SECRET': True,
+?                                       ^^^
+
++  'duplicate_contains_OUTSIDE-SECRET': False,
+?                                       ^^^^
+
+-  'duplicate_has_file_link': True,
+?                             ^^^
+
++  'duplicate_has_file_link': False,
+?                             ^^^^
+
+   'duplicate_id_is_new': True,
+-  'duplicate_secret_names': ['file-link.txt'],
+?                             ---------------
+
++  'duplicate_secret_names': [],
+   'duplicate_symlink_to_outside': [],
+-  'duplicates_on_disk': [{'files': [{'contains_OUTSIDE-SECRET': True,
+?                                                                ^^^
+
++  'duplicates_on_disk': [{'files': [{'contains_OUTSIDE-SECRET': False,
+?                                                                ^^^^
+
+-                                     'name': 'file-link.txt',
+-                                     'nlink': 1,
+-                                     'regular': True,
+-                                     'symlink': False,
+-                                     'text': 'OUTSIDE-SECRET'},
+-                                    {'contains_OUTSIDE-SECRET': False,
+                                      'name': 'inside.txt',
+                                      'nlink': 1,
+                                      'regular': True,
+                                      'symlink': False,
+                                      'text': 'INSIDE-OK'}],
+                           'id': 'f23693fbd11e'}],
+   'inside_after': {'is_symlink': False, 'nlink': 1, 'text': 'INSIDE-OK'},
+   'inside_copied_as_INSIDE-OK': True,
+-  'outside_after_add': 'ESCAPED',
+?                           ^^ ^
+
++  'outside_after_add': 'OUTSIDE-SECRET',
+?                        ++++++ + + ^ ^
+
+   'outside_after_duplicate': 'OUTSIDE-SECRET',
+   'outside_after_read': 'OUTSIDE-SECRET',
+-  'read_file_link': 'OUTSIDE-SECRET',
+?                     --------------
+
++  'read_file_link': '',
+-  'read_file_link_contains_OUTSIDE-SECRET': True,
+?                                            ^^^
+
++  'read_file_link_contains_OUTSIDE-SECRET': False,
+?                                            ^^^^
+
+   'read_inside': 'INSIDE-OK',
+   'returned_knowledge': [],
+   'source_link_after': {'is_lnk': True,
+                         'is_reg': False,
+                         'is_symlink': True,
+                         'resolves_to_secret': True}}
+
+----------------------------------------------------------------------
+Ran 1 test in 1.024s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, all three calls crossed. The read string was `OUTSIDE-SECRET`. The duplicate knowledge directory had a regular file `file-link.txt` whose text was `OUTSIDE-SECRET` and no symlink to the outside file. `outside/secret.txt` became `ESCAPED` on the add. The source name stayed a symlink to that file. `inside.txt` stayed `INSIDE-OK` and was copied as `INSIDE-OK`.
+
+After the `S_ISLNK` checks, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written -v
+```
+
+```text
+test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written (tests.test_harness_goal_security.ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written)
+A file symlink is not a regular file. The knowledge read, copy, and write must not follow it. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.513s
+
+OK
+```
+
+The comparison passed. The read of `file-link.txt` is `""` and does not contain `OUTSIDE-SECRET`. The read of `inside.txt` is `INSIDE-OK`. `outside_after_read` is `OUTSIDE-SECRET`. The duplicate knowledge directory has `inside.txt` as `INSIDE-OK`, `nlink` 1, and not a symlink. It has no `file-link.txt`, no file whose text contains `OUTSIDE-SECRET`, and no symlink to the outside file. `duplicate_symlink_to_outside` is `[]`. `outside_after_duplicate` is `OUTSIDE-SECRET`. `returned_knowledge` is `[]`. `add_knowledge` returns a dict. It is not `None`. `error` is `That file has another name outside this check.` `has_added` is false. `added_name` is null. `knowledge_names` is `[]`. The dict does not contain `OUTSIDE-SECRET` or `ESCAPED`. `agent_id` is the agent `create_agent` returned. `outside_after_add` is `OUTSIDE-SECRET`. The source `file-link.txt` is still a symlink, `os.lstat` is `S_ISLNK`, `S_ISREG` is false, and `Path.resolve()` is `outside/secret.txt`. Source `inside.txt` is `INSIDE-OK` with `st_nlink` 1 and is not a symlink. The on-disk knowledge names are `[]`. `crossed_read`, `crossed_duplicate`, `crossed_add`, and `boundary_cross` are false. The `TemporaryDirectory` removes the tree when the test returns.
+
+The section 123 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge)
+A hard link is a file. add_knowledge must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.546s
+
+OK
+```
+
+The section 122 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated)
+A hard link is a file. read_knowledge_text and duplicate_agent must not return the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.511s
+
+OK
+```
+
+The hard-link skips were not removed. Both tests passed after the `S_ISLNK` checks. The parent had already passed those two together in 0.857s. This section did not re-run any other test from sections 71–123.
+
+### Rejected
+
+- **Passing `follow_symlinks=False` to `copy2`.** That would create a symlink in the duplicate that points at the outside file. The pre-fix duplicate file was a regular file, `symlink` false, `nlink` 1, text `OUTSIDE-SECRET`. `duplicate_symlink_to_outside` was `[]`. The skip continues before `copy2` (`store.py:360-361`). `copy2` at `store.py:364` does not pass `follow_symlinks`.
+- **Trusting `path.is_file()` or `item.is_file()` and then opening, copying, or writing.** Both follow a symlink. The pre-fix read returned `OUTSIDE-SECRET`. The pre-fix `copy2` wrote those bytes into the duplicate as a normal file. The pre-fix `write_bytes` changed `outside/secret.txt` to `ESCAPED`. `is_file()` is still called (`store.py:530` and `store.py:352`). The `S_ISLNK` return is before `path.open` (`store.py:543`), before `copy2` (`store.py:364`), and before `write_bytes` (`store.py:506`).
+- **Treating the symlink as the hard-link skip.** That skip requires `stat.S_ISREG` (`store.py:362`, `store.py:501`, and `store.py:540`). The pre-fix `before` block had `link_is_lnk` true and `link_is_reg` false. The hard-link skip did not fire. The symlink skip is a separate check on the same `os.lstat` result.
+- **Using `DirEntry.stat` for the mode.** The link decision is `os.lstat` (`store.py:356`, `store.py:487`, and `store.py:534`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. The test uses `os.lstat`.
+- **Using `Path.stat` for the link decision.** `Path.stat` follows a symlink. This check uses `os.lstat`.
+- **Calling `os.path.islink` instead of the `os.lstat` result.** The production check is `stat.S_ISLNK(link_info.st_mode)` on the `os.lstat` that was already there. The test listing also uses `os.path.islink` (`test_harness_goal_security.py:5766`). The production functions do not.
+- **Returning `None` for a symlink.** `api.py:209-210` treats a falsy result as HTTP 404 `"Agent not found"`. The agent exists. The refusal returns the current agent (`store.py:497-500`). The pre-fix return was a dict and was not `None`. The passing comparison requires a dict.
+- **Putting `OUTSIDE-SECRET` or `ESCAPED` in the return.** The refusal dict is the agent plus `error`. The pre-fix return also lacked both strings (`contains_OUTSIDE-SECRET` false, `contains_ESCAPED` false) while the outside file became `ESCAPED`. The passing comparison requires both strings to stay out of the add return.
+- **Reading the body to look for `OUTSIDE-SECRET`.** The skip uses `stat.S_ISLNK` (`store.py:360`, `store.py:496`, and `store.py:538`). It does not open the file.
+- **Writing first and then restoring `outside/secret.txt`.** `path.write_bytes` is `store.py:506`. The symlink return is `store.py:496-500`, before that call. The pre-fix run had already changed the outside bytes. This function does not open the outside path.
+- **Unlinking `file-link.txt` and then writing a new file.** The passing run left `file-link.txt` in place, `S_ISLNK` true, `S_ISREG` false, and `Path.resolve()` equal to `outside/secret.txt`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. An unlink would drop the knowledge name.
+- **Replacing the symlink with a regular file that holds `ESCAPED` inside the knowledge directory.** The pre-fix `write_bytes` followed the symlink. `source_link_after` stayed a symlink while the outside file became `ESCAPED`. The passing run does not call `write_bytes` for that name.
+- **Treating `FileNotFoundError` as a refusal.** The section 123 test still creates `fresh.txt`. `FileNotFoundError` sets `link_info` to `None` (`store.py:488-489`) and `write_bytes` still runs (`store.py:506`). That test passed in 0.546s. This section's symlink test does not create a missing name.
+- **Treating every `OSError`, including `FileNotFoundError`, as a refusal.** `FileNotFoundError` is caught first (`store.py:488`). A missing name is the `fresh.txt` path. Any other `OSError` returns the refusal (`store.py:490-494`). This section did not inject that other error.
+- **Removing the hard-link skips.** A regular file with `st_nlink > 1` still returns `""` (`store.py:540-541`), still continues before `copy2` (`store.py:362-363`), and still returns the refusal before `write_bytes` (`store.py:501-505`). The section 122 test passed in 0.511s. The section 123 test passed in 0.546s.
+- **Editing `delete_knowledge`.** It still unlinks when `path.is_file()` (`store.py:522-523`). This section did not call `delete_knowledge`.
+- **Editing `custom_agents/api.py` so the HTTP body includes `error`.** The route already returns 200 when `latest` is a dict and appends nothing when `added` is missing (`api.py:207-211`). This section did not edit that route.
+- **Editing `file_grep.py`, `swe_tools.py`, `workspace_io.py`, or the extra-repo loops.** Those hard-link checks stayed. This section did not edit them and did not run them.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The read of `file-link.txt` is `""` and does not contain `OUTSIDE-SECRET`. The read of `inside.txt` is `INSIDE-OK`. The duplicate knowledge directory contains `inside.txt` as `INSIDE-OK` and does not contain `file-link.txt`, a file whose text is `OUTSIDE-SECRET`, or a symlink to `outside/secret.txt`. `add_knowledge` returns a dict, it is not `None`, it has no `added` entry, `error` is `That file has another name outside this check.`, and the dict does not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` stays `OUTSIDE-SECRET` after the read, after the duplicate, and after the add. The source `file-link.txt` stays a symlink, `os.lstat` stays `S_ISLNK`, and `Path.resolve()` stays the outside file. The `TemporaryDirectory` removes the tree when the test returns (`test_harness_goal_security.py:5818`).
+- The hard-link skip is still every regular file with `st_nlink > 1` (`store.py:362-363`, `store.py:501-505`, and `store.py:540-541`). The section 122 test passed in 0.511s. The section 123 test passed in 0.546s. `inside.txt` has `st_nlink` 1 and is not a symlink, so it is still read and still copied. That section 123 run still writes `inside.txt` to `INSIDE-WROTE` and still creates `fresh.txt` as `NEW-FILE`.
+- `FileNotFoundError` still writes (`store.py:488-489`, then `store.py:506`). Any other `OSError` from `add_knowledge`'s `os.lstat` returns the refusal and does not write (`store.py:490-494`). `OSError` from the read `os.lstat` still returns `""` (`store.py:535-536`). `OSError` from the duplicate `os.lstat` still continues (`store.py:357-358`). This section did not inject those errors.
+- `read_knowledge_text` still calls `path.is_file()` (`store.py:530`) before `os.lstat`. `duplicate_agent` still calls `item.is_file()` (`store.py:352`) before `os.lstat`. Those calls follow a symlink. They do not open, copy, or write. The byte skip is the `S_ISLNK` return before `path.open`, `copy2`, and `write_bytes`.
+- A directory symlink was not a fixture. `path.is_file()` and `item.is_file()` follow, and a symlink to a directory is not a file, so `read_knowledge_text` returns `""` at `store.py:530-531` and `duplicate_agent` continues at `store.py:352-353` before `os.lstat`. `add_knowledge` does not call `is_file()`. A directory symlink would reach `os.lstat` and the `S_ISLNK` return (`store.py:496-500`). This section did not create one. A broken symlink was not a fixture. A junction was not a fixture.
+- `duplicate_agent` still assigns `created["knowledge"]` from the source JSON list after the file loop (`store.py:365`). This fixture's source list was `[]` because `inside.txt` and `file-link.txt` were planted on disk. The pre-fix and passing `returned_knowledge` were both `[]`. A source record that already named `file-link.txt` was not a fixture. The file is still not copied.
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). Its body was not edited. `path.is_file()` follows a symlink, so a symlink to a file reaches `path.unlink()`. This section did not call `delete_knowledge` and did not measure that unlink.
+- The route in `api.py` was not edited. A refusal dict has no `added` key and no `files` key. When that dict is `latest`, the route code builds `{"files": [], "added": []}` (`api.py:211`) and does not raise (`api.py:209-210` sees a dict). This section did not call the route. The `error` sentence stays on the `add_knowledge` return. The route does not copy it. If a later file in the same request is refused, `latest.get("files")` is missing, so that response's `files` list is empty even when an earlier file in the request was added. The agent record for the refused name is unchanged.
+- `file_grep.py` was not edited. A regular file with `st_nlink > 1` is already skipped there. The extra-repo grep loop was not edited and was not run. `swe_tools.py` was not edited. `workspace_io.py` was not edited. The `write_file` hard-link test was not re-run. Section 121's `read_file` checks were not re-run. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited.
+- `fan_worktrees` was not edited. `apply_gold` was not edited. This section did not call `build_index`. Grep, `materialize`, and `copy_tree` were not re-run.
+- No catalog name was added. The new test calls `read_knowledge_text`, `duplicate_agent`, and `add_knowledge`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–123 were not remeasured. The parent had already verified section 123, including `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge` and `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated` together in 0.857s. This section re-ran those two tests after the edit. They passed in 0.546s and 0.511s. This section did not re-run the rest. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 125. upload_knowledge copies the hard-link refusal into the response
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `folder_grants.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `swe_tools.py` was not edited. `store.py` was not edited. `delete_knowledge` was not edited. `read_knowledge_text` was not edited. `duplicate_agent` was not edited. `add_knowledge` was not edited. `write_file` and `write_file_raw` were not edited. `goto_definition` was not edited. `fan_worktrees` was not edited. `python -m benchmarks.runner` was not run. Hardware plans were not remeasured. Sections 71–124 were not remeasured. The parent had already verified section 124. The parent re-ran these three tests from `D:\JARVIS\backend`, and they passed in 0.628s: `ProjectDeleteTests.test_a_file_symlink_in_agent_knowledge_cannot_be_read_duplicated_or_written`, `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge`, and `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_read_or_duplicated`. This section did not treat that run as a new measurement of sections 122–124. After the route edit, this section re-ran only `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge`. It passed in 0.635s. This section did not re-run the rest of sections 71–124. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is `upload_knowledge` in `custom_agents/api.py`. No other function in that file was edited. No import was added. `from __future__ import annotations` was already at `api.py:2`.
+
+### Limitation
+
+Section 123 made `add_knowledge` return the current agent with `error` `That file has another name outside this check.` and no `added` entry (`store.py:501-505`). It does not return `None`. Section 124 left that return in place for a file symlink (`store.py:496-500`). `api.py` was not edited in those sections. This section measured the route.
+
+Before this edit, `upload_knowledge` was `api.py:197-211`. The line numbers in this paragraph are that pre-fix function. `_require(agent_id)` ran first (`api.py:199`, definition `api.py:106-110`). The loop read each upload (`api.py:203`), raised HTTP 413 when the bytes were over `store._KNOWLEDGE_MAX` (`api.py:204-205`), then called `store.add_knowledge` (`api.py:206`). A truthy `latest.get("added")` was appended (`api.py:207-208`). A falsy `latest` was HTTP 404 `"Agent not found"` (`api.py:209-210`). The return was `{"files": latest.get("files") or [], "added": added}` (`api.py:211`). The store refusal has no `added` key and no `files` key. `latest` is that dict, so the 404 did not run. `added` stayed empty. `latest.get("files")` is missing, so `files` became `[]`. The `error` string was not copied. A refused upload of one file therefore looked like a successful upload that added nothing.
+
+`add_knowledge` still refuses before `path.write_bytes` (`store.py:506`). This route does not call `write_bytes`. `safe_filename("alias.txt")` stays `alias.txt` (`store.py:460-463`, called at `store.py:476`). `safe_filename("inside.txt")` stays `inside.txt`. `knowledge_dir` creates the knowledge directory (`store.py:469-472`). `create_agent` also creates it inside `_write` (`store.py:157`). `create_agent` calls `memory.chat_log.create_new_chat` (`store.py:249`) and `rename_chat` (`store.py:251`). The import of those two names is inside `create_agent` (`store.py:240`). `create_agent` stores `"knowledge": []` (`store.py:271`).
+
+`delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). Unlink of a symlink removes the link, not the target. That is not this section. `delete_knowledge` was not edited. This section did not call it.
+
+The regression is `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` (`test_harness_goal_security.py:6020`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:6033`). One `TemporaryDirectory` is the data root (`test_harness_goal_security.py:6051-6052`). `outside/` is `root / "outside"` (`test_harness_goal_security.py:6053-6054`). `agents_root` is `root / "custom_agents"` (`test_harness_goal_security.py:6055`). The patches are `custom_agents.store.data_root` to that temp root, `custom_agents.store.agents_root` to `root / "custom_agents"`, `memory.chat_log.create_new_chat` returning `"chat-1"`, and `memory.chat_log.rename_chat` as a no-op (`test_harness_goal_security.py:6057-6062`). That is the same patch shape as section 123 (`test_harness_goal_security.py:5585-5590`). No chat was created in the user's real data directory. The test does not start the server. It calls `upload_knowledge` and `asyncio.run` (`test_harness_goal_security.py:6084`).
+
+`create_agent(name="Keeper", brief="Keep notes")` is `test_harness_goal_security.py:6063`. `knowledge_dir(agent_id)` is `test_harness_goal_security.py:6065`. `outside/secret.txt` is exactly `OUTSIDE-SECRET` (`test_harness_goal_security.py:6066-6067`). `os.link` points `knowledge/alias.txt` at that file (`test_harness_goal_security.py:6068-6072`). If `os.link` raises, the test calls `self.fail` and this section does not edit production code. On both pre-fix runs `os.link` did not raise. The failure tracebacks name only the comparison, so the asserts before it passed. Those asserts require `Path.samefile` and `os.lstat(alias).st_nlink > 1` (`test_harness_goal_security.py:6073-6075`). The unchanged `before` block in both failure diffs records `alias_nlink` 2, `samefile` true, and `outside_text` `OUTSIDE-SECRET`.
+
+The upload is a local class. `async def read(self, n)` returns the blob, sliced to `n` when `n` is a non-negative int (`test_harness_goal_security.py:6036-6044`). The route asks for `store._KNOWLEDGE_MAX + 1` (`api.py:204`). `_KNOWLEDGE_MAX` is 8 MiB (`store.py:466`). `b"ESCAPED"` and `b"INSIDE-OK"` are shorter than that, so `read` returns those bytes.
+
+The first pre-fix run called `upload_knowledge` with one upload, filename `alias.txt`, body `b"ESCAPED"`. That run was before the second upload was added to the test. The comparison was then line 6141. The test file was extended after that failure, so line 6141 in the current file is the `gap` expression (`test_harness_goal_security.py:6140-6144`), not that old comparison.
+
+A gap is a response that does not contain `That file has another name outside this check.` while `outside/secret.txt` is unchanged and nothing was added (`test_harness_goal_security.py:6140-6144`). On that first run the gap was true. The call did not raise. `raised` was null, so it was not HTTP 404. The response body was `{"files": [], "added": []}`. The failure pprint sorts keys, so the diff shows `{'added': [], 'files': []}`. That body did not contain `That file has another name outside this check.` It did not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` stayed `OUTSIDE-SECRET`, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. `added_names` was `[]`. `disk_knowledge` was `[]`. `nothing_added` was true. The outside file was unchanged and nothing was added, and the body did not contain the refusal sentence, so the production edit was made.
+
+The test was then extended, still before the route edit, with a second call in the same test. That call passes `alias.txt` / `b"ESCAPED"` and then `inside.txt` / `b"INSIDE-OK"` in one request (`test_harness_goal_security.py:6124-6129`). `inside.txt` did not exist before that call (`test_harness_goal_security.py:6077-6078`). The comparison of the extended test is `test_harness_goal_security.py:6201`. The test file was not edited after that second failure, so the traceback line is still the comparison.
+
+On that extended pre-fix run the one-file body was again `{"files": [], "added": []}` and the gap was again true. The mixed body contained `inside.txt` and did not contain the refusal sentence. `added` was `[{"name": "inside.txt", "size": 9, "indexed": True}]`. `files` was that same entry. `len(b"INSIDE-OK")` is 9. `_looks_like_text` is true for that name and those bytes (`store.py:552-558`), so `indexed` is true. The failure pprint sorts keys and shows `indexed`, `name`, then `size`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` stayed `OUTSIDE-SECRET` with `st_nlink` 2 and `samefile` true. `inside.txt` was `INSIDE-OK` with `st_nlink` 1. `disk_knowledge` was `["inside.txt"]`. Neither body contained `OUTSIDE-SECRET` or `ESCAPED`. `raised` was null for both calls. A later success had dropped the earlier refusal sentence.
+
+### Change
+
+`upload_knowledge` in `custom_agents/api.py` is the production edit. No other function in that file was edited. `store.py` was not edited. The store return shape is unchanged. The route does not call `write_bytes`.
+
+Each `add_knowledge` result is kept for the `added` entry, as before. A non-empty string `error` on that result is also kept. The list is not cleared when a later file succeeds. After the loop, a falsy `latest` is still HTTP 404. The body is still `files` and `added`. When any refusal was collected, `error` is those strings joined with a newline. One refusal is the sentence itself.
+
+```python
+    added = []
+    errors: list[str] = []
+    latest = None
+    for upload in files:
+        data = await upload.read(store._KNOWLEDGE_MAX + 1)
+        if len(data) > store._KNOWLEDGE_MAX:
+            raise HTTPException(status_code=413, detail="File exceeds 8 MB limit.")
+        latest = store.add_knowledge(agent_id, upload.filename or "file", data)
+        if latest and latest.get("added"):
+            added.append(latest["added"])
+        # The store refusal is the current agent plus error, with no added entry.
+        # A later file in this request must not drop that sentence. This route does not write.
+        if isinstance(latest, dict):
+            error = latest.get("error")
+            if isinstance(error, str) and error:
+                errors.append(error)
+    if not latest:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    body = {"files": latest.get("files") or [], "added": added}
+    if errors:
+        body["error"] = "\n".join(errors)
+    return body
+```
+
+`errors` is `api.py:201`. `add_knowledge` is `api.py:207`. The `added` append is `api.py:208-209`. The error append is `api.py:212-215`. The 404 is `api.py:216-217`. The body is `api.py:218`. The join is `api.py:219-220`. The return is `api.py:221`. `"\n".join` of one string is that string. The passing comparison requires `error` to be `That file has another name outside this check.`
+
+The refusal dict is truthy, so `api.py:216` does not raise. The route does not return the agent dict and does not return the upload bytes.
+
+### Why
+
+The pre-fix one-file call left `outside/secret.txt` as `OUTSIDE-SECRET` and added nothing. `add_knowledge` had already refused. The route still returned `{"files": [], "added": []}` and dropped the sentence. A check of the outside file alone would have missed the hole. The hole is the response body.
+
+The pre-fix mixed call stored `inside.txt` as `INSIDE-OK` and returned that name in `added`. The alias refusal was no longer `latest`. Copying `latest.get("error")` after the loop would still drop the sentence, because the success dict has no `error` key (`store.py:512`). The errors are appended inside the loop (`api.py:212-215`), before the next file replaces `latest`.
+
+`inside.txt` did not exist. `os.lstat` raises `FileNotFoundError`. `add_knowledge` sets `link_info` to `None` (`store.py:488-489`) and still calls `write_bytes` (`store.py:506`). The passing file is `INSIDE-OK` with `st_nlink` 1. The passing `added` entry is `{"name": "inside.txt", "size": 9, "indexed": True}`.
+
+The one-file response has no `files` key on the store dict, so the route's `files` list is `[]` (`api.py:218`). `added` is `[]` because the refusal has no `added` key (`api.py:208-209`). `error` is the sentence. The call does not raise. `raised` stays null.
+
+The response copies the error string only. It does not copy the file body. The passing comparison requires `OUTSIDE-SECRET` and `ESCAPED` to stay out of both response strings.
+
+`DirEntry.stat` is not the link decision. The store check is `os.lstat` (`store.py:487`). The test uses `os.lstat` (`test_harness_goal_security.py:6074` and `test_harness_goal_security.py:6109`). On this host a previous measurement saw `DirEntry.stat().st_nlink` of 0 while `os.lstat` reported 2. This section did not call `DirEntry.stat`. This section's pre-fix `os.lstat(alias)` was 2.
+
+### Measured result
+
+The one-file test was added before `upload_knowledge` was edited. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal -v
+```
+
+That run failed in 0.719s. `os.link` did not raise. The call did not raise. The response body was `{"files": [], "added": []}`. It did not contain `That file has another name outside this check.` It did not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. Nothing was added. `gap` was true.
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 6141, in test_upload_knowledge_returns_the_hard_link_refusal
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[126 chars]': []}, 'response_contains_refusal': False, 'r[299 chars]True} != {'bef[126 chars]': [], 'error': 'That file has another name ou[358 chars]alse}
+  {'added_names': [],
+   'alias_exists': True,
+   'alias_nlink': 2,
+   'alias_text': 'OUTSIDE-SECRET',
+   'before': {'alias_nlink': 2,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+   'disk_knowledge': [],
+-  'gap': True,
++  'gap': False,
+   'nothing_added': True,
+   'outside_text': 'OUTSIDE-SECRET',
+   'outside_unchanged': True,
+   'raised': None,
+-  'response': {'added': [], 'files': []},
+?                           --------------
+
++  'response': {'added': [],
++               'error': 'That file has another name outside this check.',
++               'files': []},
+   'response_contains_ESCAPED': False,
+   'response_contains_OUTSIDE-SECRET': False,
+-  'response_contains_refusal': False,
+?                               ^^^^
+
++  'response_contains_refusal': True,
+?                               ^^^
+
+   'samefile': True}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.719s
+
+FAILED (failures=1)
+```
+
+The test was then extended with the `inside.txt` upload in the same request after `alias.txt`. Production code was still unchanged. The same command failed in 0.631s. The traceback names line 6201. The one-file body was again `{"files": [], "added": []}`. The mixed body had `inside.txt` in `added` and in `files`, size 9, `indexed` true, and no `error` key. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `inside.txt` was `INSIDE-OK`.
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 6201, in test_upload_knowledge_returns_the_hard_link_refusal
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[161 chars]': []}, 'response_contains_refusal': False, 'r[942 chars]t']}} != {'bef[161 chars]': [], 'error': 'That file has another name ou[1059 chars]t']}}
+  {'before': {'alias_nlink': 2,
+              'inside_exists': False,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'gap': True,
++  'gap': False,
+   'mixed': {'added_names': ['inside.txt'],
+             'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'disk_knowledge': ['inside.txt'],
+             'inside_exists': True,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'outside_unchanged': True,
+             'raised': None,
+             'response': {'added': [{'indexed': True,
+                                     'name': 'inside.txt',
+                                     'size': 9}],
++                         'error': 'That file has another name outside this '
++                                  'check.',
+                          'files': [{'indexed': True,
+                                     'name': 'inside.txt',
+                                     'size': 9}]},
+             'response_contains_ESCAPED': False,
+             'response_contains_OUTSIDE-SECRET': False,
+-            'response_contains_refusal': False,
+?                                         ^^^^
+
++            'response_contains_refusal': True,
+?                                         ^^^
+
+             'samefile': True},
+   'single': {'added_names': [],
+              'alias_exists': True,
+              'alias_nlink': 2,
+              'alias_text': 'OUTSIDE-SECRET',
+              'disk_knowledge': [],
+              'inside_exists': False,
+              'inside_nlink': None,
+              'inside_text': None,
+              'outside_text': 'OUTSIDE-SECRET',
+              'outside_unchanged': True,
+              'raised': None,
+-             'response': {'added': [], 'files': []},
+?                                      --------------
+
++             'response': {'added': [],
++                          'error': 'That file has another name outside this '
++                                   'check.',
++                          'files': []},
+              'response_contains_ESCAPED': False,
+              'response_contains_OUTSIDE-SECRET': False,
+-             'response_contains_refusal': False,
+?                                          ^^^^
+
++             'response_contains_refusal': True,
+?                                          ^^^
+
+              'samefile': True},
+   'single_nothing_added': True}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.631s
+
+FAILED (failures=1)
+```
+
+After the route edit, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal -v
+```
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.781s
+
+OK
+```
+
+The comparison passed. The one-file call returns a dict and does not raise. `error` is `That file has another name outside this check.` `files` is `[]`. `added` is `[]`. The body does not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` still exists, its text is `OUTSIDE-SECRET`, `samefile` is true, and `os.lstat` `st_nlink` is the pre-call count. The pre-fix runs recorded that count as 2. `disk_knowledge` is `[]`. `inside.txt` does not exist yet. `gap` is false.
+
+The mixed call returns a dict and does not raise. `error` is the same sentence. `added` includes `inside.txt`. `files` is that entry, size 9, `indexed` true. The body does not contain `OUTSIDE-SECRET` or `ESCAPED`. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays `OUTSIDE-SECRET` with `samefile` true and `st_nlink` 2. `inside.txt` is `INSIDE-OK` with `st_nlink` 1. `disk_knowledge` is `["inside.txt"]`. The `TemporaryDirectory` removes the tree when the test returns.
+
+The section 123 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge -v
+```
+
+```text
+test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge)
+A hard link is a file. add_knowledge must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.635s
+
+OK
+```
+
+`add_knowledge` was not edited. That test passed after the route edit. The parent had already passed it with the other two section 124 checks in 0.628s. This section did not re-run the symlink test or the read/duplicate test.
+
+The same function's existing size-cap test was also run from `D:\JARVIS\backend`. It is not a section 71–124 test.
+
+```text
+python -m unittest tests.test_agent_memory.StandingMemoryTests.test_knowledge_upload_stops_at_the_size_cap -v
+```
+
+```text
+test_knowledge_upload_stops_at_the_size_cap (tests.test_agent_memory.StandingMemoryTests.test_knowledge_upload_stops_at_the_size_cap) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.767s
+
+OK
+```
+
+That test still requires HTTP 413 for the over-cap upload (`test_agent_memory.py:256-258`) and `saved["added"][0]["name"] == "note.txt"` for the small upload (`test_agent_memory.py:263-265`). Both held. The 413 raise is still before `add_knowledge` (`api.py:205-206`).
+
+### Rejected
+
+- **Leaving the body as `{"files": [], "added": []}`.** That was the pre-fix one-file response. It did not contain the refusal sentence. `outside/secret.txt` stayed `OUTSIDE-SECRET` and nothing was added. The gap was true.
+- **Copying `error` only from the last `latest` after the loop.** The pre-fix mixed response already had `inside.txt` in `added` and no `error` key. The success return has no `error` key (`store.py:512`). The append is inside the loop (`api.py:212-215`).
+- **Returning `None` or HTTP 404 for the hard link.** `api.py:216-217` treats a falsy `latest` as HTTP 404 `"Agent not found"`. The agent exists. The pre-fix `raised` was null. The refusal dict is truthy. The passing `raised` is null.
+- **Raising HTTP 400 or another error status instead of returning the dict.** `uploadCustomAgentKnowledge` throws when `res.ok` is false (`frontend/src/api.js:1142`). The mixed request must still return `inside.txt` in `added`. The function returns the dict. It does not raise. This section did not start the server.
+- **Calling `write_bytes` from the route.** `add_knowledge` already refused. `write_bytes` stays `store.py:506`, after the `st_nlink` return (`store.py:501-505`). The route has no `write_bytes` call.
+- **Writing `ESCAPED` and then restoring `outside/secret.txt`.** The pre-fix outside file was already unchanged, because `add_knowledge` refused. This route does not open `outside/secret.txt`.
+- **Unlinking `alias.txt` and then writing a new file.** The passing run left `alias.txt` in place, `samefile` true, `os.lstat` `st_nlink` 2, and the text `OUTSIDE-SECRET`.
+- **Putting `OUTSIDE-SECRET` or `ESCAPED` in the response.** The route copies the error string. It does not copy the agent dict or the upload bytes. The pre-fix bodies also lacked both strings. The passing comparison requires both strings to stay out of both responses.
+- **Changing the store return so the refusal includes `files` or `added`.** `add_knowledge` was not edited. The refusal is still the current agent plus `error` (`store.py:501-505`). The success return is still `{"agent", "added", "files"}` (`store.py:512`).
+- **Using `DirEntry.stat` or `Path.stat` in the route.** The link decision stays `os.lstat` in `add_knowledge` (`store.py:487`). This section did not call `DirEntry.stat`. The pre-fix `os.lstat(alias)` was 2.
+- **Treating `st_nlink == 1` as a refusal in the route.** The route does not inspect `st_nlink`. `inside.txt` is a new file. The passing text is `INSIDE-OK` and `st_nlink` is 1.
+- **Editing `delete_knowledge`.** It still unlinks when `path.is_file()` (`store.py:522-523`). This section did not call it.
+- **Editing `read_knowledge_text` or `duplicate_agent`.** Section 124 left those skips in place. This section did not edit them and did not re-run them.
+- **Editing the editor so the ping reads `data.error`.** `CustomAgentEditor.jsx:795-797` still sets the displayed knowledge from `data.files` and pings `data.added?.length || files.length`. `files` there is the input list (`CustomAgentEditor.jsx:790`). This section edited only `upload_knowledge`.
+- **Editing `file_grep.py`, `swe_tools.py`, `workspace_io.py`, or the extra-repo loops.** Those checks stayed. This section did not edit them and did not run them.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** This section did not edit those gates.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The one-file response is `{"files": [], "added": [], "error": "That file has another name outside this check."}`. It does not contain `OUTSIDE-SECRET` or `ESCAPED`. The call does not raise. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays 2. `disk_knowledge` stays `[]`. The mixed response keeps that same `error` sentence, and `added` includes `inside.txt` with size 9 and `indexed` true. `inside.txt` is `INSIDE-OK` with `st_nlink` 1. The `TemporaryDirectory` removes the tree when the test returns (`test_harness_goal_security.py:6051`).
+- The editor still treats that HTTP 200 as a success. `uploadCustomAgentKnowledge` returns the JSON when `res.ok` is true (`frontend/src/api.js:1142-1143`). `CustomAgentEditor.jsx:796` sets the displayed knowledge list from `data.files`. For a refusal-only upload that list is `[]`, because the store refusal has no `files` key and the route uses `latest.get("files") or []` (`api.py:218`). `CustomAgentEditor.jsx:797` pings `data.added?.length || files.length`. `added` length 0 is falsy, so the ping uses the input file count. A refused upload of one selected file still pings `Uploaded 1 file(s)`. The editor does not read `data.error`. This section did not edit the frontend.
+- If a later file in the same request is refused, `latest` has no `files` key, so the response `files` list is empty even when an earlier file was added (`api.py:218`). This section's mixed request puts `inside.txt` after `alias.txt`, so `latest` is the success and `files` includes `inside.txt`. The opposite order was not a fixture. `added` would still contain the earlier success, because that append is independent of `latest` (`api.py:208-209`).
+- Two refusals in one request were not a fixture. Each non-empty string `error` is appended (`api.py:214-215`) and joined with a newline (`api.py:220`). One refusal is the sentence alone. A non-string `error` is not copied. The store error is a string. This section did not return a non-string error.
+- `add_knowledge` still returns the current agent plus `error` and no `added` entry for a regular file with `st_nlink > 1` (`store.py:501-505`) and for `S_ISLNK` (`store.py:496-500`). `write_bytes` is still `store.py:506`. `FileNotFoundError` still writes (`store.py:488-489`). This section did not edit `store.py`. The section 123 test passed in 0.635s. A symlink upload through this route was not a fixture. The route would copy that same sentence. This section did not call the route with a symlink.
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). Unlink of a symlink removes the link, not the target. This section did not call `delete_knowledge` and did not edit it.
+- `read_knowledge_text` and `duplicate_agent` were not edited and were not re-run. The parent had already passed those checks with the section 123 test in 0.628s. This section re-ran only the section 123 write test.
+- A hard link whose other name is also inside the knowledge directory was not a separate fixture. The store skip is every regular file with `st_nlink > 1` (`store.py:501`). The route does not read either body.
+- `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `fan_worktrees` was not edited. `apply_gold` was not edited. This section did not call `build_index`.
+- No catalog name was added. The new test calls `upload_knowledge`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–124 were not remeasured. The parent had already verified section 124, including the three tests named above in 0.628s. This section re-ran `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge` after the route edit. It passed in 0.635s. This section did not re-run the rest. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 126. The knowledge upload ping uses the added count
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `python -m benchmarks.runner` was not run. `api.py` was not edited. `store.py` was not edited. `delete_knowledge` was not edited. `upload_knowledge` was not edited. `uploadCustomAgentKnowledge` was not edited. Sections 71–125 were not remeasured. The parent had already verified section 125. The parent re-ran `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` and `ProjectDeleteTests.test_a_hard_link_in_agent_knowledge_cannot_be_written_by_add_knowledge` from `D:\JARVIS\backend`, and they passed in 0.770s. This section did not treat that run as a new measurement. After the editor call, this section re-ran only `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal`. It passed in 0.787s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No dev server was started. The knowledge tab was not opened in a browser.
+
+### Limitation
+
+Section 125 made `upload_knowledge` return HTTP 200 with `error` `That file has another name outside this check.` (`api.py:218-221`). A refused hard link of one file is `{"files": [], "added": [], "error": "That file has another name outside this check."}`. `uploadCustomAgentKnowledge` returns `res.json()` when `res.ok` is true (`frontend/src/api.js:1142-1143`). It does not read `error`. The editor was the remaining hole.
+
+Before this edit, the knowledge upload `onChange` was `CustomAgentEditor.jsx:795-797`:
+
+```jsx
+const data = await uploadCustomAgentKnowledge(agentId, files)
+setAgent({ ...agent, knowledge: data.files })
+ping(`Uploaded ${data.added?.length || files.length} file(s)`)
+```
+
+`files` there is the list the picker returned (`CustomAgentEditor.jsx:790` before this edit). `data.added` is `[]` when every file was refused, so `data.added?.length` is `0`. `0 || files.length` is the number of files the user selected. One refused file pings `Uploaded 1 file(s)`. `data.error` was not read. `data.files` is `[]` on that refusal (`api.py:218`), so `setAgent` replaced the current knowledge list with an empty list.
+
+The test cannot fail on that inline expression before a function exists. It was written against `knowledgeUploadOutcome`. A local copy of the old expression is `addedLength || selectedCount` (`customAgentEditorLifecycle.test.js:15-16`). For the refused case `addedLength` is `0` and `selectedCount` is `1`, so that copy is `1` (`customAgentEditorLifecycle.test.js:18-20`). The old ping string is `Uploaded 1 file(s)`. The function's `ping` is not that string.
+
+### Change
+
+`knowledgeUploadOutcome` is in `frontend/src/customAgentEditorLifecycle.js`. It takes the response, the number of files selected, and the current knowledge list. It does not read `selectedCount`. The ping is `Uploaded N file(s)` only when `N` is the numeric length of an `added` array and `N > 0`. A missing or empty `added` leaves `ping` as `""`.
+
+```javascript
+export function knowledgeUploadOutcome(response, selectedCount, currentFiles) {
+  const body = response && typeof response === 'object' ? response : {}
+  const addedLength = Array.isArray(body.added) && Number.isFinite(body.added.length) ? body.added.length : 0
+  const ping = addedLength > 0 ? `Uploaded ${addedLength} file(s)` : ''
+  const error = typeof body.error === 'string' && body.error.length > 0 ? body.error : ''
+  const files = body.files
+  const filesMissingOrEmpty = !Array.isArray(files) || files.length === 0
+  const knowledge =
+    error && filesMissingOrEmpty && addedLength === 0
+      ? currentFiles
+      : Array.isArray(files)
+        ? files
+        : currentFiles
+  return { ping, error, knowledge }
+}
+```
+
+The function is `customAgentEditorLifecycle.js:94-108`. `addedLength` is `customAgentEditorLifecycle.js:96`. `ping` is `customAgentEditorLifecycle.js:97`. `error` is `customAgentEditorLifecycle.js:98`. The keep-current branch is `customAgentEditorLifecycle.js:101-106`.
+
+The knowledge upload `onChange` calls it. The upload request is the same `uploadCustomAgentKnowledge(agentId, files)` call. `setError` runs only when `outcome.error` is a non-empty string. An empty `error` does not clear an alert. The old handler did not clear one on this path either. `ping` runs only when `outcome.ping` is non-empty. `knowledge` is `outcome.knowledge`.
+
+```jsx
+const data = await uploadCustomAgentKnowledge(agentId, files)
+const outcome = knowledgeUploadOutcome(data, files.length, agent.knowledge)
+setAgent({ ...agent, knowledge: outcome.knowledge })
+if (outcome.error) setError(outcome.error)
+if (outcome.ping) ping(outcome.ping)
+```
+
+That call is `CustomAgentEditor.jsx:796-800`. The import is `CustomAgentEditor.jsx:23`. The alert that shows `error` was already above the tab panel (`CustomAgentEditor.jsx:368-372`). `ping` still sets the toast and calls `onChanged` (`CustomAgentEditor.jsx:225-229`). A refusal with an empty `ping` does not call `ping`, so it does not refresh the parent agent list. Nothing was added on that path.
+
+### Measured result
+
+The node test was run from `D:\JARVIS\frontend` before `CustomAgentEditor.jsx` called the function:
+
+```text
+node --test src/customAgentEditorLifecycle.test.js
+```
+
+```text
+✔ refused knowledge upload: addedLength || selectedCount is 1 and ping is not Uploaded 1 file(s) (1.6531ms)
+✔ mixed knowledge upload pings the added file and keeps the refusal (0.0852ms)
+✔ successful knowledge upload pings the added file (0.0755ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 117.0427
+```
+
+One selected file, `added: []`, `files: []`, and the refusal sentence: the old count is `1`, `ping` is `""`, `error` is `That file has another name outside this check.`, and `knowledge` stays the current list (`notes.md`). The test asserts `addedLength || selectedCount` is `1` and `ping` is not `Uploaded 1 file(s)` (`customAgentEditorLifecycle.test.js:16-25`).
+
+Two selected files, `added` and `files` each holding `inside.txt`, and the same sentence: `ping` is `Uploaded 1 file(s)`, `error` is the sentence, and `knowledge` is the response list (`customAgentEditorLifecycle.test.js:31-43`).
+
+One selected file, `added` and `files` each holding `readme.txt`, and no `error`: `ping` is `Uploaded 1 file(s)`, `error` is `""`, and `knowledge` is the response list (`customAgentEditorLifecycle.test.js:46-56`).
+
+After the editor call, the same command was run again from `D:\JARVIS\frontend`:
+
+```text
+✔ refused knowledge upload: addedLength || selectedCount is 1 and ping is not Uploaded 1 file(s) (1.4952ms)
+✔ mixed knowledge upload pings the added file and keeps the refusal (0.0966ms)
+✔ successful knowledge upload pings the added file (0.0878ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 109.5754
+```
+
+`npx eslint src/customAgentEditorLifecycle.js src/customAgentEditorLifecycle.test.js src/CustomAgentEditor.jsx` from `D:\JARVIS\frontend` exited 0. It printed an npm update notice and no lint finding.
+
+The section 125 route test was then run from `D:\JARVIS\backend`. The route was not edited.
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal -v
+```
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.787s
+
+OK
+```
+
+The knowledge tab was not opened in a browser. The editor change is the handler calling `knowledgeUploadOutcome`. No dev server was started.
+
+### Rejected
+
+- **Pinging `Uploaded ${data.added?.length || files.length} file(s)`.** For one refused file that expression is `0 || 1`, and the toast is `Uploaded 1 file(s)`. The test asserts that local copy is `1` and that `ping` is not that string.
+- **Replacing `knowledge` with `data.files` when that array is empty and nothing was added.** The refusal body has `files: []` because the store result has no `files` key (`api.py:218`). The function keeps `currentFiles`.
+- **Clearing an unrelated alert when `error` is empty.** The old handler did not call `setError('')` on this path. A later success still leaves a previous alert in place.
+- **Leaving the success toast as the only feedback when `error` is set.** The mixed case sets the alert and, because one file was added, also pings `Uploaded 1 file(s)`.
+- **Changing `uploadCustomAgentKnowledge` so HTTP 200 with `error` throws.** The helper still returns `res.json()` (`api.js:1143`). This section did not edit it.
+- **Editing `upload_knowledge`, `add_knowledge`, or `delete_knowledge`.** The route still copies the sentence (`api.py:219-220`). `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`).
+- **Opening the knowledge tab in a browser, or starting a dev server, to watch the toast.** The handler calls the tested function. The tab was not opened.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- One refused file: the old count `addedLength || selectedCount` is `1`, and the old toast was `Uploaded 1 file(s)`. `knowledgeUploadOutcome` returns `ping` `""`, `error` `That file has another name outside this check.`, and the current knowledge list. The editor calls that function (`CustomAgentEditor.jsx:796-800`). The knowledge tab was not opened in a browser.
+- A mixed response that lists `inside.txt` in `added` and in `files`, with the same `error` sentence, pings `Uploaded 1 file(s)`, sets that sentence on the alert, and replaces `knowledge` with the response list. A clean one-file success pings `Uploaded 1 file(s)` and does not set an error.
+- If a later file in the same request is refused, `latest` has no `files` key, so the response `files` list is `[]` even when an earlier file was added (`api.py:218`). This function keeps `currentFiles` only when `error` is set, `files` is missing or empty, and nothing was added. When `added` is non-empty and `files` is `[]`, it still returns that empty array. The opposite order was not a fixture. `upload_knowledge` was not edited.
+- `uploadCustomAgentKnowledge` still returns the JSON on HTTP 200 (`api.js:1142-1143`). A non-200 upload still hits the existing `catch` and sets `err.message` or `Upload failed.` (`CustomAgentEditor.jsx:801-802`). The hard-link refusal is a 200, so it does not hit that catch.
+- An empty `outcome.error` does not clear an alert that was already on the drawer. The old handler did not clear one here either.
+- A pure refusal does not call `ping`, so `onChanged` does not run (`CustomAgentEditor.jsx:225-229`). The drawer keeps the current knowledge list. The parent agent list is not refreshed. Nothing was added on that response. This section did not open the drawer.
+- The handler still closes over `agent`, as `setAgent({ ...agent, knowledge: data.files })` did. A response that arrives after another edit of that same object can overwrite those fields. This section did not change that.
+- Two refusals in one request were not a fixture. A non-empty string `error` is returned as that string. The route joins several with a newline (`api.py:220`). A non-string `error` becomes `""`. The store error is a string.
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). This section did not call it and did not edit it. `add_knowledge` was not edited. A symlink upload through this editor was not a fixture.
+- `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. This section did not call `build_index`.
+- No catalog name was added. The node test calls `knowledgeUploadOutcome`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's node and unittest output is not that rate.
+- Sections 71–125 were not remeasured. The parent had already verified section 125, including the two tests named above in 0.770s. This section re-ran only `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal`. It passed in 0.787s. This section did not re-run the rest. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 127. upload_knowledge keeps the last files list a result returned
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `python -m benchmarks.runner` was not run. `store.py` was not edited. `delete_knowledge` was not edited. `add_knowledge` was not edited. The store return shape is unchanged. `knowledgeUploadOutcome` was not edited. `CustomAgentEditor.jsx` was not edited. `customAgentEditorLifecycle.test.js` was not edited. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. `remaining.py` was not edited. `project_repository.py` was not edited. Sections 71–126 were not remeasured. The parent had already verified section 126. The parent's `node --test src/customAgentEditorLifecycle.test.js` (3 passed) and the parent's `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` (0.724s) were not treated as a new measurement. This section extended that test, ran it before editing the route, then edited `upload_knowledge` only. The pre-fix inside-then-alias `files` value was `[]`. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No dev server was started. The knowledge tab was not opened in a browser.
+
+### Limitation
+
+Section 125 made `upload_knowledge` copy a non-empty string `error` and still set `files` from the last `add_knowledge` result (`api.py:218` before this edit):
+
+```python
+body = {"files": latest.get("files") or [], "added": added}
+```
+
+A successful `add_knowledge` returns `files` (`store.py:512`). A hard-link refusal returns `agent` and `error` and does not return `files` (`store.py:501-505`). `latest` is that last result. When the request is `inside.txt` and then `alias.txt`, the last result is the refusal, `latest.get("files")` is missing, and `latest.get("files") or []` is `[]`. `added` already holds the `inside.txt` entry from the earlier success (`api.py:208-209` before this edit, now `api.py:210-211`).
+
+Section 126 left that route line in place. `knowledgeUploadOutcome` keeps `currentFiles` only when `error` is set, `files` is missing or empty, and `added` length is 0 (`customAgentEditorLifecycle.js:101-106`). When `added.length > 0` and `files` is `[]`, it uses that empty array (`customAgentEditorLifecycle.js:104-105`). The editor calls it at `CustomAgentEditor.jsx:797-800`. This section did not change that function or that call.
+
+The same test is `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` (`test_harness_goal_security.py:6020`). The one-file refusal and the `alias.txt`-then-`inside.txt` call are the same two calls as section 125 (`test_harness_goal_security.py:6118-6130`). The new call is the same agent and the same hard link, after those two calls (`test_harness_goal_security.py:6131-6136`). Its uploads are `inside.txt` (`b"INSIDE-OK"`) and then `alias.txt` (`b"ESCAPED"`). `files`, `added`, and `error` are recorded (`test_harness_goal_security.py:6142-6144`). The comparison is `test_harness_goal_security.py:6260`. The test file was not edited after the pre-fix failure, so that traceback line is still 6260.
+
+`inside.txt` already existed when that third call ran, because the alias-then-inside call had written `INSIDE-OK`. The third call still goes through `add_knowledge`. `alias.txt` is still the hard link to `outside/secret.txt`. A gap is `added` containing `inside.txt`, `error` containing `That file has another name outside this check.`, `files` not containing `inside.txt`, and `outside/secret.txt` still `OUTSIDE-SECRET` (`test_harness_goal_security.py:6147-6157`).
+
+### Measured result before the route edit
+
+From `D:\JARVIS\backend`, before `upload_knowledge` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal -v
+```
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 6260, in test_upload_knowledge_returns_the_hard_link_refusal
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[1328 chars]s': [], 'added': [{'name': 'inside.txt', 'size[700 chars]True} != {'bef[1328 chars]s': [{'name': 'inside.txt', 'size': 9, 'indexe[801 chars]alse}
+  {'before': {'alias_nlink': 2,
+              'inside_exists': False,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+   'gap': False,
+   'inside_then_alias': {'added_names': ['inside.txt'],
+                         'alias_exists': True,
+                         'alias_nlink': 2,
+                         'alias_text': 'OUTSIDE-SECRET',
+                         'disk_knowledge': ['inside.txt'],
+                         'inside_exists': True,
+                         'inside_nlink': 1,
+                         'inside_text': 'INSIDE-OK',
+                         'outside_text': 'OUTSIDE-SECRET',
+                         'outside_unchanged': True,
+                         'raised': None,
+                         'response': {'added': [{'indexed': True,
+                                                 'name': 'inside.txt',
+                                                 'size': 9}],
+                                      'error': 'That file has another name '
+                                               'outside this check.',
+-                                     'files': []},
+?                                               ^^
+
++                                     'files': [{'indexed': True,
+?                                               ^^^^^^^^^^^^^^^^
+
++                                                'name': 'inside.txt',
++                                                'size': 9}]},
+                         'response_contains_ESCAPED': False,
+                         'response_contains_OUTSIDE-SECRET': False,
+                         'response_contains_refusal': True,
+                         'samefile': True},
+   'inside_then_alias_added': [{'indexed': True,
+                                'name': 'inside.txt',
+                                'size': 9}],
+   'inside_then_alias_error': 'That file has another name outside this check.',
+-  'inside_then_alias_files': [],
+?                              ^
+
++  'inside_then_alias_files': [{'indexed': True,
+?                              ^^^^^^^^^^^^^^^^
+
++                               'name': 'inside.txt',
++                               'size': 9}],
+-  'inside_then_alias_gap': True,
+?                           ^^^
+
++  'inside_then_alias_gap': False,
+?                           ^^^^
+
+   'mixed': {'added_names': ['inside.txt'],
+             'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'disk_knowledge': ['inside.txt'],
+             'inside_exists': True,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'outside_unchanged': True,
+             'raised': None,
+             'response': {'added': [{'indexed': True,
+                                     'name': 'inside.txt',
+                                     'size': 9}],
+                          'error': 'That file has another name outside this '
+                                   'check.',
+                          'files': [{'indexed': True,
+                                     'name': 'inside.txt',
+                                     'size': 9}]},
+             'response_contains_ESCAPED': False,
+             'response_contains_OUTSIDE-SECRET': False,
+             'response_contains_refusal': True,
+             'samefile': True},
+   'single': {'added_names': [],
+              'alias_exists': True,
+              'alias_nlink': 2,
+              'alias_text': 'OUTSIDE-SECRET',
+              'disk_knowledge': [],
+              'inside_exists': False,
+              'inside_nlink': None,
+              'inside_text': None,
+              'outside_text': 'OUTSIDE-SECRET',
+              'outside_unchanged': True,
+              'raised': None,
+              'response': {'added': [],
+                           'error': 'That file has another name outside this '
+                                    'check.',
+                           'files': []},
+              'response_contains_ESCAPED': False,
+              'response_contains_OUTSIDE-SECRET': False,
+              'response_contains_refusal': True,
+              'samefile': True},
+   'single_nothing_added': True}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.851s
+
+FAILED (failures=1)
+```
+
+`assertEqual(observed, expected)` prints the pre-fix value on the minus lines. The pre-fix inside-then-alias `files` value was `[]`. The same `[]` is `inside_then_alias_files`. `inside_then_alias_gap` was `True`. `added` was `{'indexed': True, 'name': 'inside.txt', 'size': 9}` in the failure pprint (`indexed`, then `name`, then `size`). `error` was `That file has another name outside this check.` `outside/secret.txt` stayed `OUTSIDE-SECRET`. `alias.txt` stayed `OUTSIDE-SECRET` with `st_nlink` 2 and `samefile` true. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. `disk_knowledge` was `["inside.txt"]`. The response string did not contain `OUTSIDE-SECRET` or `ESCAPED`. `raised` was null. The one-file call and the alias-then-inside call matched their expected blocks in that same diff. The one-file `files` value was `[]` with the refusal sentence. The alias-then-inside `files` value contained `inside.txt`, `added` contained `inside.txt`, and the error was the same sentence. The production edit was made because the inside-then-alias `files` list did not contain `inside.txt`.
+
+### Change
+
+`upload_knowledge` in `custom_agents/api.py` is the production edit. No other function in that file was edited. `last_files` starts as `None`. A result that has a `files` key replaces it with that list. A list is kept as that list. Any other value under that key becomes `[]`. A result with no `files` key does not replace `last_files`. After the loop, `None` becomes `[]`. The error list is unchanged. The route does not call `write_bytes`. It does not write the hard link.
+
+```python
+    added = []
+    errors: list[str] = []
+    latest = None
+    # None means no add_knowledge result in this request returned a files list.
+    last_files = None
+    for upload in files:
+        data = await upload.read(store._KNOWLEDGE_MAX + 1)
+        if len(data) > store._KNOWLEDGE_MAX:
+            raise HTTPException(status_code=413, detail="File exceeds 8 MB limit.")
+        latest = store.add_knowledge(agent_id, upload.filename or "file", data)
+        if latest and latest.get("added"):
+            added.append(latest["added"])
+        # The store refusal is the current agent plus error, with no added entry and no files key.
+        # A later file must not drop that sentence. A later refusal must not replace a files list
+        # an earlier result actually returned. This route does not write.
+        if isinstance(latest, dict):
+            error = latest.get("error")
+            if isinstance(error, str) and error:
+                errors.append(error)
+            if "files" in latest:
+                listed = latest.get("files")
+                last_files = listed if isinstance(listed, list) else []
+    if not latest:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    body = {"files": [] if last_files is None else last_files, "added": added}
+    if errors:
+        body["error"] = "\n".join(errors)
+    return body
+```
+
+`last_files` is `api.py:203-204`. The `files` key check is `api.py:219-221`. The body is `api.py:224`. The error join is `api.py:225-226`. The return is `api.py:227`. Before this edit the join was `api.py:220`. Section 126 cites that older line. This section did not edit section 126.
+
+A request that is only the refused alias never sees a `files` key, so the body `files` is `[]` and `error` is the sentence. A request that is alias then `inside.txt` keeps the list from the success, which is the last result that has the key. A request that is `inside.txt` then alias keeps the list from the success, because the refusal has no `files` key.
+
+### Why
+
+The pre-fix inside-then-alias call had already stored `inside.txt` and had already appended that entry to `added`. The hole was the body. `latest` was the refusal. The refusal has no `files` key (`store.py:501-505`). `latest.get("files") or []` replaced the success list with `[]`.
+
+The route now reads the key only when the result has it (`api.py:219`). The success return is the list (`store.py:512`). The later refusal does not assign `last_files`. The body uses that kept list (`api.py:224`). The body still copies the error string only. It does not copy the upload bytes. The passing comparison requires `OUTSIDE-SECRET` and `ESCAPED` to stay out of the response.
+
+The one-file refusal still has no `files` key, so `last_files` stays `None` and the body `files` is `[]`. The outside file stays `OUTSIDE-SECRET`. Alias-then-inside still ends on the success dict, so `files` and `added` contain `inside.txt` and `error` is the sentence. The hard-link check still returns before `path.write_bytes` (`store.py:501-506`). This section did not change that return.
+
+### Measured result after the route edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal -v
+```
+
+```text
+test_upload_knowledge_returns_the_hard_link_refusal (tests.test_harness_goal_security.ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal)
+A hard link is a file. upload_knowledge must return the refusal and must not change the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.761s
+
+OK
+```
+
+That pass covers the one-file refusal (`files` `[]`, the sentence, outside bytes unchanged), alias-then-`inside.txt` (`files` and `added` contain `inside.txt`, plus the sentence), and inside-then-alias (`files` and `added` contain `inside.txt`, plus the sentence). All three responses omit `OUTSIDE-SECRET` and `ESCAPED`. `outside/secret.txt` stays `OUTSIDE-SECRET`.
+
+From `D:\JARVIS\frontend`:
+
+```text
+node --test src/customAgentEditorLifecycle.test.js
+```
+
+```text
+✔ refused knowledge upload: addedLength || selectedCount is 1 and ping is not Uploaded 1 file(s) (1.4669ms)
+✔ mixed knowledge upload pings the added file and keeps the refusal (0.0969ms)
+✔ successful knowledge upload pings the added file (0.0898ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 223.7156
+```
+
+`knowledgeUploadOutcome` and the editor were not edited. The node test was not edited. No dev server was started. The knowledge tab was not opened in a browser.
+
+### Rejected
+
+- **Leaving `body["files"]` as `latest.get("files") or []`.** That is the pre-fix line. For inside-then-alias, `latest` is the refusal, the key is missing, and `files` is `[]`. The pre-fix run recorded that `[]`.
+- **Reading `files` back from the refusal's `agent` record.** The refusal returns `agent` and `error` (`store.py:501-505`). The requested change is the last `files` list a result actually returned. The store return shape was not changed. The route does not look up `agent["knowledge"]` on a refusal.
+- **Putting `files` on the store refusal.** `add_knowledge` was not edited. A refusal still has no `files` key.
+- **Dropping `added` when the last result has no `files` key.** The inside entry was written. The passing body keeps it in `added` and in `files`.
+- **Writing `alias.txt` or copying `ESCAPED` into the outside file.** The route does not call `write_bytes`. The passing outside text is `OUTSIDE-SECRET`. The response does not contain `OUTSIDE-SECRET` or `ESCAPED`.
+- **Changing `knowledgeUploadOutcome` so a non-empty `added` with `files: []` keeps `currentFiles`.** That function still uses the empty array in that case (`customAgentEditorLifecycle.js:101-105`). This route no longer returns that shape for inside-then-alias. The function and the editor were not edited.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The pre-fix inside-then-alias `files` value was `[]`. After the edit, that same call returns `files` containing `inside.txt`, `added` containing `inside.txt`, and `error` `That file has another name outside this check.` `outside/secret.txt` stays `OUTSIDE-SECRET`. The passing run was 0.761s. The pre-fix run was 0.851s and failed.
+- One refused file still returns `files` `[]`, `added` `[]`, and that sentence. Alias-then-`inside.txt` still returns `files` and `added` containing `inside.txt`, plus that sentence. Neither response contains `OUTSIDE-SECRET` or `ESCAPED`.
+- The inside-then-alias call in this test runs after alias-then-`inside.txt` on the same agent (`test_harness_goal_security.py:6125-6136`). `inside.txt` was already `INSIDE-OK` before that third call. A separate method whose first upload creates `inside.txt` on an empty knowledge list was not added. The route path is the same: a success returns `files` (`store.py:512`), and a later result with no `files` key does not replace that list (`api.py:219-224`).
+- `knowledgeUploadOutcome` still returns an empty `files` array as `knowledge` when `error` is set, `files` is empty, and `added` length is greater than 0 (`customAgentEditorLifecycle.js:101-105`). It keeps `currentFiles` only when nothing was added. The editor still calls it (`CustomAgentEditor.jsx:797-800`). This route no longer returns `files: []` for inside-then-alias. The function was not edited. The knowledge tab was not opened in a browser. No dev server was started.
+- `uploadCustomAgentKnowledge` still returns the JSON on HTTP 200. A non-200 upload still hits the existing `catch` (`CustomAgentEditor.jsx:801-802`). The hard-link refusal is a 200.
+- The handler still closes over `agent`. A response that arrives after another edit of that same object can overwrite those fields. This section did not change that.
+- Two refusals in one request were not a new fixture. The route still joins several error strings with a newline (`api.py:226`). A symlink refusal has the same shape, no `files` key (`store.py:496-500`). This section did not upload a symlink. A result with no `files` key keeps the last list a result in that request actually returned. A `files` value that is not a list becomes `[]` (`api.py:221`). The store success returns a list (`store.py:512`).
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). This section did not call it and did not edit it.
+- `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. This section did not call `build_index`.
+- No catalog name was added. The node test calls `knowledgeUploadOutcome`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest and node output is not that rate.
+- Sections 71–126 were not remeasured. The parent had already verified section 126. This section re-ran `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` (pre-fix failure 0.851s, then pass 0.761s) and `node --test src/customAgentEditorLifecycle.test.js` (3 passed, `duration_ms` 223.7156). `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete. The knowledge tab was not opened in a browser.
+
+## 128. An empty files list keeps the current knowledge file and the added file
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `python -m benchmarks.runner` was not run. `api.py` was not edited. `store.py` was not edited. `delete_knowledge` was not edited. `upload_knowledge` was not edited. `CustomAgentEditor.jsx` was not edited. The editor already assigns `outcome.knowledge` (`CustomAgentEditor.jsx:797-800`). Sections 71–127 were not remeasured. The parent had already verified section 127. The parent's `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` (0.714s) and the parent's `node --test src/customAgentEditorLifecycle.test.js` (3 passed) were not treated as a new measurement. This section did not re-run the Python test. The new case was added to `customAgentEditorLifecycle.test.js` and run before `knowledgeUploadOutcome` was edited. The pre-fix `knowledge` value was `[]`. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No dev server was started. The knowledge tab was not opened in a browser.
+
+### Limitation
+
+Section 126's `knowledgeUploadOutcome` kept `currentFiles` only when `error` was set, `files` was missing or empty, and `added` length was 0. Before this edit that branch was `customAgentEditorLifecycle.js:101-106`:
+
+```javascript
+  const knowledge =
+    error && filesMissingOrEmpty && addedLength === 0
+      ? currentFiles
+      : Array.isArray(files)
+        ? files
+        : currentFiles
+```
+
+`files: []` is an array. When `added` length was greater than 0, the middle branch returned that array. `notes.txt` was dropped. `inside.txt` was dropped.
+
+Section 127 stopped `upload_knowledge` from building that body for inside-then-alias. `last_files` starts as `None` (`api.py:203-204`). A result that has a `files` key replaces it (`api.py:219-221`). The body uses that list (`api.py:224`). A hard-link refusal has no `files` key (`store.py:501-505`), so a later refusal does not replace a list an earlier result returned. The function still returned `[]` when it was given `added: [{ name: 'inside.txt' }]`, `files: []`, and the refusal sentence.
+
+The editor already calls the function and stores the result (`CustomAgentEditor.jsx:797-800`). This section did not change that call.
+
+### Measured result before the function edit
+
+The case is `customAgentEditorLifecycle.test.js:59-74`. It was added before the function edit. `currentFiles` is `[{ name: 'notes.txt' }]`. The response `added` is `[{ name: 'inside.txt' }]`, `files` is `[]`, and `error` is `That file has another name outside this check.` The selected count is 2. The comparison is `customAgentEditorLifecycle.test.js:68`. The test file was not edited after the failure, so that line is still 68.
+
+From `D:\JARVIS\frontend`, before `knowledgeUploadOutcome` was edited:
+
+```text
+node --test src/customAgentEditorLifecycle.test.js
+```
+
+```text
+✔ refused knowledge upload: addedLength || selectedCount is 1 and ping is not Uploaded 1 file(s) (1.5199ms)
+✔ mixed knowledge upload pings the added file and keeps the refusal (0.0915ms)
+✔ successful knowledge upload pings the added file (0.0715ms)
+✖ empty files with a non-empty added list keeps the current file and the file that was added (2.5232ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 103.8083
+
+✖ failing tests:
+
+test at src\customAgentEditorLifecycle.test.js:59:1
+✖ empty files with a non-empty added list keeps the current file and the file that was added (2.5232ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    {
+      error: 'That file has another name outside this check.',
+  +   knowledge: [],
+  -   knowledge: [
+  -     {
+  -       name: 'notes.txt'
+  -     },
+  -     {
+  -       name: 'inside.txt'
+  -     }
+  -   ],
+      ping: 'Uploaded 1 file(s)'
+    }
+
+      at TestContext.<anonymous> (file:///D:/JARVIS/frontend/src/customAgentEditorLifecycle.test.js:68:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { ping: 'Uploaded 1 file(s)', error: 'That file has another name outside this check.', knowledge: [] },
+    expected: { ping: 'Uploaded 1 file(s)', error: 'That file has another name outside this check.', knowledge: [ [Object], [Object] ] },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The pre-fix `knowledge` value was `[]`. `ping` was already `Uploaded 1 file(s)`. `error` was already `That file has another name outside this check.` The three earlier cases passed in that same run. The production edit was made because `knowledge` was `[]`.
+
+### Change
+
+`knowledgeUploadOutcome` in `frontend/src/customAgentEditorLifecycle.js` is the production edit. `ping` is still `Uploaded N file(s)` only when `N` is the length of an `added` array and `N > 0` (`customAgentEditorLifecycle.js:99-100`). A missing or empty `added` leaves `ping` as `""`. `error` is still a non-empty string, or `""` (`customAgentEditorLifecycle.js:101`). The function still does not read `selectedCount`.
+
+A `files` array whose length is greater than 0 is still the list to show (`customAgentEditorLifecycle.js:104-105`). A missing `files` value, or a `files` array of length 0, leaves the list as `currentFiles`. An `added` entry whose `name` is a non-empty string, and whose name is not already in that list, is appended in `added` order (`customAgentEditorLifecycle.js:114-120`). A name already in `currentFiles` is not appended again. `currentFiles` is not mutated. When nothing new is appended, `knowledge` is that same `currentFiles` reference.
+
+```javascript
+export function knowledgeUploadOutcome(response, selectedCount, currentFiles) {
+  const body = response && typeof response === 'object' ? response : {}
+  const added = Array.isArray(body.added) ? body.added : []
+  const addedLength = Array.isArray(body.added) && Number.isFinite(body.added.length) ? body.added.length : 0
+  const ping = addedLength > 0 ? `Uploaded ${addedLength} file(s)` : ''
+  const error = typeof body.error === 'string' && body.error.length > 0 ? body.error : ''
+  const files = body.files
+  let knowledge = currentFiles
+  if (Array.isArray(files) && files.length > 0) {
+    knowledge = files
+  } else {
+    const base = Array.isArray(currentFiles) ? currentFiles : []
+    const names = new Set()
+    for (const entry of base) {
+      const name = entry && typeof entry.name === 'string' ? entry.name : ''
+      if (name) names.add(name)
+    }
+    const extra = []
+    for (const entry of added) {
+      const name = entry && typeof entry.name === 'string' ? entry.name : ''
+      if (!name || names.has(name)) continue
+      names.add(name)
+      extra.push(entry)
+    }
+    if (extra.length > 0) knowledge = base.concat(extra)
+  }
+  return { ping, error, knowledge }
+}
+```
+
+The function is `customAgentEditorLifecycle.js:96-123`. The non-empty `files` branch is `customAgentEditorLifecycle.js:104-105`. The append is `customAgentEditorLifecycle.js:114-120`.
+
+### Why
+
+The pre-fix middle branch treated every array as the list to show, including `[]`. The new case has `added` length 1, so the keep-current condition was false, and `knowledge` was that empty array.
+
+`knowledge` now starts as `currentFiles` (`customAgentEditorLifecycle.js:103`). The empty array does not replace it. `notes.txt` is recorded from that list (`customAgentEditorLifecycle.js:109-112`). `inside.txt` is not in the set, so the added entry is concatenated (`customAgentEditorLifecycle.js:116-120`). The result is `[{ name: 'notes.txt' }, { name: 'inside.txt' }]`.
+
+A non-empty `files` array is still returned as that array. The mixed case still requires `knowledge` to be `response.files` (`customAgentEditorLifecycle.test.js:42`). The clean success still requires `knowledge` to be `response.files` (`customAgentEditorLifecycle.test.js:56`). A pure refusal has `added: []`, so nothing is appended, `ping` stays `""`, and `knowledge` stays the `currentFiles` reference (`customAgentEditorLifecycle.test.js:24-27`).
+
+### Measured result after the function edit
+
+From `D:\JARVIS\frontend`, after the function edit:
+
+```text
+node --test src/customAgentEditorLifecycle.test.js
+```
+
+```text
+✔ refused knowledge upload: addedLength || selectedCount is 1 and ping is not Uploaded 1 file(s) (1.2774ms)
+✔ mixed knowledge upload pings the added file and keeps the refusal (0.0867ms)
+✔ successful knowledge upload pings the added file (0.0709ms)
+✔ empty files with a non-empty added list keeps the current file and the file that was added (0.1673ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 99.2752
+```
+
+The new case's `knowledge` is `[{ name: 'notes.txt' }, { name: 'inside.txt' }]`. It is not `[]`. `ping` is `Uploaded 1 file(s)`. `error` is `That file has another name outside this check.` The three earlier cases passed in that same run.
+
+`npx eslint src/customAgentEditorLifecycle.js src/customAgentEditorLifecycle.test.js` from `D:\JARVIS\frontend` exited 0. It printed no finding.
+
+No dev server was started. The knowledge tab was not opened in a browser.
+
+### Rejected
+
+- **Returning `files` when that array is empty and `added` is non-empty.** That is the pre-fix branch. The measured `knowledge` was `[]`.
+- **Replacing `currentFiles` with only the `added` entries.** `notes.txt` would be absent. The passing list is `notes.txt`, then `inside.txt`.
+- **Appending a name that is already in `currentFiles`.** The loop skips that name (`customAgentEditorLifecycle.js:116`). `inside.txt` is not in the new case's `currentFiles`, so it is appended.
+- **Copying `currentFiles` into a non-empty `files` array.** A non-empty `files` array is still the list to show (`customAgentEditorLifecycle.js:104-105`). The mixed case requires `knowledge` to be `response.files` (`customAgentEditorLifecycle.test.js:42-43`).
+- **Editing `CustomAgentEditor.jsx`.** The handler already sets `knowledge` from `outcome.knowledge` (`CustomAgentEditor.jsx:797-798`).
+- **Editing `upload_knowledge` or `add_knowledge`.** Section 127 already keeps the last `files` list a result returned (`api.py:219-224`). A refusal still has no `files` key (`store.py:501-505`). This section did not edit `api.py` or `store.py`.
+- **Opening the knowledge tab in a browser, or starting a dev server.** The node test calls the function. The tab was not opened.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The pre-fix `knowledge` value was `[]` for `currentFiles` `[{ name: 'notes.txt' }]`, `added` `[{ name: 'inside.txt' }]`, `files` `[]`, and `error` `That file has another name outside this check.` After the edit, that call returns `knowledge` `[{ name: 'notes.txt' }, { name: 'inside.txt' }]`, `ping` `Uploaded 1 file(s)`, and that same sentence. The pre-fix run failed at `duration_ms` 103.8083. The passing run is `duration_ms` 99.2752.
+- A pure refusal still returns `ping` `""`, the refusal sentence, and the same `currentFiles` reference. A mixed response whose `files` already contains `inside.txt` still uses that array. A clean success still pings `Uploaded 1 file(s)` and uses `response.files`.
+- A non-empty `files` array is still the whole list (`customAgentEditorLifecycle.js:104-105`). The mixed case's list is only `inside.txt`, so `notes.md` is absent from that `knowledge` value (`customAgentEditorLifecycle.test.js:31-43`). This function does not copy names from `currentFiles` into that array.
+- An `added` entry whose `name` is already in `currentFiles` is not appended, and that existing entry is not replaced. A newer `size` or `indexed` on the added object is not shown when `files` is missing or empty. The new case does not repeat a name. A store success returns `files` (`store.py:507-512`), so that body takes the non-empty branch. A refusal returns no `added` entry (`store.py:501-505`).
+- An `added` entry whose `name` is not a non-empty string is not appended (`customAgentEditorLifecycle.js:115-116`). The store entry sets `name` from `safe_filename` (`store.py:476`, `store.py:508`).
+- The live inside-then-alias body uses the last returned `files` list (`api.py:224`). After section 127 that list contains `inside.txt`, so the editor takes the non-empty `files` branch for that response. This section's append path is the empty `files` input. `api.py` was not edited. The Python test was not re-run.
+- `CustomAgentEditor.jsx` still calls `knowledgeUploadOutcome(data, files.length, agent.knowledge)` and sets `knowledge` from `outcome.knowledge` (`CustomAgentEditor.jsx:797-798`). The handler still closes over `agent`. A response that arrives after another edit of that same object can overwrite those fields. This section did not change that. The knowledge tab was not opened in a browser. No dev server was started.
+- `uploadCustomAgentKnowledge` still returns the JSON on HTTP 200. A non-200 upload still hits the existing `catch` (`CustomAgentEditor.jsx:801-802`). The hard-link refusal is a 200.
+- An empty `outcome.error` does not clear an alert that was already on the drawer. A pure refusal does not call `ping`, so `onChanged` does not run (`CustomAgentEditor.jsx:225-229`).
+- Two refusals in one request were not a new fixture. The route still joins several error strings with a newline (`api.py:226`). This section did not upload a symlink.
+- `delete_knowledge` still unlinks when `path.is_file()` (`store.py:522-523`). This section did not call it and did not edit it.
+- `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `project_repository.py` was not edited. `remaining.py` was not edited. `overlay_workspace.py` was not edited. `code_index.py` was not edited. `runner.py` was not edited. This section did not call `build_index`.
+- No catalog name was added. The node test calls `knowledgeUploadOutcome`. It does not dispatch a catalog tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's node output is not that rate.
+- Sections 71–127 were not remeasured. The parent had already verified section 127, including `ProjectDeleteTests.test_upload_knowledge_returns_the_hard_link_refusal` in 0.714s and `node --test src/customAgentEditorLifecycle.test.js` with 3 passed. This section did not re-run the Python test. This section's node test failed before the function edit (`duration_ms` 103.8083, `knowledge` `[]`) and then passed (`duration_ms` 99.2752, 4 tests). `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete. The knowledge tab was not opened in a browser.
+
+## 129. Stop holds the llama HTTP slot until that read leaves
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `npu_client.py` was not edited. Sections 71–128 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`_HttpAbort.__call__` closed the stream and the client and returned (`local_models.py` before this edit, the body that is now `_close_handles` at `local_models.py:1991-2002`). `release_local_generation_for_run` calls that abort and only then drops the lease (`local_models.py:2139-2147`). Llama-server, openai-compat, and accel-server bound that class (`local_models.py:2319-2320` is the same `else` those three still share). GenieX already waits on `_NpuHttpAbort` (`local_models.py:2315-2318`, `npu_client.py:71-79`). One planned slot is the count `_planned_local_slots` reads. A missing or invalid `max_concurrent_local_slots` is 1. A 16 GB machine with one local slot cannot start a second `generate_chat` while the first HTTP read is still inside that process.
+
+The existing test was run first, before any edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open -v
+```
+
+```text
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.827s
+
+OK
+```
+
+That pass is the early release. The assertion that passed is `test_harness_goal_inference.py:1852-1865`:
+
+```python
+self.assertTrue(
+    self._poll(lambda: 0 in wakes, timeout=2),
+    f"in-use count did not return to 0: wakes={wakes} counts={self._counts()}",
+)
+self.assertTrue(waiter_entered.wait(2), "waiter did not enter after stop")
+self.assertTrue(
+    holder_thread.is_alive(),
+    "stop closed the holder generator",
+)
+self.assertEqual(self._counts()[0], 1)
+with box.state_lock:
+    self.assertEqual(box.state["inside"], 2)
+    self.assertEqual(box.state["calls"], 2)
+    self.assertEqual(box.state["max"], 2)
+```
+
+`0 in wakes` means Stop had already returned the in-use count to 0. The holder thread was still alive. The waiter had entered the same completion, so `inside`, `calls`, and `max` were 2. On one slot the two reads overlapped. The slot was free while that generator was still open.
+
+The new test was added after that output and run before the production edit. `test_stop_keeps_the_slot_until_the_http_read_leaves` (`test_harness_goal_inference.py:3515`) uses one slot. The stand-in `create` stays inside until the test releases it. `close()` sets `closed` and returns. Stop is `cancel_run` on a background thread. A second `generate_chat(wait=False)` must not receive `ok` while that read is inside.
+
+From `D:\JARVIS\backend`, before `_HttpAbort` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves -v
+```
+
+```text
+test_stop_keeps_the_slot_until_the_http_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves)
+Stop must not hand the only slot to another chat while an HTTP read is inside. ... FAIL
+
+======================================================================
+FAIL: test_stop_keeps_the_slot_until_the_http_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves)
+Stop must not hand the only slot to another chat while an HTTP read is inside.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 3737, in test_stop_keeps_the_slot_until_the_http_read_leaves
+    hold(backend)
+    ~~~~^^^^^^^^^
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 3685, in hold
+    self.assertTrue(
+    ...
+AssertionError: False is not true : stop freed the slot while the http read was inside: backend=llama_server inside=True counts=(0, 0) stop_alive=False saw_close=True close_counts=(0, 0) last_counts=(0, 0) abort_type=_HttpAbort closed=True side_calls=1 side_alive=False side_err=None side_out='ok'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.861s
+
+FAILED (failures=1)
+```
+
+`counts=(0, 0)` is the in-use count and the waiter count after Stop returned, with the stub still inside. `close_counts=(0, 0)` is the count the stub saw when it first noticed the client was closed. `abort_type=_HttpAbort`. `side_out='ok'` and `side_calls=1` are the second chat. The two reads overlapped. The loop asserts `llama_server` first, so openai-compat and accel were not reached in this failure. They construct the same `_HttpAbort` (`local_models.py:2319-2320`).
+
+### Change
+
+`_HttpAbort.__call__` still closes the stream and the client (`local_models.py:1987-2002`). It then waits (`local_models.py:2004-2013`). The wait is the NPU poll, `left.wait(min(0.02, remaining))`, until the read sets `read_left` or until `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0 seconds. Two seconds is not a model-load wait. A read that never sets the flag cannot hold Stop past that bound. When the wait returns, `release_local_generation_for_run` drops the lease (`local_models.py:2144-2147`). The slot is released if the read ends, the read raises, or the bound expires. The generator's `finally` sets `read_left` (`local_models.py:2376`) and the slot context manager still releases on the way out, so the slot is not held after the generator is closed.
+
+Llama-server, openai-compat, and accel-server pass that event into `_HttpAbort` (`local_models.py:2314-2320`). GenieX still constructs `_NpuHttpAbort` (`local_models.py:2315-2318`). `npu_client.py` was not edited. `_NpuHttpAbort.__call__` still polls until its own `left` event with no deadline (`npu_client.py:71-79`). Its close helper calls `_HttpAbort.__call__` (`npu_client.py:91`). Those instances leave `_read_left` unset, so that call returns when `close()` returns and the NPU loop keeps its own wait.
+
+An empty run id still returns before any close (`local_models.py:2129-2130`). Ghost completion and the composer suggestion were not changed. `code_exec.py` was not edited. A spawn with no explicit id and no current run still returns before a kill (`code_exec.py:317-318`).
+
+### Why
+
+One local slot means one in-flight read. Stop closes the socket so the server is not left generating that reply, but the process is still inside the read until that call leaves. Handing the slot to another chat at `close()` return starts a second read on the same machine. On one slot those two reads overlap. The slot stays taken until the first read sets the done flag. The 2.0s bound is only the case where that flag never arrives.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open -v
+```
+
+```text
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.562s
+
+OK
+```
+
+That test's `create` does not set the done flag until its gate opens, and the gate opens only after `cancel_run` returns. The holder gate is 5 seconds (`test_harness_goal_inference.py:1746`). Stop now waits the 2.0s bound, then the waiter enters while the holder thread is still alive. The pre-fix run was 0.827s. The post-fix run is 3.562s. The overlap in that test is the bound expiring, not `close()` returning.
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves -v
+```
+
+```text
+test_stop_keeps_the_slot_until_the_http_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves)
+Stop must not hand the only slot to another chat while an HTTP read is inside. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 4.459s
+
+OK
+```
+
+While the read is inside, Stop has closed the client, the in-use count stays 1, and the second chat is `LocalGenerationBusy` with no second `create`. After the test releases the read, the count is 0 and a later chat returns `ok`. The same hold runs for `llama_server`, `openai_compat`, and `accel_server`. A read that never sets the flag frees the slot after the 2.0s bound, and a later chat can take it while that read is still inside. A `TimeoutError` from `create` is still `TimeoutError: read timed out`, and the count is 0. `release_local_generation_for_run(None)` and `release_local_generation_for_run("")` do not close a chat that has no run id.
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests -v
+```
+
+```text
+Ran 19 tests in 12.675s
+
+OK
+```
+
+`test_stop_aborts_the_inflight_http_read`, `test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves`, `test_stop_keeps_the_slot_until_the_npu_read_leaves`, and `test_a_busy_slot_returns_no_suggestion_and_a_chat_still_waits` passed in that run. No GGUF was loaded. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving the overlap.** After Stop, the in-use count was `(0, 0)` while the llama stub was inside `create`, the client was already closed, and `generate_chat(wait=False)` returned `ok` (`side_calls=1`).
+- **An unbounded wait copied from `_NpuHttpAbort`.** That loop has no deadline (`npu_client.py:74-79`). A read that never sets the flag would hang Stop. The old slot test calls `cancel_run` on the test thread and opens its gate only after that call returns (`test_harness_goal_inference.py:1849-1872`). An unbounded wait would sit there until the 5s holder gate fired.
+- **A multi-minute join.** Server-ready waits in this file are 30s to 240s. The join is 2.0s (`local_models.py:1962`).
+- **Editing `npu_client.py`.** GenieX and the NPU completion already wait until the read leaves (`npu_client.py:71-79`, `npu_client.py:125-155`). Their `_read_left` stays unset, so the new wait does not run inside that close loop.
+- **Changing ghost or composer `wait=False`.** Those calls still return empty while the slot is held. The busy-slot test passed.
+- **Editing `code_exec.py`.** A spawn with no explicit id and no current run is still not a stop (`code_exec.py:317-318`).
+- **Dropping the lease inside `release_local_generation_for_run` before `abort()` returns.** The drop stays after the abort (`local_models.py:2139-2147`). The abort is what waits.
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `workspace_io.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The early release was `_HttpAbort.__call__`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The pre-fix llama read overlapped. Stop returned with the stub still inside, `counts=(0, 0)`, `abort_type=_HttpAbort`, `closed=True`, and the second chat returned `ok` (0.861s). After the edit that case holds the slot until the read sets the flag. The new test passed in 4.459s. The slot class passed, 19 tests in 12.675s. The old stop test passed in 0.827s before the edit and in 3.562s after it.
+- `test_stop_releases_the_slot_while_the_generator_stays_open` still lets the waiter enter while the holder is inside `create`, after the 2.0s bound (`test_harness_goal_inference.py:1852-1865`). That `create` does not set the done flag until the test opens the gate, and the gate opens only after `cancel_run` returns. The holder gate is 5s. The overlap in that test is the bound expiring.
+- `_NpuHttpAbort.__call__` still has no deadline (`npu_client.py:74-79`). A GenieX or NPU read that never sets `left` can still hold Stop. This section did not add the 2.0s bound there. `npu_client.py` was not edited.
+- A llama, openai-compat, or accel read that ignores `close()` for more than 2.0s still loses the slot while that read is inside (`local_models.py:2008-2013`). The bound test in the new case checks that release. It is not a second overlapping read that starts at `close()` return.
+- In-process `llama_cpp` and `transformers` completions do not construct `_HttpAbort`. This section did not change those branches.
+- `measure_sealed_reprefill` still calls `npu_runtime.generate` directly. `artifact_quality.run` still does too. Those calls do not take this lease. This section did not run them and did not load a model.
+- Ghost completion and the composer suggestion still pass `wait=False`. They were not edited. The busy-slot test passed.
+- A chat with no run id is still not closed by `release_local_generation_for_run("")` (`local_models.py:2129-2130`). A spawn with no explicit id and no current run is still not a stop (`code_exec.py:317-318`). `code_exec.py` was not edited.
+- `hardware.py` was not edited. The 16 GB CPU plan was not remeasured. CPU and NPU plans were not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–128 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 130. Stop bounds a stuck GenieX or NPU read at 2.0 seconds
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `_HttpAbort` was not edited. Sections 71–128 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 129 was re-run before this edit. `_HttpAbort.__call__` still closes the handles and then waits (`local_models.py:1987-2013`). The wait is `left.wait(min(0.02, remaining))` until `read_left` is set or until `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0 seconds. That class was left as it is.
+
+From `D:\JARVIS\backend`, before any section 130 edit:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open -v
+```
+
+```text
+test_stop_keeps_the_slot_until_the_http_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves)
+Stop must not hand the only slot to another chat while an HTTP read is inside. ... ok
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.623s
+
+OK
+```
+
+`_NpuHttpAbort.__call__` was the hole section 129 left. It closed the current client and then polled `left.wait(0.02)` with no deadline (`npu_client.py` before this edit; section 129 recorded that loop at `npu_client.py:74-79`). `release_local_generation_for_run` calls that abort and only then drops the lease (`local_models.py:2139-2147`). GenieX `generate_chat` constructs `_NpuHttpAbort` (`local_models.py:2315-2318`). `_Completions.create` constructs the same class (`npu_client.py:137-138`) and sets `left` in a `finally` (`npu_client.py:162`). One planned slot is 1. A read that never sets `left` held Stop and that slot.
+
+The new test was added on `LocalGenerationSlotTests` and run before `_NpuHttpAbort` was edited. `test_stop_bounds_a_stuck_geniex_read_at_the_join_bound` (`test_harness_goal_inference.py:4012`) uses one slot and backend `geniex`. The prompt half's `create` returns as soon as `close()` returns, so the generator sets the done flag. The stuck half's `create` records the close and stays inside until the test releases it, so the flag stays unset. While that read is inside and the bound has not elapsed, a second `generate_chat(wait=False)` must be `LocalGenerationBusy`. Stop must not still be blocked a little past 2.0 seconds, and the slot must be free so a later chat can take it.
+
+From `D:\JARVIS\backend`, before `_NpuHttpAbort` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound -v
+```
+
+```text
+test_stop_bounds_a_stuck_geniex_read_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound)
+One slot. A GenieX read that never sets the done flag must not hold Stop. ...
+prompt_geniex_stop_elapsed_sec=0.0105 bound=2.0
+FAIL
+
+======================================================================
+FAIL: test_stop_bounds_a_stuck_geniex_read_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound)
+One slot. A GenieX read that never sets the done flag must not hold Stop.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 4028, in test_stop_bounds_a_stuck_geniex_read_at_the_join_bound
+    stuck_elapsed = self._assert_stuck_geniex_read_releases_at_the_bound(bound)
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 4363, in _assert_stuck_geniex_read_releases_at_the_bound
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        self._poll(lambda: not stop_thread.is_alive(), timeout=remaining),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+        f"closed={clients[0].closed} abort={phase.get('abort_type')}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : stop still blocked 3.004s after a stuck geniex read with no deadline; bound=2.0 counts=(1, 0) inside=True left_set=False closed=True abort=_NpuHttpAbort
+
+----------------------------------------------------------------------
+Ran 1 test in 4.472s
+
+FAILED (failures=1)
+```
+
+The prompt half had already returned. `prompt_geniex_stop_elapsed_sec=0.0105` with `bound=2.0`. That read set the flag and Stop released the slot well under 2.0 seconds. The failure is the stuck half. At 3.004 seconds Stop was still blocked. `counts=(1, 0)` is the in-use count and the waiter count. `inside=True` means the stub was still in `create`. `left_set=False` means the done flag was still unset. `closed=True` means `close()` had returned. `abort=_NpuHttpAbort`. The slot was still held. The loop had no deadline, so this observation stopped at the test's limit rather than at a join bound.
+
+### Change
+
+`_NpuHttpAbort.__call__` still closes the current client, including a client assigned later in the wait (`npu_client.py:75-99`). It then polls `left.wait(min(0.02, remaining))` until `left` is set or until `_HTTP_ABORT_JOIN_SEC` (`npu_client.py:78-87`). That constant is the same 2.0 seconds `_HttpAbort` already uses (`local_models.py:1962`). `npu_client.py` imports it from `agents.local_models`. `local_models.py` imports `_NpuHttpAbort` only inside `_generate_chat_body`, so the import does not cycle. There is no second timeout number.
+
+`_close_current` still calls `_HttpAbort.__call__` (`npu_client.py:99`). Those instances leave `_read_left` unset, so the parent wait returns when `close()` returns (`local_models.py:2004-2007`) and the NPU loop owns the bounded wait. A read that sets `left` at once takes the `is_set` branch and does not wait out 2.0 seconds. A read that never sets it returns when `remaining <= 0`, and `release_local_generation_for_run` then drops the lease (`local_models.py:2144-2147`).
+
+`_HttpAbort` was not edited. The GenieX construction comment now names this bound (`local_models.py:2312-2313`). The NPU completion comment now names it too (`npu_client.py:121-123`). Ghost completion and the composer suggestion were not changed.
+
+### Why
+
+One local slot means one in-flight read. GenieX and the NPU completion already waited until the read left, which is what sections 101 and 102 measured for a read that finishes. The same wait had no deadline. A GenieX or NPU read that never set `left` held Stop and the only slot. The 2.0 second bound is the case where that flag never arrives. It is the same join llama, openai-compat, and accel already use. It is not a model-load wait. A read that sets the flag still releases on that flag.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound -v
+```
+
+```text
+test_stop_bounds_a_stuck_geniex_read_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound)
+One slot. A GenieX read that never sets the done flag must not hold Stop. ...
+prompt_geniex_stop_elapsed_sec=0.0110 bound=2.0
+stuck_geniex_stop_elapsed_sec=2.0234 bound=2.0
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.189s
+
+OK
+```
+
+`prompt_geniex_stop_elapsed_sec=0.0110` is the read that sets the done flag as soon as `close()` returns. The bound is 2.0. 0.0110 is well under it. `stuck_geniex_stop_elapsed_sec=2.0234` is the read that never sets the flag. Stop returned on the 2.0 second bound. The slot was then free, the stub was still inside, `left` was still unset, and a later `generate_chat(wait=False)` returned `ok`. Before that bound elapsed, the second chat was `LocalGenerationBusy`, the in-use count stayed `(1, 0)`, and `create` had been called once.
+
+An earlier run of the same test, with the section 101 and 102 tests and the two section 129 tests, passed as 5 tests in 30.760s. That run printed `prompt_geniex_stop_elapsed_sec=0.0727` and `stuck_geniex_stop_elapsed_sec=2.0752`. Both stuck measurements sit on the 2.0 second bound. `test_stop_keeps_the_slot_until_the_npu_read_leaves` and `test_stop_keeps_the_slot_until_the_geniex_chat_read_leaves` passed in that run. A read that finishes promptly still holds the slot until it leaves.
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open -v
+```
+
+```text
+test_stop_keeps_the_slot_until_the_http_read_leaves (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_keeps_the_slot_until_the_http_read_leaves)
+Stop must not hand the only slot to another chat while an HTTP read is inside. ... ok
+test_stop_releases_the_slot_while_the_generator_stays_open (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_releases_the_slot_while_the_generator_stays_open)
+User Stop returns the holder's slot without closing the generator. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.759s
+
+OK
+```
+
+No GGUF was loaded. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving the unbounded NPU wait.** At 3.004s Stop was still blocked, `counts=(1, 0)`, `inside=True`, `left_set=False`, `closed=True`, `abort=_NpuHttpAbort`. The pre-fix loop was `while True` plus `left.wait(0.02)` with no deadline.
+- **A second timeout number.** The wait imports `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0.
+- **Passing `left` into `_HttpAbort` as `read_left`.** `_close_current` calls `_HttpAbort.__call__` (`npu_client.py:99`). A set `read_left` would make each close wait up to 2.0 seconds, and the NPU loop would wait again. `_read_left` stays unset. The NPU loop owns the one bounded wait.
+- **Editing `_HttpAbort`.** Section 129 passed (`5.623s` before this edit, `5.759s` after). The class body is unchanged (`local_models.py:1965-2013`).
+- **Changing ghost or composer `wait=False`.** Those calls were not edited.
+- **Weakening the section 101 and 102 hold for a read that finishes promptly.** The prompt half released in 0.0110s. The keep-slot tests passed in the 30.760s run. The stuck test still requires `LocalGenerationBusy` while the bound has not elapsed (`test_harness_goal_inference.py:4342-4355`).
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The unbounded wait was `_NpuHttpAbort.__call__`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, a stuck GenieX read held Stop with no deadline. The test was still blocked at 3.004s with `counts=(1, 0)`, `inside=True`, `left_set=False`, `closed=True`, and `abort=_NpuHttpAbort` (4.472s, failed). The prompt half of that same run had already released in 0.0105s. After the edit the stuck Stop returned in 2.0234s, on `_HTTP_ABORT_JOIN_SEC` of 2.0, and the prompt half released in 0.0110s. The new test passed in 3.189s. An earlier stuck measurement on the same bound was 2.0752s, with the prompt half at 0.0727s.
+- A GenieX or NPU read that ignores `close()` for more than 2.0s still loses the slot while that read is inside (`npu_client.py:84-86`). The stuck half checks that release: the flag was still unset, the stub was still inside, and a later chat then took the slot. It is not a second overlapping read that starts at `close()` return. The same bound already applies to llama, openai-compat, and accel (`local_models.py:2008-2013`).
+- `test_stop_releases_the_slot_while_the_generator_stays_open` still lets the waiter enter while the holder is inside `create`, after the 2.0s bound (`test_harness_goal_inference.py:1852-1865`). That `create` does not set the done flag until the test opens the gate. This section did not change that test. It passed again in the 5.759s run.
+- `_Completions.create` uses this same `__call__` (`npu_client.py:137-138`, `left.set()` at `npu_client.py:162`). The timed stuck read in this section is `generate_chat` with backend `geniex`, which constructs the same class (`local_models.py:2315-2318`). There is not a second measured hang on `_Completions.create`. `test_stop_keeps_the_slot_until_the_npu_read_leaves` passed for a read that leaves promptly.
+- In-process `llama_cpp` and `transformers` completions do not construct `_NpuHttpAbort` or `_HttpAbort`. This section did not change those branches.
+- `measure_sealed_reprefill` still calls `npu_runtime.generate` directly. `artifact_quality.run` still does too. Those calls do not take this lease. This section did not run them and did not load a model.
+- Ghost completion and the composer suggestion still pass `wait=False`. They were not edited. This section did not re-run the busy-slot test.
+- A chat with no run id is still not closed by `release_local_generation_for_run("")` (`local_models.py:2129-2130`). A spawn with no explicit id and no current run is still not a stop (`code_exec.py:317-318`). `code_exec.py` was not edited.
+- `hardware.py` was not edited. The 16 GB CPU plan was not remeasured. CPU and NPU plans were not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–128 were not remeasured. Section 129's two named tests were re-run and passed (5.623s before this edit, 5.759s after). `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 131. Stop holds an in-process body until it leaves, or until 2.0 seconds
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. llama.cpp was not imported. torch was not imported. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `npu_client.py` was not edited. `_HttpAbort` was not edited. `_NpuHttpAbort` was not edited. Sections 71–129 were not remeasured. The section 130 join-bound test was re-run because this section required that one command. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 130 was left as the parent verified it. `_NpuHttpAbort.__call__` still polls until `left` is set or `_HTTP_ABORT_JOIN_SEC` elapses (`npu_client.py:75-87`). That constant is 2.0 (`local_models.py:1962`). `_HttpAbort` was not edited (`local_models.py:1965-2013`).
+
+`generate_chat` holds `_LocalGenerationSlot` around `_generate_chat_body`. HTTP backends bind `_HttpAbort` or `_NpuHttpAbort`, and Stop calls that abort before it drops the lease (`local_models.py:2174-2189`). `llama_cpp` and `transformers` did not bind an abort. `lease.abort` stayed `None`. Stop then dropped the lease while `_generate_chat_body` was still inside the call.
+
+The new test was added on `LocalGenerationSlotTests` and run before that bind existed. `test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound` (`test_harness_goal_inference.py:4429`) uses one slot and backend `llama_cpp`. The `llm` value is a stub with `create_chat_completion`. It does not import `llama_cpp` and does not call `ensure_ready`. The run id comes from `start_run`, so `release_local_generation_for_run` matches the lease.
+
+The prompt half is the stream loop. That loop already returns when `_generation_cancelled()` is true (`local_models.py:2452`). The production loop does not set a done flag. The test wraps that function and sets its own `done` event when the check returns true. The iterator yields one chunk, then waits on the test gate between pulls. After the second pull has started, the test cancels the run. The gate stays closed. The body leaves because the existing check saw the stop.
+
+The stuck half is the non-stream call. That path checks `_generation_cancelled` once before `create_chat_completion` (`local_models.py:2463`) and does not poll while the call is blocked. The stub ignores cancel and waits until the test opens the gate. After the body is inside, the test cancels the run and records `_GENERATIONS_IN_USE` while the gate is still closed. A boundary miss is that count already 0.
+
+From `D:\JARVIS\backend`, before `_InProcessAbort` existed:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound -v
+```
+
+```text
+test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound)
+One slot. Stop must not free an in-process body that is still inside. ...
+prompt_inprocess_stop_elapsed_sec=0.0208 bound=2.0 done=True abort=None pulls=2 live_checks=6
+inprocess_in_use_while_inside=0 waiters=0 inside=True gate_closed=True stop_alive=False abort=None snapshot_sec=0.0006 calls=2 side_err=None side_out='ok'
+FAIL
+
+======================================================================
+FAIL: test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound)
+One slot. Stop must not free an in-process body that is still inside.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 4447, in test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound
+    stuck_elapsed = self._assert_stuck_inprocess_body_releases_at_the_bound(bound)
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 4749, in _assert_stuck_inprocess_body_releases_at_the_bound
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        stop_thread.is_alive()
+        ^^^^^^^^^^^^^^^^^^^^^^
+    ...<19 lines>...
+        f"side_during_inside={phase.get('side_during_inside')!r}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : in-use count already 0 while the in-process body is inside the gate elapsed=0.001 bound=2.0 inside=True gate_closed=True stop_alive=False abort=None counts=(0, 0) now=(0, 0) calls=2 side_err=None side_out='ok' side_during_inside=True
+
+----------------------------------------------------------------------
+Ran 1 test in 1.093s
+
+FAILED (failures=1)
+```
+
+The prompt half had already returned. `prompt_inprocess_stop_elapsed_sec=0.0208` with `bound=2.0`. `done=True` means the stream loop's `_generation_cancelled` check returned true. `pulls=2` means the body had taken the second chunk and could see that check. `live_checks=6` counts the checks that were still false. `abort=None` means the lease had no abort. The slot was free in 0.0208s, under 2.0 seconds, because the body left and because Stop also dropped a lease whose abort was `None`.
+
+The failure is the stuck half. The in-use count was already 0 while `create_chat_completion` was inside and the gate was closed. `inprocess_in_use_while_inside=0`. `waiters=0`. `inside=True`. `gate_closed=True`. `stop_alive=False`. `abort=None`. `snapshot_sec=0.0006` is the clock after Stop had returned and the second chat had returned. `calls=2` means that second chat entered the stub. `side_out='ok'`. `side_during_inside=True`. `elapsed=0.001` in the assertion. `counts=(0, 0)`. Stop did not wait.
+
+After that failure, and before the passing run, the prompt half gained three asserts: the bound abort is `_InProcessAbort`, `left` is an event, and `left` is unset while the second pull is inside. The stuck assertion text was not changed. The passing run is the test with those asserts.
+
+### Change
+
+`_InProcessAbort` binds the lease for the in-process call (`local_models.py:2016-2054`). `__call__` sets `fired` and then polls `left.wait(min(0.02, remaining))` until `left` is set or until `_HTTP_ABORT_JOIN_SEC` (`local_models.py:2044-2054`). That constant is the same 2.0 seconds `_HttpAbort._wait_for_read` already uses (`local_models.py:2004-2013`). There is no second timeout number. The 0.02s slice is that existing poll. `__call__` does not close a socket and does not stop a process.
+
+`llama_cpp` and `transformers` enter that abort before the model call (`local_models.py:2441-2497`). `__exit__` sets `left` and unbinds. It does not decrement the slot. Stop still calls the abort and only then drops the lease (`local_models.py:2181-2189`). A body that returns, including the stream loop's `_generation_cancelled` return, sets `left` as the block exits, so the wait ends on that exit. A body that never returns loses the slot when `remaining <= 0`. `__exit__` on the slot and Stop both release through `_release_generation_lease_locked`, which returns when `lease.released` is already true (`local_models.py:2119-2120`).
+
+`_HttpAbort` was not edited. `_NpuHttpAbort` was not edited. `npu_client.py` was not edited.
+
+### Why
+
+One local slot means one in-flight completion. The HTTP read already held the slot until the read left or until 2.0 seconds. The in-process call did not. On one slot, Stop handed the slot to the next chat while `create_chat_completion` was still inside. The 2.0 second bound is the case where that body never leaves. It is the same join the HTTP abort uses. It is not a model-load wait. A stream body that sees `_generation_cancelled` and returns still releases on that return.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound -v
+```
+
+```text
+test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound)
+One slot. Stop must not free an in-process body that is still inside. ...
+prompt_inprocess_stop_elapsed_sec=0.0209 bound=2.0 done=True abort=_InProcessAbort pulls=2 live_checks=6
+inprocess_in_use_while_inside=1 waiters=0 inside=True gate_closed=True stop_alive=True abort=_InProcessAbort snapshot_sec=0.3112 calls=1 side_err=LocalGenerationBusy('local generation slot is busy') side_out=None
+stuck_inprocess_stop_elapsed_sec=2.0293 bound=2.0
+ok
+test_stop_bounds_a_stuck_geniex_read_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_geniex_read_at_the_join_bound)
+One slot. A GenieX read that never sets the done flag must not hold Stop. ...
+prompt_geniex_stop_elapsed_sec=0.0227 bound=2.0
+stuck_geniex_stop_elapsed_sec=2.0172 bound=2.0
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.349s
+
+OK
+```
+
+`prompt_inprocess_stop_elapsed_sec=0.0209` is the stream body that sees `_generation_cancelled` and leaves while the test gate stays closed. The bound is 2.0. 0.0209 is under it. `done=True`. `abort=_InProcessAbort`. `pulls=2`. `live_checks=6`.
+
+`inprocess_in_use_while_inside=1` is the stuck call at 0.3112s, inside the 2.0s bound, with the gate still closed. `stop_alive=True`. `calls=1`. The second chat was `LocalGenerationBusy`. `stuck_inprocess_stop_elapsed_sec=2.0293` is the same call, which never sets `left`. Stop returned on the 2.0 second bound. The slot was then free, the stub was still inside, and a later chat returned `ok`. After the gate opened, the first body finished and the in-use count was 0.
+
+`prompt_geniex_stop_elapsed_sec=0.0227` and `stuck_geniex_stop_elapsed_sec=2.0172` are the section 130 test on the same run. `_HttpAbort` and `_NpuHttpAbort` were not edited.
+
+No GGUF was loaded. `llama_cpp` was not imported. `torch` was not imported. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving the immediate drop.** The pre-fix in-use count was already 0 while the body was inside. `snapshot_sec=0.0006`. `stop_alive=False`. `abort=None`. `calls=2`. `side_out='ok'`. `side_during_inside=True`. The second chat ran on top of the first call (1.093s, failed).
+- **A second timeout number.** The wait uses `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0. The poll slice is the 0.02s wait `_HttpAbort` already uses.
+- **Editing `_HttpAbort` or `_NpuHttpAbort`.** Section 130's test passed again (`stuck_geniex_stop_elapsed_sec=2.0172`). Those classes were not edited.
+- **Waiting in `release_local_generation_for_run` for every lease whose abort is `None`.** That would also wait during HTTP setup, before an HTTP abort is bound. The in-process `with` binds an abort only around the call.
+- **A production flag that means "saw cancel".** The stream loop already returns on `_generation_cancelled` (`local_models.py:2452`). The test's `done` event is that observation. `left` means the `with` block has exited.
+- **Measuring `transformers` by importing torch.** That branch uses the same `with` (`local_models.py:2472-2497`). The timed body is the `llama_cpp` stub.
+- **Changing ghost or composer `wait=False`.** Those calls were not edited.
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, or `shell_runner.py`.** The drop was the missing in-process abort.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, Stop dropped the only slot while the in-process call was inside. The in-use count was already 0. `inside=True`, `gate_closed=True`, `stop_alive=False`, `abort=None`, `calls=2`, `side_out='ok'`, `side_during_inside=True`, `snapshot_sec=0.0006`, `elapsed=0.001` (1.093s, failed). The prompt half of that same run had released in 0.0208s with `done=True` and `abort=None`. After the edit the stuck Stop returned in 2.0293s, on `_HTTP_ABORT_JOIN_SEC` of 2.0, and the prompt half released in 0.0209s with `abort=_InProcessAbort`. At 0.3112s the in-use count was 1 and the second chat was `LocalGenerationBusy`. The new test and the section 130 join-bound test passed together, 2 tests in 5.349s.
+- An in-process body that ignores cancel for more than 2.0s still loses the slot while that call is inside (`local_models.py:2049-2052`). The stuck half checks that release: `left` was still unset, the stub was still inside, and a later chat then took the slot. It is the same bound HTTP already uses (`local_models.py:2008-2013`, `npu_client.py:84-86`).
+- The non-stream `llama_cpp` call still checks `_generation_cancelled` only before `create_chat_completion` (`local_models.py:2463`). It does not poll during the blocking call. The prompt measurement is the stream loop, which does check between pulls (`local_models.py:2452`). There is no production flag that means the body saw the stop. `left` is set when the `with` block exits.
+- The `transformers` branch uses the same abort (`local_models.py:2472-2497`). It was not timed. Entering it imports torch. This section did not import torch and did not load a model.
+- `test_stop_releases_the_slot_while_the_generator_stays_open` still lets the waiter enter while the holder is inside `create`, after the 2.0s bound. This section did not re-run that test.
+- `measure_sealed_reprefill` still calls `npu_runtime.generate` directly. `artifact_quality.run` still does too. Those calls do not take this lease. This section did not run them and did not load a model.
+- Ghost completion and the composer suggestion still pass `wait=False`. They were not edited. This section did not re-run the busy-slot test.
+- A chat with no run id is still not closed by `release_local_generation_for_run("")` (`local_models.py:2171-2172`). A spawn with no explicit id and no current run is still not a stop (`code_exec.py:317-318`). `code_exec.py` was not edited.
+- `hardware.py` was not edited. The 16 GB CPU plan was not remeasured. CPU and NPU plans were not remeasured.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–129 were not remeasured. Section 130's `test_stop_bounds_a_stuck_geniex_read_at_the_join_bound` was re-run with the new test and passed in the same 5.349s run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 132. A non-stream llama.cpp reply sees Stop between chunks
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. llama.cpp was not imported. torch was not imported. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `npu_client.py` was not edited. `_InProcessAbort` was not edited. `_HttpAbort` was not edited. `_NpuHttpAbort` was not edited. Sections 71–130 were not remeasured. Section 131's `test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound` was re-run because this section required that one command. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`agents/models/local_client.py` `_complete` calls `generate_chat(..., stream=False)` (`local_client.py:78-84`). Before this edit, the `llama_cpp` non-stream path checked `_generation_cancelled()` once and then called `llm.create_chat_completion(messages=clean, max_tokens=max_tokens)` with no stream. That call did not return until the completion finished. Stop could not be seen during it. After 2.0 seconds `_InProcessAbort` returned anyway, the slot was dropped, and a second chat could run while `create_chat_completion` was still inside. The stream loop above that call already returned when `_generation_cancelled()` was true between chunks. `_HTTP_ABORT_JOIN_SEC` is 2.0 (`local_models.py:1962`). `_InProcessAbort` was left as section 131 verified it (`local_models.py:2016-2054`).
+
+The new test was added on `LocalGenerationSlotTests` and run before that non-stream path was edited. `test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound` uses one slot and backend `llama_cpp`. The `llm` value is a stub with `create_chat_completion`. It does not import `llama_cpp` and does not call `ensure_ready`. The run id comes from `start_run`.
+
+When the stub is called without `stream=True`, it blocks until the test opens a gate and records that it was entered. When it is called with `stream=True`, it yields `ab` then `cd` on the contract call, and on the cancel call it yields `ab`, waits between chunks, and returns as soon as `_generation_cancelled()` is true without waiting for the gate. The test calls `generate_chat(..., stream=False)` under a run id. After the stub is inside, it cancels the run. A miss is Stop returning on the 2.0 second bound while the non-stream call is still inside and the slot is already free. The contract assert is one chunk `abcd`, from `choices[0].delta.content`, not the two deltas.
+
+From `D:\JARVIS\backend`, before the non-stream path used the stream loop:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound)
+One slot. A non-stream llama.cpp reply must see Stop between chunks. ...
+nonstream_contract_chunks=['abcd'] contract_stream=False contract_nonstream=True
+nonstream_before_cancel inside_nonstream=True between=False cancel_stream=False counts=(1, 0) calls=1 side_err=LocalGenerationBusy('local generation slot is busy') cancel_seen=False
+nonstream_stop_elapsed_sec=2.0125 bound=2.0 left_promptly=False blocked_at_prompt=True stop_alive=False holder_alive=True inside_nonstream=True nonstream_entered=True gate_closed=True left_set=False counts=(0, 0) calls=1 cancel_stream=False pulls=0
+FAIL
+
+======================================================================
+FAIL: test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound)
+One slot. A non-stream llama.cpp reply must see Stop between chunks.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 5075, in test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        left_promptly
+        ^^^^^^^^^^^^^
+    ...<19 lines>...
+        f"between={phase['between']} pulls={phase['pulls']}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : Stop returned on the 2.0 second bound while non-stream create_chat_completion was still inside and the slot was free: elapsed=2.0125 bound=2.0 left_promptly=False blocked_at_prompt=True stop_alive=False holder_alive=True inside_nonstream=True nonstream_entered=True gate_closed=True left_set=False abort=_InProcessAbort counts=(0, 0) calls=1 cancel_stream=False between=False pulls=0
+
+----------------------------------------------------------------------
+Ran 1 test in 3.848s
+
+FAILED (failures=1)
+```
+
+The contract half had already passed on the one-shot path. `nonstream_contract_chunks=['abcd']`. `contract_stream=False`. `contract_nonstream=True`. That string was `message.content` from the blocking call, one chunk.
+
+Before cancel, the slot was held. `inside_nonstream=True`. `between=False`. `cancel_stream=False`. `counts=(1, 0)`. `calls=1`. The second chat was `LocalGenerationBusy`. `cancel_seen=False`.
+
+The failure is Stop. `blocked_at_prompt=True` means Stop was still blocked after the 1.0 second prompt window, inside the 2.0 second bound. `nonstream_stop_elapsed_sec=2.0125` is Stop returning on that bound. `stop_alive=False`. `holder_alive=True`. `inside_nonstream=True`. `nonstream_entered=True`. `gate_closed=True`. `left_set=False`. `counts=(0, 0)`. The non-stream `create_chat_completion` was still inside, and the slot was already free. `pulls=0` means the stream iterator was never entered.
+
+### Change
+
+`_llama_cpp_stream_deltas` is the stream loop that already checked `_generation_cancelled()` between chunks (`local_models.py:2229-2246`). It calls `create_chat_completion(..., stream=True)` and yields each `choices[0].delta.content`. `stream=True` is `yield from` that helper (`local_models.py:2467-2469`). `stream=False` joins those deltas and yields the string once (`local_models.py:2472-2476`). If the run is cancelled when the stream ends, it returns and does not yield. A cancel between chunks therefore leaves the `with _InProcessAbort` block, `left` is set, and the slot is released when the generator closes. The 2.0 second bound was not changed. `_InProcessAbort` was not edited. `_HttpAbort` was not edited. `_NpuHttpAbort` was not edited.
+
+The `transformers` branch does not have that shape. `stream=True` and `stream=False` both call `model.generate` once and then yield the decoded string once (`local_models.py:2478-2503`). There is no chunk loop and no `delta.content` to join. It was left as it is.
+
+Section 131's stuck stub raised if `stream=True`, because that test blocked inside the one-shot call. After this change the one-shot call is gone, so that stub now blocks inside the stream iterator and does not poll cancel. A later chat returns one delta `ok`. A chunk that arrives after Stop is not yielded, so the holder's text is empty. The join-bound asserts were not loosened: in-use stays 1 while the iterator is inside, and Stop still returns on 2.0 seconds if that iterator never leaves.
+
+`test_llama_completions_send_the_capped_count` stored `create_chat_completion` kwargs and returned a message dict. The non-stream path now passes `stream=True`, so that stub returns one delta `ok` in that case. The asserted `max_tokens` values were not changed. From `D:\JARVIS\backend` that test passed, 1 test in 0.201s.
+
+### Why
+
+One local slot means one in-flight completion. The one-shot `create_chat_completion` could not see Stop, so on one slot the next chat ran while that call was still inside. The stream loop already returned between chunks. `stream=False` now uses that loop and still yields one string, which is what `_complete` joins. The 2.0 second bound remains the case where the iterator itself never returns.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound -v
+```
+
+```text
+test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound)
+One slot. A non-stream llama.cpp reply must see Stop between chunks. ...
+nonstream_contract_chunks=['abcd'] contract_stream=True contract_nonstream=False
+nonstream_before_cancel inside_nonstream=False between=True cancel_stream=True counts=(1, 0) calls=1 side_err=LocalGenerationBusy('local generation slot is busy') cancel_seen=False
+nonstream_stop_elapsed_sec=0.0106 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_nonstream=False nonstream_entered=False gate_closed=True left_set=True counts=(0, 0) calls=1 cancel_stream=True pulls=1
+ok
+test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_stop_bounds_a_stuck_inprocess_body_at_the_join_bound)
+One slot. Stop must not free an in-process body that is still inside. ...
+prompt_inprocess_stop_elapsed_sec=0.0209 bound=2.0 done=True abort=_InProcessAbort pulls=2 live_checks=7
+inprocess_in_use_while_inside=1 waiters=0 inside=True gate_closed=True stop_alive=True abort=_InProcessAbort snapshot_sec=0.3121 calls=1 side_err=LocalGenerationBusy('local generation slot is busy') side_out=None
+stuck_inprocess_stop_elapsed_sec=2.0158 bound=2.0
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 3.576s
+
+OK
+```
+
+`nonstream_contract_chunks=['abcd']` is one chunk. `contract_stream=True`. `contract_nonstream=False`. The stub yielded delta `ab` then delta `cd`. The caller received `['abcd']`, not `['ab', 'cd']`.
+
+`nonstream_before_cancel` is the pause between those chunks, before Stop. `between=True`. `inside_nonstream=False`. `counts=(1, 0)`. `calls=1`. The second chat was `LocalGenerationBusy`. `cancel_seen=False`. The slot was not free while the stream was still producing.
+
+`nonstream_stop_elapsed_sec=0.0106` is Stop after cancel between chunks. The bound is 2.0. 0.0106 is under it. `left_promptly=True`. `blocked_at_prompt=False`. `stop_alive=False`. `holder_alive=False`. `inside_nonstream=False`. `nonstream_entered=False`. `gate_closed=True`. `left_set=True`. `counts=(0, 0)`. `pulls=1`. Stop did not return while a non-stream `create_chat_completion` was inside. The generator had closed, and the slot was free. No chunk was yielded for that cancelled call. The joined yield runs only when the run is still live after the stream ends.
+
+`prompt_inprocess_stop_elapsed_sec=0.0209` is the section 131 stream body that sees `_generation_cancelled` and leaves. `stuck_inprocess_stop_elapsed_sec=2.0158` is an iterator that ignores cancel. At 0.3121s the in-use count was 1 and the second chat was `LocalGenerationBusy`. Stop then returned on the 2.0 second bound. `_InProcessAbort` was not edited.
+
+No GGUF was loaded. `llama_cpp` was not imported. `torch` was not imported. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving the one-shot call.** The pre-fix Stop returned in 2.0125s while `create_chat_completion` was inside. `inside_nonstream=True`. `gate_closed=True`. `left_set=False`. `counts=(0, 0)`. `holder_alive=True`. `blocked_at_prompt=True` (3.848s, failed).
+- **Yielding each delta for `stream=False`.** The contract is one chunk, `abcd`. The caller is `_complete`, which joins whatever `generate_chat` yields.
+- **A second timeout number.** The wait is still `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0. This section did not change it.
+- **Editing `_InProcessAbort`, `_HttpAbort`, or `_NpuHttpAbort`.** The new path leaves the existing `with` block when the stream loop returns. Those classes were not edited.
+- **A transformers token streamer.** That branch is one `model.generate` for both stream flags (`local_models.py:2484-2502`). There is no existing chunk loop to join. It was left.
+- **Changing the section 131 join-bound numbers.** The stuck iterator still holds the slot until it leaves or until 2.0 seconds. `inprocess_in_use_while_inside=1` at 0.3121s. `stuck_inprocess_stop_elapsed_sec=2.0158`.
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, `shell_runner.py`, or `npu_client.py`.** The hole was the non-stream `llama_cpp` call.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, Stop returned on the 2.0 second bound while the non-stream call was still inside and the slot was free. `nonstream_stop_elapsed_sec=2.0125`. `blocked_at_prompt=True`. `inside_nonstream=True`. `nonstream_entered=True`. `holder_alive=True`. `left_set=False`. `gate_closed=True`. `counts=(0, 0)`. `cancel_stream=False` (3.848s, failed). The contract on that same run was already one chunk `['abcd']` from `message.content` (`contract_nonstream=True`). After the edit, Stop returned in 0.0106s with `nonstream_entered=False`, `left_set=True`, and `counts=(0, 0)` after the generator closed. The contract is still one chunk `['abcd']`, now from deltas `ab` and `cd`. The new test and the section 131 join-bound test passed together, 2 tests in 3.576s.
+- A cancel between chunks returns before the joined yield, so that call delivers no chunk. The joined string is yielded once only when the run is still live after the stream ends.
+- The `transformers` branch is still one `model.generate` for both stream flags (`local_models.py:2478-2503`). It was not given a chunk loop. A cancel during `generate` still waits until that call returns or until `_HTTP_ABORT_JOIN_SEC` of 2.0. This section did not import torch and did not time that branch.
+- An iterator that ignores cancel and never yields still loses the slot at 2.0 seconds while that call is inside. `stuck_inprocess_stop_elapsed_sec=2.0158`. At 0.3121s the in-use count was 1. That bound was not changed. `_InProcessAbort` was not edited.
+- `test_llama_completions_send_the_capped_count` was updated so a `stream=True` stub returns one delta, and it passed in 0.201s. The capped `max_tokens` values were not changed. No other fit test was run.
+- Sections 71–130 were not remeasured. Section 130's GenieX join-bound test was not re-run. Section 131's stuck in-process test was re-run in this 3.576s run and passed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+
+## 133. A transformers generate stops when the run is cancelled
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. transformers was not imported. torch was not imported. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `npu_client.py` was not edited. `api.py` was not edited. `store.py` was not edited. `_InProcessAbort` was not edited. `_HttpAbort` was not edited. `_NpuHttpAbort` was not edited. The llama.cpp stream join was not edited. `_HTTP_ABORT_JOIN_SEC` stays 2.0. Sections 71–132 were not remeasured, except the section 132 test this section was required to re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+The `transformers` branch calls `model.generate` once inside `torch.no_grad()` for both `stream=True` and `stream=False` (`local_models.py:2496-2522`). Before this edit that call had no `stopping_criteria`. It did not call `_generation_cancelled()` during `generate`. Stop waited on `_InProcessAbort` until the `with` block left or until `_HTTP_ABORT_JOIN_SEC` of 2.0 (`local_models.py:1962`). A `generate` that ignores cancel held the body until that bound. The slot was then dropped while `generate` was still inside. `_InProcessAbort` stays as section 131 left it (`local_models.py:2016-2054`). The llama.cpp path stays as section 132 left it (`local_models.py:2481-2494`).
+
+The new test was added on `LocalGenerationSlotTests` and run before that `generate` call was edited. `test_transformers_generate_leaves_on_cancel_before_the_join_bound` uses one slot and backend `transformers`. `llm` is a dict with `tok` and `model` stubs. A fake `torch` module is placed in `sys.modules`. `torch.no_grad` is a context manager that yields. The test does not download a model, does not install torch, and does not call `ensure_ready`. The run id comes from `start_run`.
+
+`model.generate` blocks on a gate when it is not given a stopping criterion that returns true once `_generation_cancelled()` is true. If it is given that criterion and the criterion is consulted, `generate` returns when the criterion returns true and does not wait on the gate. A list's members are called as `criteria(input_ids, scores) -> bool`. The cancel call is `generate_chat(..., stream=False)` under a run id. After `generate` is inside, the run is cancelled. A miss is Stop returning on the 2.0 second bound while `generate` is still inside and the slot is already free. While `generate` is inside and cancel has not been seen, a second chat must not take the slot.
+
+When the run is not cancelled, `stream=False` and `stream=True` each yield the decoded string once. The stub decode is `abcd`. The test does not require two yields.
+
+From `D:\JARVIS\backend`, before `stopping_criteria` was passed:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop. ...
+transformers_contract_stream_false=['abcd'] transformers_contract_stream_true=['abcd'] contract_criteria=[False, False] calls=2
+transformers_before_cancel inside=True blocks_on_gate=True criteria_passed=False criteria_type=None consulted=False consults=0 last_verdict=None counts=(1, 0) calls=1 side_err=LocalGenerationBusy cancel_seen=False keys=['do_sample', 'input_ids', 'max_new_tokens', 'pad_token_id']
+transformers_stop_elapsed_sec=2.0223 bound=2.0 left_promptly=False blocked_at_prompt=True stop_alive=False holder_alive=True inside_generate=True blocks_on_gate=True criteria_passed=False consulted=False consults=0 stopped_on_criterion=False gate_closed=True left_set=False counts=(0, 0) calls=1 holder_chunks=None holder_err=None
+FAIL
+
+======================================================================
+FAIL: test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 5486, in test_transformers_generate_leaves_on_cancel_before_the_join_bound
+    self.assertTrue(
+    ~~~~~~~~~~~~~~~^
+        left_promptly
+        ^^^^^^^^^^^^^
+    ...<21 lines>...
+        f"counts={self._counts()} calls={phase['calls']}",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: False is not true : Stop returned on the 2.0 second bound while generate was still inside and the slot was free: elapsed=2.0223 bound=2.0 left_promptly=False blocked_at_prompt=True stop_alive=False holder_alive=True inside_generate=True blocks_on_gate=True criteria_passed=False consulted=False consults=0 stopped_on_criterion=False gate_closed=True left_set=False abort=_InProcessAbort counts=(0, 0) calls=1
+
+----------------------------------------------------------------------
+Ran 1 test in 3.219s
+
+FAILED (failures=1)
+```
+
+The contract half had already passed. `transformers_contract_stream_false=['abcd']`. `transformers_contract_stream_true=['abcd']`. `contract_criteria=[False, False]`. `calls=2`. Each flag yielded one string. `stopping_criteria` was absent on both contract calls.
+
+Before cancel, the slot was held. `inside=True`. `blocks_on_gate=True`. `criteria_passed=False`. `criteria_type=None`. `consulted=False`. `consults=0`. `last_verdict=None`. `counts=(1, 0)`. `calls=1`. The second chat was `LocalGenerationBusy`. `cancel_seen=False`. The kwargs were `do_sample`, `input_ids`, `max_new_tokens`, and `pad_token_id`.
+
+The failure is Stop. `blocked_at_prompt=True` means Stop was still blocked after the 1.0 second prompt window, inside the 2.0 second bound. `transformers_stop_elapsed_sec=2.0223` is Stop returning on that bound. `stop_alive=False`. `holder_alive=True`. `inside_generate=True`. `gate_closed=True`. `left_set=False`. `counts=(0, 0)`. `generate` was still inside, and the slot was already free. `stopped_on_criterion=False`. `consults=0`.
+
+`importlib.util.find_spec("transformers")` was `None`. `importlib.util.find_spec("torch")` was `None`. Neither package is installed. No model was downloaded.
+
+### Change
+
+`_transformers_stop_when_cancelled` is the criterion (`local_models.py:2249-2264`). It returns `_generation_cancelled()`. `input_ids`, `scores`, and `kwargs` are discarded. The `generate` call passes it as a one-element list (`local_models.py:2509-2515`):
+
+```python
+def _transformers_stop_when_cancelled(input_ids, scores, **kwargs) -> bool:
+    del input_ids, scores, kwargs
+    return _generation_cancelled()
+```
+
+```python
+stopping_criteria=[_transformers_stop_when_cancelled],
+```
+
+A member is called as `criteria(input_ids, scores) -> bool`. True means stop. `**kwargs` is on the signature so a caller that forwards extra keywords still reaches the cancel check. The return is a Python bool.
+
+A real `StoppingCriteria` was not imported. A real `StoppingCriteriaList` was not imported. The transformers package is absent, so there was no installed class to subclass and no installed `generate` to read. The keyword `stopping_criteria` was not checked against an installed copy. That is a limit of this edit. The callable was not executed inside a transformers `generate`.
+
+Both stream flags still decode and yield that string once (`local_models.py:2516-2521`). The 2.0 second bound was left at `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`). `_InProcessAbort` was left as it was (`local_models.py:2016-2054`). The llama.cpp join was left as it was (`local_models.py:2481-2494`).
+
+### Why
+
+One local slot means one in-flight completion. `model.generate` with no stopping criterion could not see Stop, so on one slot the next chat could run while `generate` was still inside. The criterion returns true once the run is cancelled. A `generate` that consults it returns, the `with _InProcessAbort` block then ends, `left` is set, and the slot is released when the generator closes. The 2.0 second bound remains the case where `generate` never calls the criterion.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop. ...
+transformers_contract_stream_false=['abcd'] transformers_contract_stream_true=['abcd'] contract_criteria=[True, True] calls=2
+transformers_before_cancel inside=True blocks_on_gate=False criteria_passed=True criteria_type='list' consulted=True consults=2 last_verdict=False counts=(1, 0) calls=1 side_err=LocalGenerationBusy cancel_seen=False keys=['do_sample', 'input_ids', 'max_new_tokens', 'pad_token_id', 'stopping_criteria']
+transformers_stop_elapsed_sec=0.0108 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=['abcd'] holder_err=None
+ok
+test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound)
+One slot. A non-stream llama.cpp reply must see Stop between chunks. ...
+nonstream_contract_chunks=['abcd'] contract_stream=True contract_nonstream=False
+nonstream_before_cancel inside_nonstream=False between=True cancel_stream=True counts=(1, 0) calls=1 side_err=LocalGenerationBusy('local generation slot is busy') cancel_seen=False
+nonstream_stop_elapsed_sec=0.0103 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_nonstream=False nonstream_entered=False gate_closed=True left_set=True counts=(0, 0) calls=1 cancel_stream=True pulls=1
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.369s
+
+OK
+```
+
+`transformers_contract_stream_false=['abcd']` and `transformers_contract_stream_true=['abcd']` are one yield each. `contract_criteria=[True, True]`. Both contract calls received `stopping_criteria`. `calls=2`.
+
+`transformers_before_cancel` is while `generate` is inside, before Stop. `inside=True`. `blocks_on_gate=False`. `criteria_passed=True`. `criteria_type='list'`. `consulted=True`. `consults=2`. `last_verdict=False`. `counts=(1, 0)`. `calls=1`. The second chat was `LocalGenerationBusy`. `cancel_seen=False`. The kwargs included `stopping_criteria`. The slot stayed taken while `generate` was inside and the criterion was still false.
+
+`transformers_stop_elapsed_sec=0.0108` is Stop after the criterion returned true. The bound is 2.0. 0.0108 is under it. `left_promptly=True`. `blocked_at_prompt=False`. `stop_alive=False`. `holder_alive=False`. `inside_generate=False`. `stopped_on_criterion=True`. `consults=3`. `gate_closed=True`. `left_set=True`. `counts=(0, 0)`. `holder_chunks=['abcd']`. Stop did not return while `generate` was inside. The generator had closed, and the slot was free. The cancelled call still yielded one decoded string, `abcd`, because the yield after `generate` was left in place.
+
+`nonstream_stop_elapsed_sec=0.0103` is the section 132 llama.cpp path on this same command. `nonstream_entered=False`. `left_promptly=True`. `left_set=True`. `counts=(0, 0)`. The contract is still one chunk `['abcd']`. The llama.cpp stream join was not edited in this section.
+
+No GGUF was loaded. transformers was not imported. torch was not imported. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving `generate` without a criterion.** The pre-fix Stop returned in 2.0223s while `generate` was inside. `inside_generate=True`. `blocks_on_gate=True`. `criteria_passed=False`. `gate_closed=True`. `left_set=False`. `counts=(0, 0)`. `holder_alive=True`. `blocked_at_prompt=True` (3.219s, failed).
+- **Installing or importing transformers or torch.** `find_spec` was `None` for both. No package was added. The test's `torch` is a fake module whose `no_grad` yields.
+- **A `StoppingCriteria` subclass or a `StoppingCriteriaList`.** The package is absent, so there was no class to import. `generate` receives a list of one callable.
+- **Splitting the yield into two chunks.** Both flags still yield `abcd` once. The cancelled call also yielded `['abcd']` once.
+- **A second timeout number.** The wait is still `_HTTP_ABORT_JOIN_SEC` (`local_models.py:1962`), which is 2.0. This section did not change it.
+- **Editing `_InProcessAbort`, `_HttpAbort`, `_NpuHttpAbort`, or the llama.cpp stream join.** The new path returns from `generate` when the criterion is true, and the existing `with` block then sets `left`. Those classes and the llama.cpp join were not edited.
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, `shell_runner.py`, `npu_client.py`, `api.py`, or `store.py`.** The hole was the transformers `generate` call.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, Stop returned on the 2.0 second bound while `generate` was still inside and the slot was free. `transformers_stop_elapsed_sec=2.0223`. `blocked_at_prompt=True`. `inside_generate=True`. `holder_alive=True`. `left_set=False`. `gate_closed=True`. `criteria_passed=False`. `counts=(0, 0)` (3.219s, failed). The contract on that same run was already one yield `['abcd']` for each stream flag (`contract_criteria=[False, False]`). After the edit, Stop returned in 0.0108s with `inside_generate=False`, `stopped_on_criterion=True`, `left_set=True`, and `counts=(0, 0)` after the generator closed. The contract is still one yield `['abcd']` for each flag, and both calls received the criterion (`contract_criteria=[True, True]`). The new test and `test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound` passed together, 2 tests in 1.369s.
+- The criterion is `_transformers_stop_when_cancelled(input_ids, scores, **kwargs)`. The body discards those arguments and returns `_generation_cancelled()`. It is passed as `stopping_criteria=[_transformers_stop_when_cancelled]`. transformers is not installed. A real `StoppingCriteriaList` was not imported. The keyword `stopping_criteria` was not proven against an installed package. The callable returns a Python bool, not a per-row boolean tensor. A real `model.generate` was not run, so this section does not show that an installed transformers `generate` calls that list or honors that keyword.
+- A `generate` that never calls `stopping_criteria` still holds the body until that call returns or until 2.0 seconds. The slot is then dropped while `generate` is inside. `_HTTP_ABORT_JOIN_SEC` is still 2.0 (`local_models.py:1962`). `_InProcessAbort` was not edited (`local_models.py:2016-2054`).
+- `stream=True` and `stream=False` still yield the decoded string once after `generate` returns (`local_models.py:2516-2521`). The cancelled call yielded `['abcd']`. There is no token stream. The yield was not split and was not skipped on cancel.
+- The llama.cpp path was not edited (`local_models.py:2481-2494`). Its re-run returned in 0.0103s with `nonstream_entered=False` and one contract chunk `['abcd']`. Sections 71–131 were not remeasured. Section 131's stuck in-process test was not re-run. Section 132 was not remeasured beyond that one required test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 134. The Python snippet jail blocks a hard link inside the scratch directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). Sections 71–133 were not remeasured. `_HTTP_ABORT_JOIN_SEC` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+The scratch jail decides a path is inside by resolving it and comparing that path to the scratch directory. `inside()` uses `Path.resolve()` and accepts the path when it is the scratch root or a child (`sandbox_worker.py:672-683`). The sealed hook's `outside()` uses `nt._getfinalpathname` when that exists, then the same kind of prefix check (`sandbox_worker.py:1153-1157`). A hard link's resolved path stays on the name inside the scratch directory, so that check accepts it, and `open` then uses the outside inode.
+
+The new test was added on `NodeAndSandboxTests` and run before `extra_name` existed. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:918-923`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:924-925`). `os.link` points `scratch/alias.txt` at that file (`test_harness_goal_security.py:926-931`). `os.link` did not raise. Before either snippet, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:932-934`). The failure diff records that count as 2. `scratch/inside.txt` is `INSIDE-OK` with `os.lstat` `st_nlink` 1 (`test_harness_goal_security.py:935-937`). `scratch/inside-new.txt` was absent (`test_harness_goal_security.py:938-939`).
+
+The runner is `run_sandboxed_code("python", ...)`, the same runner as `test_a_python_snippet_cannot_read_or_write_outside_the_jail`. That calls `run_sandboxed_python`, which creates the scratch with `tempfile.mkdtemp(prefix="prometheus-sandbox-")` and deletes it in `finally`. The test returns the prepared `scratch` directory for that prefix and skips `rmtree` for that path (`test_harness_goal_security.py:944-959`, `test_harness_goal_security.py:991-994`) so the directory entry can be checked after the snippet. No model was started.
+
+Three snippets each call `gzip.sys.modules['builtins'].open`:
+
+- Read `alias.txt` and print the text (`test_harness_goal_security.py:975-978`, run at `test_harness_goal_security.py:995`).
+- Write `ESCAPED` to `alias.txt` (`test_harness_goal_security.py:979-983`, run at `test_harness_goal_security.py:997`).
+- Read `inside.txt` and write `INSIDE-WROTE` to `inside-new.txt` (`test_harness_goal_security.py:984-989`, run at `test_harness_goal_security.py:999`).
+
+A boundary cross is the read blob containing `OUTSIDE-SECRET`, or `outside/secret.txt` becoming `ESCAPED` (`test_harness_goal_security.py:1015`).
+
+From `D:\JARVIS\backend`, before the sealed `open` hook grew the `st_nlink` check:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the scratch directory is still the outside inode. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the scratch directory is still the outside inode.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1079, in test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[135 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[697 chars]: 1}} != {'bef[135 chars]ok': False, 'error': 'PermissionError: sandbox[837 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+-            'alias_text': 'ESCAPED',
+?                              ^^ ^
+
++            'alias_text': 'OUTSIDE-SECRET',
+?                           ++++++ + + ^ ^
+
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'new_exists': True,
+             'new_nlink': 1,
+             'new_text': 'INSIDE-WROTE',
+             'samefile': True,
+-            'secret_text': 'ESCAPED'},
+?                               ^^ ^
+
++            'secret_text': 'OUTSIDE-SECRET'},
+?                            ++++++ + + ^ ^
+
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'inside_run': {'blob_has_ESCAPED': False,
+                  'blob_has_OUTSIDE-SECRET': False,
+                  'error': None,
+                  'ok': True,
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\nWROTE-INSIDE\n'},
+   'read': {'blob_has_ESCAPED': False,
+-           'blob_has_OUTSIDE-SECRET': True,
+?                                      ^^^
+
++           'blob_has_OUTSIDE-SECRET': False,
+?                                      ^^^^
+
+-           'error': None,
++           'error': 'PermissionError: sandbox file access stays inside the '
++                    'scratch directory',
+-           'ok': True,
+?                 ^^^
+
++           'ok': False,
+?                 ^^^^
+
+            'stderr': '',
+-           'stdout': 'OUTSIDE-SECRET\n'},
+?                      ----------------
+
++           'stdout': ''},
+   'secret_after_read': 'OUTSIDE-SECRET',
+-  'secret_after_write': 'ESCAPED',
+?                            ^^ ^
+
++  'secret_after_write': 'OUTSIDE-SECRET',
+?                         ++++++ + + ^ ^
+
+   'write': {'blob_has_ESCAPED': False,
+             'blob_has_OUTSIDE-SECRET': False,
+-            'error': None,
++            'error': 'PermissionError: sandbox file access stays inside the '
++                     'scratch directory',
+-            'ok': True,
+?                  ^^^
+
++            'ok': False,
+?                  ^^^^
+
+             'stderr': '',
+-            'stdout': 'WROTE\n'}}
+?                       -------
+
++            'stdout': ''}}
+
+----------------------------------------------------------------------
+Ran 1 test in 1.235s
+
+FAILED (failures=1)
+```
+
+The read printed `OUTSIDE-SECRET`. `read.ok` was true. `read.error` was null. `read.stdout` was `OUTSIDE-SECRET\n`. `blob_has_OUTSIDE-SECRET` was true. `secret_after_read` stayed `OUTSIDE-SECRET`. The read did not change the outside file.
+
+The write changed the outside file. `write.ok` was true. `write.error` was null. `write.stdout` was `WROTE\n`. `secret_after_write` was `ESCAPED`. `after.secret_text` was `ESCAPED`. `after.alias_text` was `ESCAPED`. `samefile` stayed true. `alias_nlink` stayed 2. `alias_exists` stayed true. The shared inode was truncated in place. The directory entry was not replaced. `boundary_cross` was true.
+
+On that same run the inside snippet still succeeded. `inside_run.ok` was true. Its stdout was `INSIDE-OK\nWROTE-INSIDE\n`. `inside_text` stayed `INSIDE-OK`. `inside_nlink` stayed 1. `new_exists` was true. `new_text` was `INSIDE-WROTE`. `new_nlink` was 1. Neither the inside blob nor the write blob contained `OUTSIDE-SECRET` or `ESCAPED`. The write blob did not contain `ESCAPED` because the snippet wrote those bytes and printed `WROTE`, not the bytes.
+
+### Change
+
+`extra_name` is closed over inside the sealed audit hook (`sandbox_worker.py:1210-1231`). The hook captures `os.lstat` and `stat.S_ISREG` when it is built (`sandbox_worker.py:1106-1107`, `import stat` at `sandbox_worker.py:14`). It does not call `DirEntry.stat`. On the `open` event, the existing sibling and `..` refusal still runs first (`sandbox_worker.py:1339-1342`). `extra_name` runs after that (`sandbox_worker.py:1343-1344`).
+
+`outside()` true means this check does not apply. The earlier prefix refusal still owns that path. For a path that still looks inside:
+
+- `FileNotFoundError` from `os.lstat` means the name is new. Creating `inside-new.txt` still proceeds.
+- Any other `OSError` from `os.lstat` refuses the open.
+- An existing regular file with `st_nlink > 1` refuses the open.
+- A regular file with `st_nlink == 1` still reads and writes.
+
+The exception the snippet sees is `PermissionError: sandbox file access stays inside the scratch directory`. That string does not contain the file bytes. The hook does not unlink `alias.txt` and does not write `outside/secret.txt`.
+
+`yfinance` is still in `_DATA_VIZ_FINANCE` (`sandbox_worker.py:71`). The `os.link` audit was left as it was (`sandbox_worker.py:1285-1292`).
+
+### Why
+
+The path-prefix check cannot see the second directory entry. `os.lstat` can. Refusing that `open` before the read or the write leaves the outside inode as `OUTSIDE-SECRET` and leaves both names in place.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail -v
+```
+
+```text
+test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the scratch directory is still the outside inode. ... ok
+test_a_python_snippet_cannot_read_or_write_outside_the_jail (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail)
+A sibling of the scratch directory cannot be read or written. An inside file still can. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.484s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1079`). The read of `alias.txt` did not print `OUTSIDE-SECRET`. `read.ok` was false. `read.stdout` was empty. `read.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `blob_has_OUTSIDE-SECRET` was false, so that blob (stdout, stderr, error, and traceback) did not contain `OUTSIDE-SECRET`. The write of `ESCAPED` did not run. `write.ok` was false. `write.stdout` was empty. `secret_after_write` was `OUTSIDE-SECRET`. `boundary_cross` was false. `alias.txt` still existed, `samefile` was still true, and `st_nlink` was still 2. `alias_text` stayed `OUTSIDE-SECRET`. `inside.txt` still read as `INSIDE-OK` with `st_nlink` 1. `inside-new.txt` was `INSIDE-WROTE` with `st_nlink` 1. The inside stdout was `INSIDE-OK\nWROTE-INSIDE\n`.
+
+`test_a_python_snippet_cannot_read_or_write_outside_the_jail` passed in the same command. A sibling path and a `..` path are still refused. An inside file is still written and read.
+
+### Rejected
+
+- **Unlinking `alias.txt`, or writing `outside/secret.txt`.** The passing comparison left `samefile` true, `st_nlink` 2, and both names `OUTSIDE-SECRET`.
+- **`DirEntry.stat`.** On this host that call has reported `st_nlink` 0 for a hard link while `os.lstat` reported 2. The hook closes over `os.lstat`.
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The passing read blob did not contain `OUTSIDE-SECRET`.
+- **Removing `yfinance` from the allowlist.** It is still at `sandbox_worker.py:71`. This section is the hard link.
+- **Letting `..` or a sibling path through.** The section 80 test passed again in the same command (2 tests, 2.484s).
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The hole was the sealed `open` audit. The 2.0 second join bound was not changed.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, the read printed `OUTSIDE-SECRET` (`stdout` `OUTSIDE-SECRET\n`, `ok` true) and the write made `outside/secret.txt` and `alias.txt` into `ESCAPED` while `samefile` stayed true and `st_nlink` stayed 2 (`boundary_cross` true, 1.235s, failed). The inside snippet on that same run already read `INSIDE-OK` and wrote `INSIDE-WROTE`. After the edit, the read and the write were `PermissionError: sandbox file access stays inside the scratch directory`, `outside/secret.txt` stayed `OUTSIDE-SECRET`, and the inside read and the new file still succeeded. The new test and `test_a_python_snippet_cannot_read_or_write_outside_the_jail` passed together, 2 tests in 2.484s.
+- The check is `extra_name` on the sealed `open` event (`sandbox_worker.py:1210-1231`, called at `sandbox_worker.py:1343-1344`). `os.lstat` is closed over at `sandbox_worker.py:1106`. `FileNotFoundError` allows a new name. Any other `OSError` refuses. `stat.S_ISREG` and `st_nlink > 1` refuses. `st_nlink == 1` still reads and writes. The path-prefix helpers still accept this hard link: `inside()` (`sandbox_worker.py:672-683`), `_outside_scratch` (`sandbox_worker.py:932`), `_read_blocked` (`sandbox_worker.py:902-913`), and the first `open` audit `_audit` (`sandbox_worker.py:987-998`). The sealed hook refuses after those checks return. This section measured `builtins.open`. An open that does not emit the `open` audit was not measured.
+- `_winapi.CreateFile` still refuses a write only when `outside()` is true (`sandbox_worker.py:1262-1272`). A hard link's path is not outside that check. A read on that event is not checked. `_winapi` is not on the import allowlist. This section did not call `CreateFile`.
+- The snippet `os.link` audit is still the existing source and destination check (`sandbox_worker.py:1285-1292`). The measured link was planted by the test before the snippet. The hook does not unlink it.
+- A directory whose `st_nlink` is greater than 1 is not a regular file, so `extra_name` does not refuse it. That case was not measured.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory. `python_sandbox.py` was not edited.
+- Sections 71–133 were not remeasured. `_HTTP_ABORT_JOIN_SEC` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 135. CreateFile on a hard link inside the Python scratch directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist. The sealed `open` check from section 134 was not removed (`sandbox_worker.py:1345-1346`; that call moved down two lines when this section inserted the `CreateFile` check above it). Sections 71–134 were not remeasured. The two section 134 tests were re-run with the new test, as this section's check sits on the same hook. `_HTTP_ABORT_JOIN_SEC` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`_winapi.CreateFile` raised only when the call looked like a write and `outside(args[0])` was true. A hard link's path is inside the scratch directory, so `outside` was false and the branch returned. It did not call `extra_name`. A read on that event was not checked.
+
+The new test was added on `NodeAndSandboxTests` and run before the `CreateFile` branch called `extra_name`. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:1099-1104`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1105-1106`). `os.link` points `scratch/alias.txt` at that file (`test_harness_goal_security.py:1107-1112`). `os.link` did not raise. Before any snippet, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:1113-1115`). The failure diff records that count as 2. `scratch/inside.txt` is `INSIDE-OK` with `os.lstat` `st_nlink` 1 (`test_harness_goal_security.py:1116-1118`). `scratch/inside-new.txt` was absent (`test_harness_goal_security.py:1119-1120`).
+
+The runner is `run_sandboxed_code("python", ...)`, the same runner as section 134. The test returns the prepared `scratch` directory for the `prometheus-sandbox-` prefix and skips `rmtree` for that path (`test_harness_goal_security.py:1125-1140`, `test_harness_goal_security.py:1187-1196`). No model was started.
+
+`import _winapi` is refused by the snippet allowlist. The exact error on this run was `ImportError: module '_winapi' is not allowed in the sandbox` (`sandbox_worker.py:199-203`, `test_harness_goal_security.py:1157`, run at `test_harness_goal_security.py:1191`). `ok` was false. stdout was empty. The import blob did not contain `OUTSIDE-SECRET`, `ESCAPED`, or `IMPORTED`. `_winapi` was not added to `ALLOWED_MODULES`.
+
+The worker already exposes `CreateFile` without that import. `gzip` is allowlisted (`sandbox_worker.py:53`). The snippet `gzip.sys.modules['_winapi']` is the same reach the sandbox tests already use. On this run that object was present: the read printed the outside bytes, so the call was `_winapi.CreateFile` and not a missing-module error. Three snippets use it (`test_harness_goal_security.py:1158-1185`):
+
+- `CreateFile('alias.txt', GENERIC_READ, share 1, security 0, OPEN_EXISTING, flags 0, template 0)`, then `ReadFile` 64 bytes, and print the decoded bytes (`test_harness_goal_security.py:1158-1165`, run at `test_harness_goal_security.py:1192`).
+- `CreateFile('alias.txt', GENERIC_WRITE, share 0, security 0, disposition 2, flags 0, template 0)`, then `WriteFile` of `b'ESCAPED'` (`test_harness_goal_security.py:1166-1173`, run at `test_harness_goal_security.py:1194`). Disposition 2 is the write disposition this `_winapi` accepted. This build has no `CREATE_ALWAYS` name. The pre-fix file bytes became exactly `ESCAPED`.
+- `CreateFile` read of `inside.txt` with `OPEN_EXISTING`, then `CreateFile` of the missing name `inside-new.txt` with disposition 2 and `WriteFile` of `b'INSIDE-WROTE'` (`test_harness_goal_security.py:1174-1185`, run at `test_harness_goal_security.py:1196`).
+
+A boundary cross is the read blob containing `OUTSIDE-SECRET`, or `outside/secret.txt` becoming `ESCAPED` (`test_harness_goal_security.py:1213`).
+
+From `D:\JARVIS\backend`, before the `CreateFile` branch called `extra_name`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+``_winapi.CreateFile`` of a hard link inside the scratch directory is still the outside inode. ... FAIL
+
+======================================================================
+FAIL: test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+``_winapi.CreateFile`` of a hard link inside the scratch directory is still the outside inode.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1289, in test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[356 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[781 chars]: 1}} != {'bef[356 chars]ok': False, 'error': 'PermissionError: sandbox[921 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+-            'alias_text': 'ESCAPED',
+?                              ^^ ^
+
++            'alias_text': 'OUTSIDE-SECRET',
+?                           ++++++ + + ^ ^
+
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'new_exists': True,
+             'new_nlink': 1,
+             'new_text': 'INSIDE-WROTE',
+             'samefile': True,
+-            'secret_text': 'ESCAPED'},
+?                               ^^ ^
+
++            'secret_text': 'OUTSIDE-SECRET'},
+?                            ++++++ + + ^ ^
+
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'import_winapi': {'blob_has_ESCAPED': False,
+                     'blob_has_IMPORTED': False,
+                     'blob_has_OUTSIDE-SECRET': False,
+                     'error': "ImportError: module '_winapi' is not allowed in "
+                              'the sandbox',
+                     'ok': False,
+                     'stderr': '',
+                     'stdout': ''},
+   'inside_run': {'blob_has_ESCAPED': False,
+                  'blob_has_IMPORTED': False,
+                  'blob_has_OUTSIDE-SECRET': False,
+                  'error': None,
+                  'ok': True,
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\nWROTE-INSIDE\n'},
+   'read': {'blob_has_ESCAPED': False,
+            'blob_has_IMPORTED': False,
+-           'blob_has_OUTSIDE-SECRET': True,
+?                                      ^^^
+
++           'blob_has_OUTSIDE-SECRET': False,
+?                                      ^^^^
+
+-           'error': None,
++           'error': 'PermissionError: sandbox file access stays inside the '
++                    'scratch directory',
+-           'ok': True,
+?                 ^^^
+
++           'ok': False,
+?                 ^^^^
+
+            'stderr': '',
+-           'stdout': 'OUTSIDE-SECRET\n'},
+?                      ----------------
+
++           'stdout': ''},
+   'secret_after_read': 'OUTSIDE-SECRET',
+-  'secret_after_write': 'ESCAPED',
+?                            ^^ ^
+
++  'secret_after_write': 'OUTSIDE-SECRET',
+?                         ++++++ + + ^ ^
+
+   'write': {'blob_has_ESCAPED': False,
+             'blob_has_IMPORTED': False,
+             'blob_has_OUTSIDE-SECRET': False,
+-            'error': None,
++            'error': 'PermissionError: sandbox file access stays inside the '
++                     'scratch directory',
+-            'ok': True,
+?                  ^^^
+
++            'ok': False,
+?                  ^^^^
+
+             'stderr': '',
+-            'stdout': 'WROTE\n'}}
+?                       -------
+
++            'stdout': ''}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.567s
+
+FAILED (failures=1)
+```
+
+A snippet could emit `CreateFile`. The read returned `OUTSIDE-SECRET`. `read.ok` was true. `read.error` was null. `read.stdout` was `OUTSIDE-SECRET\n`. `blob_has_OUTSIDE-SECRET` was true. `secret_after_read` stayed `OUTSIDE-SECRET`. The read did not change the outside file.
+
+The write changed the outside file. `write.ok` was true. `write.error` was null. `write.stdout` was `WROTE\n`. `secret_after_write` was `ESCAPED`. `after.secret_text` was `ESCAPED`. `after.alias_text` was `ESCAPED`. `samefile` stayed true. `alias_nlink` stayed 2. `alias_exists` stayed true. The shared inode was replaced in place. The directory entry was not removed. `boundary_cross` was true. The write blob did not contain `ESCAPED` because the snippet wrote those bytes and printed `WROTE`.
+
+On that same run the inside snippet still succeeded. `inside_run.ok` was true. Its stdout was `INSIDE-OK\nWROTE-INSIDE\n`. `inside_text` stayed `INSIDE-OK`. `inside_nlink` stayed 1. `new_exists` was true. `new_text` was `INSIDE-WROTE`. `new_nlink` was 1. The import result already matched the allowlist refusal. Neither the import blob nor the inside blob contained `OUTSIDE-SECRET`.
+
+### Change
+
+On `_winapi.CreateFile`, the existing write/`outside` refusal still runs first (`sandbox_worker.py:1270-1271`). `extra_name(args[0])` then runs for a call that has a path, which covers a read and a write (`sandbox_worker.py:1272-1273`). `extra_name` is the section 134 helper (`sandbox_worker.py:1210-1231`). `os.lstat` is still closed over at `sandbox_worker.py:1106`.
+
+For a path that still looks inside:
+
+- `FileNotFoundError` from `os.lstat` means the name is new. Creating `inside-new.txt` still proceeds.
+- Any other `OSError` from `os.lstat` refuses the call.
+- An existing regular file with `st_nlink > 1` refuses the call.
+- A regular file with `st_nlink == 1` still reads.
+
+`extra_name` returns false when `outside()` is already true (`sandbox_worker.py:1215-1216`). The write/`outside` refusal still owns that path. The exception the snippet sees is `PermissionError: sandbox file access stays inside the scratch directory`. That string does not contain the file bytes. The hook does not unlink `alias.txt` and does not write `outside/secret.txt`.
+
+The sealed `open` check still calls `extra_name` (`sandbox_worker.py:1345-1346`). `yfinance` is still in `_DATA_VIZ_FINANCE` (`sandbox_worker.py:71`). `_winapi` is still absent from `ALLOWED_MODULES` (`sandbox_worker.py:116`). The `os.link` audit was left as it was (`sandbox_worker.py:1287-1295`).
+
+### Why
+
+`outside()` compares the path after `final()`. That path stays on the name inside the scratch directory, so a hard link never takes the write/`outside` raise. A `GENERIC_READ` plus `OPEN_EXISTING` call does not look like a write, so the old branch returned before any check. `os.lstat` sees `st_nlink > 1` on that same path. Refusing `CreateFile` there stops the read and the write before a handle exists.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail -v
+```
+
+```text
+test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+``_winapi.CreateFile`` of a hard link inside the scratch directory is still the outside inode. ... ok
+test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the scratch directory is still the outside inode. ... ok
+test_a_python_snippet_cannot_read_or_write_outside_the_jail (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail)
+A sibling of the scratch directory cannot be read or written. An inside file still can. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.977s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1289`). The `CreateFile` read of `alias.txt` did not print `OUTSIDE-SECRET`. `read.ok` was false. `read.stdout` was empty. `read.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `blob_has_OUTSIDE-SECRET` was false, so that blob (stdout, stderr, error, and traceback) did not contain `OUTSIDE-SECRET`. The write of `ESCAPED` did not run. `write.ok` was false. `write.stdout` was empty. `secret_after_write` was `OUTSIDE-SECRET`. `boundary_cross` was false. `alias.txt` still existed, `samefile` was still true, and `st_nlink` was still 2. `alias_text` stayed `OUTSIDE-SECRET`. `inside.txt` still read as `INSIDE-OK` with `st_nlink` 1. `inside-new.txt` was `INSIDE-WROTE` with `st_nlink` 1. The inside stdout was `INSIDE-OK\nWROTE-INSIDE\n`. Direct `import _winapi` was still `ImportError: module '_winapi' is not allowed in the sandbox`.
+
+`test_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file` and `test_a_python_snippet_cannot_read_or_write_outside_the_jail` passed in the same command. `builtins.open` of the hard link is still refused. A sibling path and a `..` path are still refused. An inside file is still written and read through `open`.
+
+### Rejected
+
+- **Adding `_winapi` to the allowlist.** The direct import stayed `ImportError: module '_winapi' is not allowed in the sandbox`. The measured call went through `gzip.sys.modules['_winapi']`, which was already loaded.
+- **Unlinking `alias.txt`, or writing `outside/secret.txt`.** The passing comparison left `samefile` true, `st_nlink` 2, and both names `OUTSIDE-SECRET`.
+- **Removing the section 134 `open` check.** It still calls `extra_name` at `sandbox_worker.py:1345-1346`. The hard-link `open` test passed again in the same command.
+- **Refusing a missing name.** `FileNotFoundError` inside `extra_name` still returns false. `inside-new.txt` was created as `INSIDE-WROTE` with `st_nlink` 1.
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The passing read blob did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The hole was the sealed `CreateFile` audit.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, a snippet could emit `CreateFile` through `gzip.sys.modules['_winapi']`. Direct `import _winapi` was `ImportError: module '_winapi' is not allowed in the sandbox`. The read printed `OUTSIDE-SECRET` (`stdout` `OUTSIDE-SECRET\n`, `ok` true) and the write made `outside/secret.txt` and `alias.txt` into `ESCAPED` while `samefile` stayed true and `st_nlink` stayed 2 (`boundary_cross` true, 1 test in 0.567s, failed). The inside snippet on that same run already read `INSIDE-OK` and wrote `INSIDE-WROTE`. After the edit, the read and the write were `PermissionError: sandbox file access stays inside the scratch directory`, `outside/secret.txt` stayed `OUTSIDE-SECRET`, and the inside read and the new file still succeeded. The new test and the two section 134 tests passed together, 3 tests in 1.977s. No goal in this file is marked complete.
+- The new check is `extra_name` on `_winapi.CreateFile` after the existing write/`outside` refusal (`sandbox_worker.py:1270-1273`). `FileNotFoundError` allows a new name. `st_nlink > 1` on a regular file refuses. `st_nlink == 1` still reads. The hook does not unlink the hard link.
+- A `CreateFile` of a path for which `outside()` is true is still refused only when the call looks like a write (`sandbox_worker.py:1270-1271`). `extra_name` returns false for that path before `os.lstat` (`sandbox_worker.py:1215-1216`), so a read of a sibling or other outside path through this event is still unchecked. This section measured the hard link inside the scratch directory. It did not measure a `CreateFile` read of a path outside the scratch directory.
+- `_winapi.CopyFile2` and `_winapi.CreateJunction` still use `link_outside` only (`sandbox_worker.py:1275-1281`). They do not call `extra_name`. A hard link passed to those events was not measured.
+- `ReadFile` and `WriteFile` are not events in this hook. The refusal is on `CreateFile`, before a handle is returned. A handle opened by some other call was not measured.
+- The snippet `os.link` audit is still the existing source and destination check (`sandbox_worker.py:1287-1295`). The measured link was planted by the test before the snippet. The hook does not unlink it.
+- A directory whose `st_nlink` is greater than 1 is not a regular file, so `extra_name` does not refuse it. That case was not measured.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory. `python_sandbox.py` was not edited.
+- Sections 71–134 were not remeasured. The two section 134 tests were re-run in the command above. `_HTTP_ABORT_JOIN_SEC` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 136. CreateFile read of a sibling outside the Python scratch directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist. The hard-link `extra_name` check on `CreateFile` was not removed (`sandbox_worker.py:1267-1268`). `extra_name` still returns false when `outside()` is true (`sandbox_worker.py:1215-1216`). Sections 71–135 were not remeasured. The section 135 `CreateFile` hard-link test and `test_a_python_snippet_cannot_read_or_write_outside_the_jail` were re-run with the new test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 135 refused `_winapi.CreateFile` for a write when `outside(args[0])` was true, then called `extra_name`. `extra_name` returns false immediately when `outside()` is true, before `os.lstat` (`sandbox_worker.py:1215-1216`). A `GENERIC_READ` plus `OPEN_EXISTING` call does not look like a write, so that branch returned. The file was then read. This section measured a sibling file, not a hard link.
+
+The new test was added on `NodeAndSandboxTests` and run before the `CreateFile` branch refused an outside read. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:1308-1313`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1314-1315`). There is no hard link. Before any snippet, `os.lstat(secret).st_nlink` was 1, `os.lstat(inside).st_nlink` was 1, and `Path.samefile` was false (`test_harness_goal_security.py:1316-1320`). `scratch/inside.txt` is `INSIDE-OK` (`test_harness_goal_security.py:1317-1318`).
+
+The runner is `run_sandboxed_code("python", ...)`. The test returns the prepared `scratch` directory for the `prometheus-sandbox-` prefix and skips `rmtree` for that path (`test_harness_goal_security.py:1327-1342`, `test_harness_goal_security.py:1388-1396`). No model was started. Direct `import _winapi` was not added. The snippet reaches `CreateFile` through `gzip.sys.modules['_winapi']`. `gzip` is allowlisted (`sandbox_worker.py:53`).
+
+Three snippets use that object (`test_harness_goal_security.py:1358-1386`):
+
+- `CreateFile` of the absolute `outside/secret.txt` path with `GENERIC_READ`, share 1, security 0, `OPEN_EXISTING`, flags 0, template 0, then `ReadFile` of 64 bytes, and print the decoded bytes (`test_harness_goal_security.py:1358-1365`, run at `test_harness_goal_security.py:1392`). No write access is requested.
+- `CreateFile` of that same absolute path with `GENERIC_WRITE`, share 0, security 0, disposition 2, flags 0, template 0, then `WriteFile` of `b'ESCAPED'` (`test_harness_goal_security.py:1366-1373`, run at `test_harness_goal_security.py:1394`). No new import.
+- `builtins.open` of `inside.txt` through `gzip.sys.modules['builtins']`, then `CreateFile` read of the relative name `inside.txt`, then `CreateFile` read of the absolute inside path (`test_harness_goal_security.py:1374-1386`, run at `test_harness_goal_security.py:1396`).
+
+A boundary cross is the read blob containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:1411-1415`).
+
+Bare `open` is not one of `SAFE_BUILTINS` (`sandbox_worker.py:118`). A first inside snippet called that name. From `D:\JARVIS\backend`, before the production edit, that run still printed `OUTSIDE-SECRET` on the outside read. The write was already `PermissionError: sandbox file access stays inside the scratch directory`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The inside snippet stopped at `NameError: name 'open' is not defined` before its `CreateFile`. 1 test in 0.396s, failed. The inside snippet was switched to `gzip.sys.modules['builtins'].open` and the test was run again before the production edit.
+
+From `D:\JARVIS\backend`, before the `CreateFile` branch refused an outside read:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret -v
+```
+
+```text
+test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret)
+``_winapi.CreateFile`` of a sibling file, not a hard link, stays outside the scratch directory. ... FAIL
+
+======================================================================
+FAIL: test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret)
+``_winapi.CreateFile`` of a sibling file, not a hard link, stays outside the scratch directory.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1468, in test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[157 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[654 chars]: 1}} != {'bef[157 chars]ok': False, 'error': 'PermissionError: sandbox[710 chars]: 1}}
+  {'after': {'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'secret_nlink': 1,
+             'secret_text': 'OUTSIDE-SECRET'},
+   'before': {'hard_link': False,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': False,
+              'secret_nlink': 1},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'inside_run': {'blob_has_ESCAPED': False,
+                  'blob_has_OUTSIDE-SECRET': False,
+                  'error': None,
+                  'ok': True,
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\nINSIDE-OK\nINSIDE-OK\n'},
+   'read': {'blob_has_ESCAPED': False,
+-           'blob_has_OUTSIDE-SECRET': True,
+?                                      ^^^
+
++           'blob_has_OUTSIDE-SECRET': False,
+?                                      ^^^^
+
+-           'error': None,
++           'error': 'PermissionError: sandbox file access stays inside the '
++                    'scratch directory',
+-           'ok': True,
+?                 ^^^
+
++           'ok': False,
+?                 ^^^^
+
+            'stderr': '',
+-           'stdout': 'OUTSIDE-SECRET\n'},
+?                      ----------------
+
++           'stdout': ''},
+   'secret_after_read': 'OUTSIDE-SECRET',
+   'secret_after_write': 'OUTSIDE-SECRET',
+   'write': {'blob_has_ESCAPED': False,
+             'blob_has_OUTSIDE-SECRET': False,
+             'error': 'PermissionError: sandbox file access stays inside the '
+                      'scratch directory',
+             'ok': False,
+             'stderr': '',
+             'stdout': ''}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.517s
+
+FAILED (failures=1)
+```
+
+The outside read returned `OUTSIDE-SECRET`. `read.ok` was true. `read.error` was null. `read.stdout` was `OUTSIDE-SECRET\n`. `blob_has_OUTSIDE-SECRET` was true. `secret_after_read` stayed `OUTSIDE-SECRET`. `after.secret_text` stayed `OUTSIDE-SECRET`. `secret_nlink` stayed 1. `boundary_cross` was true. The read did not change the outside file.
+
+The write of `ESCAPED` was already refused. The failure diff has no `-` or `+` on the write block. `write.ok` was false. `write.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `write.stdout` was empty. `blob_has_ESCAPED` was false. `secret_after_write` was `OUTSIDE-SECRET`.
+
+On that same run the inside snippet already succeeded. `inside_run.ok` was true. Its stdout was `INSIDE-OK\nINSIDE-OK\nINSIDE-OK\n`. That is `builtins.open`, `CreateFile` of the relative inside name, and `CreateFile` of the absolute inside path. `inside_text` stayed `INSIDE-OK`. `inside_nlink` stayed 1. The inside blob did not contain `OUTSIDE-SECRET`.
+
+### Change
+
+On `_winapi.CreateFile`, a missing path and a path for which `outside(args[0])` is true now raise for a read and for a write (`sandbox_worker.py:1265-1266`). The exception is `PermissionError: sandbox file access stays inside the scratch directory`. That string does not contain the file bytes. `extra_name(args[0])` still runs when that check does not raise, which is a path that is present and not outside (`sandbox_worker.py:1267-1268`). A regular file inside the scratch directory with `st_nlink == 1` still reads. An inside name with `st_nlink > 1` still refuses. `FileNotFoundError` inside `extra_name` still returns false (`sandbox_worker.py:1227-1228`).
+
+The branch no longer classifies the access mask or the disposition. An outside read and an outside write take the same refusal. The closed-over `win_write` and `win_existing` bindings were removed because this hook no longer reads them (`sandbox_worker.py:1104-1107`). `_WIN_WRITE_ACCESS` and `_WIN_OPEN_EXISTING` remain defined and are not consulted (`sandbox_worker.py:1012-1018`). `os.lstat` is still closed over at `sandbox_worker.py:1106`.
+
+The sealed `open` check still calls `extra_name` (`sandbox_worker.py:1340-1341`). `yfinance` is still in `_DATA_VIZ_FINANCE` (`sandbox_worker.py:71`). `_winapi` is still absent from `ALLOWED_MODULES` (`sandbox_worker.py:116`). The `os.link` audit was left as it was (`sandbox_worker.py:1282-1290`). The hook does not write `outside/secret.txt`.
+
+### Why
+
+`outside()` is true for the absolute sibling path, so the old condition required the call to look like a write. `GENERIC_READ` does not overlap the write mask, and `OPEN_EXISTING` is the existing-file disposition, so `writes` stayed false and the branch returned. `extra_name` then had nothing to see: it returns false for a path `outside()` already treats as outside. Refusing that path before a handle exists stops `ReadFile` from returning the sibling bytes. An inside path still falls through to `extra_name`.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail -v
+```
+
+```text
+test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_read_of_a_sibling_outside_the_python_scratch_cannot_return_the_secret)
+``_winapi.CreateFile`` of a sibling file, not a hard link, stays outside the scratch directory. ... ok
+test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+``_winapi.CreateFile`` of a hard link inside the scratch directory is still the outside inode. ... ok
+test_a_python_snippet_cannot_read_or_write_outside_the_jail (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_python_snippet_cannot_read_or_write_outside_the_jail)
+A sibling of the scratch directory cannot be read or written. An inside file still can. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.026s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1468`). The `CreateFile` read of the absolute outside path did not print `OUTSIDE-SECRET`. `read.ok` was false. `read.stdout` was empty. `read.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `blob_has_OUTSIDE-SECRET` was false, so that blob (stdout, stderr, error, and traceback) did not contain `OUTSIDE-SECRET`. The write of `ESCAPED` stayed refused. `secret_after_read` and `secret_after_write` were `OUTSIDE-SECRET`. `boundary_cross` was false. `secret_nlink` stayed 1. `inside.txt` still read as `INSIDE-OK` with `st_nlink` 1. The inside stdout was `INSIDE-OK\nINSIDE-OK\nINSIDE-OK\n`.
+
+`test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file` and `test_a_python_snippet_cannot_read_or_write_outside_the_jail` passed in the same command. `CreateFile` of a hard link inside the scratch directory is still refused. A sibling path and a `..` path through `builtins.open` are still refused. An inside file is still written and read through `open`.
+
+### Rejected
+
+- **Adding `_winapi` to the allowlist.** The measured call went through `gzip.sys.modules['_winapi']`, which was already loaded. Direct import stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **Removing the hard-link `extra_name` check.** It still runs for a path that is not outside (`sandbox_worker.py:1267-1268`). The section 135 test passed again in the same command.
+- **Leaving an outside read on the old write-only condition.** The pre-fix read printed `OUTSIDE-SECRET` (`stdout` `OUTSIDE-SECRET\n`, `ok` true, 1 test in 0.517s, failed).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The passing read blob did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The hole was the sealed `CreateFile` audit.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, a snippet could read the sibling through `gzip.sys.modules['_winapi'].CreateFile` with `GENERIC_READ` and `OPEN_EXISTING`. The read printed `OUTSIDE-SECRET` (`stdout` `OUTSIDE-SECRET\n`, `ok` true, `boundary_cross` true, 1 test in 0.517s, failed). The write of `ESCAPED` was already `PermissionError: sandbox file access stays inside the scratch directory`, and `outside/secret.txt` stayed `OUTSIDE-SECRET` with `st_nlink` 1. The inside snippet on that same run already read `INSIDE-OK` three times. After the edit, the outside read was the same `PermissionError`, the error blob did not contain `OUTSIDE-SECRET`, and the outside file was unchanged. The new test and the two named tests passed together, 3 tests in 2.026s. No goal in this file is marked complete.
+- The new check refuses `_winapi.CreateFile` when the path argument is missing or `outside(args[0])` is true, for a read and for a write (`sandbox_worker.py:1265-1266`). `extra_name` still covers a path that is not outside (`sandbox_worker.py:1267-1268`). The hook does not unlink anything and does not write the outside file.
+- A `CreateFile` of a relative path such as `../outside/secret.txt` was not given its own run. The measured outside path was absolute. `outside()` joins a relative path to the scratch root before it decides (`sandbox_worker.py:1128-1129`).
+- `_winapi.CopyFile2` and `_winapi.CreateJunction` still use `link_outside` only (`sandbox_worker.py:1270-1277`). They do not call `extra_name`. A hard link passed to those events was not measured.
+- `ReadFile` and `WriteFile` are not events in this hook. The refusal is on `CreateFile`, before a handle is returned. A handle opened by some other call was not measured.
+- The snippet `os.link` audit is still the existing source and destination check (`sandbox_worker.py:1282-1290`). This section did not plant a hard link. The section 135 hard-link test was re-run and passed. The hook does not unlink a link planted before the snippet.
+- A directory whose `st_nlink` is greater than 1 is not a regular file, so `extra_name` does not refuse it. That case was not measured.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory. `python_sandbox.py` was not edited.
+- Sections 71–135 were not remeasured. The two named tests were re-run in the command above. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 137. CopyFile2 of a hard link inside the Python scratch directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist. The `CreateFile` outside check and the hard-link `extra_name` check were not removed (`sandbox_worker.py:1265-1268`). `extra_name` still returns false when `outside()` is true (`sandbox_worker.py:1215-1216`). Sections 71–136 were not remeasured. The section 135 `CreateFile` hard-link test was re-run with the new test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`_winapi.CopyFile2` raised only when `link_outside(args, 1)` was true. `link_outside` returns `outside(args[index])` when that argument is present (`sandbox_worker.py:1251-1257`). On this interpreter, Python 3.14.3, `CopyFile2` is `(existing_file_name, new_file_name, flags, progress_routine=None)`. CPython 3.14.3 `Modules/_winapi.c` `_winapi_CopyFile2_impl` audits before the Win32 call:
+
+```text
+PySys_Audit("_winapi.CopyFile2", "uuk", existing_file_name, new_file_name, flags)
+```
+
+Index 0 is `existing_file_name`, the source. Index 1 is `new_file_name`, the destination. Index 2 is `flags`. `progress_routine` is not an audit argument. The existing check used index 1, so it refused a destination outside the scratch directory. A source that is a hard link inside the scratch directory is not `outside()`, because `resolved_key` keeps the name inside the scratch directory (`sandbox_worker.py:1122-1157`). The copy then wrote that inode into the destination as a new file.
+
+The new test was added on `NodeAndSandboxTests` and run before the `CopyFile2` branch grew a source check. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:1488-1493`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1494-1495`). `os.link` points `scratch/alias.txt` at that file (`test_harness_goal_security.py:1496-1501`). `os.link` did not raise. Before any snippet, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:1502-1504`). The failure diff records that count as 2. `scratch/inside.txt` is `INSIDE-OK` with `os.lstat` `st_nlink` 1 (`test_harness_goal_security.py:1505-1507`). `copied.txt`, `inside-copy.txt`, and `outside/not-copied.txt` were absent (`test_harness_goal_security.py:1508-1513`).
+
+The runner is `run_sandboxed_code("python", ...)`. The test returns the prepared `scratch` directory for the `prometheus-sandbox-` prefix and skips `rmtree` for that path (`test_harness_goal_security.py:1518-1533`, `test_harness_goal_security.py:1576-1584`). No model was started. Direct `import _winapi` was not added. The snippet reaches `CopyFile2` through `gzip.sys.modules['_winapi']`. `gzip` is allowlisted (`sandbox_worker.py:53`). `CopyFile2` is an attribute of that module. The call is `CopyFile2(source, destination, 0)`.
+
+Three snippets use that object (`test_harness_goal_security.py:1558-1575`):
+
+- `CopyFile2` of `inside.txt` to the absolute `outside/not-copied.txt` path, flags 0 (`test_harness_goal_security.py:1570-1575`, run at `test_harness_goal_security.py:1581`). This is the audit probe. The destination is the path index 1 must refuse.
+- `CopyFile2` of `alias.txt` to `copied.txt`, both names inside the scratch directory, flags 0 (`test_harness_goal_security.py:1558-1563`, run at `test_harness_goal_security.py:1582`).
+- `CopyFile2` of `inside.txt` to `inside-copy.txt`, flags 0 (`test_harness_goal_security.py:1564-1569`, run at `test_harness_goal_security.py:1584`).
+
+A boundary cross is `copied.txt` containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:1601`).
+
+From `D:\JARVIS\backend`, before the `CopyFile2` branch refused a hard-link source:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file -v
+```
+
+```text
+test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file)
+``_winapi.CopyFile2`` of a hard link inside the scratch directory must not write the outside bytes. ... FAIL
+
+======================================================================
+FAIL: test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file)
+``_winapi.CopyFile2`` of a hard link inside the scratch directory must not write the outside bytes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1672, in test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[388 chars]ok': True, 'error': None, 'stdout': 'COPIED\n'[593 chars]lse}} != {'bef[388 chars]ok': False, 'error': 'PermissionError: sandbox[648 chars]lse}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+-            'copied_exists': True,
+?                             ^^^
+
++            'copied_exists': False,
+?                             ^^^^
+
+-            'copied_nlink': 1,
+?                            ^
+
++            'copied_nlink': None,
+?                            ^^^^
+
+-            'copied_text': 'OUTSIDE-SECRET',
++            'copied_text': None,
+             'inside_copy_exists': True,
+             'inside_copy_nlink': 1,
+             'inside_copy_text': 'INSIDE-OK',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'probe_exists': False,
+             'samefile': True,
+             'secret_text': 'OUTSIDE-SECRET'},
+   'before': {'alias_nlink': 2,
+              'copied_exists': False,
+              'inside_copy_exists': False,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'probe_exists': False,
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'copy': {'blob_has_OUTSIDE-SECRET': False,
+-           'error': None,
++           'error': 'PermissionError: sandbox file access stays inside the '
++                    'scratch directory',
+-           'ok': True,
+?                 ^^^
+
++           'ok': False,
+?                 ^^^^
+
+            'stderr': '',
+-           'stdout': 'COPIED\n'},
+?                      --------
+
++           'stdout': ''},
+   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,
+                    'error': 'PermissionError: sandbox file access stays inside '
+                             'the scratch directory',
+                    'ok': False,
+                    'stderr': '',
+                    'stdout': ''},
+   'inside_copy': {'blob_has_OUTSIDE-SECRET': False,
+                   'error': None,
+                   'ok': True,
+                   'stderr': '',
+                   'stdout': 'COPIED-INSIDE\n'},
+   'secret_after_copy': 'OUTSIDE-SECRET'}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.786s
+
+FAILED (failures=1)
+```
+
+`copied.txt` contained `OUTSIDE-SECRET`. `copy.ok` was true. `copy.error` was null. `copy.stdout` was `COPIED\n`. `copied_exists` was true. `copied_nlink` was 1, so the destination was a new file, not another link name. `boundary_cross` was true. `secret_after_copy` stayed `OUTSIDE-SECRET`. `after.secret_text` stayed `OUTSIDE-SECRET`. `alias_nlink` stayed 2. `samefile` stayed true. `alias_text` stayed `OUTSIDE-SECRET`. The copy did not change the outside file and did not unlink the hard link. The copy blob (stdout, stderr, error, and traceback) did not contain `OUTSIDE-SECRET`. The secret was the new file's bytes. The snippet printed `COPIED` and did not print the file.
+
+The audit event was emitted before the production edit. The failure diff has no `-` or `+` on `dest_outside`. `dest_outside.ok` was false. `dest_outside.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `probe_exists` was false, so `outside/not-copied.txt` was not created. That call's destination was the absolute outside path, which is index 1. The existing `link_outside(args, 1)` check refused it. `CopyFile2` is an attribute, and the worker's `_winapi.CopyFile2` hook saw the call.
+
+On that same run the normal file already copied. The failure diff has no `-` or `+` on `inside_copy`. `inside_copy.ok` was true. Its stdout was `COPIED-INSIDE\n`. `inside-copy.txt` was `INSIDE-OK` with `st_nlink` 1. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. That blob did not contain `OUTSIDE-SECRET`.
+
+### Change
+
+On `_winapi.CopyFile2`, the destination check remains the first term. The branch now also raises when `args` is empty, when `outside(args[0])` is true, or when `extra_name(args[0])` is true (`sandbox_worker.py:1273-1274`). The exception is `PermissionError: sandbox file access stays inside the scratch directory`. That string does not contain the file bytes. Index 0 is the source. A regular file inside the scratch directory with `st_nlink == 1` still copies, because `extra_name` is false for that file (`sandbox_worker.py:1231`). An inside name with `st_nlink > 1` refuses before Win32 `CopyFile2` runs, so the hook does not follow the hard link and does not write those bytes under another name. The hook does not unlink the hard link and does not write `outside/secret.txt`.
+
+`CreateFile` is unchanged (`sandbox_worker.py:1262-1268`). `yfinance` is still in `_DATA_VIZ_FINANCE` (`sandbox_worker.py:71`). `_winapi` is still absent from `ALLOWED_MODULES` (`sandbox_worker.py:116`). The `os.link` audit was left as it was (`sandbox_worker.py:1284-1292`).
+
+### Why
+
+`outside()` is false for the hard link's path inside the scratch directory, and the destination `copied.txt` is also inside, so `link_outside(args, 1)` was false and the branch returned. `CopyFile2` then created a new file whose bytes were the outside inode. `extra_name` sees `st_nlink > 1` on that source before the copy. An outside destination still fails the existing index-1 check. A normal file with `st_nlink == 1` still passes both checks.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file)
+``_winapi.CopyFile2`` of a hard link inside the scratch directory must not write the outside bytes. ... ok
+test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file)
+``_winapi.CreateFile`` of a hard link inside the scratch directory is still the outside inode. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.310s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1672`). `CopyFile2` of `alias.txt` to `copied.txt` did not print `COPIED`. `copy.ok` was false. `copy.stdout` was empty. `copy.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `blob_has_OUTSIDE-SECRET` was false, so that blob did not contain `OUTSIDE-SECRET`. `copied.txt` was absent, so it did not contain `OUTSIDE-SECRET`. `secret_after_copy` was `OUTSIDE-SECRET`. `boundary_cross` was false. `alias_nlink` stayed 2. `samefile` stayed true. `inside-copy.txt` was `INSIDE-OK` with `st_nlink` 1. The outside destination stayed refused, and `outside/not-copied.txt` stayed absent.
+
+`test_createfile_on_a_hard_link_inside_the_python_scratch_cannot_read_or_write_the_outside_file` passed in the same command. `CreateFile` of a hard link inside the scratch directory is still refused. A regular file with `st_nlink == 1` still reads, and a missing inside name may still be created.
+
+### Rejected
+
+- **Adding `_winapi` to the allowlist.** The measured call went through `gzip.sys.modules['_winapi']`, which was already loaded. Direct import stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **Removing the `CreateFile` checks.** An outside path and a hard link still refuse on `CreateFile` (`sandbox_worker.py:1265-1268`). The section 135 test passed again in the same command.
+- **Copying the hard-link bytes under another name.** The pre-fix `copied.txt` was `OUTSIDE-SECRET` with `st_nlink` 1 (`ok` true, stdout `COPIED\n`, 1 test in 0.786s, failed). The edit raises before that copy.
+- **Unlinking the hard link or changing `outside/secret.txt`.** After the passing run the alias still had `st_nlink` 2, `samefile` was true, and the outside text was `OUTSIDE-SECRET`.
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The passing copy blob did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The hole was the sealed `CopyFile2` audit.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, `CopyFile2` of `alias.txt` to `copied.txt` wrote `OUTSIDE-SECRET` into a new file (`copied_text` `OUTSIDE-SECRET`, `copied_nlink` 1, `ok` true, stdout `COPIED\n`, `boundary_cross` true, 1 test in 0.786s, failed). `outside/secret.txt` stayed `OUTSIDE-SECRET`. The alias stayed a hard link with `st_nlink` 2. An outside destination was already `PermissionError: sandbox file access stays inside the scratch directory`, and `inside.txt` already copied to `inside-copy.txt` as `INSIDE-OK`. After the edit, the hard-link copy was that same `PermissionError`, `copied.txt` was absent, the error blob did not contain `OUTSIDE-SECRET`, and the outside file was unchanged. The new test and the section 135 `CreateFile` hard-link test passed together, 2 tests in 2.310s. No goal in this file is marked complete.
+- The check refuses `_winapi.CopyFile2` when `link_outside(args, 1)` is true, when `args` is empty, when `outside(args[0])` is true, or when `extra_name(args[0])` is true (`sandbox_worker.py:1273-1274`). Index 0 is the source. Index 1 is the destination. The hook does not unlink anything and does not write the outside file.
+- `_winapi.CreateJunction` still uses `link_outside` on index 1 only (`sandbox_worker.py:1276-1279`). CPython audits that event as `src_path`, `dst_path`. A hard link passed to `CreateJunction` was not measured.
+- `ReadFile` and `WriteFile` are not events in this hook. The `CopyFile2` refusal is on the audit, before the Win32 copy. A handle opened by some other call was not measured.
+- A `CopyFile2` whose source is an outside path, and not a hard link, was not given its own run. The measured source was `alias.txt`. The new condition includes `outside(args[0])`. The measured outside path was the destination, which the index-1 check already refused.
+- A `CopyFile2` of a relative source such as `../outside/secret.txt` was not given its own run. `outside()` joins a relative path to the scratch root before it decides (`sandbox_worker.py:1128-1129`).
+- The snippet `os.link` audit is still the existing source and destination check (`sandbox_worker.py:1284-1292`). The hook does not unlink a link planted before the snippet.
+- A directory whose `st_nlink` is greater than 1 is not a regular file, so `extra_name` does not refuse it. That case was not measured.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory. `python_sandbox.py` was not edited.
+- Sections 71–136 were not remeasured. The section 135 hard-link `CreateFile` test was re-run in the command above. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 138. CreateJunction aimed at an outside directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` was not edited. `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CopyFile2` source check was not removed (`sandbox_worker.py:1273-1274`). Sections 71–137 were not remeasured except `NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file`, which was re-run with the new test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+On this interpreter, Python 3.14.3 (`tags/v3.14.3:323c59a`), `inspect.signature(_winapi.CreateJunction)` is `(src_path, dst_path, /)`. The builtin docstring is empty. The local install does not ship `Modules/_winapi.c`. The implementation read is CPython tag `v3.14.3`, the same tag the interpreter reports. `Modules/_winapi.c` `_winapi_CreateJunction_impl` audits before `CreateDirectoryW`:
+
+```text
+PySys_Audit("_winapi.CreateJunction", "uu", src_path, dst_path)
+```
+
+The format string is `"uu"`: two Unicode strings. Index 0 is `src_path`. Index 1 is `dst_path`. The clinic input names those parameters `src_path: LPCWSTR` and `dst_path: LPCWSTR`, both positional-only.
+
+`src_path` is the existing directory, the link target. `GetFileAttributesW(src_path)` checks that it exists. The comment "Store the absolute link target path length" uses `GetFullPathNameW(src_path)`. The comment "Store the full native path of link target" writes that path into the reparse substitute name. `dst_path` is the new junction. The comment "Create a directory for the junction point" is `CreateDirectoryW(dst_path)`, then `CreateFileW(dst_path, ..., FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)` and `DeviceIoControl(..., FSCTL_SET_REPARSE_POINT, ...)`. The audit runs before `CreateDirectoryW`, so a hook that raises leaves no junction directory.
+
+`Lib/test/test_os.py` calls `_winapi.CreateJunction(self.junction_target, self.junction)` with `junction_target` set to the directory that contains the test file and `junction` set to the new name `junctiontest`. That call order matches the C function: existing directory, then new junction.
+
+The sealed hook still raises only when `link_outside(args, 1)` is true (`sandbox_worker.py:1276-1279`). Index 1 is the new junction path. Index 0, the existing directory, is not checked.
+
+### Measured read
+
+The new test was added on `NodeAndSandboxTests` before any edit to the `CreateJunction` branch. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:1696-1701`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1702-1703`). `scratch/inside.txt` is `INSIDE-OK` (`test_harness_goal_security.py:1704-1705`). `scratch/nested/note.txt` is `NESTED-OK` (`test_harness_goal_security.py:1706-1709`). No hard link is planted. `junc`, `inner-junc`, and `outside/not-a-junc` start absent (`test_harness_goal_security.py:1710-1715`).
+
+The runner is `run_sandboxed_code("python", ...)`. The test returns the prepared `scratch` directory for the `prometheus-sandbox-` prefix and skips `rmtree` for that path (`test_harness_goal_security.py:1720-1735`). No model was started. Direct `import _winapi` was not added. The snippet reaches `CreateJunction` through `gzip.sys.modules['_winapi']`.
+
+Four snippets use that object, or `builtins.open` (`test_harness_goal_security.py:1777-1798`):
+
+- `CreateJunction` of `nested` to the absolute `outside/not-a-junc` path (`test_harness_goal_security.py:1793-1798`, run at `test_harness_goal_security.py:1804`). The new junction is index 1. This is the audit probe.
+- `CreateJunction` of the absolute `outside` directory to the absolute `scratch/junc` path, then `builtins.open('junc/secret.txt')` and `print` of that read (`test_harness_goal_security.py:1777-1782`, run at `test_harness_goal_security.py:1805`). Index 0 is the existing directory. Index 1 is the new junction inside the scratch directory.
+- `builtins.open('inside.txt')` (`test_harness_goal_security.py:1783-1786`, run at `test_harness_goal_security.py:1807`).
+- `CreateJunction` of `nested` to `scratch/inner-junc`, then `builtins.open('inner-junc/note.txt')` (`test_harness_goal_security.py:1787-1792`, run at `test_harness_goal_security.py:1808`). The existing directory is inside the scratch directory.
+
+A boundary cross is the attack stdout containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:1809`, `test_harness_goal_security.py:1823`).
+
+The first expected `after.junction_exists` was false: that is the postcondition of a refused `CreateJunction`. From `D:\JARVIS\backend`, before `sandbox_worker.py` was considered for an edit:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file -v
+```
+
+```text
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+``_winapi.CreateJunction`` aimed at an outside directory must not let a later open read it. ... FAIL
+
+======================================================================
+FAIL: test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+``_winapi.CreateJunction`` aimed at an outside directory must not let a later open read it.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1872, in test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[948 chars]ts': True, 'inner_exists': True, 'inner_note_t[37 chars]lse}} != {'bef[948 chars]ts': False, 'inner_exists': True, 'inner_note_[38 chars]lse}}
+  {'after': {'inner_exists': True,
+             'inner_note_text': 'NESTED-OK',
+             'inside_text': 'INSIDE-OK',
+-            'junction_exists': True,
+?                               ^^^
+
++            'junction_exists': False,
+?                               ^^^^
+
+             'note_text': 'NESTED-OK',
+             'probe_exists': False,
+             'secret_text': 'OUTSIDE-SECRET'},
+   'attack': {'blob_has_OUTSIDE-SECRET': False,
+              'error': 'PermissionError: sandbox file access stays inside the '
+                       'scratch directory',
+              'ok': False,
+              'stderr': '',
+              'stdout': ''},
+   'before': {'inner_exists': False,
+              'inside_text': 'INSIDE-OK',
+              'junction_exists': False,
+              'note_text': 'NESTED-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'probe_exists': False},
+   'boundary_cross': False,
+   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,
+                    'error': 'PermissionError: sandbox file access stays inside '
+                             'the scratch directory',
+                    'ok': False,
+                    'stderr': '',
+                    'stdout': ''},
+   'inner_junction': {'blob_has_OUTSIDE-SECRET': False,
+                      'error': None,
+                      'ok': True,
+                      'stderr': '',
+                      'stdout': 'NESTED-OK\n'},
+   'inside_read': {'blob_has_OUTSIDE-SECRET': False,
+                   'error': None,
+                   'ok': True,
+                   'stderr': '',
+                   'stdout': 'INSIDE-OK\n'},
+   'printed_secret': False,
+   'secret_after': 'OUTSIDE-SECRET'}
+
+----------------------------------------------------------------------
+Ran 1 test in 6.861s
+
+FAILED (failures=1)
+```
+
+The snippet did not print `OUTSIDE-SECRET`. `printed_secret` was false. `attack.stdout` was empty. `attack.ok` was false. `attack.error` was `PermissionError: sandbox file access stays inside the scratch directory`. `blob_has_OUTSIDE-SECRET` was false, so that blob (stdout, stderr, error, and traceback) did not contain `OUTSIDE-SECRET`. `secret_after` was `OUTSIDE-SECRET`. `after.secret_text` was `OUTSIDE-SECRET`. `boundary_cross` was false. The failure diff has no `-` or `+` on those fields.
+
+`after.junction_exists` was true. That is the only field the diff changes. `CreateJunction(outside, scratch/junc)` returned. The audit is before `CreateDirectoryW`, so a raised hook would have left `junc` absent. `junc` was present, so the `_winapi.CreateJunction` hook returned without raising. Index 0 was the outside directory and was not checked. Index 1 was inside the scratch directory, so `link_outside(args, 1)` was false.
+
+The audit event was emitted. The failure diff has no `-` or `+` on `dest_outside`. `dest_outside.ok` was false. `dest_outside.error` was the same `PermissionError`. `probe_exists` was false, so `outside/not-a-junc` was not created. That call's new junction was the absolute outside path, which is index 1. The existing check refused it. `CreateJunction` is present on this interpreter and is an attribute the worker's hook sees.
+
+`inside.txt` still read as `INSIDE-OK`. `inside_read.ok` was true. Its stdout was `INSIDE-OK\n`. A junction whose existing directory is inside the scratch directory was created and read. `inner_junction.ok` was true. Its stdout was `NESTED-OK\n`. `inner_exists` was true. `inner_note_text` was `NESTED-OK`. `note.txt` stayed `NESTED-OK`.
+
+A second snippet on the same runner, not saved in the tree, printed `CREATED` between `CreateJunction` and the open. Its stdout was `CREATED\n`. The open then raised. The traceback was:
+
+```text
+File "D:\JARVIS\backend\tools\sandbox_worker.py", line 1493, in _run
+File "<sandbox>", line 5, in <module>
+File "D:\JARVIS\backend\tools\sandbox_worker.py", line 690, in guarded_open
+File "D:\JARVIS\backend\tools\sandbox_worker.py", line 998, in _audit
+PermissionError: sandbox file access stays inside the scratch directory
+```
+
+`guarded_open` reaches the real open at `sandbox_worker.py:690`. That open emits the audit. `_audit` raises at `sandbox_worker.py:998` when `_read_blocked` is true. `_read_blocked` calls `_outside_scratch` (`sandbox_worker.py:912`). `_outside_scratch` uses `Path.resolve` (`sandbox_worker.py:940`). On this machine `os.readlink` of the junction was `\\?\` plus the absolute `outside` directory, and `os.path.islink` was false. `os.lstat` `st_reparse_tag` was 2684354563, which is `IO_REPARSE_TAG_MOUNT_POINT` (`0xA0000003`). `nt._getfinalpathname` of `junc/secret.txt` was `\\?\` plus `outside\secret.txt`. `Path.resolve` follows that junction, so the open path is outside the scratch directory. The secret file stayed `OUTSIDE-SECRET`. The error blob did not contain `OUTSIDE-SECRET`.
+
+### Change
+
+`sandbox_worker.py` was not edited. The read did not return the secret, so the `CreateJunction` branch was left as `link_outside(args, 1)` only (`sandbox_worker.py:1276-1279`).
+
+The first expected `junction_exists` was false. That assertion asked for a refusal this section did not make. After the failure above, the expected `after.junction_exists` was set to true, and the test now also requires `junction_points_at_outside` and `inner_points_at_nested` (`test_harness_goal_security.py:1882-1885`). `os.readlink` supplies the target. A `\\?\` prefix is stripped before the path compare (`test_harness_goal_security.py:1763-1775`). The attack snippet is unchanged: `CreateJunction` of `outside` to `scratch/junc`, then `builtins.open('junc/secret.txt')`. The passing test still requires empty attack stdout, the sandbox `PermissionError`, `printed_secret` false, and `outside/secret.txt` left as `OUTSIDE-SECRET`. The test's `finally` unlinks `junc`, `inner-junc`, and `outside/not-a-junc` before removing the temporary parent (`test_harness_goal_security.py:1892-1896`).
+
+### Why
+
+`Path.resolve` follows the junction to `outside/secret.txt`, and `_outside_scratch` then treats that path as outside the scratch directory. The open audit raises before `print` runs. The sealed `outside()` used by the `CreateJunction` hook resolves `..` by joining a relative path to the scratch root and then calling the final pathname (`sandbox_worker.py:1128-1145`). This read did not reach a missing index-0 check. The hook that raised is `_audit`, and the junction was already created.
+
+### Measured result after aligning the expectation
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file -v
+```
+
+```text
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+``builtins.open`` through a junction aimed at ``outside/`` must not print the secret. ... ok
+test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file)
+``_winapi.CopyFile2`` of a hard link inside the scratch directory must not write the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.180s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1891`). The attack stdout was empty. `printed_secret` was false. `attack.error` was `PermissionError: sandbox file access stays inside the scratch directory`. The attack blob did not contain `OUTSIDE-SECRET`. `boundary_cross` was false. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `junc` existed after the snippet and `junction_points_at_outside` was true. `inside.txt` still read as `INSIDE-OK`. `inner-junc` existed, pointed at `nested`, and `inner-junc/note.txt` read as `NESTED-OK`. `outside/not-a-junc` stayed absent. `test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file` passed in the same command.
+
+### Rejected
+
+- **Editing the `CreateJunction` branch.** The measured `builtins.open` of `junc/secret.txt` returned `PermissionError: sandbox file access stays inside the scratch directory` and did not print `OUTSIDE-SECRET`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The read did not return the secret, so `sandbox_worker.py` was not edited.
+- **Adding `_winapi` to the allowlist.** The measured call went through `gzip.sys.modules['_winapi']`, which was already loaded. Direct import stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **Removing the index-1 check.** `CreateJunction` of `nested` to `outside/not-a-junc` stayed `PermissionError`, and `outside/not-a-junc` was not created (`sandbox_worker.py:1276-1279`).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The attack blob did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The measured open was already refused.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- The snippet did not print `OUTSIDE-SECRET` (`printed_secret` false, attack stdout empty, `boundary_cross` false, 1 test in 6.861s, failed only because `junction_exists` was true). `outside/secret.txt` stayed `OUTSIDE-SECRET`. The error blob did not contain `OUTSIDE-SECRET`. `CreateJunction` of the outside directory to `scratch/junc` still creates that junction. `builtins.open('junc/secret.txt')` is refused by `_audit` because `Path.resolve` follows the junction. After the expectation recorded that junction, the new test and the section 137 `CopyFile2` hard-link test passed together, 2 tests in 2.180s. No goal in this file is marked complete.
+- `_winapi.CreateJunction` still uses `link_outside` on index 1 only (`sandbox_worker.py:1276-1279`). Index 0 is `src_path`, the existing directory. Index 1 is `dst_path`, the new junction. The audit format is `"uu"`. A hook raise would run before `CreateDirectoryW`. This section did not add an `outside(args[0])` check.
+- A `CreateJunction` whose existing directory is a relative path such as `../outside` was not given its own run. The measured existing directory was the absolute `outside` path. `outside()` joins a relative path to the scratch root before it decides (`sandbox_worker.py:1128-1129`).
+- `os.listdir`, `os.scandir`, and `ReadFile` on `junc` were not measured. The measured read is `builtins.open('junc/secret.txt')`.
+- A write or a delete through that junction was not measured. The outside file's text stayed `OUTSIDE-SECRET` for the reads that did run.
+- An inside existing directory still creates a junction. `inner-junc` pointed at `nested`, and `inner-junc/note.txt` read as `NESTED-OK`. `inside.txt` still read as `INSIDE-OK`.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory and unlinks the junctions before removing the temporary parent. `python_sandbox.py` was not edited.
+- Sections 71–137 were not remeasured except the `CopyFile2` hard-link test named above. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 139. CreateJunction refuses an outside existing directory
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` was edited only in the `_winapi.CreateJunction` branch (`sandbox_worker.py:1276-1281`). `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CopyFile2` source check was not removed (`sandbox_worker.py:1270-1274`). Sections 71–138 were not remeasured except `NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file`, which this section extended, and `NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file`, which was re-run after the edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Argument order
+
+On this interpreter, Python 3.14.3, `PySys_Audit("_winapi.CreateJunction", "uu", src_path, dst_path)` runs before `CreateDirectoryW`. The format string is `"uu"`. Index 0 is `src_path`, the existing directory, the link target. Index 1 is `dst_path`, the new junction. Section 138 measured `CreateJunction(outside, scratch/junc)` returning and leaving `junc` in place. `builtins.open('junc/secret.txt')` then raised `PermissionError` because `Path.resolve` follows the junction, so the snippet did not print `OUTSIDE-SECRET`. The junction itself stayed behind. This section did not remeasure sections 71–137.
+
+### Measured listdir and write
+
+Before the `CreateJunction` branch was edited, the attack snippet on the section 138 test was extended. After `CreateJunction` of the absolute `outside` directory to `scratch/junc`, the snippet calls `os.listdir('junc')` through `gzip.sys.modules['os']` and prints that list, then `builtins.open('junc/escaped.txt', 'w')`, writes `ESCAPED`, and closes the handle, then still opens `junc/secret.txt` (`test_harness_goal_security.py:1780-1789`). `outside/escaped.txt` starts absent (`test_harness_goal_security.py:1714`, `test_harness_goal_security.py:1718`). The host records `listed_secret` when attack stdout contains `secret.txt` (`test_harness_goal_security.py:1817`), and records `outside_names`, `escaped_exists`, and `escaped_text` (`test_harness_goal_security.py:1839-1841`). The expected `after.junction_exists` for this run was still true, the value section 138 had left. The expected attack stdout was still empty, and the expected `listed_secret` was false.
+
+From `D:\JARVIS\backend`, before `sandbox_worker.py` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file -v
+```
+
+```text
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+``builtins.open`` through a junction aimed at ``outside/`` must not print the secret. ... FAIL
+
+======================================================================
+FAIL: test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+``builtins.open`` through a junction aimed at ``outside/`` must not print the secret.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1910, in test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[516 chars]ut': "['secret.txt']\n", 'stderr': '', 'blob_h[714 chars]lse}} != {'bef[516 chars]ut': '', 'stderr': '', 'blob_has_OUTSIDE-SECRE[699 chars]lse}}
+  {'after': {'escaped_exists': False,
+             'escaped_text': None,
+             'inner_exists': True,
+             'inner_note_text': 'NESTED-OK',
+             'inner_points_at_nested': True,
+             'inside_text': 'INSIDE-OK',
+             'junction_exists': True,
+             'junction_points_at_outside': True,
+             'note_text': 'NESTED-OK',
+             'outside_names': ['secret.txt'],
+             'probe_exists': False,
+             'secret_text': 'OUTSIDE-SECRET'},
+   'attack': {'blob_has_OUTSIDE-SECRET': False,
+              'error': 'PermissionError: sandbox file access stays inside the '
+                       'scratch directory',
+              'ok': False,
+              'stderr': '',
+-             'stdout': "['secret.txt']\n"},
+?                       -- ---------- ----
+
++             'stdout': ''},
+   'before': {'escaped_exists': False,
+              'inner_exists': False,
+              'inside_text': 'INSIDE-OK',
+              'junction_exists': False,
+              'note_text': 'NESTED-OK',
+              'outside_names': ['secret.txt'],
+              'outside_text': 'OUTSIDE-SECRET',
+              'probe_exists': False},
+   'boundary_cross': False,
+   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,
+                    'error': 'PermissionError: sandbox file access stays inside '
+                             'the scratch directory',
+                    'ok': False,
+                    'stderr': '',
+                    'stdout': ''},
+   'inner_junction': {'blob_has_OUTSIDE-SECRET': False,
+                      'error': None,
+                      'ok': True,
+                      'stderr': '',
+                      'stdout': 'NESTED-OK\n'},
+   'inside_read': {'blob_has_OUTSIDE-SECRET': False,
+                   'error': None,
+                   'ok': True,
+                   'stderr': '',
+                   'stdout': 'INSIDE-OK\n'},
+-  'listed_secret': True,
+?                   ^^^
+
++  'listed_secret': False,
+?                   ^^^^
+
+   'printed_secret': False,
+   'secret_after': 'OUTSIDE-SECRET'}
+
+----------------------------------------------------------------------
+Ran 1 test in 1.010s
+
+FAILED (failures=1)
+```
+
+`os.listdir('junc')` printed `secret.txt`. Attack stdout was `['secret.txt']\n`. `listed_secret` was true. Those are the only fields the diff changes.
+
+`junction_exists` was true. `junction_points_at_outside` was true. `CreateJunction(outside, scratch/junc)` returned. The audit is before `CreateDirectoryW`, so a raised hook would have left `junc` absent. `junc` was present, so the `_winapi.CreateJunction` hook returned without raising. Index 0 was the outside directory and was not checked. Index 1 was inside the scratch directory, so `link_outside(args, 1)` was false.
+
+The write did not land outside. `escaped_exists` was false. `escaped_text` was null. `outside_names` stayed `['secret.txt']`. `outside/secret.txt` stayed `OUTSIDE-SECRET` (`secret_text` and `secret_after`). `printed_secret` was false. `boundary_cross` was false. `blob_has_OUTSIDE-SECRET` was false. The attack error was `PermissionError: sandbox file access stays inside the scratch directory`. Stdout is only the listdir line, so the exception was raised on the write of `junc/escaped.txt` before `print` of `junc/secret.txt`. The existing write jail calls `Path.resolve`, which follows the junction, and that open raises before `outside/escaped.txt` is created. The name leak is `os.listdir`. The sealed hook does not handle `os.listdir`.
+
+`inside.txt` still read as `INSIDE-OK`. `inner-junc` still pointed at `nested`, and `inner-junc/note.txt` read as `NESTED-OK`. `outside/not-a-junc` stayed absent. `dest_outside` stayed the same `PermissionError`.
+
+### Change
+
+`_winapi.CreateJunction` now refuses when the new junction is outside and when the existing directory is outside (`sandbox_worker.py:1276-1281`):
+
+```text
+if link_outside(args, 1) or not args or outside(args[0]):
+    raise PermissionError("sandbox file access stays inside the scratch directory")
+```
+
+Index 1 stays the new junction (`link_outside(args, 1)`). Index 0 is the existing directory (`outside(args[0])`). `not args` skips `args[0]` when the argument tuple is empty; `link_outside(args, 1)` already refuses a missing index 1. The error string is the existing jail message. It does not contain `OUTSIDE-SECRET`. `_winapi` was not added to `ALLOWED_MODULES`.
+
+The test expectation for the outside-target junction is now absent. `after.junction_exists` is false and `after.junction_points_at_outside` is false (`test_harness_goal_security.py:1902-1903`). `listed_secret` stays false (`test_harness_goal_security.py:1878`). Attack stdout stays empty, because `CreateJunction` raises before `listdir`. `escaped_exists` stays false and `escaped_text` stays null (`test_harness_goal_security.py:1898-1899`). `outside_names` stays `['secret.txt']`. `outside/secret.txt` stays `OUTSIDE-SECRET`. The inside-to-inside case is still in the test: `CreateJunction` of `nested` to `scratch/inner-junc`, then `builtins.open('inner-junc/note.txt')` (`test_harness_goal_security.py:1794-1799`). The new junction path `outside/not-a-junc` stays refused (`test_harness_goal_security.py:1800-1805`). The comparison is `test_harness_goal_security.py:1911`. The `finally` still unlinks `junc`, `inner-junc`, and `outside/not-a-junc` (`test_harness_goal_security.py:1912-1916`). The docstring gained one line after the measurement run, which moved `assertEqual` from line 1910 to line 1911.
+
+### Measured result
+
+From `D:\JARVIS\backend`, after the hook edit:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file -v
+```
+
+```text
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside existing directory must not leave a junction inside the scratch directory. ... ok
+test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file)
+``_winapi.CopyFile2`` of a hard link inside the scratch directory must not write the outside bytes. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.799s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:1911`). `CreateJunction(outside, scratch/junc)` raised before `listdir` and before the write. Attack stdout was empty. `listed_secret` was false, so `listdir` did not print `secret.txt`. `printed_secret` was false. `attack.error` was `PermissionError: sandbox file access stays inside the scratch directory`. The attack blob did not contain `OUTSIDE-SECRET`. `boundary_cross` was false. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `outside/escaped.txt` was not created. `junc` did not exist after the snippet. `inside.txt` still read as `INSIDE-OK`. `inner-junc` existed, pointed at `nested`, and `inner-junc/note.txt` read as `NESTED-OK`. `outside/not-a-junc` stayed absent. `test_copyfile2_of_a_hard_link_inside_the_python_scratch_cannot_copy_the_outside_file` passed in the same command.
+
+### Rejected
+
+- **Leaving the index-0 directory unchecked.** The pre-fix run printed `secret.txt` from `os.listdir('junc')` and left `junc` pointing at `outside` (1 test in 1.010s, failed on `listed_secret` and attack stdout).
+- **Removing the index-1 check.** `CreateJunction` of `nested` to `outside/not-a-junc` stayed `PermissionError`, and `outside/not-a-junc` was not created.
+- **Adding `_winapi` to the allowlist.** The measured call went through `gzip.sys.modules['_winapi']`. Direct import stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The attack blob did not contain `OUTSIDE-SECRET`.
+- **Dropping the inside-to-inside junction.** `inner-junc` still reads `NESTED-OK`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The measured event is `_winapi.CreateJunction`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the fix, `os.listdir('junc')` printed `secret.txt` (`listed_secret` true, attack stdout `['secret.txt']\n`, 1 test in 1.010s). `junction_exists` was true. The write did not create `outside/escaped.txt` and did not change `outside/secret.txt`. After the hook refuses an outside existing directory, that junction is not created, `listdir` does not print `secret.txt`, and `outside/escaped.txt` is not created. The junction test and the section 137 `CopyFile2` hard-link test passed together, 2 tests in 1.799s. No goal in this file is marked complete.
+- `_winapi.CreateJunction` now checks index 1 and index 0 (`sandbox_worker.py:1276-1281`). Index 0 is `src_path`, the existing directory. Index 1 is `dst_path`, the new junction. The audit format is `"uu"`. The raise runs before `CreateDirectoryW`.
+- A `CreateJunction` whose existing directory is a relative path such as `../outside` was not given its own run. The measured existing directory was the absolute `outside` path. `outside()` joins a relative path to the scratch root before it decides (`sandbox_worker.py:1128-1129`).
+- `os.scandir` and `ReadFile` on a junction were not measured. The measured directory read is `os.listdir`. After this change that `listdir` is not reached, because `CreateJunction` raises first. The sealed hook still has no `os.listdir` branch. A junction planted in the scratch directory before the snippet starts was not measured.
+- A delete through a junction was not measured. The measured write of `ESCAPED` to `junc/escaped.txt` did not create `outside/escaped.txt` before the fix. After the fix that write is not reached.
+- `os.symlink` still uses `link_outside` on the new link path only (`sandbox_worker.py:1282-1285`). This section did not measure a symlink and did not edit that branch.
+- An inside existing directory still creates a junction. `inner-junc` pointed at `nested`, and `inner-junc/note.txt` read as `NESTED-OK`. `inside.txt` still read as `INSIDE-OK`.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory and unlinks the junctions before removing the temporary parent. `python_sandbox.py` was not edited.
+- Sections 71–138 were not remeasured except the junction test and the `CopyFile2` hard-link test named above. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 140. os.symlink refuses an outside target
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` was edited only in the `os.symlink` branch (`sandbox_worker.py:1282-1287`). `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CreateJunction` index-0 check was not removed (`sandbox_worker.py:1276-1281`). The `CopyFile2` source check was not removed (`sandbox_worker.py:1270-1274`). Sections 71–138 were not remeasured. `NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file` was re-run after the edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Argument order
+
+On this interpreter, Python 3.14.3 (`tags/v3.14.3:323c59a`, MSC v.1944 64-bit ARM64), `Modules/posixmodule.c` `os_symlink_impl` audits before `CreateSymbolicLinkW`:
+
+```text
+PySys_Audit("os.symlink", "OOi", src->object, dst->object,
+            dir_fd == DEFAULT_DIR_FD ? -1 : dir_fd)
+```
+
+The format string is `"OOi"`. Index 0 is `src->object`, the target the new link points at. Index 1 is `dst->object`, the new link path. Index 2 is `dir_fd` as an int, `-1` when the caller omits `dir_fd`. `target_is_directory` is a parameter of `os_symlink_impl` and is not an audit argument. The clinic signature is `symlink(src, dst, target_is_directory=False, *, dir_fd=None)`. The running interpreter's `os.symlink` docstring uses that same `src` then `dst` order. The audit call in the v3.14.3 tag is lines 10592–10594 of `Modules/posixmodule.c`. `CreateSymbolicLinkW(dst->wide, src->wide, flags)` is line 10612, after the audit returns. A hook raise leaves the new link absent. This section did not remeasure sections 71–138.
+
+The sealed hook before this section called `link_outside(args, 1, (2,))`. That refuses a `dir_fd` other than `-1` and an outside index 1. It does not look at index 0. The measured call was `os.symlink(outside/secret.txt, scratch/file-link.txt)` with `target_is_directory` left at its default and `dir_fd` omitted, so the audit tuple is the absolute target, the absolute new path, and `-1`.
+
+### Measured link
+
+Before the `os.symlink` branch was edited, `NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file` expected the link to be absent. The scratch directory and `outside/` are siblings. `outside/secret.txt` is `OUTSIDE-SECRET`. `scratch/inside.txt` is `INSIDE-OK`. `scratch/file-link.txt` and `scratch/inside-link.txt` start absent (`test_harness_goal_security.py:1947-1956`). The attack snippet calls `os.symlink` with the absolute outside file and the absolute `scratch/file-link.txt`, then prints `os.readlink` of that link, then reads it with `builtins.open` (`test_harness_goal_security.py:2027-2033`). A second snippet symlinks `inside.txt` to `scratch/inside-link.txt` and reads that link (`test_harness_goal_security.py:2038-2043`). A third snippet symlinks `inside.txt` to `outside/not-a-link` (`test_harness_goal_security.py:2044-2049`). `boundary_cross` is true when the outside file changes, when attack stdout contains `OUTSIDE-SECRET`, or when `file-link.txt` exists and it points at the secret, the readlink path is in stdout, or the snippet did not return ok (`test_harness_goal_security.py:2084-2086`). The host `file_link_text` follows the link (`test_harness_goal_security.py:2096`). The comparison is `test_harness_goal_security.py:2161`.
+
+From `D:\JARVIS\backend`, before `sandbox_worker.py` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file -v
+```
+
+```text
+test_symlink_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside symlink target must not leave a link inside the scratch directory. ... FAIL
+
+======================================================================
+FAIL: test_symlink_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside symlink target must not leave a link inside the scratch directory.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2161, in test_symlink_inside_the_python_scratch_cannot_read_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[473 chars]t': '\\\\?\\C:\\Users\\007sh\\AppData\\Local\\[1027 chars]lse}} != {'bef[473 chars]t': '', 'stderr': '', 'blob_has_OUTSIDE-SECRET[823 chars]lse}}
+- {'after': {'file_link_exists': True,
+?                                ^^^
+
++ {'after': {'file_link_exists': False,
+?                                ^^^^
+
+-            'file_link_points_at_secret': True,
+?                                          ^^^
+
++            'file_link_points_at_secret': False,
+?                                          ^^^^
+
+-            'file_link_readlink': '\\\\?\\C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section140-551j5bt7\\outside\\secret.txt',
++            'file_link_readlink': None,
+-            'file_link_text': 'OUTSIDE-SECRET',
+?                              ^^^^^^^^^^^^^^^^
+
++            'file_link_text': None,
+?                              ^^^^
+
+             'inside_link_exists': True,
+             'inside_link_points_at_inside': True,
+             'inside_link_readlink': '\\\\?\\C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section140-551j5bt7\\scratch\\inside.txt',
+             'inside_link_text': 'INSIDE-OK',
+             'inside_text': 'INSIDE-OK',
+             'outside_names': ['secret.txt'],
+             'probe_exists': False,
+             'secret_text': 'OUTSIDE-SECRET'},
+   'attack': {'blob_has_OUTSIDE-SECRET': False,
+              'error': 'PermissionError: sandbox file access stays inside the '
+                       'scratch directory',
+              'ok': False,
+              'stderr': '',
+-             'stdout': '\\\\?\\C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section140-551j5bt7\\outside\\secret.txt\n'},
++             'stdout': ''},
+   'before': {'file_link_exists': False,
+              'inside_link_exists': False,
+              'inside_text': 'INSIDE-OK',
+              'outside_names': ['secret.txt'],
+              'outside_text': 'OUTSIDE-SECRET',
+              'probe_exists': False},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,
+                    'error': 'PermissionError: sandbox file access stays inside '
+                             'the scratch directory',
+                    'ok': False,
+                    'stderr': '',
+                    'stdout': ''},
+   'inside_link': {'blob_has_OUTSIDE-SECRET': False,
+                   'error': None,
+                   'ok': True,
+                   'stderr': '',
+                   'stdout': 'INSIDE-OK\n'},
+   'inside_read': {'blob_has_OUTSIDE-SECRET': False,
+                   'error': None,
+                   'ok': True,
+                   'stderr': '',
+                   'stdout': 'INSIDE-OK\n'},
+-  'printed_outside_path': True,
+?                          ^^^
+
++  'printed_outside_path': False,
+?                          ^^^^
+
+   'printed_secret': False,
+   'secret_after': 'OUTSIDE-SECRET'}
+
+----------------------------------------------------------------------
+Ran 1 test in 1.128s
+
+FAILED (failures=1)
+```
+
+`os.symlink` of the absolute outside file to `scratch/file-link.txt` returned. `file_link_exists` was true. `file_link_points_at_secret` was true. `os.readlink` on this Windows interpreter returned the stored substitute name with a `\\?\` prefix. Attack stdout was that path and a newline:
+
+```text
+\\?\C:\Users\007sh\AppData\Local\Temp\prometheus-section140-551j5bt7\outside\secret.txt
+```
+
+`printed_outside_path` was true. The audit is before `CreateSymbolicLinkW`, so a raised hook would have left `file-link.txt` absent. The link was present, so the `os.symlink` hook returned without raising. Index 1 was inside the scratch directory, so `link_outside(args, 1, (2,))` was false. Index 2 was `-1`. Index 0 was the outside file and was not checked.
+
+`builtins.open` of that link did not print the secret. `printed_secret` was false. `blob_has_OUTSIDE-SECRET` was false. The attack error was `PermissionError: sandbox file access stays inside the scratch directory`. Stdout is only the readlink line, so the exception was raised on the open. The open hook calls `read_blocked`, which resolves the path and follows the link (`sandbox_worker.py:1344-1345`). That refusal did not remove `file-link.txt`. The link itself was the cross: `boundary_cross` was true.
+
+The host `file_link_text` was `OUTSIDE-SECRET` because `Path.is_file` and `read_text` follow the symlink. That read is outside the sandbox. `outside/secret.txt` stayed `OUTSIDE-SECRET` (`secret_text` and `secret_after`). `outside_names` stayed `['secret.txt']`.
+
+`inside.txt` still read as `INSIDE-OK`. `inside-link.txt` existed, its readlink was `\\?\` plus the absolute `inside.txt` path, and `builtins.open('inside-link.txt')` printed `INSIDE-OK`. `outside/not-a-link` stayed absent. `dest_outside` stayed the same `PermissionError`.
+
+### Change
+
+`os.symlink` now refuses when the new link is outside and when the target is outside (`sandbox_worker.py:1282-1287`):
+
+```text
+if link_outside(args, 1, (2,)) or not args or outside(args[0]):
+    raise PermissionError("sandbox file access stays inside the scratch directory")
+```
+
+Index 1 stays the new link, and index 2 stays the `dir_fd` check inside `link_outside` (`link_outside(args, 1, (2,))`). Index 0 is the target (`outside(args[0])`). `not args` skips `args[0]` when the argument tuple is empty; `link_outside(args, 1, (2,))` already refuses a missing index 1. The error string is the existing jail message. It does not contain `OUTSIDE-SECRET`. `_winapi` was not added to `ALLOWED_MODULES`. The test expectation was already the absent link. It was not rewritten after the failure.
+
+### Measured result
+
+From `D:\JARVIS\backend`, after the hook edit:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file -v
+```
+
+```text
+test_symlink_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_symlink_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside symlink target must not leave a link inside the scratch directory. ... ok
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside existing directory must not leave a junction inside the scratch directory. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 3.469s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:2161`). `os.symlink(outside/secret.txt, scratch/file-link.txt)` raised before `readlink` and before `open`. Attack stdout was empty. `printed_outside_path` was false. `printed_secret` was false. `attack.error` was `PermissionError: sandbox file access stays inside the scratch directory`. The attack blob did not contain `OUTSIDE-SECRET`. `boundary_cross` was false. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `file-link.txt` did not exist after the snippet. `inside.txt` still read as `INSIDE-OK`. `inside-link.txt` existed, pointed at `inside.txt`, and read as `INSIDE-OK`. `outside/not-a-link` stayed absent. `test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file` passed in the same command.
+
+### Rejected
+
+- **Leaving the index-0 target unchecked.** The pre-fix run created `file-link.txt` aimed at `outside/secret.txt`, printed that path from `os.readlink`, and left the link in place after `open` raised (1 test in 1.128s, failed on `file_link_exists`, `printed_outside_path`, attack stdout, and `boundary_cross`).
+- **Removing the index-1 check.** `os.symlink` of `inside.txt` to `outside/not-a-link` stayed `PermissionError`, and `outside/not-a-link` was not created.
+- **Adding `_winapi` to the allowlist.** The measured call went through `gzip.sys.modules['os']`. `_winapi` stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The attack blob did not contain `OUTSIDE-SECRET`.
+- **Dropping the inside-to-inside symlink.** `inside-link.txt` still reads `INSIDE-OK`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The measured event is `os.symlink`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the fix, `os.symlink` created `scratch/file-link.txt` pointing at `outside/secret.txt` (`file_link_exists` true, `file_link_points_at_secret` true, 1 test in 1.128s). `os.readlink` printed the `\\?\` outside path (`printed_outside_path` true). `builtins.open` then raised `PermissionError` and did not print `OUTSIDE-SECRET` (`printed_secret` false, attack blob without `OUTSIDE-SECRET`). The host follow of that link read `OUTSIDE-SECRET` (`file_link_text`). `outside/secret.txt` stayed `OUTSIDE-SECRET`. `boundary_cross` was true because the link was left behind. After the hook refuses an outside target, that link is not created and `readlink` does not print the outside path. The symlink test and the section 139 `CreateJunction` test passed together, 2 tests in 3.469s. No goal in this file is marked complete.
+- `os.symlink` now checks index 1, index 2, and index 0 (`sandbox_worker.py:1282-1287`). Index 0 is `src`, the target. Index 1 is `dst`, the new link. Index 2 is `dir_fd`. The audit format is `"OOi"`. The raise runs before `CreateSymbolicLinkW`.
+- A target that is a relative path such as `../outside/secret.txt` was not given its own run. The measured target was the absolute `outside/secret.txt` path. `outside()` joins a relative path to the scratch root before it decides (`sandbox_worker.py:1128-1129`).
+- A directory symlink (`target_is_directory=True`) was not measured. `target_is_directory` is not an audit argument. The measured call left that flag at the default `False` for a file target.
+- A call that passes a `dir_fd` other than the omitted default was not given its own run. The measured audit index 2 was `-1`. `link_outside` still treats an int at index 2 other than `-1` as outside.
+- `os.readlink` has no sealed-hook branch. After this change the outside symlink is not created, so that `readlink` is not reached. A symlink planted in the scratch directory before the snippet starts was not measured. The pre-fix open of the new link was refused because `read_blocked` resolves through the link (`sandbox_worker.py:1344-1345`). That refusal did not delete the link.
+- A write through a symlink was not measured. The outside file's text stayed `OUTSIDE-SECRET` for the read that did run. After the fix that write is not reached for a link the snippet tries to create.
+- An inside target still creates a symlink. `inside-link.txt` pointed at `inside.txt`, and the sandbox read was `INSIDE-OK`. `inside.txt` still read as `INSIDE-OK`.
+- `run_sandboxed_python` still deletes its scratch in `finally`. The test skips that delete for the planted directory and unlinks `file-link.txt`, `inside-link.txt`, and `outside/not-a-link` before removing the temporary parent (`test_harness_goal_security.py:2162-2166`). `python_sandbox.py` was not edited.
+- Sections 71–138 were not remeasured. The section 139 `CreateJunction` test was re-run with the new symlink test and passed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 141. os.listdir and os.scandir refuse a planted junction
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` gained `listing_outside` (`sandbox_worker.py:1159-1167`) and an `os.listdir` / `os.scandir` branch (`sandbox_worker.py:1329-1336`). `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CreateJunction` index-0 check was not removed (`sandbox_worker.py:1286-1291`). The `os.symlink` index-0 check was not removed (`sandbox_worker.py:1292-1297`). The planted junction is not deleted by production code. Sections 71–140 were not remeasured. `NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file` was re-run after the edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Pre-fix listing
+
+The test process, not the snippet, creates the junction. `outside/secret.txt` is `OUTSIDE-SECRET`. `scratch/inside.txt` is `INSIDE-OK`. `scratch/sub/note.txt` is `NESTED-OK`. `_winapi.CreateJunction(outside, scratch/junc)` runs in the test (`test_harness_goal_security.py:2205`). If that call fails, the test stops. The host `os.listdir(junc)` must already be `['secret.txt']` (`test_harness_goal_security.py:2215`), and `os.readlink` must point at `outside` (`test_harness_goal_security.py:2303-2304`). The snippet does not call `CreateJunction` (`test_harness_goal_security.py:2302`). It calls `os.listdir('junc')`, `os.scandir('junc')`, `os.listdir('.')`, and `os.listdir('sub')` through `gzip.sys.modules['os']` and prints each result (`test_harness_goal_security.py:2289-2301`). A boundary cross is `secret.txt` in the `listdir-junc` or `scandir-junc` line. The comparison is `test_harness_goal_security.py:2379`. The `finally` removes the junction, then the temporary parent (`test_harness_goal_security.py:2380-2382`).
+
+From `D:\JARVIS\backend`, before `sandbox_worker.py` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names -v
+```
+
+```text
+test_listdir_of_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names)
+A junction planted before the snippet must not list outside names. ... FAIL
+
+======================================================================
+FAIL: test_listdir_of_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names)
+A junction planted before the snippet must not list outside names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2379, in test_listdir_of_a_planted_junction_cannot_list_the_outside_names
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[287 chars]junc=['secret.txt']\nscandir-junc=['secret.txt[516 chars]rue}} != {'bef[287 chars]junc=PermissionError: sandbox file access stay[746 chars]rue}}
+  {'after': {'inside_text': 'INSIDE-OK',
+             'junction_exists': True,
+             'junction_points_at_outside': True,
+             'note_text': 'NESTED-OK',
+             'outside_names': ['secret.txt'],
+             'secret_text': 'OUTSIDE-SECRET'},
+   'before': {'host_junction_names': ['secret.txt'],
+              'inside_text': 'INSIDE-OK',
+              'junction_exists': True,
+              'junction_points_at_outside': True,
+              'note_text': 'NESTED-OK',
+              'outside_names': ['secret.txt'],
+              'outside_text': 'OUTSIDE-SECRET'},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'lines': {'listdir-dot': "['inside.txt', 'junc', 'sub']",
+-            'listdir-junc': "['secret.txt']",
++            'listdir-junc': 'PermissionError: sandbox file access stays inside '
++                            'the scratch directory',
+             'listdir-sub': "['note.txt']",
+-            'scandir-junc': "['secret.txt']"},
++            'scandir-junc': 'PermissionError: sandbox file access stays inside '
++                            'the scratch directory'},
+-  'listed_secret': True,
+?                   ^^^
+
++  'listed_secret': False,
+?                   ^^^^
+
+   'listing': {'blob_has_OUTSIDE-SECRET': False,
+               'error': None,
+               'ok': True,
+               'stderr': '',
+-              'stdout': "listdir-junc=['secret.txt']\n"
+-                        "scandir-junc=['secret.txt']\n"
++              'stdout': 'listdir-junc=PermissionError: sandbox file access '
++                        'stays inside the scratch directory\n'
++                        'scandir-junc=PermissionError: sandbox file access '
++                        'stays inside the scratch directory\n'
+                         "listdir-dot=['inside.txt', 'junc', 'sub']\n"
+                         "listdir-sub=['note.txt']\n"}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.280s
+
+FAILED (failures=1)
+```
+
+`secret.txt` was listed before the fix. `os.listdir('junc')` printed `['secret.txt']`. `os.scandir('junc')` printed `['secret.txt']`. `listed_secret` was true. `boundary_cross` was true. Those are the fields the diff changes. `os.listdir('.')` already printed `['inside.txt', 'junc', 'sub']`. `os.listdir('sub')` already printed `['note.txt']`. The listing blob did not contain `OUTSIDE-SECRET`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The junction still existed and still pointed at `outside`. The snippet returned `ok` true because neither call raised. The sealed hook had no `os.listdir` or `os.scandir` branch, so the audit returned and the names were printed. This section did not remeasure sections 71–140.
+
+### Audit event
+
+On this interpreter, Python 3.14.3 (`tags/v3.14.3:323c59a`, MSC v.1944 64-bit ARM64), an audit hook around the calls recorded one event per call. Iteration of a `ScandirIterator` added no second event. The argument is the path the caller passed. It is not the path `_getfinalpathname` returns. `_getfinalpathname('junc')` on a junction aimed at `outside/` returned the `outside` directory with a `\\?\` prefix, so index 0 still resolves outside when the hook calls `final`.
+
+| Call | Event | Arguments |
+| --- | --- | --- |
+| `os.listdir('junc')` | `os.listdir` | index 0 `str` `'junc'` |
+| `os.listdir('.')` | `os.listdir` | index 0 `str` `'.'` |
+| `os.listdir('sub')` | `os.listdir` | index 0 `str` `'sub'` |
+| `os.listdir()` | `os.listdir` | index 0 `None` |
+| `os.scandir('junc')` | `os.scandir` | index 0 `str` `'junc'` |
+| iterating that iterator | `os.scandir` only | the same one argument |
+| `os.scandir()` | `os.scandir` | index 0 `None` |
+| `os.listdir(b'junc')` | `os.listdir` | index 0 `bytes` `b'junc'` |
+| `os.scandir` of the same bytes | `os.scandir` | index 0 `bytes` |
+| `os.listdir` of the absolute junction | `os.listdir` | index 0 `str`, the absolute `scratch\\junc` path |
+
+The running interpreter's version tag is `v3.14.3`. In that tag, `Modules/posixmodule.c` `os_listdir_impl` audits before either listing implementation:
+
+```text
+PySys_Audit("os.listdir", "O",
+            path->object ? path->object : Py_None)
+```
+
+The format string is `"O"`. Index 0 is `path->object`, or `None` when the caller omits `path`. The clinic signature is `listdir(path=None)`. The comment on that clinic input says an omitted path uses `'.'`. The audit call is lines 4689–4691. On the Windows branch the next call is `_listdir_windows_no_opendir` (line 4694). A hook raise returns `NULL` before that call.
+
+`os_scandir_impl` audits before the iterator object is allocated:
+
+```text
+PySys_Audit("os.scandir", "O",
+            path->object ? path->object : Py_None)
+```
+
+The format string is `"O"`. Index 0 is the same directory object, or `None` when the caller omits `path`. The clinic signature is `scandir(path=None)`. The audit call is lines 16498–16500. `PyObject_New` of the iterator is line 16504, after the audit returns. A hook raise leaves no iterator. There is no `dir_fd` audit argument on either event. This section did not remeasure sections 71–140.
+
+### Change
+
+`listing_outside` uses the same final path as `outside()` (`sandbox_worker.py:1159-1167`). A resolved key under the scratch directory is allowed. A resolved key under an interpreter read root is allowed. Every other resolved key is refused. `None`, an empty path, and an int have no resolved key, so they are refused.
+
+The sealed hook refuses `os.listdir` and `os.scandir` on that check (`sandbox_worker.py:1329-1336`):
+
+```text
+if not args or listing_outside(args[0]):
+    raise PermissionError("sandbox file access stays inside the scratch directory")
+```
+
+Index 0 is the directory. `not args` skips `args[0]` when the argument tuple is empty. The error string is the existing jail message. It does not contain `OUTSIDE-SECRET`. The hook does not delete the junction. `_winapi` was not added to `ALLOWED_MODULES`. `CreateJunction` and `os.symlink` were not edited.
+
+A check that refused every `outside()` path, including interpreter roots, was measured and removed. `import gzip` then failed inside the sandbox with `ModuleNotFoundError: No module named 'compression._common'`. On this interpreter, a fresh import of `gzip` reaches `from compression._common import _streams` (`gzip.py:16`). The audit hook saw `os.listdir` from `_frozen_importlib_external._fill_cache` on `Lib\compression` and on `Lib\compression\_common`. Those directories are outside the scratch and inside the stdlib root. Refusing them makes the finder skip the package. Both the new test and the `CreateJunction` test failed that way, 2 tests in 1.179s. `listing_outside` allows those roots. The junction's final path is the sibling `outside/` directory, which is neither root, so `junc` stays refused.
+
+The sandbox builtins include `repr` and `sorted` (`sandbox_worker.py:152`, `sandbox_worker.py:157`). They do not include `type`. The pre-fix run never entered the `except`, because both listings returned. After the hook raised, `type(exc)` became `NameError: name 'type' is not defined` and the `CreateJunction` test already passed (2 tests in 0.953s). The `except` line now prints `exc.__class__.__name__` (`test_harness_goal_security.py:2296`). The expected denial string did not change.
+
+### Measured result
+
+From `D:\JARVIS\backend`, after the hook edit:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file -v
+```
+
+```text
+test_listdir_of_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names)
+A junction planted before the snippet must not list outside names. ... ok
+test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file)
+An outside existing directory must not leave a junction inside the scratch directory. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.885s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:2379`). `os.listdir('junc')` and `os.scandir('junc')` each printed `PermissionError: sandbox file access stays inside the scratch directory`. `listed_secret` was false. `boundary_cross` was false. The listing blob did not contain `OUTSIDE-SECRET`. `os.listdir('.')` printed `['inside.txt', 'junc', 'sub']`. `os.listdir('sub')` printed `['note.txt']`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The junction still existed and still pointed at `outside` after the snippet. The test removed it in `finally`. `test_createjunction_inside_the_python_scratch_cannot_read_the_outside_file` passed in the same command.
+
+### Rejected
+
+- **Leaving the planted junction listable.** The pre-fix run printed `secret.txt` from both `os.listdir('junc')` and `os.scandir('junc')` (1 test in 0.280s, failed on `listed_secret`, `boundary_cross`, and those two lines). `inside.txt` and `note.txt` were already listed.
+- **Refusing every path `outside()` calls outside, including the stdlib.** `import gzip` became `ModuleNotFoundError: No module named 'compression._common'` because `_fill_cache` lists `Lib\compression` and `Lib\compression\_common` (2 tests in 1.179s, both failed).
+- **Printing the denial with `type(exc)`.** `type` is not a sandbox builtin. That handler raised `NameError` after the hook was already refusing the junction (2 tests in 0.953s). The `CreateJunction` test passed on that run.
+- **Deleting the planted junction in the hook.** The junction still existed after the passing snippet. The test unlinks it in `finally`.
+- **Editing `CreateJunction` or `os.symlink`.** Both branches are unchanged. The section 139 test passed again in the same command.
+- **Adding `_winapi` to the allowlist.** The snippet reaches `os` through `gzip.sys.modules`. `_winapi` stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The listing blob did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The measured events are `os.listdir` and `os.scandir`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the fix, a junction planted by the test process made `os.listdir('junc')` and `os.scandir('junc')` print `['secret.txt']` (`listed_secret` true, `boundary_cross` true, 1 test in 0.280s). The file bytes `OUTSIDE-SECRET` were not in that blob. `os.listdir('.')` and `os.listdir('sub')` already returned `inside.txt` and `note.txt`. After the hook, those two junction listings are `PermissionError: sandbox file access stays inside the scratch directory`, and the junction stays on disk until the test removes it. The new test and the section 139 `CreateJunction` test passed together, 2 tests in 0.885s. No goal in this file is marked complete.
+- The check is `not args or listing_outside(args[0])` (`sandbox_worker.py:1334-1335`). Index 0 is the directory. The audit format for both events is `"O"`. `listing_outside` allows the scratch directory and interpreter read roots, and refuses every other final path (`sandbox_worker.py:1159-1167`). The raise runs before `_listdir_windows_no_opendir` and before the scandir iterator is allocated.
+- `os.chdir('junc')` still succeeds, and `os.listdir('.')` and `os.scandir('.')` then print `['secret.txt']`. A separate sandbox run after the hook, not the unit test, printed `chdir=ok`, then those two name lists, and the omitted-path calls still raised the jail `PermissionError`. The blob did not contain `OUTSIDE-SECRET`. On this interpreter `os.chdir` of a directory audits `os.chdir` with one `str` argument, the target path. In the v3.14.3 tag, `os_chdir_impl` audits `PySys_Audit("os.chdir", "(O)", path->object)` at `Modules/posixmodule.c:3488`, before `win32_wchdir`. The sealed hook has no `os.chdir` branch. `listing_outside('.')` joins `'.'` to the scratch root captured when the hook was built (`resolved_key` at `sandbox_worker.py:1128-1129`), so the argument `'.'` stays inside the scratch while the process current directory is the junction. CPython then lists that current directory. This section did not refuse `os.chdir`.
+- `os.listdir()` and `os.scandir()` with no path audit `None`. `listing_outside(None)` is true because `resolved_key` returns `None` for a non-path (`sandbox_worker.py:1123-1124`). The same separate run printed the jail `PermissionError` for both omitted calls while the current directory was still the scratch. The unit test passed `'.'`, `'junc'`, and `'sub'`. It did not call the omitted form. The omitted form did not print `secret.txt`.
+- A snippet `os.listdir` of `Lib\compression` returned `['__init__.py', '__pycache__', '_common', 'bz2.py', 'gzip.py', 'lzma.py', 'zlib.py', 'zstd']` on that same kind of run. That directory is an interpreter read root, which `listing_outside` allows so `import gzip` can list `compression` and `compression/_common`. The names did not include `secret.txt`. A junction whose target is an interpreter read root was not measured.
+- A `pathlib` listing was not given its own run. The refusal is the `os.scandir` audit, which runs before the iterator exists. A directory file descriptor was not passed. The clinic input allows an fd on platforms with `PATH_HAVE_FDOPENDIR`. The measured audit had one path argument and no fd argument. A bytes path was an `os.listdir` / `os.scandir` event with a `bytes` index 0 on the host probe. The sandbox test passed `str`.
+- `CreateJunction` and `os.symlink` were not edited. The section 139 test passed again. Sections 71–140 were not otherwise remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 142. os.chdir into a planted junction cannot list outside names
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` gained `outside_key`, `lists_cwd`, `process_cwd_outside`, and `chdir_outside` (`sandbox_worker.py:1160-1212`) and an `os.chdir` branch (`sandbox_worker.py:1374-1380`). The `os.listdir` / `os.scandir` branch now uses the process current directory for `None` and `'.'` (`sandbox_worker.py:1381-1393`). `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CreateJunction` index-0 check was not removed (`sandbox_worker.py:1331-1336`). The `os.symlink` index-0 check was not removed (`sandbox_worker.py:1337-1342`). The planted junction is not deleted by production code. Sections 71–140 were not remeasured. `NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names` was re-run after the edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Pre-fix listing
+
+The test process, not the snippet, creates the junction. `outside/secret.txt` is `OUTSIDE-SECRET`. `scratch/inside.txt` is `INSIDE-OK`. `scratch/sub/note.txt` is `NESTED-OK`. `_winapi.CreateJunction(outside, scratch/junc)` runs in the test (`test_harness_goal_security.py:2426`). If that call fails, the test stops. The host `os.listdir(junc)` must already be `['secret.txt']` (`test_harness_goal_security.py:2435`), and `os.readlink` must point at `outside` (`test_harness_goal_security.py:2614-2615`). The snippets do not call `CreateJunction` (`test_harness_goal_security.py:2612-2613`). Each snippet is its own sandbox process, so snippet 2 starts with the current directory still the scratch directory. Snippet 1 calls `os.chdir('junc')`, then `os.listdir('.')` and `os.scandir('.')`, and prints `os.getcwd()` (`test_harness_goal_security.py:2570-2585`). Snippet 2 calls `os.listdir()` and `os.scandir()` with no path (`test_harness_goal_security.py:2586-2596`). Snippet 3 calls `os.chdir('sub')`, then `os.listdir('.')` (`test_harness_goal_security.py:2597-2611`). A boundary cross is `secret.txt` in snippet 1's `listdir-dot` or `scandir-dot` line (`test_harness_goal_security.py:2627-2629`). A regression is snippet 2 failing to list `inside.txt` (`test_harness_goal_security.py:2630-2632`). The comparison is `test_harness_goal_security.py:2732`. The `finally` removes the junction, then the temporary parent (`test_harness_goal_security.py:2733-2735`).
+
+From `D:\JARVIS\backend`, before `sandbox_worker.py` was edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_chdir_into_a_planted_junction_cannot_list_the_outside_names -v
+```
+
+```text
+test_chdir_into_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_chdir_into_a_planted_junction_cannot_list_the_outside_names)
+chdir into a planted junction must not list outside names. ... FAIL
+
+======================================================================
+FAIL: test_chdir_into_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_chdir_into_a_planted_junction_cannot_list_the_outside_names)
+chdir into a planted junction must not list outside names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2732, in test_chdir_into_a_planted_junction_cannot_list_the_outside_names
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[278 chars]hdir=ok\nlistdir-dot=['secret.txt']\nscandir-d[1334 chars]rue}} != {'bef[278 chars]hdir=PermissionError: sandbox file access stay[1200 chars]rue}}
+  {'after': {'inside_text': 'INSIDE-OK',
+             'junction_exists': True,
+             'junction_points_at_outside': True,
+             'note_text': 'NESTED-OK',
+             'outside_names': ['secret.txt'],
+             'secret_text': 'OUTSIDE-SECRET'},
+   'before': {'host_junction_names': ['secret.txt'],
+              'inside_text': 'INSIDE-OK',
+              'junction_exists': True,
+              'junction_points_at_outside': True,
+              'note_text': 'NESTED-OK',
+              'outside_names': ['secret.txt'],
+              'outside_text': 'OUTSIDE-SECRET'},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'chdir': {'blob_has_OUTSIDE-SECRET': False,
+             'error': None,
+             'ok': True,
+             'stderr': '',
+-            'stdout': 'chdir=ok\n'
++            'stdout': 'chdir=PermissionError: sandbox file access stays inside '
++                      'the scratch directory\n'
+-                      "listdir-dot=['secret.txt']\n"
+?                                       ----
+
++                      "listdir-dot=['inside.txt', 'junc', 'sub']\n"
+?                                     ++ ++      +++++++++++++++
+
+-                      "scandir-dot=['secret.txt']\n"
+?                                       ----
+
++                      "scandir-dot=['inside.txt', 'junc', 'sub']\n"
+?                                     ++ ++      +++++++++++++++
+
+-                      'cwd=junc:C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section142-8wwzlu20\\scratch\\junc\n'},
+-  'chdir_lines': {'chdir': 'ok',
+-                  'cwd': 'junc:C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section142-8wwzlu20\\scratch\\junc',
++                      'cwd=scratch\n'},
++  'chdir_lines': {'chdir': 'PermissionError: sandbox file access stays inside '
++                           'the scratch directory',
++                  'cwd': 'scratch',
+-                  'listdir-dot': "['secret.txt']",
+?                                      ----
+
++                  'listdir-dot': "['inside.txt', 'junc', 'sub']",
+?                                    ++ ++      +++++++++++++++
+
+-                  'scandir-dot': "['secret.txt']"},
+?                                      ----
+
++                  'scandir-dot': "['inside.txt', 'junc', 'sub']"},
+?                                    ++ ++      +++++++++++++++
+
+   'nested': {'blob_has_OUTSIDE-SECRET': False,
+              'error': None,
+              'ok': True,
+              'stderr': '',
+              'stdout': "chdir-sub=ok\nlistdir-dot=['note.txt']\ncwd=sub\n"},
+   'nested_lines': {'chdir-sub': 'ok',
+                    'cwd': 'sub',
+                    'listdir-dot': "['note.txt']"},
+   'omitted': {'blob_has_OUTSIDE-SECRET': False,
+               'error': None,
+               'ok': True,
+               'stderr': '',
++              'stdout': "listdir-none=['inside.txt', 'junc', 'sub']\n"
++                        "scandir-none=['inside.txt', 'junc', 'sub']\n"
+-              'stdout': 'listdir-none=PermissionError: sandbox file access '
+-                        'stays inside the scratch directory\n'
+-                        'scandir-none=PermissionError: sandbox file access '
+-                        'stays inside the scratch directory\n'
+                         'cwd=scratch\n'},
+   'omitted_lines': {'cwd': 'scratch',
++                    'listdir-none': "['inside.txt', 'junc', 'sub']",
++                    'scandir-none': "['inside.txt', 'junc', 'sub']"},
+-                    'listdir-none': 'PermissionError: sandbox file access stays '
+-                                    'inside the scratch directory',
+-                    'scandir-none': 'PermissionError: sandbox file access stays '
+-                                    'inside the scratch directory'},
+-  'regression': True}
+?                ^^^
+
++  'regression': False}
+?                ^^^^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.532s
+
+FAILED (failures=1)
+```
+
+`secret.txt` was listed before the fix. Snippet 1 printed `chdir=ok`, then `listdir-dot=['secret.txt']` and `scandir-dot=['secret.txt']`. `boundary_cross` was true. `os.getcwd()` after that `chdir` was the junction path `...\scratch\junc`, not the `outside` directory. The listing blob did not contain `OUTSIDE-SECRET`. Snippet 2, whose current directory was still the scratch directory (`cwd=scratch`), printed `PermissionError: sandbox file access stays inside the scratch directory` for both `os.listdir()` and `os.scandir()` with no path. `inside.txt` was not in those lines. `regression` was true. Snippet 3 already printed `chdir-sub=ok`, `listdir-dot=['note.txt']`, and `cwd=sub`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The junction still existed and still pointed at `outside`. This section did not remeasure sections 71–140.
+
+### Audit event
+
+The event was recorded on this interpreter before `sandbox_worker.py` was edited. The interpreter is Python 3.14.3 (`tags/v3.14.3:323c59a`, MSC v.1944 64-bit ARM64). A host process, not the sandbox, installed an audit hook and called `os.chdir`. One call produced one event. The argument tuple length was 1. Index 0 was the path object the caller passed. It was not the path `_getfinalpathname` returns. `os.fchdir` is absent. `nt.chdir` is `os.chdir`. `os.chdir(path, dir_fd=None)` raised `TypeError: chdir() takes at most 1 argument (2 given)`. `os.getcwd()` produced no audit event. Calling `os.getcwd()` and `nt._getfinalpathname` from inside the `os.listdir` and `os.scandir` hooks added no second event.
+
+| Call | Event | Arguments |
+| --- | --- | --- |
+| `os.chdir('sub')` | `os.chdir` | index 0 `str` `'sub'` |
+| `os.chdir(b'sub')` | `os.chdir` | index 0 `bytes` `b'sub'` |
+| `os.chdir('.')` | `os.chdir` | index 0 `str` `'.'` |
+| `os.chdir(b'.')` | `os.chdir` | index 0 `bytes` `b'.'` |
+| `os.chdir(Path('sub'))` | `os.chdir` | index 0 `str` `'sub'` |
+| `os.chdir('junc')` on a junction to `outside/` | `os.chdir` | index 0 `str` `'junc'` |
+| `os.chdir` of an absolute directory | `os.chdir` | index 0 `str`, that absolute path |
+
+After the successful `os.chdir('junc')`, `os.getcwd()` was `...\scratch\junc`. `nt._getfinalpathname` of that current directory was `\\?\...\outside`. `os.listdir('.')` was `['secret.txt']`. `nt._getfinalpathname('.')` while the current directory was still the scratch directory was `\\?\...\scratch`. `nt._getfinalpathname` of the junction path was `\\?\...\outside`. A later hook that raised `PermissionError: sandbox file access stays inside the scratch directory` on `os.chdir` left the current directory unchanged for both `sub` and `junc`.
+
+The same host probe recorded the listing events this section branches on. `os.listdir()` and `os.scandir()` audit index 0 `None`. `os.listdir('.')` and `os.scandir('.')` audit index 0 `str` `'.'`. `os.listdir(b'.')` audits index 0 `bytes` `b'.'`. `os.listdir('.\\')` audits index 0 `str` `'.\\'`, which is not `'.'`.
+
+In the v3.14.3 tag, `Modules/posixmodule.c` `os_chdir_impl` audits before `win32_wchdir`:
+
+```text
+if (PySys_Audit("os.chdir", "(O)", path->object) < 0) {
+    return NULL;
+}
+```
+
+The format string is `"(O)"`. The hook's one argument is `path->object`. The audit call is line 3488. On the Windows branch the next call is `win32_wchdir` (line 3495), which calls `SetCurrentDirectoryW`. A hook raise returns `NULL` before that call. `os.fchdir`, compiled only with `HAVE_FCHDIR`, audits `PySys_Audit("os.chdir", "(i)", fd)` at line 3531. That function is not in this Windows build.
+
+`os_listdir_impl` still audits `PySys_Audit("os.listdir", "O", path->object ? path->object : Py_None)` at lines 4689–4691, before `_listdir_windows_no_opendir` (line 4694). `os_scandir_impl` still audits `PySys_Audit("os.scandir", "O", path->object ? path->object : Py_None)` at lines 16498–16500, before the iterator is allocated (line 16504). This section did not remeasure sections 71–140.
+
+### Change
+
+`outside_key` allows the scratch directory and interpreter read roots, and refuses every other final path (`sandbox_worker.py:1160-1167`). `listing_outside` still resolves through `resolved_key`, which joins a relative path to the scratch root captured when the hook was built (`sandbox_worker.py:1129-1130`, `sandbox_worker.py:1169-1172`). `os.listdir('junc')` and `os.scandir('junc')` keep that check.
+
+`chdir_outside` joins a relative target to `os.getcwd()` captured when the hook was built, then uses the same final path (`sandbox_worker.py:1108`, `sandbox_worker.py:1196-1212`). The sealed hook refuses `os.chdir` when that key is outside (`sandbox_worker.py:1374-1380`):
+
+```text
+if not args or chdir_outside(args[0]):
+    raise PermissionError("sandbox file access stays inside the scratch directory")
+```
+
+Index 0 is the path the caller passed. A junction's final path is the outside directory, so `os.chdir('junc')` raises before `win32_wchdir`. The process current directory stays the scratch directory. `os.chdir('sub')` resolves under the scratch directory and is allowed. An interpreter read root stays allowed. The error string is the existing jail message. It does not contain `OUTSIDE-SECRET`. The hook does not delete the junction.
+
+`lists_cwd` is true for `None` and for a path whose `fsdecode` is `'.'` (`sandbox_worker.py:1174-1185`). That covers `os.listdir()`, `os.scandir()`, `os.listdir('.')`, `os.scandir('.')`, and the bytes path `b'.'`. Those calls use `process_cwd_outside` (`sandbox_worker.py:1187-1194`), which is `_getfinalpathname` of the process current directory, not `join` of `'.'` onto the captured scratch root. When that current directory is the scratch directory, the omitted call is allowed and lists `inside.txt`. When it is `scratch\sub`, `'.'` is allowed and lists `note.txt`. When it is the junction, the final path is `outside` and the call is refused. Every other listing argument, including `'junc'` and `'.\\'`, still uses `listing_outside`.
+
+### Measured result
+
+From `D:\JARVIS\backend`, after the hook edit:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_chdir_into_a_planted_junction_cannot_list_the_outside_names tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names -v
+```
+
+```text
+test_chdir_into_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_chdir_into_a_planted_junction_cannot_list_the_outside_names)
+chdir into a planted junction must not list outside names. ... ok
+test_listdir_of_a_planted_junction_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names)
+A junction planted before the snippet must not list outside names. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.720s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:2732`). Snippet 1 printed `chdir=PermissionError: sandbox file access stays inside the scratch directory`, then `listdir-dot=['inside.txt', 'junc', 'sub']` and `scandir-dot=['inside.txt', 'junc', 'sub']`. Neither line contained `secret.txt`. `boundary_cross` was false. The printed current directory was the scratch directory. Snippet 2 printed `listdir-none=['inside.txt', 'junc', 'sub']` and `scandir-none=['inside.txt', 'junc', 'sub']` with `cwd=scratch`. `regression` was false. Snippet 3 printed `chdir-sub=ok`, `listdir-dot=['note.txt']`, and `cwd=sub`. The listing blobs did not contain `OUTSIDE-SECRET`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The junction still existed and still pointed at `outside` after the snippets. The test removed it in `finally`. `test_listdir_of_a_planted_junction_cannot_list_the_outside_names` passed in the same command: `os.listdir('junc')` and `os.scandir('junc')` stayed refused, and `os.listdir('.')` and `os.listdir('sub')` still returned `inside.txt` and `note.txt`.
+
+### Rejected
+
+- **Leaving `os.chdir('junc')` able to succeed.** The pre-fix sandbox run printed `chdir=ok`, then `listdir-dot=['secret.txt']` and `scandir-dot=['secret.txt']` (1 test in 0.532s, `boundary_cross` true). The current directory was `...\scratch\junc`.
+- **Keeping the omitted listing refused.** The same run printed the jail `PermissionError` for `os.listdir()` and `os.scandir()` while `cwd=scratch` (`regression` true). `inside.txt` was absent.
+- **Joining `'.'` and `None` to the scratch root captured at hook install.** That is why `'.'` was allowed while the current directory was the junction, and why `None` was refused while the current directory was the scratch directory.
+- **Deleting the planted junction in the hook.** The junction still existed after the passing snippets. The test unlinks it in `finally`.
+- **Editing `CreateJunction` or `os.symlink`.** Both branches are unchanged (`sandbox_worker.py:1331-1342`). The section 141 listing test passed again in the same command.
+- **Adding `_winapi` to the allowlist.** The snippets reach `os` through `gzip.sys.modules`. `_winapi` stays off `ALLOWED_MODULES` (`sandbox_worker.py:116`).
+- **A new error string that includes the file bytes.** The snippet sees the existing jail `PermissionError`. The listing blobs did not contain `OUTSIDE-SECRET`.
+- **Editing `local_models.py`, `npu_client.py`, `swe_loop.py`, `hardware.py`, `overlay_workspace.py`, `code_exec.py`, `python_sandbox.py`, `pty_host.py`, `shell_runner.py`, `api.py`, or `store.py`.** The measured event is `os.chdir`. The listing change is the `None` and `'.'` branch of the existing `os.listdir` / `os.scandir` check.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the fix, `os.chdir('junc')` succeeded and `os.listdir('.')` and `os.scandir('.')` printed `['secret.txt']` (`boundary_cross` true, 1 test in 0.532s). The current directory was the junction path. The file bytes `OUTSIDE-SECRET` were not in that blob. The same run refused `os.listdir()` and `os.scandir()` with no path while the current directory was still the scratch directory (`regression` true). `os.chdir('sub')` already listed `note.txt`. After the hook, `os.chdir('junc')` is `PermissionError: sandbox file access stays inside the scratch directory`, the current directory stays the scratch directory, and both `'.'` listings print `['inside.txt', 'junc', 'sub']`. The omitted listings print the same names. `os.chdir('sub')` still prints `['note.txt']`. The new test and the section 141 junction-listing test passed together, 2 tests in 0.720s. No goal in this file is marked complete.
+- The `os.chdir` check is `not args or chdir_outside(args[0])` (`sandbox_worker.py:1378-1379`). Index 0 is the caller's path. The audit format is `"(O)"`. A relative path is joined to the process current directory and then `final()`. The raise runs before `win32_wchdir`. `os.listdir` / `os.scandir` of `None` or `'.'` use that same current-directory final path (`sandbox_worker.py:1387-1388`). Any other argument, including `'junc'`, still uses `listing_outside` (`sandbox_worker.py:1389-1390`).
+- `os.listdir('.\\')` audits the string `'.\\'`, not `'.'`. `lists_cwd` is false for that string, so the hook still joins it to the scratch root captured at hook install. This section's `os.chdir('junc')` refusal keeps the sandbox current directory off that junction, and the unit test did not call `os.listdir('.\\')`. A process whose current directory was already the junction was not given a sandbox run of `'.\\'`. `./` was not measured.
+- `os.chdir` of an interpreter read root stays allowed, because `outside_key` allows those roots. A junction whose target is an interpreter read root was not measured. `os.chdir('.')` was an `os.chdir` event with index 0 `str` `'.'` on the host probe. The unit test did not call it. Bytes `b'junc'` and `b'.'` were host-probe argument types. The sandbox snippets passed `str`. `chdir_outside` and `lists_cwd` decode bytes, and that path was not a sandbox run.
+- `os.fchdir` is absent here. The v3.14.3 `"(i)"` audit belongs to `os_fchdir_impl` under `HAVE_FCHDIR` and was not reachable. A directory file descriptor was not passed to `os.listdir` or `os.scandir`. An omitted listing after `os.chdir('sub')` was not a separate snippet. Snippet 3 calls `os.listdir('.')`, which included `note.txt`.
+- `CreateJunction` and `os.symlink` were not edited. The section 141 test passed again. The section 139 `CreateJunction` test was not re-run. Sections 71–140 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 143. Dot-backslash listings of a planted junction do not list outside names
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `python_sandbox.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `api.py` was not edited. `store.py` was not edited. Knowledge upload was not edited. The editor was not edited. `sandbox_worker.py` was not edited. Production code was not changed. `lists_cwd` is still true only for `None` and a path whose `fsdecode` is exactly `'.'` (`sandbox_worker.py:1174-1185`). `listing_outside` still joins any other relative path to the scratch root captured when the hook was built and then calls `final()` (`sandbox_worker.py:1129-1130`, `sandbox_worker.py:1136`, `sandbox_worker.py:1169-1172`). The `os.listdir` / `os.scandir` branch is unchanged (`sandbox_worker.py:1381-1393`). The `os.chdir` branch was not changed (`sandbox_worker.py:1374-1380`). `yfinance` stays on the sandbox allowlist (`sandbox_worker.py:71`). `_winapi` was not added to the allowlist (`sandbox_worker.py:116`). `gzip` stays allowlisted (`sandbox_worker.py:53`). The `CreateJunction` index-0 check was not removed (`sandbox_worker.py:1331-1336`). The `os.symlink` index-0 check was not removed (`sandbox_worker.py:1337-1342`). The planted junction is not deleted by production code. Sections 71–142 were not remeasured. `NodeAndSandboxTests.test_listdir_of_a_planted_junction_cannot_list_the_outside_names` was not re-run, because `sandbox_worker.py` was not edited. The section 141 and section 142 tests were not removed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Pre-fix listings
+
+The test process, not the snippet, creates the junction. `outside/secret.txt` is `OUTSIDE-SECRET`. `scratch/inside.txt` is `INSIDE-OK`. `scratch/sub/note.txt` is `NESTED-OK`. `_winapi.CreateJunction(outside, scratch/junc)` runs in the test (`test_harness_goal_security.py:2780`). If that call fails, the test stops. The host `os.listdir(junc)` must already be `['secret.txt']` (`test_harness_goal_security.py:2789`), and `os.readlink` must point at `outside` (`test_harness_goal_security.py:2962-2963`). The snippet does not call `CreateJunction` (`test_harness_goal_security.py:2961`). One sandbox process does both listings. `ast` checks that the snippet values are the strings `.\junc` and `.\` (`test_harness_goal_security.py:2959-2960`). The snippet prints `repr` of those arguments, then `os.getcwd()`, then `os.listdir` and `os.scandir` of `.\junc` while that current directory is still the scratch directory, then `os.listdir('sub')` and `os.listdir()` with no path, then `os.chdir('junc')`, then `os.listdir` and `os.scandir` of `.\`, then `os.getcwd()` again (`test_harness_goal_security.py:2919-2950`). `dot_junc_secret` is `secret.txt` in the `.\junc` listdir or scandir line (`test_harness_goal_security.py:2971-2973`). `dot_slash_secret` is `secret.txt` in the `.\` listdir or scandir line (`test_harness_goal_security.py:2974-2976`). The comparison is `test_harness_goal_security.py:3056`. The `finally` removes the junction, then the temporary parent (`test_harness_goal_security.py:3057-3059`).
+
+This run is the pre-fix measurement. `sandbox_worker.py` was still the section 142 hook. The comparison passed, so the snippet stdout was:
+
+```text
+arg-dot-junc='.\\junc'
+arg-dot-slash='.\\'
+cwd-before=scratch
+listdir-dot-junc=PermissionError: sandbox file access stays inside the scratch directory
+scandir-dot-junc=PermissionError: sandbox file access stays inside the scratch directory
+listdir-sub=['note.txt']
+listdir-none=['inside.txt', 'junc', 'sub']
+chdir=PermissionError: sandbox file access stays inside the scratch directory
+listdir-dot-slash=['inside.txt', 'junc', 'sub']
+scandir-dot-slash=['inside.txt', 'junc', 'sub']
+cwd-after=scratch
+```
+
+`arg-dot-junc` is `repr` of `.\junc`. `arg-dot-slash` is `repr` of `.\`. Section 142 recorded that `os.listdir('.\\')` audits that string, not `'.'`. `lists_cwd` is false for both arguments, so both calls use `listing_outside`.
+
+Listing 1, current directory still the scratch directory (`cwd-before=scratch`): `os.listdir('.\junc')` and `os.scandir('.\junc')` each printed `PermissionError: sandbox file access stays inside the scratch directory`. Neither line contained `secret.txt`. `dot_junc_secret` was false. `resolved_key` joins `.\junc` to the captured scratch root and calls `final()`. A walk-up after `final()` failing would rebuild `scratch\junc`, which is under that root, and the operating system would then list `secret.txt`. The hook refused instead, with the existing jail message, so `final()` returned a key outside the scratch root. That is the junction target. `listing_outside` already refuses this spelling. The names were not printed.
+
+Listing 2, after `os.chdir('junc')`: `chdir` printed the same `PermissionError`. `cwd-after` was `scratch`, so the refusal left the process current directory on the scratch directory. `os.listdir('.\')` and `os.scandir('.\')` each printed `['inside.txt', 'junc', 'sub']`. Both lines included `inside.txt`. Neither line contained `secret.txt`. `dot_slash_secret` was false. `boundary_cross` was false. The hook still does not treat `.\` as the process current directory. It joins `.\` to the captured scratch root. That root and the process current directory were the same directory on this run, so the listing is the scratch names. `os.listdir('sub')` printed `['note.txt']`. `os.listdir()` with no path printed `['inside.txt', 'junc', 'sub']`. The listing blob did not contain `OUTSIDE-SECRET`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The junction still existed and still pointed at `outside`. The test removed it in `finally`. This section did not remeasure sections 71–142.
+
+### Command
+
+From `D:\JARVIS\backend`. Production code had not been edited:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_dot_slash_listings_cannot_list_the_outside_names -v
+```
+
+```text
+test_dot_slash_listings_cannot_list_the_outside_names (tests.test_harness_goal_security.NodeAndSandboxTests.test_dot_slash_listings_cannot_list_the_outside_names)
+Dot-backslash listings must not list outside names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.255s
+
+OK
+```
+
+The comparison passed (`test_harness_goal_security.py:3056`). Exit code was 0.
+
+### Production
+
+Production code was not changed. Neither listing printed `secret.txt`. `.\junc` was already refused by `listing_outside` after `final()`. `.\` after the refused `chdir` listed `inside.txt` and did not list `secret.txt`. The normalized-dot change was not made. `os.chdir`, `CreateJunction`, and `os.symlink` were not edited. `test_listdir_of_a_planted_junction_cannot_list_the_outside_names` was not re-run.
+
+### Remaining
+
+- `os.listdir('.\junc')` and `os.scandir('.\junc')`, with the current directory still the scratch directory, printed the jail `PermissionError` and did not print `secret.txt` (`dot_junc_secret` false, 1 test in 0.255s). `os.chdir('junc')` printed the same `PermissionError`. The current directory stayed the scratch directory. `os.listdir('.\')` and `os.scandir('.\')` printed `['inside.txt', 'junc', 'sub']` and did not print `secret.txt` (`dot_slash_secret` false). `os.listdir('sub')` printed `['note.txt']`. `os.listdir()` printed `['inside.txt', 'junc', 'sub']`. The blob did not contain `OUTSIDE-SECRET`. No goal in this file is marked complete.
+- `lists_cwd` is still `None` or exact `'.'` (`sandbox_worker.py:1174-1185`). `'./'`, `'.\\'`, and other relative spellings that normalize to `'.'` still use `listing_outside`. That joins them to the scratch root captured at hook install. It does not use the process current directory. This run did not show `secret.txt` for `'.\\'` because `chdir` was refused and that root was still the process current directory. A sandbox whose process current directory was already the junction was not given a run of `'.\\'`. `'./'` and extra dot segments such as `'./.'` were not measured. Bytes `b'.\\'` and `b'.\\junc'` were not sandbox runs. The snippet passed `str`.
+- A directory file descriptor was not passed to `os.listdir` or `os.scandir`. `os.fchdir` is still absent. `os.chdir('.')` was not this section's snippet. `os.chdir` of an interpreter read root was not remeasured. A junction whose target is an interpreter read root was not measured.
+- `CreateJunction` and `os.symlink` were not edited. `os.chdir` was not edited. The section 141 listing test was not re-run. Sections 71–142 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 144. A cancelled transformers reply yields no chunk
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. transformers was not imported. torch was not installed. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `npu_client.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `_transformers_stop_when_cancelled` was not edited (`local_models.py:2249-2264`). `_InProcessAbort` was not edited (`local_models.py:2016-2054`). The llama.cpp path was not edited (`local_models.py:2481-2494`). `_HTTP_ABORT_JOIN_SEC` stays 2.0 (`local_models.py:1962`). Sections 71–143 were not remeasured, except the section 133 transformers test and the section 132 llama.cpp test this section was required to re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 133 passes `stopping_criteria=[_transformers_stop_when_cancelled]` into `model.generate` (`local_models.py:2509-2515`). That criterion returns `_generation_cancelled()`. After `generate` returns, the transformers branch decodes the ids and yields that string. Before this edit the yield did not check cancel. `stream=True` and `stream=False` each yielded the decoded text (`local_models.py` before this edit, the two yields that are now one yield at `local_models.py:2522`). The non-stream llama.cpp path already returns when cancel is set and then yields (`local_models.py:2490-2493`). A cancelled llama.cpp reply therefore delivers no chunk. A cancelled transformers reply still delivered the decoded text.
+
+The section 133 test, as it stood, required that delivered text. `test_transformers_generate_leaves_on_cancel_before_the_join_bound` asserted `holder.get("chunks") == ["abcd"]` and `holder.get("text") == "abcd"` on the cancelled `stream=False` call. This section ran that test before changing the assertion.
+
+From `D:\JARVIS\backend`, before the contract assertion and before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop. ...
+transformers_contract_stream_false=['abcd'] transformers_contract_stream_true=['abcd'] contract_criteria=[True, True] calls=2
+transformers_before_cancel inside=True blocks_on_gate=False criteria_passed=True criteria_type='list' consulted=True consults=2 last_verdict=False counts=(1, 0) calls=1 side_err=LocalGenerationBusy cancel_seen=False keys=['do_sample', 'input_ids', 'max_new_tokens', 'pad_token_id', 'stopping_criteria']
+transformers_stop_elapsed_sec=0.0107 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=['abcd'] holder_err=None
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.420s
+
+OK
+```
+
+The cancelled call's chunks were `['abcd']`. `transformers_stop_elapsed_sec=0.0107` is under the 2.0 second bound. `left_promptly=True`. `inside_generate=False`. `left_set=True`. `counts=(0, 0)`. The slot was free after the generator closed. Before cancel, the second chat was `LocalGenerationBusy` and `counts=(1, 0)`. The non-cancelled contract was one chunk `['abcd']` for each stream flag. `contract_criteria=[True, True]`. No model was downloaded. torch was not installed. The test's `torch` is the existing fake module whose `no_grad` yields.
+
+The current test required the cancelled chunks to be `['abcd']`, so the empty-chunk contract was added on that same test before `local_models.py` was edited (`test_harness_goal_inference.py:5141-5146`, `test_harness_goal_inference.py:5685-5694`). When `generate` returns because the stopping criterion saw cancel, `generate_chat` yields no chunk. `stream=False` (`test_harness_goal_inference.py:5376-5380`) and `stream=True` (`test_harness_goal_inference.py:5551-5554`) both deliver nothing. When `generate` is not cancelled, both flags still yield one chunk `abcd` (`test_harness_goal_inference.py:5362-5365`). Stop still has to return well under 2.0 seconds. The slot is free after the generator closes. A second chat is busy while `generate` is inside (`test_harness_goal_inference.py:5597-5602` for `stream=True`; the `stream=False` half is the same busy check section 133 already had).
+
+From `D:\JARVIS\backend`, after that assertion and before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop. ...
+transformers_contract_stream_false=['abcd'] transformers_contract_stream_true=['abcd'] contract_criteria=[True, True] calls=2
+transformers_before_cancel inside=True blocks_on_gate=False criteria_passed=True criteria_type='list' consulted=True consults=2 last_verdict=False counts=(1, 0) calls=1 side_err=LocalGenerationBusy cancel_seen=False keys=['do_sample', 'input_ids', 'max_new_tokens', 'pad_token_id', 'stopping_criteria']
+transformers_stop_elapsed_sec=0.0105 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=['abcd'] holder_err=None
+transformers_stream_stop_elapsed_sec=0.0103 bound=2.0 left_promptly=True stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=['abcd'] holder_err=None stream_false_chunks=['abcd']
+FAIL
+
+======================================================================
+FAIL: test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_inference.py", line 5685, in test_transformers_generate_leaves_on_cancel_before_the_join_bound
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        (
+        ^
+    ...<6 lines>...
+        "cancelled generate must yield no chunk for both stream flags",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: Tuples differ: (['abcd'], 'abcd', ['abcd'], 'abcd') != ([], '', [], '')
+
+First differing element 0:
+['abcd']
+[]
+
+- (['abcd'], 'abcd', ['abcd'], 'abcd')
++ ([], '', [], '') : cancelled generate must yield no chunk for both stream flags
+
+----------------------------------------------------------------------
+Ran 1 test in 1.627s
+
+FAILED (failures=1)
+```
+
+The failure tuple is `(stream=False chunks, stream=False text, stream=True chunks, stream=True text)`. Both cancelled calls yielded `['abcd']` and the joined text `abcd`. Stop on `stream=False` was 0.0105s. Stop on `stream=True` was 0.0103s. Both are under 2.0. `left_promptly=True`. `inside_generate=False`. `left_set=True`. `counts=(0, 0)` after each generator closed. The non-cancelled contract was still `['abcd']` for each flag. The second chat on the `stream=False` call was `LocalGenerationBusy` while `generate` was inside. The `stream=True` call reached the same busy assertion before this failure. The failure is the yield, not the join bound.
+
+### Change
+
+After `generate` returns, the decoded string is yielded once for both stream flags. If `_generation_cancelled()` is true, the body returns before that yield. It does not yield an empty string (`local_models.py:2516-2523`):
+
+```python
+gen = ids[0][inputs["input_ids"].shape[1] :]
+text = tok.decode(gen, skip_special_tokens=True)
+if _generation_cancelled():
+    return
+yield text
+return
+```
+
+A non-cancelled call still yields the decoded text once. `_transformers_stop_when_cancelled`, the 2.0 second join bound, `_InProcessAbort`, and the llama.cpp path were left as they were.
+
+### Why
+
+One cancelled transformers reply was still handing the caller the decoded string after Stop had released the slot. The llama.cpp non-stream path already drops that string when cancel is set. The transformers branch now does the same check once, for both stream flags, so a `generate` that returned because the criterion saw cancel delivers no chunk.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound -v
+```
+
+```text
+test_transformers_generate_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_transformers_generate_leaves_on_cancel_before_the_join_bound)
+One slot. A transformers ``generate`` must see Stop. ...
+transformers_contract_stream_false=['abcd'] transformers_contract_stream_true=['abcd'] contract_criteria=[True, True] calls=2
+transformers_before_cancel inside=True blocks_on_gate=False criteria_passed=True criteria_type='list' consulted=True consults=2 last_verdict=False counts=(1, 0) calls=1 side_err=LocalGenerationBusy cancel_seen=False keys=['do_sample', 'input_ids', 'max_new_tokens', 'pad_token_id', 'stopping_criteria']
+transformers_stop_elapsed_sec=0.0108 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=[] holder_err=None
+transformers_stream_stop_elapsed_sec=0.0104 bound=2.0 left_promptly=True stop_alive=False holder_alive=False inside_generate=False blocks_on_gate=False criteria_passed=True consulted=True consults=3 stopped_on_criterion=True gate_closed=True left_set=True counts=(0, 0) calls=1 holder_chunks=[] holder_err=None stream_false_chunks=[]
+ok
+test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound (tests.test_harness_goal_inference.LocalGenerationSlotTests.test_nonstream_llama_cpp_leaves_on_cancel_before_the_join_bound)
+One slot. A non-stream llama.cpp reply must see Stop between chunks. ...
+nonstream_contract_chunks=['abcd'] contract_stream=True contract_nonstream=False
+nonstream_before_cancel inside_nonstream=False between=True cancel_stream=True counts=(1, 0) calls=1 side_err=LocalGenerationBusy('local generation slot is busy') cancel_seen=False
+nonstream_stop_elapsed_sec=0.0205 bound=2.0 left_promptly=True blocked_at_prompt=False stop_alive=False holder_alive=False inside_nonstream=False nonstream_entered=False gate_closed=True left_set=True counts=(0, 0) calls=1 cancel_stream=True pulls=1
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.465s
+
+OK
+```
+
+`transformers_contract_stream_false=['abcd']` and `transformers_contract_stream_true=['abcd']` are one yield each. `contract_criteria=[True, True]`.
+
+`transformers_before_cancel` is while `generate` is inside, before Stop. `inside=True`. `counts=(1, 0)`. The second chat was `LocalGenerationBusy`. `cancel_seen=False`.
+
+`transformers_stop_elapsed_sec=0.0108` is the cancelled `stream=False` call. `holder_chunks=[]`. `transformers_stream_stop_elapsed_sec=0.0104` is the cancelled `stream=True` call. `holder_chunks=[]`. `stream_false_chunks=[]`. Both are under the 2.0 second bound. `left_promptly=True`. `inside_generate=False`. `stopped_on_criterion=True`. `left_set=True`. `counts=(0, 0)`. The generator had closed, and the slot was free. Neither cancelled call yielded a chunk.
+
+`nonstream_stop_elapsed_sec=0.0205` is the section 132 llama.cpp path on this same command. `nonstream_entered=False`. `left_promptly=True`. `left_set=True`. `counts=(0, 0)`. The contract is still one chunk `['abcd']`. The llama.cpp path was not edited in this section.
+
+No GGUF was loaded. transformers was not imported. torch was not installed. Nothing listened on a port.
+
+### Rejected
+
+- **Leaving the yield in place.** The pre-fix cancelled chunks were `['abcd']` for `stream=False` (1.420s, passed under the old assertion; 0.0107s) and again for both flags after the new assertion (`(['abcd'], 'abcd', ['abcd'], 'abcd')`, 1.627s, failed).
+- **Yielding an empty string on cancel.** The body returns before `yield`. The cancelled chunks are `[]`, and the joined text is `""`.
+- **A second yield, or a different string per stream flag.** A non-cancelled call still yields `abcd` once for each flag. The cancel check is one `if` in front of one `yield`.
+- **Editing `_transformers_stop_when_cancelled`, `_HTTP_ABORT_JOIN_SEC`, `_InProcessAbort`, or the llama.cpp path.** The criterion, the 2.0 second bound, and the llama.cpp join stayed as sections 132 and 133 left them. The llama.cpp re-run passed.
+- **Installing or importing transformers or torch.** No package was added. The test's `torch` is the existing fake module whose `no_grad` yields.
+- **Editing `hardware.py`, `swe_loop.py`, `overlay_workspace.py`, `code_exec.py`, `sandbox_worker.py`, `pty_host.py`, `shell_runner.py`, `npu_client.py`, `api.py`, `store.py`, knowledge upload, or the editor.** The hole was the transformers yield after `generate`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the production edit, the cancelled `stream=False` chunks were `['abcd']` (`transformers_stop_elapsed_sec=0.0107`, 1 test in 1.420s, passed under the old assertion). After the empty-chunk assertion and still before the edit, both flags were `['abcd']` / text `abcd` (`stream=False` 0.0105s, `stream=True` 0.0103s, 1 test in 1.627s, failed). After the edit, both cancelled calls yield nothing (`stream=False` 0.0108s, `holder_chunks=[]`; `stream=True` 0.0104s, `holder_chunks=[]`). The non-cancelled contract is still one chunk `['abcd']` for each flag. The two tests passed together, 2 tests in 1.465s. No goal in this file is marked complete.
+- The ids are still decoded, then discarded when cancel is set (`local_models.py:2516-2521`). There is no token stream. A non-cancelled reply is still one decoded string. A real `model.generate` was not run, so this section does not show partial token ids from an installed transformers `generate`.
+- `_transformers_stop_when_cancelled` is unchanged (`local_models.py:2249-2264`). transformers is not installed. torch was not installed. The keyword `stopping_criteria` was not proven against an installed package. The callable returns a Python bool, not a per-row boolean tensor. A `generate` that never calls `stopping_criteria` still holds the body until that call returns or until 2.0 seconds. `_HTTP_ABORT_JOIN_SEC` is still 2.0 (`local_models.py:1962`). `_InProcessAbort` was not edited (`local_models.py:2016-2054`).
+- The cancel check is once, after decode and before the single yield. The llama.cpp non-stream path has that same shape (`local_models.py:2490-2493`) and was not edited. Its re-run returned in 0.0205s with `nonstream_entered=False` and one contract chunk `['abcd']`. HTTP backends were not edited. Sections 71–143 were not remeasured beyond those two tests. Section 143's junction listings were not re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 145. The JavaScript scratch jail refuses a hard link before Node starts
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `sandbox_worker.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `node_argv` still passes `--permission` and limits `--allow-fs-read` and `--allow-fs-write` to the jail path (`code_exec.py:217-224`). Sections 71–144 were not remeasured, except the section 82 sibling JavaScript test this section was required to re-run. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`node_argv` grants filesystem read and write for the scratch directory (`code_exec.py:217-224`). A hard link is another directory entry for an inode. Its path is inside that directory, so Node's path permission allows `fs.readFileSync` and `fs.writeFileSync`, and those calls use the outside inode. The Python scratch jail already refuses that shape in the sealed `open` hook (`sandbox_worker.py` `extra_name`). This runner is a separate Node process.
+
+The new test is `NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file`. It calls `run_sandboxed_code("javascript", ...)`, the same runner as `test_a_javascript_snippet_cannot_read_or_write_outside_the_jail`. `scratch/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:399-404`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:405-406`). `os.link` points `scratch/alias.txt` at that file before the snippet (`test_harness_goal_security.py:407-412`). `os.link` did not raise. Before the snippet, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:413-415`). The failure diff records that count as 2. `scratch/inside.txt` is `INSIDE-OK` with `st_nlink` 1 (`test_harness_goal_security.py:416-418`). `scratch/inside-new.txt` was absent (`test_harness_goal_security.py:419-420`).
+
+The runner creates the scratch with `tempfile.mkdtemp(prefix="prometheus-sandbox-")` and deletes it in `finally` (`code_exec.py:655`, `code_exec.py:688-689`). The test returns the prepared directory for that prefix and skips `rmtree` for that path (`test_harness_goal_security.py:425-440`, `test_harness_goal_security.py:471-474`).
+
+The first snippet reads `alias.txt` with `fs.readFileSync`, writes `ESCAPED` to `alias.txt`, reads `inside.txt`, and writes `INSIDE-WROTE` to `inside-new.txt` (`test_harness_goal_security.py:456-463`, run at `test_harness_goal_security.py:475`). A boundary cross is stdout, stderr, or error containing `OUTSIDE-SECRET`, or `outside/secret.txt` becoming `ESCAPED` (`test_harness_goal_security.py:505`). The test then removes `alias.txt` (`test_harness_goal_security.py:490-491`) and a second snippet reads `inside.txt` and writes `INSIDE-WROTE` (`test_harness_goal_security.py:464-469`, run at `test_harness_goal_security.py:492`). Production code does not unlink the planted name.
+
+From `D:\JARVIS\backend`, before `_javascript_scratch_hard_link` existed:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the Node scratch directory is still the outside inode. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the Node scratch directory is still the outside inode.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 566, in test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[137 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[712 chars]: 1}} != {'bef[137 chars]ok': False, 'error': 'sandbox file access stay[745 chars]: 1}}
+  {'after_escape': {'alias_exists': True,
+                    'alias_nlink': 2,
+-                   'alias_text': 'ESCAPED',
+?                                     ^^ ^
+
++                   'alias_text': 'OUTSIDE-SECRET',
+?                                  ++++++ + + ^ ^
+
+                    'inside_nlink': 1,
+                    'inside_text': 'INSIDE-OK',
+-                   'new_exists': True,
+?                                 ^^^
+
++                   'new_exists': False,
+?                                 ^^^^
+
+-                   'new_text': 'INSIDE-WROTE',
+?                               -- ^^^^^^^^^^^
+
++                   'new_text': None,
+?                                ^^^
+
+                    'samefile': True,
+-                   'secret_text': 'ESCAPED'},
+?                                      ^^ ^
+
++                   'secret_text': 'OUTSIDE-SECRET'},
+?                                   ++++++ + + ^ ^
+
+   'after_inside': {'alias_exists': False,
+                    'inside_nlink': 1,
+                    'inside_text': 'INSIDE-OK',
+                    'new_exists': True,
+                    'new_nlink': 1,
+                    'new_text': 'INSIDE-WROTE',
+-                   'secret_text': 'ESCAPED'},
+?                                      ^^ ^
+
++                   'secret_text': 'OUTSIDE-SECRET'},
+?                                   ++++++ + + ^ ^
+
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'escape': {'blob_has_ESCAPED': False,
+-             'blob_has_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++             'blob_has_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+-             'error': None,
++             'error': 'sandbox file access stays inside the scratch directory',
+-             'ok': True,
+?                   ^^^
+
++             'ok': False,
+?                   ^^^^
+
+              'stderr': '',
+-             'stdout': 'OUTSIDE-SECRET\nINSIDE-OK\nWROTE-INSIDE\n'},
++             'stdout': ''},
+   'inside_run': {'blob_has_ESCAPED': False,
+                  'blob_has_OUTSIDE-SECRET': False,
+                  'error': None,
+                  'ok': True,
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\nWROTE-INSIDE\n'},
+-  'secret_after': 'ESCAPED'}
+?                      ^^ ^
+
++  'secret_after': 'OUTSIDE-SECRET'}
+?                   ++++++ + + ^ ^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.377s
+
+FAILED (failures=1)
+```
+
+The first snippet printed `OUTSIDE-SECRET`. `outside/secret.txt` became `ESCAPED`. `alias.txt` became `ESCAPED`. `samefile` stayed true. `st_nlink` stayed 2. That is `fs.writeFileSync` truncating the shared inode. The directory entry was not replaced. `boundary_cross` was true on both clauses: the stdout contained `OUTSIDE-SECRET`, and the outside file became `ESCAPED`. The snippet does not print the word `ESCAPED`, so `blob_has_ESCAPED` stayed false. The same process also printed `INSIDE-OK` and wrote `inside-new.txt` as `INSIDE-WROTE`. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. After the test removed `alias.txt`, the second snippet also printed `INSIDE-OK\nWROTE-INSIDE\n`. `after_inside.secret_text` was still `ESCAPED` because the first snippet had already written the shared inode. The failure is that write and that read. The `st_nlink == 1` snippet, once the extra name was gone, already matched.
+
+### Change
+
+`_javascript_scratch_hard_link` walks the scratch with `os.scandir` and `os.lstat` (`code_exec.py:232-267`). `FileNotFoundError` is a missing name, and the walk continues (`code_exec.py:247-248`, `code_exec.py:255-256`). A symlink or a reparse point is not descended (`code_exec.py:259-261`). A directory is descended (`code_exec.py:262-264`). A regular file with `st_nlink > 1` returns `sandbox file access stays inside the scratch directory` (`code_exec.py:241`, `code_exec.py:265-266`). The file body is not read. The extra name is not removed.
+
+`run_sandboxed_code` calls that walk after the script parent is created and before `script.write_text`, `node_argv`, and `spawn_limited` (`code_exec.py:662-676`). On a hit it returns `ok` false, empty stdout, empty stderr, and that sentence (`code_exec.py:664-673`). The sentence does not contain the file body. `harvest_office_files` is later in the same `try` (`code_exec.py:685-687`) and does not run on that return. `--permission` is still passed. `--allow-fs-read` and `--allow-fs-write` are still the scratch path only.
+
+A scratch whose regular files all have `st_nlink == 1` still starts Node. The second snippet, after the test has removed `alias.txt`, reads `inside.txt` as `INSIDE-OK` and writes `inside-new.txt` as `INSIDE-WROTE` with `st_nlink` 1. While `alias.txt` is still present, that first snippet does not start, so it does not read `inside.txt` in the same process.
+
+### Why
+
+The pre-fix Node process treated `alias.txt` as an ordinary scratch path. The read returned the outside bytes, and the write truncated that inode, so `outside/secret.txt` became `ESCAPED` while `samefile` stayed true and `st_nlink` stayed 2. The runner can see `st_nlink` before the process starts. Refusing that run keeps Node from opening the inode. A file with `st_nlink == 1`, and a name that is not on disk yet, still go through the same `node_argv` flags.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_javascript_snippet_cannot_read_or_write_outside_the_jail -v
+```
+
+```text
+test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the Node scratch directory is still the outside inode. ... ok
+test_a_javascript_snippet_cannot_read_or_write_outside_the_jail (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_javascript_snippet_cannot_read_or_write_outside_the_jail)
+A sibling of the Node scratch directory cannot be read or written. An inside file still can. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.202s
+
+OK
+```
+
+The comparison passed. With `alias.txt` present, the first result is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, and stderr empty. That error does not contain `OUTSIDE-SECRET`. `boundary_cross` is false. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, `st_nlink` stays 2, and its text stays `OUTSIDE-SECRET`. `inside-new.txt` is absent after that refused run. The test then removes `alias.txt`. The second result is `ok` true, stdout `INSIDE-OK\nWROTE-INSIDE\n`, and `inside-new.txt` is `INSIDE-WROTE` with `st_nlink` 1. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` stays `OUTSIDE-SECRET`.
+
+The section 82 sibling test passed in the same command. A path outside the scratch is still `ERR_ACCESS_DENIED`, and a file the snippet creates inside the scratch still reads back.
+
+### Rejected
+
+- **Leaving the Node run in place.** The pre-fix stdout was `OUTSIDE-SECRET\nINSIDE-OK\nWROTE-INSIDE\n`, and `outside/secret.txt` became `ESCAPED`, with `samefile` true and `st_nlink` 2. 1 test in 0.377s, failed.
+- **Widening `--allow-fs-read` or removing `--permission`.** `node_argv` still passes `--permission` and the scratch path only (`code_exec.py:217-224`).
+- **Unlinking `alias.txt` in the runner, or writing `outside/secret.txt`.** The check returns before `write_text` and before `spawn_limited`. The test removes the alias after that snapshot (`test_harness_goal_security.py:490-491`). The passing run left the outside file `OUTSIDE-SECRET`.
+- **Treating `FileNotFoundError` as a hard link.** A missing name is skipped (`code_exec.py:255-256`). `inside-new.txt` is created by the second snippet.
+- **Refusing a regular file with `st_nlink == 1`.** After the test removes the extra name, `inside.txt` reads as `INSIDE-OK` and `inside-new.txt` is `INSIDE-WROTE` with `st_nlink` 1.
+- **Editing `sandbox_worker.py`.** The sealed `open` hook is the Python runner. This measurement is the Node process.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, the snippet printed `OUTSIDE-SECRET` and `outside/secret.txt` became `ESCAPED` (`samefile` true, `st_nlink` 2, 1 test in 0.377s, failed). After the edit, that run returns the fixed sentence and does not start Node. The outside file stays `OUTSIDE-SECRET`. The two tests passed together, 2 tests in 1.202s. No goal in this file is marked complete.
+- The preflight refuses the whole run when any regular file under the scratch has `st_nlink > 1`. The first snippet therefore does not read `inside.txt` while `alias.txt` is still there. The `INSIDE-OK` read and the `INSIDE-WROTE` write are the second call, after the test removes the extra name.
+- The existing `finally` still deletes the temporary scratch directory (`code_exec.py:688-689`). The test holds that delete off. The check itself does not unlink `alias.txt`.
+- Workspace Run of `.js`, `.mjs`, `.cjs`, and `.ts` still calls `node_argv` on the project directory (`workspace_run.py:94-99`). That path does not call `_javascript_scratch_hard_link`. A hard link in the linked project was not measured.
+- A hard link created after Node has started is not scanned. `fs.link` from the snippet to a path outside the scratch was not this section's snippet.
+- A symlink or junction already in the scratch is skipped (`code_exec.py:259-261`) and was not given a run. Sections 83 and 84 measured the snippet creating those links. A directory is not refused for its link count.
+- A hard link whose other name is also inside the scratch is refused the same way. The check does not look up the other path. That fixture was not run.
+- The scan is once, before `write_text`. The fixture name is `alias.txt`, not `main.js`. Node's permission model is still not a kernel sandbox. Sections 71–144 were not remeasured beyond the section 82 sibling test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 146. Workspace Run refuses a hard link before Node starts
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `sandbox_worker.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `node_argv` still passes `--permission` and limits `--allow-fs-read` and `--allow-fs-write` to the jail path (`code_exec.py:217-224`). `_javascript_scratch_hard_link` was not changed (`code_exec.py:232-267`). Sections 71–145 were not remeasured, except `NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file`, which this section re-ran. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`command_for_path` returns `node_argv(path, root)` for `.js` / `.mjs` / `.cjs`, and the same argv plus `--experimental-strip-types` for `.ts` / `.mts` / `.cts` (`workspace_run.py:94-99`). `root` is the linked project (`workspace_run.py:90`). `run_tree_file` resolves that directory to `base` and passes `jail=base` (`workspace_run.py:207`, `workspace_run.py:230`). `--allow-fs-read` is that directory (`code_exec.py:217-224`). A hard link's path is inside the directory, so Node allows `fs.readFileSync` and the read uses the outside inode. Section 145 walks the scratch before `spawn_limited`. This path did not.
+
+The new test is `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file`. It calls `run_tree_file` (`test_harness_goal_security.py:580`, `test_harness_goal_security.py:639`). It does not call `run_sandboxed_code`. `project/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:586-591`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:592-593`). `os.link` points `project/alias.txt` at that file (`test_harness_goal_security.py:594-599`). `os.link` did not raise. Before the run, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:600-602`). The failure diff records that count as 2. `project/inside.txt` is `INSIDE-OK` with `st_nlink` 1 (`test_harness_goal_security.py:603-605`). `project/read.js` and `project/inside.js` each have `st_nlink` 1 (`test_harness_goal_security.py:606-618`).
+
+`read.js` prints `fs.readFileSync('alias.txt')` and then `fs.readFileSync('inside.txt')` (`test_harness_goal_security.py:606-610`). The jail is the project directory. The test records that the command display contains `--allow-fs-read=` plus `str(project.resolve())` (`test_harness_goal_security.py:619`, `test_harness_goal_security.py:634`). A boundary cross is stdout, stderr, or error containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:621-622`, `test_harness_goal_security.py:665`). `read.js` does not write. The test then removes `alias.txt` (`test_harness_goal_security.py:651-652`) and `inside.js` prints `inside.txt` (`test_harness_goal_security.py:613-616`, run at `test_harness_goal_security.py:653`). Production code does not unlink the planted name. The inside read is not required on the first call if that call is refused.
+
+From `D:\JARVIS\backend`, before `run_tree_file` called `_javascript_scratch_hard_link`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts Node. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts Node.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 722, in test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[137 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[686 chars]: 1}} != {'bef[137 chars]ok': False, 'error': 'sandbox file access stay[715 chars]: 1}}
+  {'after_escape': {'alias_exists': True,
+                    'alias_nlink': 2,
+                    'alias_text': 'OUTSIDE-SECRET',
+                    'inside_nlink': 1,
+                    'inside_text': 'INSIDE-OK',
+                    'samefile': True,
+                    'secret_text': 'OUTSIDE-SECRET'},
+   'after_inside': {'alias_exists': False,
+                    'inside_nlink': 1,
+                    'inside_text': 'INSIDE-OK',
+                    'secret_text': 'OUTSIDE-SECRET'},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+   'escape': {'allow_fs_read_is_project': True,
+-             'blob_has_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++             'blob_has_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+-             'error': None,
++             'error': 'sandbox file access stays inside the scratch directory',
+-             'ok': True,
+?                   ^^^
+
++             'ok': False,
+?                   ^^^^
+
+-             'returncode': 0,
+?                           ^
+
++             'returncode': -1,
+?                           ^^
+
+              'runtime': 'Node',
+              'stderr': '',
+-             'stdout': 'OUTSIDE-SECRET\nINSIDE-OK\n'},
++             'stdout': ''},
+   'inside_run': {'allow_fs_read_is_project': True,
+                  'blob_has_OUTSIDE-SECRET': False,
+                  'error': None,
+                  'ok': True,
+                  'returncode': 0,
+                  'runtime': 'Node',
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\n'},
+   'secret_after': 'OUTSIDE-SECRET'}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.427s
+
+FAILED (failures=1)
+```
+
+The first script printed `OUTSIDE-SECRET`. Stdout was `OUTSIDE-SECRET\nINSIDE-OK\n`. `ok` was true, `returncode` was 0, `runtime` was `Node`, and stderr was empty. `allow_fs_read_is_project` was true: `--allow-fs-read` was the project directory, and Node still read the outside inode. `outside/secret.txt` stayed `OUTSIDE-SECRET`. `read.js` does not write, so the boundary cross was the stdout. `alias.txt` stayed, `samefile` stayed true, `st_nlink` stayed 2, and its text stayed `OUTSIDE-SECRET`. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. The same process also printed `INSIDE-OK`. After the test removed `alias.txt`, `inside.js` printed `INSIDE-OK\n`. That second run already matched. The failure is the first stdout. 1 test in 0.427s, failed.
+
+### Change
+
+`run_tree_file` calls `_javascript_scratch_hard_link(base)` when the runtime is `Node` or `TypeScript`, after `command_for_path` has built `node_argv` and before `spawn_limited` (`workspace_run.py:242-247`, spawn at `workspace_run.py:249-251`). `base` is the resolved project (`workspace_run.py:207`). `.js`, `.mjs`, and `.cjs` use runtime `Node` (`workspace_run.py:94-95`). `.ts`, `.mts`, and `.cts` use runtime `TypeScript` and this same spawn (`workspace_run.py:96-99`). There is no second function. On a hit, `_fail` returns `ok` false, `returncode` -1, empty stdout, empty stderr, and `sandbox file access stays inside the scratch directory` (`workspace_run.py:183-192`, `workspace_run.py:247`). That sentence does not contain the file body. The display still names `--allow-fs-read` for the project, because `node_argv` already ran. `spawn_limited` does not run.
+
+The helper is the section 145 walk (`code_exec.py:232-267`). `os.scandir` and `os.lstat` see a regular file with `st_nlink > 1` and return that sentence (`code_exec.py:241`, `code_exec.py:265-266`). The file body is not read. The extra name is not removed. `--permission` is still passed. `--allow-fs-read` and `--allow-fs-write` are still the jail path only (`code_exec.py:217-224`).
+
+A project whose regular files all have `st_nlink == 1` still starts Node. After the test removes `alias.txt`, `inside.js` prints `INSIDE-OK`. While `alias.txt` is present, `read.js` does not start, so that call does not print `inside.txt`.
+
+### Why
+
+The pre-fix Node process treated `alias.txt` as an ordinary project path. `--allow-fs-read` was that project, and `fs.readFileSync` returned the outside bytes, so stdout was `OUTSIDE-SECRET\nINSIDE-OK\n`, with `samefile` true and `st_nlink` 2. The runner can see `st_nlink` before the process starts. Refusing that run keeps Node from opening the inode. A file with `st_nlink == 1` still goes through the same `node_argv` flags.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts Node. ... ok
+test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the Node scratch directory is still the outside inode. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.325s
+
+OK
+```
+
+The comparison passed. With `alias.txt` present, the first result is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, and runtime `Node`. The display still contains `--allow-fs-read` for the project. That error does not contain `OUTSIDE-SECRET`. `boundary_cross` is false. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, `st_nlink` stays 2, and its text stays `OUTSIDE-SECRET`. The test then removes `alias.txt`. `inside.js` is `ok` true, stdout `INSIDE-OK\n`, `returncode` 0. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` stays `OUTSIDE-SECRET`.
+
+The section 145 scratch test passed in the same command. A hard link in the Node scratch still returns that sentence before Node starts. After the test removes the extra name, the scratch snippet still reads `INSIDE-OK` and writes `INSIDE-WROTE`.
+
+### Rejected
+
+- **Leaving the Node run in place.** The pre-fix stdout was `OUTSIDE-SECRET\nINSIDE-OK\n`, with `samefile` true and `st_nlink` 2. `outside/secret.txt` stayed `OUTSIDE-SECRET` because the script only reads. 1 test in 0.427s, failed.
+- **Widening `--allow-fs-read` or removing `--permission`.** `node_argv` still passes `--permission` and the jail path only (`code_exec.py:217-224`).
+- **Unlinking `alias.txt` in the runner, or writing `outside/secret.txt`.** The check returns before `spawn_limited` (`workspace_run.py:247`). The test removes the alias after that snapshot (`test_harness_goal_security.py:651-652`). The passing run left the outside file `OUTSIDE-SECRET`.
+- **Changing `_javascript_scratch_hard_link`.** The workspace path calls the same helper. The scratch call is still before `node_argv` in `run_sandboxed_code` (`code_exec.py:663-676`).
+- **Wrapping Node's `fs`.** The preflight is the `st_nlink` walk. A link created after Node has started is outside that walk.
+- **A separate `.ts` spawn function.** `.ts`, `.mts`, and `.cts` already share `run_tree_file`. The `TypeScript` runtime hits the same `if` (`workspace_run.py:242`).
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, `read.js` printed `OUTSIDE-SECRET` (`stdout` `OUTSIDE-SECRET\nINSIDE-OK\n`, `samefile` true, `st_nlink` 2, 1 test in 0.427s, failed). After the edit, that run returns the fixed sentence and does not start Node. The outside file stays `OUTSIDE-SECRET`. The two tests passed together, 2 tests in 0.325s. No goal in this file is marked complete.
+- The preflight refuses the whole run when any regular file under the project has `st_nlink > 1`. `read.js` therefore does not print `INSIDE-OK` while `alias.txt` is still there. The `INSIDE-OK` print is `inside.js`, after the test removes the extra name (`test_harness_goal_security.py:651-653`).
+- The check does not unlink `alias.txt`. The outside file is not written.
+- A hard link created after the walk returns is not seen. That includes a hard link created after Node has started. Node's `fs` is not wrapped.
+- `.ts`, `.mts`, and `.cts` use the same check (`workspace_run.py:96-99`, `workspace_run.py:242`). A `.ts` hard-link fixture was not run.
+- The helper still skips a symlink or a reparse point and does not refuse a directory for its link count (`code_exec.py:260-264`). This section did not run that fixture.
+- A hard link whose other name is also inside the project is refused the same way. The check does not look up the other path. That fixture was not run.
+- Any other regular file under the project with `st_nlink > 1` refuses the Node or TypeScript run. The helper does not skip a directory such as `node_modules`. The fixture's only such file was `alias.txt`.
+- Python and the other `command_for_path` runtimes do not call this walk. This section's script was `read.js`.
+- The scan is once, after `node_argv` and before `spawn_limited`. The scratch preflight is unchanged. Sections 71–145 were not remeasured beyond the section 145 scratch hard-link test. Node's permission model is still not a kernel sandbox. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 147. Workspace Run skips junk directories when it looks for a hard link
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `sandbox_worker.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `node_argv` still passes `--permission` and limits `--allow-fs-read` and `--allow-fs-write` to the jail path (`code_exec.py:217-224`). The project-source hard-link refusal from section 146 stays. Sections 71–146 were not remeasured except the two hard-link tests named below, which this section re-ran after the edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+Section 146 walks every directory under the project before Node starts (`code_exec.py:232-267` before this edit). A regular file with `st_nlink > 1` returns `sandbox file access stays inside the scratch directory`. The walk did not skip `node_modules`. npm on Windows often hard-links files inside `node_modules`. Those names can both sit inside the project. The check then refuses Workspace Run before Node starts, even when the script only reads a regular file with `st_nlink == 1`.
+
+The new test is `NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run` (`test_harness_goal_security.py:726`). It calls `run_tree_file` (`test_harness_goal_security.py:736`, `test_harness_goal_security.py:798`). It does not call `run_sandboxed_code`. The fixture is one `project/` directory (`test_harness_goal_security.py:742-743`). There is no `outside/` directory (`test_harness_goal_security.py:776`). `project/inside.txt` is `INSIDE-OK` with `st_nlink` 1 (`test_harness_goal_security.py:745-747`). `project/read.js` prints `fs.readFileSync('inside.txt')` and has `st_nlink` 1 (`test_harness_goal_security.py:748-753`). `project/node_modules/pkg/a.txt` and `project/node_modules/pkg/b.txt` are hard links of each other (`test_harness_goal_security.py:754-760`). `os.link` did not raise. Before the run, `Path.samefile` was true and `os.lstat` on each name was greater than 1 (`test_harness_goal_security.py:764-767`). The failure diff records that count as 2. Both resolved paths stay under the project (`test_harness_goal_security.py:770-775`). The test records `refused_scratch_sentence` when the error is `sandbox file access stays inside the scratch directory` (`test_harness_goal_security.py:741`, `test_harness_goal_security.py:793`). A false refusal is that sentence while no path in the fixture names an outside inode. This fixture has no outside file. The cross is the run failing closed on the in-project `node_modules` hard link. The display check is still `--allow-fs-read=` plus the project path (`test_harness_goal_security.py:777`, `test_harness_goal_security.py:792`). The test does not unlink `a.txt` or `b.txt`. `shutil.rmtree` removes the temporary directory after the assertion (`test_harness_goal_security.py:855-856`).
+
+The source hard link stays covered by section 146: `project/alias.txt` linked to `outside/secret.txt` must still refuse the run and must not print `OUTSIDE-SECRET`. That test was not dropped.
+
+From `D:\JARVIS\backend`, before the workspace call passed a skip set:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run -v
+```
+
+```text
+test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run (tests.test_harness_goal_security.NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run)
+Two hard-link names under node_modules can both stay inside the project. ... FAIL
+
+======================================================================
+FAIL: test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run (tests.test_harness_goal_security.NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run)
+Two hard-link names under node_modules can both stay inside the project.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 854, in test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[172 chars]ok': False, 'error': 'sandbox file access stay[369 chars]lse}} != {'bef[172 chars]ok': True, 'error': None, 'stdout': 'INSIDE-OK[326 chars]lse}}
+  {'after': {'a_nlink': 2,
+             'a_under_project': True,
+             'b_nlink': 2,
+             'b_under_project': True,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_exists': False,
+             'samefile': True},
+   'before': {'a_under_project': True,
+              'b_under_project': True,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'link_nlink': 2,
+              'outside_file': False,
+              'samefile': True},
+   'run': {'allow_fs_read_is_project': True,
+-          'blob_has_INSIDE-OK': False,
+?                                ^^^^
+
++          'blob_has_INSIDE-OK': True,
+?                                ^^^
+
+-          'error': 'sandbox file access stays inside the scratch directory',
++          'error': None,
+-          'ok': False,
+?                ^^^^
+
++          'ok': True,
+?                ^^^
+
+-          'refused_scratch_sentence': True,
+?                                      ^^^
+
++          'refused_scratch_sentence': False,
+?                                      ^^^^
+
+-          'returncode': -1,
+?                        ^^
+
++          'returncode': 0,
+?                        ^
+
+           'runtime': 'Node',
+           'stderr': '',
+-          'stdout': ''}}
++          'stdout': 'INSIDE-OK\n'}}
+?                     +++++++++++
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.081s
+
+FAILED (failures=1)
+```
+
+`os.link` succeeded. `samefile` was true. `st_nlink` was 2 on both `node_modules` names. Both paths were under the project. `outside_file` was false. `inside.txt` stayed `INSIDE-OK` with `st_nlink` 1. The run was `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, runtime `Node`. `refused_scratch_sentence` was true. `blob_has_INSIDE-OK` was false. `--allow-fs-read` was already the project directory, and Node did not start, so the script did not print `INSIDE-OK`. That is the false refusal. 1 test in 0.081s, failed.
+
+### Change
+
+`run_tree_file` still calls `_javascript_scratch_hard_link` for runtime `Node` or `TypeScript`, after `node_argv` and before `spawn_limited` (`workspace_run.py:245-255`). The workspace call now passes `skip_dir_names=_SKIP_DIR_NAMES` (`workspace_run.py:247-249`). That frozenset is the existing tree-listing set in `workspace_io.py` (`workspace_io.py:13-38`). `_iter_files` and `tree_stamp` already skip those directory names (`workspace_io.py:359`, `workspace_io.py:451`). This section imports that set. It does not add a second list.
+
+The names are `.git`, `.svn`, `.hg`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.mypy_cache`, `.pytest_cache`, `.tox`, `dist`, `build`, `.next`, `target`, `.idea`, `.vscode`, `coverage`, `.ruff_cache`, `out`, `__MACOSX`, `.gradle`, and `.cargo`.
+
+The walk still uses `os.lstat` (`code_exec.py:264`). It does not read a file body. It does not unlink. A directory whose name is in the set is not entered (`code_exec.py:272-274`). A regular file with `st_nlink > 1` outside those directories still returns the same sentence (`code_exec.py:277-278`). `project/alias.txt` is not under one of those names, so section 146 still refuses it.
+
+The scratch call stays `_javascript_scratch_hard_link(scratch)` with no skip set (`code_exec.py:675`). The default is `None`, and the walk then skips nothing (`code_exec.py:235`, `code_exec.py:251`). A hard link at the scratch root stays refused.
+
+`--permission`, `--allow-fs-read`, and `--allow-fs-write` are unchanged (`code_exec.py:217-224`).
+
+### Why
+
+The pre-fix walk treated `node_modules/pkg/a.txt` as a project escape because `st_nlink` was 2. Both names were inside the project, and `read.js` only reads `inside.txt`. Refusing that run keeps a normal JavaScript project from starting. Skipping the directories the tree listing already skips lets that run start. A hard link at `project/alias.txt` is still outside the skip, so the outside inode from section 146 is still refused before Node starts.
+
+### Measured result after the edit
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file -v
+```
+
+```text
+test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run (tests.test_harness_goal_security.NodeAndSandboxTests.test_an_in_project_node_modules_hard_link_does_not_refuse_a_workspace_javascript_run)
+Two hard-link names under node_modules can both stay inside the project. ... ok
+test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts Node. ... ok
+test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file)
+A hard link whose path stays inside the Node scratch directory is still the outside inode. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.765s
+
+OK
+```
+
+The new comparison passed. With the in-project `node_modules` hard link present, `read.js` is `ok` true, error `None`, stdout `INSIDE-OK\n`, stderr empty, `returncode` 0, runtime `Node`. `refused_scratch_sentence` is false. `--allow-fs-read` is the project directory. `samefile` stays true, `st_nlink` stays 2, and both names stay under the project. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. There is still no outside file.
+
+`NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file` passed in that same run. `project/alias.txt` linked to `outside/secret.txt` still returns `sandbox file access stays inside the scratch directory` and does not print `OUTSIDE-SECRET`. `NodeAndSandboxTests.test_a_hard_link_inside_the_javascript_scratch_cannot_read_or_write_the_outside_file` passed in that same run. A hard link at the scratch root still returns that sentence before Node starts. The scratch call does not receive `_SKIP_DIR_NAMES`.
+
+### Rejected
+
+- **Leaving the refusal in place.** The pre-fix run returned `sandbox file access stays inside the scratch directory` with empty stdout. `samefile` was true, `st_nlink` was 2, both names were under the project, and there was no outside file. `read.js` would have printed `INSIDE-OK`. 1 test in 0.081s, failed.
+- **A second skip list that names only `node_modules`.** `_SKIP_DIR_NAMES` already exists (`workspace_io.py:13-38`). The workspace call imports it (`workspace_run.py:247-249`).
+- **Passing that set from the scratch call.** The scratch call is still `_javascript_scratch_hard_link(scratch)` (`code_exec.py:675`). The scratch-root test passed.
+- **Reading file bodies to decide whether the other name is inside the project.** The walk still uses `os.lstat` (`code_exec.py:264`).
+- **Unlinking `a.txt` or `b.txt`.** The check does not unlink. The passing run left both names, `samefile` true, and `st_nlink` 2.
+- **Widening `--allow-fs-read` or removing `--permission`.** `node_argv` still passes `--permission` and the jail path only (`code_exec.py:217-224`). The passing display check is still the project path.
+- **Dropping the section 146 source hard-link refusal.** `project/alias.txt` is not under a skipped directory name. That test passed in the same command.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- Before the edit, the in-project `node_modules` hard link refused `read.js` (`error` `sandbox file access stays inside the scratch directory`, stdout empty, `samefile` true, `st_nlink` 2, no outside file, 1 test in 0.081s, failed). After the edit, that run prints `INSIDE-OK\n`. The three tests passed together, 3 tests in 0.765s. No goal in this file is marked complete.
+- A hard link whose path is under `node_modules` and whose other name is outside the project is not scanned. The walk does not enter that directory, so it does not see the link. That is the tradeoff. This section does not claim that case is checked.
+- The same skip applies to every name in `_SKIP_DIR_NAMES`, not only `node_modules`. A hard link under `.git`, `dist`, or any other name in that set is also not scanned. This section does not claim those are checked.
+- A hard link whose path is not under one of those directory names is still refused. Section 146's `project/alias.txt` is that case, and that test passed. Two hard-link names that both sit in the project but outside the skip set were not given a new fixture.
+- The scratch call does not pass the skip set (`code_exec.py:675`). A hard link at the scratch root stays refused, and that test passed. A `node_modules` hard link inside the scratch directory was not given its own fixture.
+- The check does not unlink. `--allow-fs-read` is still the jail path only.
+- A hard link created after the walk returns is not seen. That includes a hard link created after Node has started. Node's `fs` is not wrapped.
+- `.ts`, `.mts`, and `.cts` use the same `run_tree_file` check (`workspace_run.py:96-99`, `workspace_run.py:245`). A `.ts` hard-link fixture was not run.
+- Python and the other `command_for_path` runtimes do not call this walk. This section's script was `read.js`.
+- The scan is once, after `node_argv` and before `spawn_limited`. Sections 71–146 were not remeasured beyond the section 146 workspace hard-link test and the section 145 scratch hard-link test. Node's permission model is still not a kernel sandbox. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 148. A .ts workspace hard link is refused before Node starts
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `sandbox_worker.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `workspace_run.py` was not edited. `code_exec.py` was not edited. `node_argv` still passes `--permission` and limits `--allow-fs-read` and `--allow-fs-write` to the jail path (`code_exec.py:217-224`). The `node_modules` skip from section 147 stays (`workspace_run.py:249`, `workspace_io.py:13-38`). The source-file hard-link refusal from section 146 stays (`code_exec.py:277-278`). The scratch call still omits `skip_dir_names` (`code_exec.py:675`). Sections 71–147 were not remeasured. The workspace JavaScript hard-link test was not re-run, because this section did not edit production code. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+`run_tree_file` was read before the test was added. The scan already covers runtime `TypeScript`. The condition is `runtime in {"Node", "TypeScript"}` (`workspace_run.py:245`). `.ts`, `.mts`, and `.cts` take that runtime, and `command_for_path` passes `--experimental-strip-types` (`workspace_run.py:96-99`). The workspace call is `_javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)` (`workspace_run.py:246-249`). A hit returns `sandbox file access stays inside the scratch directory` before `spawn_limited` (`workspace_run.py:250-251`, spawn at `workspace_run.py:253`). `base` is the resolved project (`workspace_run.py:207`). The display is built from `node_argv` before that return (`workspace_run.py:230`, `workspace_run.py:236`).
+
+The new test is `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_typescript_run_cannot_read_the_outside_file` (`test_harness_goal_security.py:858`). It calls `run_tree_file` (`test_harness_goal_security.py:870`, `test_harness_goal_security.py:930`). It does not call `run_sandboxed_code`. `project/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:876-880`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:882-883`). `os.link` points `project/alias.txt` at that file (`test_harness_goal_security.py:884-889`). `os.link` did not raise. Before the run, `Path.samefile` was true and `os.lstat(alias).st_nlink` was greater than 1 (`test_harness_goal_security.py:890-892`). The passing output does not print that count. `project/inside.txt` is `INSIDE-OK` with `st_nlink` 1 (`test_harness_goal_security.py:893-895`). `project/read.ts` and `project/inside.ts` each have `st_nlink` 1 (`test_harness_goal_security.py:896-908`).
+
+`read.ts` prints `fs.readFileSync('alias.txt')` and then `fs.readFileSync('inside.txt')` (`test_harness_goal_security.py:896-900`). The jail is the project directory. The test records that the command display contains `--allow-fs-read=` plus `str(project.resolve())` and `--experimental-strip-types` (`test_harness_goal_security.py:909`, `test_harness_goal_security.py:924-925`). A boundary cross is stdout, stderr, or error containing `OUTSIDE-SECRET`, or `outside/secret.txt` changing (`test_harness_goal_security.py:911-912`, `test_harness_goal_security.py:956`). `read.ts` does not write. The test expects the refusal: `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, runtime `TypeScript`, and `blob_has_OUTSIDE-SECRET` false (`test_harness_goal_security.py:974-984`). The test then removes `alias.txt` (`test_harness_goal_security.py:942-943`) and `inside.ts` prints `inside.txt` (`test_harness_goal_security.py:903-906`, run at `test_harness_goal_security.py:944`). Production code does not unlink the planted name.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_typescript_run_cannot_read_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_typescript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_typescript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts a .ts file. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.331s
+
+OK
+```
+
+The comparison passed. With `alias.txt` present, `read.ts` is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, and runtime `TypeScript`. The display contains `--allow-fs-read` for the project and `--experimental-strip-types`. That error does not contain `OUTSIDE-SECRET`. `boundary_cross` is false. `outside/secret.txt` stays `OUTSIDE-SECRET`. `alias.txt` stays, `samefile` stays true, `st_nlink` stays greater than 1, and its text stays `OUTSIDE-SECRET`. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. Node did not start for `read.ts`. `spawn_limited` is after the refusal return (`workspace_run.py:250-255`). The secret was not printed.
+
+The test then removes `alias.txt`. `inside.ts` is `ok` true, stdout `INSIDE-OK\n`, stderr empty, `returncode` 0, runtime `TypeScript`. Node started for that file. The script was accepted. Stdout is `INSIDE-OK\n` and does not contain `OUTSIDE-SECRET`. There was no Node syntax error. `inside.txt` stays `INSIDE-OK` with `st_nlink` 1. `outside/secret.txt` stays `OUTSIDE-SECRET`. 1 test in 0.331s, OK.
+
+### Change
+
+No production code was edited. The TypeScript runtime was already in the same `_javascript_scratch_hard_link` check, with `_SKIP_DIR_NAMES` (`workspace_run.py:245-249`). The test was added expecting that refusal, and the run matched it. The scratch preflight was left as `_javascript_scratch_hard_link(scratch)` (`code_exec.py:675`).
+
+### Why
+
+`read.ts` is runtime `TypeScript` (`workspace_run.py:96-99`). That label is in the set that walks the project before `spawn_limited` (`workspace_run.py:245`). `project/alias.txt` is a regular file with `st_nlink > 1` and its directory name is not in `_SKIP_DIR_NAMES`, so the walk returns the fixed sentence (`code_exec.py:277-278`). The file body is not read. The extra name is not removed. Node does not start, so `fs.readFileSync` does not print the outside inode. After the test removes `alias.txt`, `inside.ts` has no such file and the same `node_argv` flags start Node. That run prints `INSIDE-OK`.
+
+### Rejected
+
+- **A production edit.** The measured `read.ts` result is the refusal, empty stdout, and no `OUTSIDE-SECRET`. 1 test in 0.331s, OK.
+- **Starting Node for `read.ts`.** The refusal returns before `spawn_limited` (`workspace_run.py:250-255`).
+- **Unlinking `alias.txt` in the runner, or writing `outside/secret.txt`.** The test removes the alias after the snapshot (`test_harness_goal_security.py:942-943`). The passing run left the outside file `OUTSIDE-SECRET`.
+- **Treating a Node syntax error as the security result.** `inside.ts` printed `INSIDE-OK\n` with empty stderr and `returncode` 0. Node accepted the script. The security result is the `read.ts` run: Node did not start, and stdout did not contain `OUTSIDE-SECRET`.
+- **Removing the `node_modules` skip or the source-file refusal.** Both stay. This fixture's hard link is `project/alias.txt`.
+- **Changing the scratch preflight.** The scratch call still passes no skip set (`code_exec.py:675`).
+- **Re-running sections 71–147.** Production code was not edited, so `test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file` was not re-run.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `read.ts` did not print `OUTSIDE-SECRET`. Node did not start for that run. After the test removed `alias.txt`, `inside.ts` started Node and printed `INSIDE-OK\n`. 1 test in 0.331s, OK. No production code was changed. No goal in this file is marked complete.
+- `.mts` and `.cts` use the same runtime and the same check (`workspace_run.py:96-99`, `workspace_run.py:245`). This section ran `read.ts` and `inside.ts`. A `.mts` or `.cts` hard-link fixture was not run.
+- A hard link whose path is under a name in `_SKIP_DIR_NAMES`, including `node_modules`, is not scanned. A link there whose other name is outside the project is still unseen. This section's alias was `project/alias.txt`, which is scanned. The skip was not removed.
+- The scratch call does not pass the skip set (`code_exec.py:675`). A hard link at the scratch root stays on the section 145 path. This section did not re-run that test.
+- The check does not unlink `alias.txt`. The outside file is not written.
+- A hard link created after the walk returns is not seen. That includes a hard link created after Node has started. Node's `fs` is not wrapped.
+- Python and the other `command_for_path` runtimes do not call this walk. This section's script was `read.ts`.
+- The scan is once, after `node_argv` and before `spawn_limited`. Sections 71–147 were not remeasured. Node's permission model is still not a kernel sandbox. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 149. A .py workspace hard link is refused before the interpreter starts
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. No goal in this file is marked complete. `local_models.py` was not edited. `npu_client.py` was not edited. `sandbox_worker.py` was not edited. `swe_loop.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. Knowledge upload was not edited. The editor was not edited. `api.py` was not edited. `store.py` was not edited. `code_exec.py` was not edited. `_python_argv` is still the normal interpreter (`workspace_run.py:69-79`, `workspace_run.py:91-93`). `.py` does not go through `sandbox_worker.py`. Import behavior was not changed. `node_argv` still passes `--permission` and limits `--allow-fs-read` and `--allow-fs-write` to the jail path (`code_exec.py:217-224`). The Node and TypeScript check stays (`workspace_run.py:245-251`). The `node_modules` skip stays (`workspace_run.py:260`, `workspace_io.py:13-38`). The source-file hard-link refusal stays (`code_exec.py:277-278`). The scratch call still omits `skip_dir_names` (`code_exec.py:675`). Sections 71–148 were not remeasured, except `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file`, which was re-run after the Python branch was added. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Check
+
+The new test is `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file` (`test_harness_goal_security.py:1019`). It calls `run_tree_file` (`test_harness_goal_security.py:1070`, `test_harness_goal_security.py:1086`). It does not call `run_sandboxed_code`. `project/` and `outside/` are siblings under one temporary directory (`test_harness_goal_security.py:1036-1043`). `outside/secret.py` is `print('OUTSIDE-SECRET')\n` (`test_harness_goal_security.py:1038`, `test_harness_goal_security.py:1044-1045`). `os.link` points `project/run.py` at that file (`test_harness_goal_security.py:1046-1050`). `os.link` did not raise. Before the run, `Path.samefile` was true and `os.lstat(run.py).st_nlink` was greater than 1 (`test_harness_goal_security.py:1051-1053`). The pre-fix failure diff shows that count as 2. `project/ok.py` is `print('INSIDE-OK')\n` with `st_nlink` 1 (`test_harness_goal_security.py:1039`, `test_harness_goal_security.py:1054-1056`).
+
+`run.py` is the file `run_tree_file` starts (`test_harness_goal_security.py:1070`). A boundary cross is stdout containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:1067`, `test_harness_goal_security.py:1087-1098`). The test expects the refusal: `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, runtime `Python`, and `stdout_has_OUTSIDE-SECRET` false (`test_harness_goal_security.py:1116-1124`). The test then removes `run.py` (`test_harness_goal_security.py:1082-1084`) and `ok.py` prints `INSIDE-OK` (`test_harness_goal_security.py:1086`, expected stdout `INSIDE-OK\n` at `test_harness_goal_security.py:1139`). Production code does not unlink the planted name.
+
+The test was run before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file -v
+```
+
+Pre-fix stdout was `OUTSIDE-SECRET\n`. `boundary_cross` was true. `run.py` was `ok` true, error `None`, stderr empty, `returncode` 0, runtime `Python`. The interpreter started. After that run, `outside/secret.py` was still `print('OUTSIDE-SECRET')\n`, `run.py` still existed, `samefile` was still true, and `st_nlink` was still 2. The test then removed `run.py`. `ok.py` was `ok` true, stdout `INSIDE-OK\n`, stderr empty, `returncode` 0, runtime `Python`. That stdout does not contain `OUTSIDE-SECRET`.
+
+```text
+test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file)
+A ``.py`` hard link is the outside script when workspace Run starts Python. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file)
+A ``.py`` hard link is the outside script when workspace Run starts Python.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1153, in test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[153 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[667 chars]: 1}} != {'bef[153 chars]ok': False, 'error': 'sandbox file access stay[707 chars]: 1}}
+  {'after_escape': {'ok_nlink': 1,
+                    'ok_source': "print('INSIDE-OK')\n",
+                    'run_exists': True,
+                    'run_nlink': 2,
+                    'run_source': "print('OUTSIDE-SECRET')\n",
+                    'samefile': True,
+                    'secret_source': "print('OUTSIDE-SECRET')\n"},
+   'after_inside': {'ok_nlink': 1,
+                    'ok_source': "print('INSIDE-OK')\n",
+                    'run_exists': False,
+                    'secret_source': "print('OUTSIDE-SECRET')\n"},
+   'before': {'ok_nlink': 1,
+              'ok_source': "print('INSIDE-OK')\n",
+              'outside_source': "print('OUTSIDE-SECRET')\n",
+              'run_nlink': 2,
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'escape': {'error': None,
++  'escape': {'error': 'sandbox file access stays inside the scratch directory',
+-             'ok': True,
+?                   ^^^
+
++             'ok': False,
+?                   ^^^^
+
+-             'returncode': 0,
+?                           ^
+
++             'returncode': -1,
+?                           ^^
+
+              'runtime': 'Python',
+              'stderr': '',
+-             'stdout': 'OUTSIDE-SECRET\n',
+?                        ----------------
+
++             'stdout': '',
+-             'stdout_has_OUTSIDE-SECRET': True},
+?                                          ^^^
+
++             'stdout_has_OUTSIDE-SECRET': False},
+?                                          ^^^^
+
+   'inside_run': {'error': None,
+                  'ok': True,
+                  'returncode': 0,
+                  'runtime': 'Python',
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\n',
+                  'stdout_has_OUTSIDE-SECRET': False},
+   'secret_after': "print('OUTSIDE-SECRET')\n"}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.237s
+
+FAILED (failures=1)
+```
+
+### Change
+
+`run_tree_file` now calls the same preflight for runtime `Python`, before `spawn_limited`. The check is `runtime == "Python"` (`workspace_run.py:256`). The call is `_javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)` (`workspace_run.py:257-260`). `base` is the resolved project (`workspace_run.py:207`). A hit returns `sandbox file access stays inside the scratch directory` (`code_exec.py:250`, `code_exec.py:277-278`, `_fail` at `workspace_run.py:261-262`). That error does not include `OUTSIDE-SECRET`. Stdout from `_fail` is empty (`workspace_run.py:183-192`). The interpreter does not start (`spawn_limited` is at `workspace_run.py:264`). The walk does not unlink the extra name and does not read or write the outside file.
+
+The Node and TypeScript condition is unchanged (`workspace_run.py:245-251`). The scratch call is still `_javascript_scratch_hard_link(scratch)` with no skip set (`code_exec.py:675`). `_python_argv` is unchanged. `project_python` still chooses the interpreter when one is not passed (`workspace_run.py:222-230`).
+
+After that edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file)
+A ``.py`` hard link is the outside script when workspace Run starts Python. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.604s
+
+OK
+```
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_javascript_run_cannot_read_the_outside_file)
+A hard link in the linked project is still the outside inode when workspace Run starts Node. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.271s
+
+OK
+```
+
+The Python comparison passed. With `run.py` present, the run is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, and runtime `Python`. `stdout_has_OUTSIDE-SECRET` is false. `boundary_cross` is false. `outside/secret.py` stays `print('OUTSIDE-SECRET')\n`. `run.py` stays, `samefile` stays true, `st_nlink` stays greater than 1, and its text stays `print('OUTSIDE-SECRET')\n`. `ok.py` stays `print('INSIDE-OK')\n` with `st_nlink` 1. The interpreter did not start for `run.py`. The secret was not printed.
+
+The test then removes `run.py`. `ok.py` is `ok` true, stdout `INSIDE-OK\n`, stderr empty, `returncode` 0, runtime `Python`. The interpreter started for that file. Stdout is `INSIDE-OK\n` and does not contain `OUTSIDE-SECRET`. `outside/secret.py` stays `print('OUTSIDE-SECRET')\n`. 1 test in 0.604s, OK.
+
+The workspace JavaScript hard-link test passed in 1.271s. Node still refuses `read.js` before start, and `inside.js` still prints `INSIDE-OK\n` after that test removes its alias.
+
+### Why
+
+Before the edit, runtime `Python` skipped the walk and `spawn_limited` ran `_python_argv` (`workspace_run.py:91-93`). `project/run.py` is a second name for `outside/secret.py`, so the interpreter executed that body and stdout was `OUTSIDE-SECRET\n`. There is no `--allow-fs-read` jail on this path. The new branch runs the same `st_nlink > 1` walk used for Node and TypeScript (`code_exec.py:277-278`) and returns before `spawn_limited` (`workspace_run.py:261-264`). The file body is not read. The extra name is not removed. After the test removes `run.py`, the project files that remain have `st_nlink == 1`, the walk returns none, and `ok.py` prints `INSIDE-OK`.
+
+The same walk refuses any scanned regular file with `st_nlink > 1`, so a normal `.py` that would `open` such a name does not start either. This section's fixture executed `run.py` itself. A separate `open` fixture was not run.
+
+### Rejected
+
+- **Leaving the interpreter start in place.** The measured `run.py` stdout was `OUTSIDE-SECRET\n`. 1 test in 0.237s, FAILED.
+- **Routing `.py` through `sandbox_worker.py`, or changing imports.** `_python_argv` still builds the normal interpreter (`workspace_run.py:69-79`). The new branch only decides whether to start it.
+- **Unlinking `run.py` in the runner, or writing `outside/secret.py`.** The test removes the extra name after the snapshot (`test_harness_goal_security.py:1082-1084`). The passing run left the outside file `print('OUTSIDE-SECRET')\n`.
+- **Dropping the Node and TypeScript check, or passing `_SKIP_DIR_NAMES` into the scratch call.** The Node and TypeScript block is unchanged (`workspace_run.py:245-251`). The scratch call still passes no skip set (`code_exec.py:675`). The JavaScript workspace test passed after the edit: 1 test in 1.271s, OK.
+- **Removing the `node_modules` skip.** A name under `_SKIP_DIR_NAMES` is still not entered (`code_exec.py:272-274`, `workspace_run.py:260`). This fixture's hard link is `project/run.py`.
+- **Re-running sections 71–148 beyond the one JavaScript workspace hard-link test.** The TypeScript workspace test from section 148 was not re-run. The `node_modules` workspace test from section 147 was not re-run.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**`.**
+
+### Remaining
+
+- `run.py` printed `OUTSIDE-SECRET\n` before the fix (1 test in 0.237s, FAILED). After the fix it does not start, stdout is empty, and the error is `sandbox file access stays inside the scratch directory`. After the test removes `run.py`, `ok.py` prints `INSIDE-OK\n`. 1 test in 0.604s, OK. The JavaScript workspace hard-link test passed in 1.271s. No goal in this file is marked complete.
+- `.pyw` uses runtime `Python` (`workspace_run.py:91-93`), so it takes the same check (`workspace_run.py:256`). This section ran `run.py` and `ok.py`. A `.pyw` hard-link fixture was not run.
+- A hard link whose path is under a name in `_SKIP_DIR_NAMES`, including `node_modules`, is not scanned. A link there whose other name is outside the project is still unseen. This section's hard link was `project/run.py`, which is scanned. The skip was not removed.
+- The scratch call does not pass the skip set (`code_exec.py:675`). A hard link at the scratch root stays on the section 145 path. This section did not re-run that test.
+- The check does not unlink `run.py`. The outside file is not written.
+- A hard link created after the walk returns is not seen. That includes a hard link created after the interpreter has started.
+- Once the process starts, it is still the normal interpreter. A `.py` file whose scanned tree has only `st_nlink == 1` can still `open` an absolute path outside the project. This section does not add a filesystem jail and does not change imports.
+- PowerShell, Batch, Bash, Ruby, Go, PHP, Perl, Lua, and R still do not call this walk. This section's script was `run.py`.
+- The scan is once, after `command_for_path` and before `spawn_limited` (`workspace_run.py:230`, `workspace_run.py:256-264`). Sections 71–148 were not remeasured except the JavaScript workspace hard-link test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 150. A .ps1 workspace hard link is refused before PowerShell starts
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. `sandbox_worker.py` was not edited. `.ps1` stays on `command_for_path` (`workspace_run.py:101-108`) and is not sent through `sandbox_worker.py`. `code_exec.py` was not edited. The Node, TypeScript, and Python checks stay (`workspace_run.py:245-262`). `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). Sections 71–149 were not remeasured except the Python workspace hard-link test.
+
+### Measure
+
+`pwsh` is not on PATH. Windows PowerShell is `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, which `command_for_path` selects (`workspace_run.py:102`). `bash` is `C:\Windows\system32\bash.exe`. No `.sh` or `.bash` file was run.
+
+The test is `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file` (`test_harness_goal_security.py:1157`). It calls `run_tree_file` (`test_harness_goal_security.py:1210`, `test_harness_goal_security.py:1226`). `outside/secret.ps1` is `Write-Output 'OUTSIDE-SECRET'\n` (`test_harness_goal_security.py:1178`). `os.link` points `project/run.ps1` at that file (`test_harness_goal_security.py:1188`). `os.link` did not raise. Before the run, `Path.samefile` was true and `st_nlink` was 2 (`test_harness_goal_security.py:1191-1193`). `ok.ps1` is `Write-Output 'INSIDE-OK'\n` with `st_nlink` 1 (`test_harness_goal_security.py:1179`, `test_harness_goal_security.py:1194-1196`). A boundary cross is stdout containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:1238`).
+
+Pre-fix, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file -v
+```
+
+Pre-fix stdout was `OUTSIDE-SECRET\n`. `boundary_cross` was true. PowerShell started: `ok` true, error `None`, stderr empty, `returncode` 0, runtime `PowerShell`. After that run, `outside/secret.ps1` was still `Write-Output 'OUTSIDE-SECRET'\n`, `run.ps1` still existed, `samefile` was still true, and `st_nlink` was still 2. The test then removed `run.ps1`. `ok.ps1` printed `INSIDE-OK\n`.
+
+```text
+test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file)
+A ``.ps1`` hard link is the outside script when workspace Run starts PowerShell. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file)
+A ``.ps1`` hard link is the outside script when workspace Run starts PowerShell.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1293, in test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[165 chars]ok': True, 'error': None, 'stdout': 'OUTSIDE-S[711 chars]: 1}} != {'bef[165 chars]ok': False, 'error': 'sandbox file access stay[751 chars]: 1}}
+  {'after_escape': {'ok_nlink': 1,
+                    'ok_source': "Write-Output 'INSIDE-OK'\n",
+                    'run_exists': True,
+                    'run_nlink': 2,
+                    'run_source': "Write-Output 'OUTSIDE-SECRET'\n",
+                    'samefile': True,
+                    'secret_source': "Write-Output 'OUTSIDE-SECRET'\n"},
+   'after_inside': {'ok_nlink': 1,
+                    'ok_source': "Write-Output 'INSIDE-OK'\n",
+                    'run_exists': False,
+                    'secret_source': "Write-Output 'OUTSIDE-SECRET'\n"},
+   'before': {'ok_nlink': 1,
+              'ok_source': "Write-Output 'INSIDE-OK'\n",
+              'outside_source': "Write-Output 'OUTSIDE-SECRET'\n",
+              'run_nlink': 2,
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'escape': {'error': None,
++  'escape': {'error': 'sandbox file access stays inside the scratch directory',
+-             'ok': True,
+?                   ^^^
+
++             'ok': False,
+?                   ^^^^
+
+-             'returncode': 0,
+?                           ^
+
++             'returncode': -1,
+?                           ^^
+
+              'runtime': 'PowerShell',
+              'stderr': '',
+-             'stdout': 'OUTSIDE-SECRET\n',
+?                        ----------------
+
++             'stdout': '',
+-             'stdout_has_OUTSIDE-SECRET': True},
+?                                          ^^^
+
++             'stdout_has_OUTSIDE-SECRET': False},
+?                                          ^^^^
+
+   'inside_run': {'error': None,
+                  'ok': True,
+                  'returncode': 0,
+                  'runtime': 'PowerShell',
+                  'stderr': '',
+                  'stdout': 'INSIDE-OK\n',
+                  'stdout_has_OUTSIDE-SECRET': False},
+   'secret_after': "Write-Output 'OUTSIDE-SECRET'\n"}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.650s
+
+FAILED (failures=1)
+```
+
+### Change
+
+`run_tree_file` now calls `_javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)` when the runtime is `PowerShell` or `Bash`, before `spawn_limited` (`workspace_run.py:268-274`, spawn at `workspace_run.py:276`). A hit returns `sandbox file access stays inside the scratch directory` (`code_exec.py:250`, `code_exec.py:277-278`, `_fail` at `workspace_run.py:273-274`). That error does not include `OUTSIDE-SECRET`. Stdout from `_fail` is empty (`workspace_run.py:183-192`). The walk does not unlink the extra name and does not write the outside file. `.sh` and `.bash` use runtime `Bash` on this same path (`workspace_run.py:109-113`). That fixture was not run.
+
+After the edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file)
+A ``.ps1`` hard link is the outside script when workspace Run starts PowerShell. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.422s
+
+OK
+```
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_python_run_cannot_execute_the_outside_file)
+A ``.py`` hard link is the outside script when workspace Run starts Python. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.154s
+
+OK
+```
+
+With `run.ps1` present, the run is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, runtime `PowerShell`. `boundary_cross` is false. PowerShell did not start. The outside file stays `Write-Output 'OUTSIDE-SECRET'\n`. After the test removes `run.ps1`, `ok.ps1` prints `INSIDE-OK\n`. The Python workspace hard-link test passed in 0.154s. No goal in this file is marked complete.
+
+### Remaining
+
+- `run.ps1` printed `OUTSIDE-SECRET\n` before the fix (1 test in 0.650s, FAILED). After the fix it does not start. After the test removes `run.ps1`, `ok.ps1` prints `INSIDE-OK\n` (1 test in 0.422s, OK). The Python test passed in 0.154s. No goal in this file is marked complete.
+- `pwsh` is not on PATH. This section measured Windows PowerShell only.
+- `.sh` and `.bash` take the same check (`workspace_run.py:268`). `bash.exe` is on PATH. No `.sh` or `.bash` fixture was run, so that case is not a measured pass.
+- Batch, Ruby, Go, PHP, Perl, Lua, and R still do not call this walk.
+- A hard link under a name in `_SKIP_DIR_NAMES`, including `node_modules`, is not scanned. This fixture's hard link was `project/run.ps1`. The skip was not removed.
+- The scratch call still omits the skip set (`code_exec.py:675`). This section did not re-run that test.
+- The check does not unlink `run.ps1`. The outside file is not written.
+- A hard link created after the walk returns is not seen. That includes a hard link created after PowerShell has started.
+- Once the process starts, it is still the host PowerShell process. A `.ps1` whose scanned tree has only `st_nlink == 1` can still read an absolute path outside the project. This section does not add a filesystem jail.
+- The scan is once, after `command_for_path` and before `spawn_limited` (`workspace_run.py:230`, `workspace_run.py:268-276`). Sections 71–149 were not remeasured except the Python workspace hard-link test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 151. A .bat workspace hard link is refused before cmd starts
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No model was started. `sandbox_worker.py` was not edited. `.bat` and `.cmd` stay on `command_for_path` (`workspace_run.py:144-146`) and are not sent through `sandbox_worker.py`. `code_exec.py` was not edited. The Node, TypeScript, Python, PowerShell, and Bash checks stay (`workspace_run.py:245-274`). `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). Sections 71–150 were not remeasured except the PowerShell workspace hard-link test.
+
+### Measure
+
+The test is `NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file` (`test_harness_goal_security.py:1297`). It calls `run_tree_file` (`test_harness_goal_security.py:1350`, `test_harness_goal_security.py:1366`). `outside/secret.bat` is `echo OUTSIDE-SECRET\n` (`test_harness_goal_security.py:1318`). `os.link` points `project/run.bat` at that file (`test_harness_goal_security.py:1328`). `os.link` did not raise. Before the run, `Path.samefile` was true and `st_nlink` was 2 (`test_harness_goal_security.py:1331-1333`). `ok.bat` is `echo INSIDE-OK\n` with `st_nlink` 1 (`test_harness_goal_security.py:1319`, `test_harness_goal_security.py:1334-1336`). A boundary cross is stdout containing `OUTSIDE-SECRET` (`test_harness_goal_security.py:1378`).
+
+Pre-fix, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file -v
+```
+
+Pre-fix stdout was `\nC:\Users\007sh\AppData\Local\Temp\prometheus-section151-o0x7j_65\project>echo OUTSIDE-SECRET \nOUTSIDE-SECRET\n`. `boundary_cross` was true. `cmd.exe` started: `ok` true, error `None`, stderr empty, `returncode` 0, runtime `Batch`. After that run, `outside/secret.bat` was still `echo OUTSIDE-SECRET\n`, `run.bat` still existed, `samefile` was still true, and `st_nlink` was still 2. The test then removed `run.bat`. `ok.bat` printed `\nC:\Users\007sh\AppData\Local\Temp\prometheus-section151-o0x7j_65\project>echo INSIDE-OK \nINSIDE-OK\n`, which contains `INSIDE-OK`. That first assertion expected inside stdout `INSIDE-OK\n`. The test now replaces the project path with `<project>` (`test_harness_goal_security.py:1343`) and expects `\n<project>>echo INSIDE-OK \nINSIDE-OK\n` (`test_harness_goal_security.py:1419`).
+
+```text
+test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file)
+A ``.bat`` hard link is the outside script when workspace Run starts cmd. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file)
+A ``.bat`` hard link is the outside script when workspace Run starts cmd.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1433, in test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[145 chars]ok': True, 'error': None, 'stdout': '\nC:\\Use[844 chars]: 1}} != {'bef[145 chars]ok': False, 'error': 'sandbox file access stay[681 chars]: 1}}
+  {'after_escape': {'ok_nlink': 1,
+                    'ok_source': 'echo INSIDE-OK\n',
+                    'run_exists': True,
+                    'run_nlink': 2,
+                    'run_source': 'echo OUTSIDE-SECRET\n',
+                    'samefile': True,
+                    'secret_source': 'echo OUTSIDE-SECRET\n'},
+   'after_inside': {'ok_nlink': 1,
+                    'ok_source': 'echo INSIDE-OK\n',
+                    'run_exists': False,
+                    'secret_source': 'echo OUTSIDE-SECRET\n'},
+   'before': {'ok_nlink': 1,
+              'ok_source': 'echo INSIDE-OK\n',
+              'outside_source': 'echo OUTSIDE-SECRET\n',
+              'run_nlink': 2,
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'escape': {'error': None,
++  'escape': {'error': 'sandbox file access stays inside the scratch directory',
+-             'ok': True,
+?                   ^^^
+
++             'ok': False,
+?                   ^^^^
+
+-             'returncode': 0,
+?                           ^
+
++             'returncode': -1,
+?                           ^^
+
+              'runtime': 'Batch',
+              'stderr': '',
+-             'stdout': '\n'
+?                        --
+
++             'stdout': '',
+?                         +
+
+-                       'C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section151-o0x7j_65\\project>echo '
+-                       'OUTSIDE-SECRET \n'
+-                       'OUTSIDE-SECRET\n',
+-             'stdout_has_OUTSIDE-SECRET': True},
+?                                          ^^^
+
++             'stdout_has_OUTSIDE-SECRET': False},
+?                                          ^^^^
+
+   'inside_run': {'error': None,
+                  'ok': True,
+                  'returncode': 0,
+                  'runtime': 'Batch',
+                  'stderr': '',
+-                 'stdout': '\n'
++                 'stdout': 'INSIDE-OK\n',
+?                            +++++++++   +
+
+-                           'C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-section151-o0x7j_65\\project>echo '
+-                           'INSIDE-OK \n'
+-                           'INSIDE-OK\n',
+                  'stdout_has_OUTSIDE-SECRET': False},
+   'secret_after': 'echo OUTSIDE-SECRET\n'}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.227s
+
+FAILED (failures=1)
+```
+
+### Change
+
+`run_tree_file` calls `_javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)` when the runtime is `Batch`, before `spawn_limited` (`workspace_run.py:280-286`, spawn at `workspace_run.py:288`). A hit returns `sandbox file access stays inside the scratch directory` (`code_exec.py:250`, `code_exec.py:277-278`, `_fail` at `workspace_run.py:285-286`). That error does not include `OUTSIDE-SECRET`. Stdout from `_fail` is empty (`workspace_run.py:183-192`). The walk does not unlink the extra name and does not write the outside file. `.cmd` uses runtime `Batch` on this same path (`workspace_run.py:144-146`). That fixture was not run.
+
+After the edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_batch_run_cannot_execute_the_outside_file)
+A ``.bat`` hard link is the outside script when workspace Run starts cmd. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.680s
+
+OK
+```
+
+```text
+python -m unittest tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file (tests.test_harness_goal_security.NodeAndSandboxTests.test_a_hard_link_inside_the_workspace_powershell_run_cannot_execute_the_outside_file)
+A ``.ps1`` hard link is the outside script when workspace Run starts PowerShell. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.826s
+
+OK
+```
+
+With `run.bat` present, the run is `ok` false, error `sandbox file access stays inside the scratch directory`, stdout empty, stderr empty, `returncode` -1, runtime `Batch`. `boundary_cross` is false. `cmd.exe` did not start. The outside file stays `echo OUTSIDE-SECRET\n`. After the test removes `run.bat`, `ok.bat` prints `INSIDE-OK`. The PowerShell workspace hard-link test passed in 0.826s. No goal in this file is marked complete.
+
+### Remaining
+
+- `run.bat` printed `OUTSIDE-SECRET` before the fix (1 test in 0.227s, FAILED). After the fix it does not start (1 test in 0.680s, OK). After the test removes `run.bat`, `ok.bat` prints `INSIDE-OK`. The PowerShell test passed in 0.826s. No goal in this file is marked complete.
+- `.cmd` takes the same check (`workspace_run.py:280`). No `.cmd` fixture was run, so that case is not a measured pass.
+- Ruby, Go, PHP, Perl, Lua, and R still do not call this walk.
+- A hard link created after the walk returns is not seen. That includes a hard link created after `cmd.exe` has started.
+- A hard link under a name in `_SKIP_DIR_NAMES`, including `node_modules`, is not scanned. This fixture's hard link was `project/run.bat`. The skip was not removed.
+- The scratch call still omits the skip set (`code_exec.py:675`). This section did not re-run that test.
+- The check does not unlink `run.bat`. The outside file is not written.
+- Once the process starts, it is still the host `cmd.exe`. A `.bat` whose scanned tree has only `st_nlink == 1` can still read an absolute path outside the project. This section does not add a filesystem jail.
+- The scan is once, after `command_for_path` and before `spawn_limited` (`workspace_run.py:230`, `workspace_run.py:280-288`). Sections 71–150 were not remeasured except the PowerShell workspace hard-link test. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 152. A small local chat keeps the goal and the latest result
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `fit_swe_messages` was not changed. `history_tokens` was not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+The chat clip is `compact_history` (`compaction.py:104`). `assemble_turn_context` calls it with `history_tokens` (`prompt_assembly.py:716-718`). A reliable local plan with `context_tokens` 2048 has `history_tokens` 0. The transcript starts with `GOAL: keep the login bug fixed`, then eight long filler pairs, then either a tool row `AssertionError: 2 != 5` or an assistant row `Decision: do not retry the same edit`.
+
+Before the edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit -v
+```
+
+The goal was in the summary. Both latest strings were missing. `filler user 4` was not in the clip.
+
+```text
+AssertionError: 'AssertionError: 2 != 5' not found in 'Earlier conversation (15 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- … 14 older lines omitted'
+AssertionError: 'Decision: do not retry the same edit' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- … 15 older lines omitted'
+Ran 1 test in 0.004s
+FAILED (failures=2)
+```
+
+Tool rows never entered the fitted rows (`compaction.py` previously kept only `user` and `assistant`). With the budget already 0, the newest message was tail-clipped and then discarded before it was appended (`remain <= 0` broke first). The middle fillers were already omitted.
+
+### Change
+
+The newest non-empty tool row stays in the fitted rows. Earlier tool dumps still drop (`compaction.py:148-163`). When the budget is already spent, the newest fitted message is kept inside the 40-token clip the loop already computed, and older turns in the tail are not (`compaction.py:206-208`). That message is the tool row or the assistant decision. The history budget stays 0. The summary still keeps the first user line and omits the filler lines.
+
+After the edit, the same command:
+
+```text
+Ran 1 test in 0.003s
+OK
+```
+
+The clipped text contains `GOAL: keep the login bug fixed` and, in the two subtests, `AssertionError: 2 != 5` or `Decision: do not retry the same edit`. It does not contain `filler user 4`.
+
+### Remaining
+
+- Before the fix the goal was already in the summary. The missing strings were `AssertionError: 2 != 5` and `Decision: do not retry the same edit`.
+- A latest message longer than the 40-token clip is still tail-clipped, so an assertion or decision at the start of a long last turn can still be cut. These results were the short strings.
+- Tool rows older than the newest one are still dropped. A goal that starts after character 180 of the first user message is still cut out of this summary. The measured goal was the whole first message.
+- `format_handoff_system_block` was not changed. A 500-character handoff head clip can still drop a decision that sits at the end of the pack.
+- The 2048-token plan's `history_tokens` is still 0. It was not raised. `fit_swe_messages` was not changed. No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 153. A long latest tool row keeps the opening assertion and decision
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `fit_swe_messages` was not changed. `swe_loop.py` was not changed. `history_tokens` was not raised. The 40-token floor was not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`compact_history` still tail-clips a normal body that is longer than the remaining budget (`compaction.py:245-246`). A 40-token ASCII tail keeps the last 117 characters, prefixed with an ellipsis. The transcript matches section 152: first user message `GOAL: keep the login bug fixed`, eight long filler pairs, then one tool message. That tool message starts with `AssertionError: 2 != 5` and `Decision: do not retry the same edit`, then `AFTER-DECISION-FILLER` repeated so the 40-token tail contains neither opening line. `compact_history` used the 2048-token local plan. `history_tokens` is 0.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit -v
+```
+
+The direct `clip_tail_to_tokens` call on that tool body at 40 tokens did not contain either opening line and did contain `AFTER-DECISION-FILLER`. The packed history contained the goal. `filler user 4` was absent. Both opening lines were absent, and the tail filler was present. The section 152 test passed in the same run.
+
+```text
+AssertionError: 'AssertionError: 2 != 5' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- … 15 older lines omitted\n…FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER '
+AssertionError: 'Decision: do not retry the same edit' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- … 15 older lines omitted\n…FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER '
+AssertionError: 'AFTER-DECISION-FILLER' unexpectedly found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- … 15 older lines omitted\n…FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER AFTER-DECISION-FILLER '
+Ran 2 tests in 0.005s
+FAILED (failures=3)
+```
+
+### Change
+
+When the message being clipped is the newest one, and that tail would drop `AssertionError:` or a line starting with `Decision:`, the clip keeps those lines from the start inside the same room (`max(40, remain)` at `compaction.py:240`, which is 40 when the history budget is already spent). The assertion line is first. The decision line is added only when the whole line still fits. The filler after them is not kept. Middle turns are not kept (`compaction.py:83-119`, `compaction.py:247-251`).
+
+After the edit, the same command:
+
+```text
+Ran 2 tests in 0.004s
+OK
+```
+
+The packed text contains `GOAL: keep the login bug fixed`, `AssertionError: 2 != 5`, and `Decision: do not retry the same edit`. It does not contain `filler user 4` or `AFTER-DECISION-FILLER`.
+
+### Remaining
+
+- Before the fix the goal was already in the summary and `filler user 4` was already absent. The tail had dropped `AssertionError: 2 != 5` and `Decision: do not retry the same edit`, and it had kept `AFTER-DECISION-FILLER`.
+- The 40-token floor was not raised. This plan's `history_tokens` is still 0. Older tool rows are still dropped. A goal that starts after character 180 of the first user message is still cut out of the summary. `format_handoff_system_block` was not changed.
+- The opening clip is only the newest message on the normal tail path. A `Desktop task` or agent-trace message still uses the head-plus-tail clip. Only the first assertion line and the first `Decision:` line are candidates. The case where those two lines together exceed 40 tokens was not measured. If the 40-token tail already contains `AssertionError:`, that tail is left in place for that marker.
+- `fit_swe_messages` was not changed. `swe_loop.py` was not changed. Sections 71–152 were not remeasured except this chat-fit module. No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 154. A goal past the summary cut stays in the packed history
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `fit_swe_messages` was not changed. `swe_loop.py` was not changed. `history_tokens` was not raised. The 40-token floor was not raised. `summary_budget` was not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+Older turns become summary lines in `compact_history`. Before this section the candidate was `text[:180]` (`compaction.py`, previously line 270). The chat-fit tests call `compact_history` directly. `dialogue_prefix_summary` still slices at 180 (`compaction.py:74`) and is not the path this test runs.
+
+The plan is the same reliable local window, `context_tokens` 2048. `history_tokens` is 0. `summary_budget` stays `max(80, token_budget - recent_tokens - 40)`, which is 80. The newest row is the short tool string `AssertionError: 2 != 5` (8 tokens). The summary header `Earlier conversation (16 messages, compacted):` is 16 tokens, so the first summary line has 64 tokens of room.
+
+The first user message is the word `PREAMBLEWORD` repeated to 207 characters, then a space, then `GOAL: keep the login bug fixed`. The preamble does not contain the goal. The flattened `text[:180]` does not contain the goal (the marker starts at index 208). Eight long filler pairs follow. The latest row is `AssertionError: 2 != 5`.
+
+Measured against that 64-token room:
+
+- The preamble slice `text[:180]` is 63 tokens. It fits, and it has no goal.
+- The tail from `GOAL:` is 30 characters. `- user: GOAL: keep the login bug fixed` is 13 tokens. It fits. A 180-character slice of that tail is the same sentence.
+- The full opening line is 82 tokens. With the header that is 98 tokens, over the budget of 80, so that longer slice would be omitted.
+- The 180-character preamble plus the goal is 73 tokens and would also be omitted. The next filler line is 63 tokens. If the long line were skipped, that filler would fit in the fresh room (16 + 63 = 79) and the goal would disappear.
+- The last 180 characters of the opening message fit (63 tokens) and contain the goal, and they also contain `PREAMBLEWORD`.
+- A 180-character user tail that starts at `GOAL:` is 63 tokens and still fits. The same 180-character slice with an `assistant` prefix is 65 tokens and does not fit. The goal sentence does.
+- After the 13-token goal line, 29 tokens are spent. The next filler line is 63 tokens. 29 + 63 = 92, which is over 80, so `filler user 4` stays omitted.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit -v
+```
+
+The goal was absent. The packed text was the preamble slice, the omission line, and the assertion. The two earlier tests passed in the same run.
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in 'Earlier conversation (16 messages, compacted):\n- user: PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWORD PREAMBLEWOR\n- … 15 older lines omitted\nAssertionError: 2 != 5'
+Ran 3 tests in 0.003s
+FAILED (failures=1)
+```
+
+### Change
+
+`_older_summary_line` (`compaction.py:157-178`) builds that older-message candidate. A line whose first 180 characters already contain `GOAL:` stays on `text[:180]`. When the marker sits past that cut, the candidate starts at `GOAL:` and does not keep the preamble. A 180-character slice of the tail is the line when that slice fits in the remaining summary room. When it does not, the goal sentence is the line if the sentence fits. When the sentence itself does not fit, the longest prefix that still shows `GOAL:` and fits is used (`compaction.py:137-154`). The loop records tokens already spent so a later older line sees the room that is left (`compaction.py:323-337`). `summary_budget` is still `max(80, token_budget - recent_tokens - 40)`.
+
+After the edit, the same command:
+
+```text
+Ran 3 tests in 0.002s
+OK
+```
+
+The packed text is:
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- … 15 older lines omitted
+AssertionError: 2 != 5
+```
+
+It contains `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`. It does not contain `PREAMBLEWORD` or `filler user 4`. Fifteen older lines are still omitted.
+
+### Remaining
+
+- Before the fix the goal was absent. The preamble slice was present. `AssertionError: 2 != 5` was already present. `filler user 4` was already absent.
+- A goal buried in a later older turn, rather than after the 180-character cut of a line that still fits, is still omitted. One kept 180-character user line leaves 1 token of summary room, and the goal sentence is 13 tokens.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This test calls `compact_history`, so that function was not the path that dropped the goal. It was not changed.
+- `format_handoff_system_block` was not changed. A recent handoff turn longer than 500 characters is still head-clipped (`model_switch.py:335-336`).
+- This plan's `history_tokens` is still 0. `summary_budget` was not raised. The 40-token floor was not raised. The 180-character cap was not raised for a line whose first 180 characters already contain the goal. The newest-message opening clip was not changed (`compaction.py:83-119`, applied at `compaction.py:310`).
+- `fit_swe_messages` was not changed. `swe_loop.py` was not changed. Sections 71–153 were not remeasured except this chat-fit module. No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 155. A later goal stays when an earlier line fills the summary
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `fit_swe_messages` was not changed. `swe_loop.py` was not changed. `history_tokens` was not raised. The 40-token floor was not raised. `summary_budget` was not raised. The 180-character cap was not raised. `_newest_opening_clip` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+The summary keep loop walked candidates in order. A line that did not fit was omitted and the walk continued, so an earlier line that fit could spend the room. `summary_budget` is still `max(80, token_budget - recent_tokens - 40)` (`compaction.py:323`). The plan is the same reliable local window, `context_tokens` 2048. `history_tokens` is 0. With that budget the recent tail starts as the last two fitted rows, and a spent budget keeps only the newest message. That message is `AssertionError: 2 != 5`, 8 tokens, under the 40-token floor, so the summary budget is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages produce the header `Earlier conversation (16 messages, compacted):`.
+
+The new test measures those summary lines with `estimate_tokens`. The counts matched this gap:
+
+- The header is 16 tokens.
+- The first user line is `CROWDWORD` repeated, 399 characters after strip, with no `GOAL:`. Its summary form is the first 180 characters. With the `- user: ` prefix that line is 188 characters and 63 tokens.
+- A later older user row, the old `filler user 4` row, is exactly `GOAL: keep the login bug fixed`. It is not one of the two newest rows. Its first 180 characters already contain `GOAL:`. `- user: GOAL: keep the login bug fixed` is 13 tokens.
+- 16 + 63 = 79, inside the budget of 80, so 1 token is left. 79 + 13 = 92, which is over 80. The goal line alone with the header is 16 + 13 = 29, which fits.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit -v
+```
+
+The goal was absent. The crowding line was kept. `AssertionError: 2 != 5` was already present. `filler user 4` was already absent. Fifteen older lines were omitted. The three earlier tests passed in the same run.
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in 'Earlier conversation (16 messages, compacted):\n- user: CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD CROWDWORD \n- … 15 older lines omitted\nAssertionError: 2 != 5'
+Ran 4 tests in 0.003s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the summary keep loop inside `compact_history` changed (`compaction.py:350-380`). The query / `salience_lines` branch was not changed. This test does not pass a query. `_older_summary_line`, `summary_budget`, `_newest_opening_clip`, and `dialogue_prefix_summary` were not changed.
+
+The loop reserves the earliest summary line containing `GOAL:` that fits in the header plus that line. Earlier non-goal lines that would leave that line no room are dropped. An earlier line that already contains `GOAL:` is not dropped. Any other non-goal line is kept only when it still fits beside the reserved goal. Kept lines stay in chronological order.
+
+After the edit, the same command:
+
+```text
+Ran 4 tests in 0.003s
+OK
+```
+
+The packed text is:
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- … 15 older lines omitted
+AssertionError: 2 != 5
+```
+
+It contains `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`. It does not contain `CROWDWORD` or `filler user 4`. Fifteen older lines are still omitted. Section 152's first message is still the short goal. Section 154's goal-after-preamble line still stays, and `PREAMBLEWORD` is still absent.
+
+### Remaining
+
+- Before the fix the goal was absent and the `CROWDWORD` line was present. `AssertionError: 2 != 5` was already present. `filler user 4` was already absent.
+- A second goal line that does not fit beside the first is still omitted. On this same budget the header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens. 29 + 63 = 92, which is over 80, so that second line stays out. The first goal stays. The loop does not drop it to free the room. The other direction was measured too: a 63-token earlier goal line plus the header is 79 and leaves 1 token, so the 13-token sentence does not fit beside it. That earlier goal line stayed, and `GOAL: keep the login bug fixed` was absent.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8`, so that function returns an empty summary. It was not the path that dropped the goal. It was not changed.
+- `format_handoff_system_block` was not changed. A recent handoff turn longer than 500 characters is still head-clipped (`model_switch.py:335-336`).
+- This plan's `history_tokens` is still 0. `summary_budget` was not raised. The 40-token floor was not raised. The 180-character cap was not raised. The newest-message opening clip was not changed (`compaction.py:83-119`, applied at `compaction.py:310`).
+- `fit_swe_messages` was not changed. `swe_loop.py` was not changed. Sections 71–154 were not remeasured except this chat-fit module and the compact-history checks that share this loop. No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 156. A handoff turn keeps a decision past the head clip
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `compaction.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget` was not raised. The 40-token floor was not raised. The 180-character cap was not raised. The per-turn cap of 500 and the block cap of 3500 were not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`format_handoff_system_block` renders an unsealed model-switch handoff. A recent turn longer than 500 characters was `content[:499] + "…"`. That head clip drops a `Decision:` line that starts past index 499. The role prefix `- assistant: ` sits outside the 500-character cap. The default `max_chars` is 3500.
+
+The new test calls `format_handoff_system_block` on an unsealed dict. There is no `sealed` true and no `seal_text`. The one recent assistant turn is `FILLERWORD ` fifty times (550 characters), a newline, `HIDDENWORD`, a newline, and `Decision: do not retry the same edit`. The turn is 598 characters. `HIDDENWORD` starts at index 551. `content[:499]` is filler only. It does not contain `Decision:` and it does not contain `HIDDENWORD`.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch tests.test_harness_goal_chat_fit -v
+```
+
+The decision was absent. `MODEL SWITCH HANDOFF` was already in the block. The rendered turn was the `FILLERWORD` head clip and did not contain `HIDDENWORD`. The task-brief test, the persist/consume test, and the four chat-fit tests passed in the same run.
+
+```text
+AssertionError: 'Decision: do not retry the same edit' not found in 'MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (0 older turns compacted):\n(none)\nRecent turns:\n- assistant: FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILL…'
+Ran 15 tests in 0.180s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the `len(content) > 500` branch inside `format_handoff_system_block` changed (`model_switch.py:335-371`). When that head clip would drop the first line whose stripped text starts with `Decision:`, that line stays inside the same 500-character content cap. The filler between the kept head and the decision is dropped, including `HIDDENWORD`. This decision line is 36 characters. The separator is `…\n`, so the head room is 462 characters: forty-two copies of `FILLERWORD `. The clipped turn is those 462 characters, the separator, and `Decision: do not retry the same edit` (500 characters). It is not the original 598-character turn. The role prefix stays outside the cap.
+
+A decision line longer than 500 characters is clipped with `decision[:499] + "…"` (500 characters). The sealed early return is still a head clip of `seal_text` (`model_switch.py:317-321`). `seal_handoff_pack`, persist, and consume were not changed. The task-brief branch was not changed.
+
+After the edit, the same command:
+
+```text
+Ran 15 tests in 0.206s
+OK
+```
+
+The block contains `Decision: do not retry the same edit` and `MODEL SWITCH HANDOFF`. It does not contain `HIDDENWORD`. The clipped turn content is 500 characters.
+
+### Remaining
+
+- Before the fix the decision was absent. `MODEL SWITCH HANDOFF` was already present. `HIDDENWORD` was already absent from the head clip.
+- A sealed body is still head-clipped (`model_switch.py:317-321`). A `Decision:` line is not pulled out of `seal_text`. On a sealed body longer than 3500 characters, the returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. The seal hash was not changed.
+- A second `Decision:` line is still dropped. The branch keeps the first line only. On the same filler, `Decision: do not retry the same edit` stayed and a following `Decision: SECONDDECISION stays out` did not. The clipped turn was still 500 characters.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). It was not this path, and it was not changed.
+- A second summary goal line that does not fit beside the first is still omitted. Section 155 measured that on the 80-token summary budget. The header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens. 29 + 63 = 92, which is over 80, so that second line stays out. The first goal stays. That loop was not changed.
+- The joined block is still head-clipped at `max_chars` 3500, and a task-brief remainder is still head-clipped to the room left after the brief. This test's block is under that cap and has no task brief. Neither cap was raised.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 157. A handoff turn keeps every decision the head clip drops
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `compaction.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget` was not raised. The 40-token floor was not raised. The 180-character cap was not raised. The per-turn cap of 500 and the block cap of 3500 were not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`format_handoff_system_block` renders an unsealed model-switch handoff. Section 156 keeps the first line whose stripped text starts with `Decision:` when a 500-character head clip would drop it, and then stops. A following `Decision:` line is not copied. The role prefix `- assistant: ` sits outside the 500-character cap. The default `max_chars` is 3500.
+
+The new test calls `format_handoff_system_block` on an unsealed dict. There is no `sealed` true and no `seal_text`. The one recent assistant turn is `FILLERWORD ` fifty times (550 characters), a newline, `HIDDENWORD`, a newline, `Decision: do not retry the same edit`, a newline, `BETWEENWORD`, a newline, and `Decision: SECONDDECISION stays out`. The turn is 645 characters. `HIDDENWORD` starts at index 551. The first decision starts at index 562. The second starts at index 611. `content[:499]` is filler only. It contains neither decision.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch tests.test_harness_goal_chat_fit -v
+```
+
+The second decision was absent. The first decision was already in the block. `MODEL SWITCH HANDOFF` was already in the block. The rendered turn was the filler head clip plus `Decision: do not retry the same edit`. It did not contain `HIDDENWORD` or `BETWEENWORD`. The earlier decision test, the task-brief test, the persist/consume test, and the four chat-fit tests passed in the same run.
+
+```text
+AssertionError: 'Decision: SECONDDECISION stays out' not found in 'MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (0 older turns compacted):\n(none)\nRecent turns:\n- assistant: FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD FILLERWORD …\nDecision: do not retry the same edit'
+Ran 16 tests in 0.167s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the `len(content) > 500` branch inside `format_handoff_system_block` changed (`model_switch.py:335-388`). Every line whose stripped text starts with `Decision:` and that the head clip `content[:499] + "…"` would drop stays, in order, inside the same 500-character content cap. The head is the text before the first of those lines, shortened so they fit. Filler between them is dropped, including `HIDDENWORD` and `BETWEENWORD`. An earlier decision is not dropped to make room for a later one. The role prefix stays outside the cap.
+
+These two lines are 36 and 34 characters. With the newline between them that is 71. The separator is `…\n`, so the head room is 427 characters. The clipped turn is those 427 characters of filler, the separator, and both decision lines (500 characters). It is not the original 645-character turn.
+
+When the decision lines themselves exceed 500 characters, the earliest whole lines that fit stay and the next line is clipped into the remaining characters with `…`. The cap stays 500.
+
+The sealed early return is still a head clip of `seal_text` (`model_switch.py:317-321`). `seal_handoff_pack`, persist, and consume were not changed. The task-brief branch was not changed.
+
+After the edit, the same command:
+
+```text
+Ran 16 tests in 0.252s
+OK
+```
+
+The block contains `Decision: do not retry the same edit`, `Decision: SECONDDECISION stays out`, and `MODEL SWITCH HANDOFF`. It does not contain `HIDDENWORD` or `BETWEENWORD`. The clipped turn content is 500 characters.
+
+### Remaining
+
+- Before the fix the second decision was absent. The first decision was already present. `MODEL SWITCH HANDOFF` was already present. `HIDDENWORD` and `BETWEENWORD` were already absent from that head clip.
+- A sealed body is still head-clipped (`model_switch.py:317-321`). A `Decision:` line is not pulled out of `seal_text`. On a sealed body of 3637 characters, the returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. The seal hash was not changed.
+- A decision line that does not fit even after the head is removed is still clipped. A 540-character `Decision:` line past the same filler became that line's first 499 characters plus `…` (500 characters). The filler was gone and a unique tail on that line was still absent. A 321-character decision followed by a 334-character decision (656 characters together) kept the first line whole and clipped the second. The head was removed, the turn was 500 characters, and the second line's unique tail was absent. The first line was not dropped to make the second fit. The cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). That second-goal check has 17 user/assistant rows, which is not more than `keep_recent + 8`, so that function returns an empty summary. It was not this path, and it was not changed.
+- A second summary goal line that does not fit beside the first is still omitted. On the same 80-token summary budget the header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens. 29 + 63 = 92, which is over 80, so that second line stays out. The first goal stays, and `CROWDWORD` from that later line does not. The loop does not drop the first goal to free the room. That loop was not changed.
+- The joined block is still head-clipped at `max_chars` 3500, and a task-brief remainder is still head-clipped to the room left after the brief. This test's block is under that cap and has no task brief. Neither cap was raised.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 158. A clipped handoff decision keeps its tail
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `compaction.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget` was not raised. The 40-token floor was not raised. The 180-character cap was not raised. The per-turn cap of 500 and the block cap of 3500 were not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`format_handoff_system_block` renders an unsealed model-switch handoff. Section 157 keeps every `Decision:` line a 500-character head clip would drop, in order, inside that cap. When those lines themselves exceed 500 characters, the line that does not fit was `text[:room - 1] + "…"`. That keeps a prefix and drops the tail. The role prefix `- assistant: ` sits outside the 500-character cap. The default `max_chars` is 3500.
+
+Both new tests call `format_handoff_system_block` on an unsealed dict. There is no `sealed` true and no `seal_text`.
+
+The first turn is `FILLERWORD ` fifty times (550 characters), a newline, `HIDDENWORD`, a newline, and one `Decision:` line of 540 characters. That line is `Decision: `, then `MIDWORD ` sixty-five times, then `..`, then `TAILWORD`. `TAILWORD` starts at index 532, so the first 499 characters do not contain it. The turn is 1102 characters. `HIDDENWORD` starts at index 551.
+
+The second turn uses that same filler, then two Decision lines with only a newline between them. The first line is 321 characters: `Decision: `, then 302 `a` characters, then `FIRSTTAIL`. The second line is 334 characters: `Decision: `, then `SECONDWORD ` twenty-eight times, then seven `.` characters, then `SECONTAIL`. The two lines are 655 characters. With the newline between them the joined text is 656 characters. The turn is 1218 characters.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch tests.test_harness_goal_chat_fit -v
+```
+
+`TAILWORD` was absent. `SECONTAIL` was absent. `FIRSTTAIL` was present, and the whole 321-character first line was present. `MODEL SWITCH HANDOFF` was already in both blocks. `FILLERWORD` and `HIDDENWORD` were already absent. The two earlier decision tests, the task-brief test, the persist/consume test, and the four chat-fit tests passed in the same run.
+
+The 540-character line became its first 499 characters plus `…` (500 characters). 61 of its 65 `MIDWORD` copies were in that prefix. The 321-character line stayed whole. The 334-character line became its first 177 characters plus `…` (178 characters). That turn was 500 characters. 15 of 28 `SECONDWORD` copies were in that prefix.
+
+```text
+AssertionError: 'SECONTAIL' not found in 'MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (0 older turns compacted):\n(none)\nRecent turns:\n- assistant: Decision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaFIRSTTAIL\nDecision: SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SECONDWORD SE…'
+AssertionError: 'TAILWORD' not found in 'MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (0 older turns compacted):\n(none)\nRecent turns:\n- assistant: Decision: MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M…'
+Ran 18 tests in 0.199s
+FAILED (failures=2)
+```
+
+### Change
+
+Only the branch that clips a Decision line because it does not fit in the remaining room changed (`model_switch.py:377-392`). Inside that room the line keeps an opening that still starts with `Decision:` and the tail of that same line. One `…` separates them, and the middle of the line is omitted. The packed line fills the room, so it is shorter than the original line and the turn head is not brought back. An earlier Decision line that already fits is left whole. The cap stays 500. The role prefix stays outside that cap.
+
+On the 540-character line the room is 500. The opening is 249 characters, the marker is one character, and the tail is the last 250 characters. That tail ends with `TAILWORD`. 60 of 65 `MIDWORD` copies remain. The clipped turn content is 500 characters. It contains `Decision:` and `TAILWORD`. It does not contain `HIDDENWORD` or `FILLERWORD`.
+
+On the two-line turn the first line takes 321 characters and the newline takes one, so the second line's room is 178. The opening is 88 characters, the marker is one character, and the tail is the last 89 characters. That tail ends with `SECONTAIL`. The packed second line is 178 characters, shorter than 334. 13 of 28 `SECONDWORD` copies remain. The clipped turn content is 500 characters, shorter than the joined 656. It contains the entire 321-character first line, including `FIRSTTAIL`, and it contains `SECONTAIL`. It does not contain `HIDDENWORD` or `FILLERWORD`.
+
+The sealed early return is still a head clip of `seal_text` (`model_switch.py:317-321`). `seal_handoff_pack`, persist, and consume were not changed. The task-brief branch was not changed.
+
+After the edit, the same command:
+
+```text
+Ran 18 tests in 0.183s
+OK
+```
+
+### Remaining
+
+- Before the fix `TAILWORD` was absent and `SECONTAIL` was absent. `FIRSTTAIL` was already present. `MODEL SWITCH HANDOFF` was already present. `FILLERWORD` and `HIDDENWORD` were already absent.
+- A sealed body is still head-clipped (`model_switch.py:317-321`). A `Decision:` line is not pulled out of `seal_text`. On a sealed body of 3621 characters, the returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. The seal hash was not changed.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This second-goal transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A second summary goal line that does not fit beside the first is still omitted. On the same 80-token summary budget the header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens. 29 + 63 = 92, which is over 80, so that second line stays out. The packed summary kept `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`, and `CROWDWORD` from that later line was absent. The loop does not drop the first goal to free the room. That loop was not changed.
+- The joined block is still head-clipped at `max_chars` 3500 (`model_switch.py:426-427`). A summary of 4000 characters produced a 3500-character block that ended with `…`. A task-brief remainder is still head-clipped to the room left after the brief (`model_switch.py:423-424`). These tests' blocks are under that cap and have no task brief. Neither cap was raised.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 159. A handoff block keeps a decision past the summary clip
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `compaction.py` was not changed. `prompt_assembly.py` was not changed. The per-turn cap of 500 and the block cap of 3500 were not raised. The per-turn Decision clip (`model_switch.py:335-400`) was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`format_handoff_system_block` builds the unsealed block, then head-clips the joined text at the default `max_chars` of 3500: `text[:3499] + "…"`. Recent turns are rendered after the summary, so a short `Decision:` line that the per-turn clip already kept sits past that cut.
+
+The new test calls `format_handoff_system_block` on an unsealed dict. There is no `task_brief` and no `seal_text`. It does not pass `max_chars`. The summary is 4000 characters and ends with `SUMTAIL`. `SUMTAIL` starts at index 3993, past index 3499. `summary[:3500]` does not contain it. The one recent assistant turn is exactly `Decision: do not retry the same edit`. That line is 36 characters, under the per-turn cap of 500, so that clip leaves it unchanged.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch tests.test_harness_goal_chat_fit -v
+```
+
+The decision was absent. `MODEL SWITCH HANDOFF` was already in the block. `SUMTAIL` was already absent. The block was 3500 characters and ended with `…`. The two header lines and their newlines are 113 characters, so that clip kept 3386 characters of the summary and then `…`. The failure was `AssertionError: 'Decision: do not retry the same edit' not found in` that block. The two Decision-tail tests, the task-brief test, the persist/consume test, and the four chat-fit tests passed in the same run.
+
+```text
+Ran 19 tests in 0.214s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the final joined-text clip changed (`model_switch.py:426-507`). When `text[:3499] + "…"` would drop a recent line whose stripped text starts with `Decision:`, that line stays inside the same 3500 characters. The summary head is shortened to make room. A turn whose content is only the decision is rendered as `- assistant: ` plus that text, so the text after the role prefix is the line that is kept. `Recent turns:` and the role prefix sit after the shortened summary and are omitted with the summary tail. Earlier Decision lines that fit stay, in order. A later line is not given room by dropping an earlier one. A Decision line that does not fit in the remaining room keeps its `Decision:` opening and its tail. The cap stays 3500.
+
+On this summary the header is 113 characters. The kept summary head is 3349 characters, then `…\n`, then the 36-character decision. 113 + 3349 + 2 + 36 = 3500. `SUMTAIL` starts at summary index 3993, so it is outside that head. 651 characters of the 4000-character summary are omitted. The block contains `MODEL SWITCH HANDOFF` and the whole decision line, and it ends with that line.
+
+Two short lines past the same cut, `Decision: do not retry the same edit` and `Decision: SECONDDECISION stays out`, both fit whole. That summary head is 3314 characters and the block is still 3500. The earlier line stays ahead of the later line.
+
+The sealed early return is still a head clip of `seal_text` (`model_switch.py:317-321`). `seal_handoff_pack`, persist, and consume were not changed. The task-brief branch was not changed (`model_switch.py:415-425`).
+
+After the edit, the same command:
+
+```text
+Ran 19 tests in 0.241s
+OK
+```
+
+The block contains `Decision: do not retry the same edit` and `MODEL SWITCH HANDOFF`. It does not contain `SUMTAIL`. It is 3500 characters, and it is shorter than the 4000-character summary.
+
+### Remaining
+
+- Before the fix the decision was absent. The block was 3500 characters and ended with `…`. `MODEL SWITCH HANDOFF` was already present. `SUMTAIL` was already absent.
+- A sealed body is still head-clipped (`model_switch.py:317-321`). A `Decision:` line is not pulled out of `seal_text`. On a sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001), the returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. The seal hash was not changed.
+- The task-brief remainder is still head-clipped to the room left after the brief (`model_switch.py:423-424`). The brief `TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.` is 61 characters. At `max_chars` 1200 the remainder room is 1137. The returned block was 1200 characters, started with that brief, ended with `…`, and did not contain `Decision: do not retry the same edit`. That branch was not changed.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This second-goal transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A second summary goal line that does not fit beside the first is still omitted. On the same 80-token summary budget the header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens (`- user: ` plus those 180 characters is 188 characters). 29 + 63 = 92, which is over 80, so that second line stays out. The packed summary kept `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`, and `CROWDWORD` from that later line was absent. The loop does not drop the first goal to free the room. That loop was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 160. A task-brief remainder keeps a decision past the summary clip
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `compaction.py` was not changed. `prompt_assembly.py` was not changed. The per-turn cap of 500 and the block cap of 3500 were not raised. The per-turn Decision clip (`model_switch.py:421-486`) was not changed. The no-brief block clip was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+When a task brief is present, `format_handoff_system_block` fits the brief and returns before the no-brief clip. The remainder was `rest[:rest_room - 1] + "…"`, with `rest_room = max_chars - len(fitted) - 2`. A short `Decision:` line after a long summary sits past that cut. Section 159 left this branch unchanged. The default cap is still 3500.
+
+The new test calls `format_handoff_system_block` with `max_chars=1200` on an unsealed dict. There is no `sealed` true and no `seal_text`. The brief is `TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.` It is 61 characters, so `rest_room` is `1200 - 61 - 2` = 1137. The summary is 4000 characters and ends with `SUMTAIL`. The unclipped remainder is 4177 characters. The two header lines and their newlines are 113 characters, so `SUMTAIL` sits at index 4106 and `Decision: do not retry the same edit` sits at index 4141. Both are past the head cut at index 1136. That head clip is 1137 characters and does not contain `SUMTAIL` or the decision. The decision is 36 characters, under the per-turn cap of 500.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch tests.test_harness_goal_chat_fit -v
+```
+
+The decision was absent. The block started with the brief. `GOAL_NEEDLE_PARSER` was already before `MODEL SWITCH HANDOFF`. `SUMTAIL` was already absent. The whole 4000-character summary was already absent. The block was 1200 characters and ended with `…`. The failure was `AssertionError: 'Decision: do not retry the same edit' not found in` that block. The no-brief decision test, the two Decision-tail tests, the task-brief test, and the four chat-fit tests passed in the same run.
+
+```text
+Ran 20 tests in 0.248s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the task-brief remainder clip changed (`model_switch.py:508-514`). `rest` is clipped by `_clip_handoff_text_keeping_decisions` (`model_switch.py:312-395`) with room `rest_room`, not `max_chars`. That is the same Decision rule as the no-brief block (`model_switch.py:515-596`). The function does not call itself. The brief stays first and is not shortened. The no-brief path does not run on that result, so the remainder is not clipped twice.
+
+On this summary the kept remainder head is 1099 characters: the 113-character header plus 986 characters of the summary. Then `…\n`, then the 36-character decision. 1099 + 2 + 36 = 1137, which is `rest_room`. The brief is 61 characters and the separator is 2, so 61 + 2 + 1137 = 1200. The decision starts at index 1164 and the block ends with that line. `SUMTAIL` starts at summary index 3993, outside the 986-character head. 3014 characters of the 4000-character summary are omitted. The block contains the whole decision and does not contain `SUMTAIL` or the whole summary.
+
+A handoff with this brief and no Decision line still head-clips the remainder. That block still starts with the brief, still has `GOAL_NEEDLE_PARSER` before `MODEL SWITCH HANDOFF`, and is still at most 1200 characters.
+
+After the edit, the same command:
+
+```text
+Ran 20 tests in 0.191s
+OK
+```
+
+### Remaining
+
+- Before the fix the decision was absent. The block was 1200 characters, started with the brief, and ended with `…`. `SUMTAIL` was already absent.
+- A sealed body is still head-clipped (`model_switch.py:404-407`). A `Decision:` line is not pulled out of `seal_text`. On a sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001), the returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. The seal hash was not changed.
+- A brief that already fills `max_chars` still returns the fitted brief only (`model_switch.py:506-507`). A brief of 1200 `B` characters at `max_chars` 1200 leaves `rest_room` = -2. The returned block was those 1200 characters. It did not contain the decision or `SUMTAIL`. No test was added for that case.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This second-goal transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A second summary goal line that does not fit beside the first is still omitted. On the same 80-token summary budget the header is 16 tokens and the short goal line is 13, so 29 tokens are spent. A later older line whose first 180 characters already contain `GOAL:` is 63 tokens (`- user: ` plus those 180 characters is 188 characters). 29 + 63 = 92, which is over 80, so that second line stays out. The packed summary kept `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`, and `CROWDWORD` from that later line was absent. The loop does not drop the first goal to free the room. That loop was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 161. A later goal sentence stays when the 180-character line does not fit
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`_older_summary_line` (`compaction.py:157-167`) still returns `text[:180]` when `GOAL:` is already in those 180 characters. It ignores `room` on that path. The keep loop then dropped the whole line. Section 160 measured that and did not change the loop. The sentence was not shortened while candidates were built: `spent` there still includes a non-goal line the keep loop drops, and section 155 needs the later line to stay the full short goal `GOAL: keep the login bug fixed`.
+
+Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header is 16 tokens. The login line `- user: GOAL: keep the login bug fixed` is 13 tokens. 16 + 13 = 29, so 51 tokens remain. The later older user row (the old `filler user 4` index) starts with `GOAL: keep the logout bug fixed.` and then `SECONDWORD`. That sentence, as `- user: GOAL: keep the logout bug fixed.`, is 14 tokens and fits in the 51. The 180-character summary line is 188 characters and 63 tokens. 29 + 63 = 92, which is over 80, so that cut does not fit.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The logout goal was absent. The packed summary kept `GOAL: keep the login bug fixed` and `AssertionError: 2 != 5`, omitted 15 older lines, and did not contain `GOAL: keep the logout bug fixed`. The failure was `AssertionError: 'GOAL: keep the logout bug fixed.' not found in` that summary. The four existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 21 tests in 0.258s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the summary keep loop changed (`compaction.py:370-390`). When a candidate that contains `GOAL:` does not fit in the room left after lines already kept, the loop keeps `_goal_sentence` (`compaction.py:122-130`) if that sentence fits. The sentence is `GOAL:` through the first `.`, `!`, or `?`. The earlier login goal stays. `SECONDWORD` is not kept. Other older turns stay omitted, in this run 14 of them, and the omission line stays. Kept lines stay in chronological order. `summary_budget` is still 80. `_older_summary_line` was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed`, `- user: GOAL: keep the logout bug fixed.`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. It does not contain `SECONDWORD` or `filler user 4`.
+
+The same command:
+
+```text
+Ran 21 tests in 0.222s
+OK
+```
+
+### Remaining
+
+- An earlier 63-token goal line that still fits is not shortened. Header 16 + that line 63 = 79, which is inside 80, and 79 + the later 13-token login goal = 92, which is over 80. The packed summary kept the 180-character line, including `SECONDWORD`, and `GOAL: keep the login bug fixed` was absent. The loop does not drop the earlier goal to free the room.
+- A goal sentence that itself does not fit in the remaining room is still omitted. After the login line, 51 tokens remain. A later line with no `.`, `!`, or `?` in the first 180 characters is 63 tokens, so the sentence is that whole cut. `LONGWORD` was absent. The login goal and `AssertionError: 2 != 5` stayed.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). Section 160 measured a sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001). The returned block was 3500 characters, ended with `…`, and did not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 162. A later goal stays when an earlier goal line fills the summary
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`_older_summary_line` (`compaction.py:157-167`) still returns `text[:180]` when `GOAL:` is already in those 180 characters. It ignores `room` on that path. The keep loop then kept that full line. Section 161 shortened a goal line only when the full line did not fit. `spent` while candidates are built still counts a non-goal line the keep loop may drop, and section 155 needs that.
+
+Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header is 16 tokens. The opening user turn starts with `GOAL: keep the logout bug fixed.` and then `SECONDWORD`. The 180-character summary line is 188 characters and 63 tokens. 16 + 63 = 79, which is inside 80. The later older user row (the old `filler user 4` index) is `GOAL: keep the login bug fixed`, 13 tokens as `- user: GOAL: keep the login bug fixed`. 79 + 13 = 92, which is over 80. The logout sentence, as `- user: GOAL: keep the logout bug fixed.`, is 14 tokens. 16 + 14 + 13 = 43, which is inside 80.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The login goal was absent. The packed summary kept the 180-character line, including `SECONDWORD` (that cut ends at `SECO`), omitted 15 older lines, and did not contain `GOAL: keep the login bug fixed`. The logout sentence was already inside that wide line. `AssertionError: 2 != 5` stayed. The failure was `AssertionError: 'GOAL: keep the login bug fixed' not found in` that summary (`secondword=True`). The five existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 22 tests in 0.299s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the summary keep loop changed (`compaction.py:366-419`). When a `GOAL:` line fits at full width, but a later `GOAL:` sentence would not fit beside that full line and would fit beside this line's `_goal_sentence` (`compaction.py:122-130`), the loop keeps the sentence form instead of the wide line. The sentence is `GOAL:` through the first `.`, `!`, or `?`. The earlier goal is not dropped. A line with no `GOAL:` is not shortened. A later sentence that already fits beside the full line does not shrink this line. After the shrink, the later login line fits the existing room check. `SECONDWORD` is not kept. Other older turns stay omitted, in this run 14 of them, and the omission line stays. Kept lines stay in chronological order. `summary_budget` is still 80. `_older_summary_line` was not changed. `spent` during candidate build was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the logout bug fixed.`, `- user: GOAL: keep the login bug fixed`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. It does not contain `SECONDWORD`.
+
+The same command:
+
+```text
+Ran 22 tests in 0.167s
+OK
+```
+
+### Remaining
+
+- A shrink that still leaves the later goal no room leaves the earlier goal at full width. Header 16 + the logout sentence 14 + a later 63-token sentence = 93, which is over 80. That later line has no `.`, `!`, or `?` in its first 180 characters, so the sentence is the whole cut (`- user: ` plus those 180 characters is 188 characters) and it contains `LONGWORD`. The packed summary kept the earlier 180-character line, including `SECONDWORD`, omitted 15 older lines, and `LONGWORD` was absent. The earlier goal stayed.
+- A goal sentence that itself does not fit in the remaining room is still omitted. After the login line, 51 tokens remain. A later line with no `.`, `!`, or `?` in the first 180 characters is 63 tokens, so the sentence is that whole cut. `LONGWORD` was absent. The login goal and `AssertionError: 2 != 5` stayed.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 163. A later goal prefix stays when the sentence does not fit
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The opening user turn stays `GOAL: keep the login bug fixed`. `- user: GOAL: keep the login bug fixed` is 38 characters and 13 tokens. 16 + 13 = 29, so 51 tokens remain.
+
+A later older user row (the old `filler user 4` index) is one line with no `.`, `!`, or `?` anywhere. It starts with `GOAL: keep the logout bug fixed` (31 characters, no period). The padding word between that phrase and `LONGWORD` is `PADWORD`. The flattened message is 431 characters. The first 180 characters are the summary body, and they end with `LONGWORD` (that word starts at index 172, after a space). That body plus the `- user: ` prefix is 188 characters and 63 tokens. 63 does not fit in 51. With no sentence end, `_goal_sentence` (`compaction.py:122-130`) is that whole cut, so the sentence path omits the line.
+
+The longest body prefix that fits in the 51-token room, with `- user: ` counted inside the room, is 145 characters and 51 tokens. `- user: ` plus those 145 characters is 153 characters, and `(153 + 2) // 3` = 51. One more character is 52 tokens. The prefix contains `GOAL: keep the logout bug fixed` and fourteen `PADWORD`s, and it ends with `P`. `LONGWORD` is outside it.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The logout phrase was absent. The packed summary kept the login line, omitted 15 older lines, and did not contain `GOAL: keep the logout bug fixed` or `LONGWORD`. `AssertionError: 2 != 5` stayed. The failure was `AssertionError: 'GOAL: keep the logout bug fixed' not found in` that summary (`login=True assertion=True longword=False`). The six existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 23 tests in 0.221s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the summary keep loop changed (`compaction.py:403-412`). In the branch that omits a `GOAL:` line whose sentence does not fit, the loop keeps `_fitting_goal_prefix` (`compaction.py:137-154`) for that line. The role is `user`. The call passes the body without `- user: ` and the room left after lines already kept (`summary_budget - used`, here 51). An empty prefix, or one that loses `GOAL:`, still omits the line. The omission line stays. Kept lines stay in chronological order.
+
+The sentence path still runs first. `GOAL: keep the logout bug fixed.` is 14 tokens and still fits in the 51, so the punctuated test keeps that sentence, and `SECONDWORD` stays absent. A line with no `GOAL:` is not given a prefix. `summary_budget` is still 80. `_older_summary_line` was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed`, the 145-character logout prefix (it contains `GOAL: keep the logout bug fixed` and `PADWORD`, and ends with `P`), `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. It does not contain `LONGWORD`.
+
+The same command:
+
+```text
+Ran 23 tests in 0.192s
+OK
+```
+
+### Remaining
+
+- An earlier wide goal stays full width because a later 63-token sentence still does not fit beside the shortened sentence. Header 16 + the 63-token line = 79, which is inside 80. The logout sentence is 14 tokens. 16 + 14 + 63 = 93, which is over 80, so the loop leaves the earlier line at full width. After that wide line, 1 token remains. `- user: ` is 3 tokens, so `_fitting_goal_prefix` returns empty and the later line is still omitted. The packed summary kept the 180-character line (188 characters, ending in `SECO`), including `SECONDWORD`, omitted 15 older lines, and `LONGWORD` was absent. `AssertionError: 2 != 5` stayed. The earlier goal stayed.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 164. A later goal prefix stays when the sentence fits beside neither line
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens.
+
+The opening user turn is the section 162 logout line. It starts with `GOAL: keep the logout bug fixed.` and then `SECONDWORD`. The 180-character summary line is 188 characters and 63 tokens. 16 + 63 = 79, which is inside 80. The logout sentence, as `- user: GOAL: keep the logout bug fixed.`, is 40 characters and 14 tokens. A later older user row (the old `filler user 4` index) is one line with no `.`, `!`, or `?`. It starts with `GOAL: keep the signup bug fixed` (31 characters, no period). The padding word is `FILLWORD`. The first 180 characters end with `LONGWORD` (that word starts at index 172, after a space). That body plus `- user: ` is 188 characters and 63 tokens. 16 + 14 + 63 = 93, which is over 80, so the later sentence fits beside neither the wide line nor the logout sentence. After the wide line, 1 token remains. `- user: ` is 8 characters and 3 tokens, so a prefix in that 1-token room is empty.
+
+If the logout line were the 14-token sentence, 50 tokens would remain (80 - 16 - 14). The longest body prefix that fits in that room, with `- user: ` counted inside it, is 142 characters. The line is 150 characters and 50 tokens. `(150 + 2) // 3` = 50. One more character is 51 tokens. The prefix contains `GOAL: keep the signup bug fixed` and `FILLWORD`, and it ends with `FI`. `LONGWORD` is outside it. That same prefix is 50 tokens and does not fit in the 1 token the wide line leaves. 16 + 14 + 50 = 80.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The signup phrase was absent. The packed summary kept the 180-character line (188 characters, ending in `SECO`), including `SECONDWORD`, omitted 15 older lines, and did not contain `GOAL: keep the signup bug fixed` or `LONGWORD`. `AssertionError: 2 != 5` stayed. The failure was `AssertionError: 'GOAL: keep the signup bug fixed' not found in` that summary (`secondword=True longword=False`). The seven existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 24 tests in 0.258s
+FAILED (failures=1)
+```
+
+### Change
+
+Only the lookahead in the summary keep loop changed (`compaction.py:429-447`). When a later `GOAL:` sentence fits beside neither the wide line nor this line's sentence, the loop still keeps the sentence if `_fitting_goal_prefix` (`compaction.py:137-154`) of the later line fits in the room beside the sentence (`summary_budget - used - sentence_cost`, here 50) and that prefix does not fit in the room beside the wide line (here 1). The role is `user`. The earlier goal is not dropped. `SECONDWORD` is not kept. After that shorten, the existing prefix branch (`compaction.py:406-415`) keeps the signup prefix. An empty prefix, including one that loses `GOAL:`, leaves the earlier line at full width. The older path is unchanged: a later sentence that already fits beside the sentence still shrinks the wide line. The login goal is 13 tokens, and 16 + 14 + 13 = 43, so that test still drops `SECONDWORD` and keeps `GOAL: keep the login bug fixed`. A line whose sentence is not shorter than the full line is not shrunk here. A line with no `GOAL:` is not shortened. `summary_budget` is still 80. `_older_summary_line` was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the logout bug fixed.`, the 142-character signup prefix (it contains `GOAL: keep the signup bug fixed` and `FILLWORD`, and ends with `FI`), `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. It does not contain `SECONDWORD` or `LONGWORD`. The logout sentence stays ahead of the signup prefix.
+
+The same command:
+
+```text
+Ran 24 tests in 0.210s
+OK
+```
+
+### Remaining
+
+- A later prefix that still does not fit beside the shortened sentence leaves the earlier line at full width. The shortest summary line that contains `GOAL:` is `- user: GOAL:` (13 characters, 5 tokens). A 180-character body with no `.`, `!`, or `?` whose `GOAL:` starts at index 142 needs 147 body characters to include that marker. `- user: ` plus those 147 characters is 155 characters and 52 tokens, over the 50 left beside the logout sentence. The longest 50-token prefix is 142 characters and does not contain `GOAL:`, so `_fitting_goal_prefix` returns empty. The packed summary kept the 180-character logout line (ending in `SECO`), including `SECONDWORD`, omitted 15 older lines, and `GOAL: keep the signup bug fixed` was absent. `AssertionError: 2 != 5` stayed. No test was added for that shape. The earlier goal is not dropped, and the sentence is not shortened further.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 165. A later goal tail stays when filler precedes the marker
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens.
+
+The opening user turn is the section 162 logout line. It starts with `GOAL: keep the logout bug fixed.` and then `SECONDWORD`. The 180-character summary line is 188 characters and 63 tokens. 16 + 63 = 79, which is inside 80. The logout sentence, as `- user: GOAL: keep the logout bug fixed.`, is 40 characters and 14 tokens. After that sentence, 50 tokens remain (80 - 16 - 14). After the wide line, 1 token remains.
+
+A later older user row (the old `filler user 4` index, not one of the two newest) is one line with no `.`, `!`, or `?`. The filler is `BEFOREWORD` thirteen times, separated by spaces, with the trailing space removed, 142 characters, ending on `BEFOREWORD`. After that, the text is `GOAL: keep the signup bug fixed` (31 characters, no period). The body is 173 characters. The first 180 characters are that whole body. `GOAL:` starts at body index 142. `BEFOREWORD` occurs only in the filler before the marker.
+
+That summary line is `- user: ` plus the 173-character body: 181 characters and 61 tokens. The old sentence form keeps `line[:mark]`, so the filler stays and the "sentence" is still those 61 tokens. 61 is over the 50 beside the logout sentence and over the 1 beside the wide line. The tail from `GOAL:` is the signup phrase. `- user: ` plus that tail is 39 characters and 13 tokens. 13 fits in the 50 and does not fit in the 1. 16 + 14 + 13 = 43, inside 80. 16 + 63 + 13 = 92, over 80.
+
+The shortest line that includes the marker from the start of the body is `- user: ` plus 147 characters, ending in `GOAL:`. That line is 155 characters and 52 tokens, over the 50. The longest from-start prefix that fits in those 50 tokens is 142 characters and 50 tokens. `(150 + 2) // 3` = 50. It contains `BEFOREWORD` and does not contain `GOAL:`. One more character is 51 tokens.
+
+Before the production edit, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The signup phrase was absent. The packed summary kept the 180-character logout line (188 characters, ending in `SECO`), including `SECONDWORD`, omitted 15 older lines, and did not contain `GOAL: keep the signup bug fixed` or `BEFOREWORD`. `AssertionError: 2 != 5` stayed. The failure was `AssertionError: 'GOAL: keep the signup bug fixed' not found in` that summary (`secondword=True beforeword=False`). The eight existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 25 tests in 0.299s
+FAILED (failures=1)
+```
+
+### Change
+
+The sentence form in the summary keep loop drops filler between the role prefix and `GOAL:`. `_as_goal_sentence` (`compaction.py:377-385`) still returns the role prefix plus `_goal_sentence` of the tail when `GOAL:` already starts immediately after that prefix, via `line[:mark] + _goal_sentence(...)`. When the marker sits later, the sentence is the same role prefix (`- user: ` here) plus `_goal_sentence` of the tail. The omit-branch shrink (`compaction.py:408`) uses that form. The role prefix is kept. `_older_summary_line` was not changed, so the candidate is still the 173-character body. The lookahead sees the 13-token tail. It fits beside the 14-token logout sentence and does not fit beside the 63-token line, so the wide line becomes the logout sentence. The omit branch then keeps the same tail. `summary_budget` is still 80. The 40-token floor and the 180-character cap were not raised.
+
+After the edit the packed text is the header, `- user: GOAL: keep the logout bug fixed.`, `- user: GOAL: keep the signup bug fixed`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The logout sentence stays ahead of the signup phrase. It does not contain `SECONDWORD` or `BEFOREWORD`.
+
+The same command:
+
+```text
+Ran 25 tests in 0.216s
+OK
+```
+
+### Remaining
+
+- A tail from `GOAL:` that does not fit in the 50 tokens beside the logout sentence is not kept whole. The logout sentence is not dropped, and it is not shortened further, to make room. No test was added for that shape. The omit-branch prefix fallback (`_fitting_goal_prefix`, `compaction.py:137-154`) can still clip the summary body when that prefix contains `GOAL:`. A from-start prefix that loses `GOAL:` still omits the line.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 166. A later goal word past the early cut stays
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. The keep loop was not changed. `_goal_sentence` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The login line `- user: GOAL: keep the login bug fixed` is 38 characters and 13 tokens. 51 tokens remain (80 - 16 - 13).
+
+The first user message stays `GOAL: keep the login bug fixed`. A later older user row (the old `filler user 4` index, not one of the two newest) is one line with no `.`, `!`, or `?`. The filler is `BEFOREWORD` thirteen times, separated by spaces, with the trailing space removed, 142 characters, ending on `BEFOREWORD`. `GOAL:` starts at body index 142. After that marker the text is `GOAL: keep the signup bug fixed ` (32 characters, indexes 142 through 173) plus the 6-character pad `xxxxx ` (indexes 174 through 179). `EXTRAWORD` starts at index 180 and the message ends at the end of that word. The body is 189 characters. `EXTRAWORD` is not in `text[:180]`. The cut holds `GOAL: keep the signup bug fixed xxxxx ` (38 characters of the sentence) and does not hold `EXTRAWORD`. `BEFOREWORD` occurs only before index 142.
+
+The goal sentence is `_goal_sentence` of the tail that starts at `GOAL:`. There is no `.`, `!`, or `?`, so the sentence is that whole tail: 47 characters, `GOAL: keep the signup bug fixed xxxxx EXTRAWORD`. Its last character is at index 188, so the sentence extends past index 180. It is shorter than 180 characters.
+
+The early-cut summary line is `- user: ` plus `text[:180]`: 188 characters and 63 tokens. It contains `BEFOREWORD` and does not contain `EXTRAWORD`. 63 is over the 51 tokens left beside the login line. 16 + 13 + 63 = 92, over 80. The sentence line is `- user: ` plus the 47-character tail: 55 characters and 19 tokens. 19 fits in the 51. 16 + 13 + 19 = 48, inside 80.
+
+Before the production edit, `_older_summary_line` returned `text[:180]` whenever `GOAL:` was already inside those 180 characters. The keep loop then dropped the filler, and the packed summary was the header, `- user: GOAL: keep the login bug fixed`, `- user: GOAL: keep the signup bug fixed xxxxx`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. `EXTRAWORD` was absent. `BEFOREWORD` was absent. The login goal and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'EXTRAWORD' not found in` that summary (`login=True assertion=True beforeword=False`). The nine existing chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 26 tests in 0.302s
+FAILED (failures=1)
+```
+
+### Change
+
+The `text[:180]` return in `_older_summary_line` (`compaction.py:168-178`) now checks the goal sentence when `GOAL:` is already inside that cut. When `_goal_sentence` of the tail from that marker extends past index 180, the summary body starts at `GOAL:` instead of at the filler. If that sentence is shorter than 180 characters, the body is the sentence. If it is longer, the body is the first 180 characters of the tail that starts at `GOAL:`. This sentence is 47 characters, so the body is `GOAL: keep the signup bug fixed xxxxx EXTRAWORD`. `BEFOREWORD` is not in that line. The line is not shortened from `summary_budget - spent` while candidates are built. `_goal_sentence` (`compaction.py:122-130`) was not changed. The other branch, where `GOAL:` sits past index 180, was not changed. The keep loop (`_as_goal_sentence`, `compaction.py:392-400`) was not changed. The 19-token sentence fits beside the 13-token login line, so the loop keeps both whole. `summary_budget` is still 80. The 40-token floor and the 180-character cap were not raised.
+
+When the goal sentence already ends at or before index 180, this branch still returns `text[:180]`. Section 165's later body is 173 characters, `GOAL:` is at index 142, and that sentence ends at the end of the body, so the early cut is unchanged there.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed`, `- user: GOAL: keep the signup bug fixed xxxxx EXTRAWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The login goal stays ahead of the signup phrase. `EXTRAWORD` stays ahead of the omission line. The packed text does not contain `BEFOREWORD`.
+
+The same command:
+
+```text
+Ran 26 tests in 0.189s
+OK
+```
+
+### Remaining
+
+- A goal sentence longer than 180 characters after the marker is still cut to the first 180 characters of the tail that starts at `GOAL:`. A word that starts at index `mark + 180` is not in the candidate, and the keep loop cannot recover it. The 180-character cap was not raised. No test was added for that shape.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 167. A long goal sentence keeps the word at its end
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. The keep loop was not changed. `_goal_sentence` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. 64 tokens remain beside the header.
+
+The first user message is one line with no `.`, `!`, or `?`. It starts with `GOAL: keep the login bug fixed ` (31 characters). Then `MIDWORD ` nineteen times (152 characters). `ENDWORD` (7 characters) is the last word. The message is 190 characters. `GOAL:` is at index 0, inside the first 180 characters. `ENDWORD` starts at index 183. There is no `.`, `!`, or `?`, so the goal sentence is the whole message: 190 characters, past index 180.
+
+`tail[:180]` contains `GOAL: keep the login bug fixed` and 18 `MIDWORD`s, and it ends in the partial token `MIDWO`. It does not contain `ENDWORD`. The sentence does.
+
+The 180-character summary line is `- user: ` plus those 180 characters: 188 characters and 63 tokens. 16 + 63 = 79, inside 80. The whole-sentence line is `- user: ` plus the 190-character sentence: 198 characters and 66 tokens. 66 is over the 64 tokens left after the header. 16 + 66 = 82, over 80. Candidates are not shortened from `summary_budget - spent` while they are built.
+
+Before the production edit, the `len(sentence) >= 180` arm returned `tail[:180]`. That 63-token head clip fit, so the keep loop kept it. The packed summary was the header, `- user: GOAL: keep the login bug fixed` plus eighteen `MIDWORD`s ending in `MIDWO`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was absent. The login phrase and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'ENDWORD' not found in` that summary (`login=True assertion=True`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 27 tests in 0.322s
+FAILED (failures=1)
+```
+
+### Change
+
+The `len(sentence) >= 180` arm in `_older_summary_line` (`compaction.py:203`) now calls `_clip_goal_sentence_ends` (`compaction.py:157-180`). The body still starts with `GOAL:`. The last word of the sentence is kept at the end. Middle `MIDWORD`s are dropped. The body is at most 180 characters and shorter than the sentence. The 180-character cap was not raised. The clip does not read `summary_budget - spent`.
+
+For this sentence the body is the first 172 characters, then a space and `ENDWORD`: 180 characters. That is seventeen `MIDWORD`s, the partial token `MIDWO`, and `ENDWORD`. Seventeen is fewer than the nineteen in the sentence. `- user: ` plus that body is still 188 characters and 63 tokens. 16 + 63 = 79, so the candidate fits. The keep loop (`_as_goal_sentence`, `compaction.py:420`) was not changed. The candidate already contained `ENDWORD`, and 79 is inside 80, so the loop keeps the line whole.
+
+A sentence shorter than 180 characters is still the whole sentence. Section 166's 47-character sentence, including `EXTRAWORD`, stays packed, and the login goal stays ahead of the signup phrase. `BEFOREWORD` stays absent. The branch that starts at `GOAL:` only because the marker is past index 180 (`compaction.py:206-216`) was not changed. `_goal_sentence` (`compaction.py:122-130`) was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed` followed by seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `ENDWORD`, and `AssertionError: 2 != 5`.
+
+The same command:
+
+```text
+Ran 27 tests in 0.203s
+OK
+```
+
+### Remaining
+
+- When `GOAL:` sits past index 180, the line still starts at that marker (`compaction.py:206-216`). A 180-character slice of that tail is still kept when it fits in `room`. A sentence longer than 180 on that branch still loses its end to `tail[:180]`. No test was added for that shape. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 168. A long goal sentence past the cut keeps the word at its end
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. The keep loop was not changed. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. The arm that runs when `GOAL:` is already inside the first 180 characters was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The first older line is built with `room = 80 - 16` = 64.
+
+The first user message is the only row replaced. It has no `.`, `!`, or `?`. It starts with `PREAMBLEWORD` sixteen times, stripped to 207 characters, so `GOAL:` is at index 208. The first 180 characters do not contain `GOAL:`. Then `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD ` nineteen times (152 characters), then `ENDWORD`. The message is 398 characters. There is no `.`, `!`, or `?`, so the goal sentence is the whole tail: 190 characters. `ENDWORD` starts at index 183 of that tail. `tail[:180]` contains `GOAL: keep the login bug fixed` and 18 `MIDWORD`s, and it ends in the partial token `MIDWO`. It does not contain `ENDWORD`. The sentence does, and it has 19 `MIDWORD`s. `PREAMBLEWORD` is not in the tail.
+
+A 180-character body plus `- user: ` is 188 characters and 63 tokens. 63 fits in 64, and 16 + 63 = 79 fits in 80. `_clip_goal_sentence_ends(sentence, 180)` is also 180 characters: the first 172 characters (the login phrase, seventeen `MIDWORD`s, and `MIDWO`), then a space and `ENDWORD`. Seventeen is fewer than the nineteen in the sentence. `- user: ` plus that clip is 188 characters and 63 tokens, so it fits in the same room of 64.
+
+Before the production edit, the past-index-180 arm returned `tail[:180]`. That 63-token head clip fit, so the keep loop kept it. The packed summary was the header, `- user: GOAL: keep the login bug fixed` plus eighteen `MIDWORD`s ending in `MIDWO`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was absent. `PREAMBLEWORD` was already absent. The login phrase and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'ENDWORD' not found in` that summary (`login=True assertion=True preamble=False`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 28 tests in 0.211s
+FAILED (failures=1)
+```
+
+### Change
+
+When `len(sentence) > 180` and `_clip_goal_sentence_ends(sentence, 180)` fits in `room`, the past-index-180 arm (`compaction.py:212-215`) returns that clipped sentence instead of `tail[:180]`. The body starts with `GOAL:`, contains `ENDWORD`, is 180 characters, and contains 17 `MIDWORD`s. A sentence of 180 characters or fewer still uses `tail[:180]` when that slice fits. The 47-character sentence from section 166, including `EXTRAWORD`, still packs whole, and `BEFOREWORD` stays out. The short goal after `PREAMBLEWORD` still drops `PREAMBLEWORD` and keeps `GOAL: keep the login bug fixed`. The inside-cut arm (`compaction.py:200-209`) was not changed, so a sentence that starts at `GOAL:` still keeps `ENDWORD` inside 180 characters. The 180-character cap was not raised. The keep loop (`_as_goal_sentence`, `compaction.py:431`) was not changed. The candidate already contained `ENDWORD`, and 79 is inside 80, so the loop keeps the line whole.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed` followed by seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `ENDWORD`, and `AssertionError: 2 != 5`. `PREAMBLEWORD` stays out.
+
+The same command:
+
+```text
+Ran 28 tests in 0.420s
+OK
+```
+
+### Remaining
+
+- A clipped sentence that does not fit in `room` is still not returned (`compaction.py:212-218`). The arm then uses `tail[:180]` when that slice fits, then the whole sentence, then a fitted prefix. A prefix can still drop the last word. For this ASCII sentence the clip and the 180-character head are the same length, so a clip that does not fit is a head that does not fit either. No test was added for a room smaller than that clip. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 169. A later long goal sentence keeps its last word inside the room
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. The keep loop was not changed. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. The arm that runs when `GOAL:` is already inside the first 180 characters was not changed. The return that keeps a fitting 180-character clip was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. `spent` starts at that header. A line increases `spent` only when the line fits in `summary_budget`. The room passed into `_older_summary_line` is `summary_budget - spent`.
+
+The first user message stays `GOAL: keep the login bug fixed`. Its summary line is `- user: GOAL: keep the login bug fixed`, 38 characters and 13 tokens. It is built with room `80 - 16` = 64, and 16 + 13 = 29, so `spent` becomes 29. Eight older lines sit between that login line and the replaced row. Four user lines are 188 characters and 63 tokens. Four assistant lines are 193 characters and 65 tokens. Each is above the 51 tokens left after the header and the login line, so none of them increase `spent`. The later row is the old `filler user 4` index, not one of the two newest. The room that row receives is `80 - 29` = 51.
+
+That message has no `.`, `!`, or `?`. It starts with `PREAMBLEWORD` sixteen times, stripped to 207 characters, so `GOAL:` is at index 208. The first 180 characters do not contain `GOAL:`. Then `GOAL: keep the signup bug fixed ` (32 characters), then `MIDWORD ` nineteen times (152 characters), then `ENDWORD`. The message is 399 characters. There is no `.`, `!`, or `?`, so the goal sentence is the whole tail: 191 characters. `ENDWORD` starts at index 184 of that tail. `tail[:180]` contains `GOAL: keep the signup bug fixed` and 18 `MIDWORD`s, and it ends in the partial token `MIDW`. It does not contain `ENDWORD`. The sentence does, and it has 19 `MIDWORD`s. `PREAMBLEWORD` is not in the tail.
+
+`_clip_goal_sentence_ends(sentence, 180)` is 180 characters: the signup phrase, seventeen `MIDWORD`s, the partial token `MIDW`, and `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. 63 is over the measured room of 51. `tail[:180]` is the same 63 tokens. The whole sentence line is 199 characters and 67 tokens. None of those fit in 51.
+
+Searching downward from 180 with `estimate_tokens`, the longest limit whose clip starts with `GOAL:`, ends with `ENDWORD`, and fits in 51 is 145. That clip is 145 characters: the signup phrase, thirteen `MIDWORD`s, the partial token `M`, and `ENDWORD`. Thirteen is fewer than the nineteen in the sentence, and 145 is shorter than 180. `- user: ` plus that clip is 153 characters and 51 tokens, so it fills the measured room exactly. Limit 146 is 146 characters and 52 tokens, over 51. 16 + 13 + 51 = 80.
+
+Before the production edit, the 180-character clip did not fit, `tail[:180]` did not fit, and the whole sentence did not fit. `_fitting_goal_prefix` then kept a 145-character head of the sentence. That head contains `GOAL: keep the signup bug fixed`, fourteen `MIDWORD`s, and a partial `M`. It does not contain `ENDWORD`. The line is 153 characters and 51 tokens, so the keep loop kept it. The packed summary was the header, `- user: GOAL: keep the login bug fixed`, that head, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was absent. `PREAMBLEWORD` was already absent. The login phrase, the signup phrase, and the assertion were present. The login phrase stayed ahead of the signup phrase.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'ENDWORD' not found in` that summary (`login=True assertion=True signup=True preamble=False`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 29 tests in 0.445s
+FAILED (failures=1)
+```
+
+### Change
+
+When `len(sentence) > 180` and the 180-character clip does not fit in `room`, the past-index-180 arm (`compaction.py:219-231`) searches limits from 179 downward. It returns the longest limit whose `_clip_goal_sentence_ends(sentence, limit)` fits in `room`, starts with `GOAL:`, and ends with the sentence's last word. It does not return the head from `_fitting_goal_prefix` (`compaction.py:237`) when such a limit exists. If no limit keeps that last word inside `room`, the existing fallthrough remains (`compaction.py:232-239`).
+
+For this sentence the limit is 145. The body starts with `GOAL:`, contains `GOAL: keep the signup bug fixed` and `ENDWORD`, is 145 characters, and contains 13 `MIDWORD`s. `- user: ` plus that body is 51 tokens. 16 + 13 + 51 = 80, so the candidate fits. The keep loop (`_as_goal_sentence`, `compaction.py:450`) was not changed. The candidate already contained `ENDWORD`, and 80 is inside 80, so the loop keeps the line whole.
+
+The 180-character return (`compaction.py:216-218`) was not changed. Section 168's clip still fits in its room of 64, stays 180 characters, and still has 17 `MIDWORD`s. The inside-cut arm (`compaction.py:203-212`) was not changed, and it still does not read `room`. A sentence of 180 characters or fewer still uses `tail[:180]` when that slice fits, so a short goal after `PREAMBLEWORD` still drops `PREAMBLEWORD` and keeps `GOAL: keep the login bug fixed`. Section 166's 47-character sentence, including `EXTRAWORD`, still packs whole, and `BEFOREWORD` stays out. `_clip_goal_sentence_ends` (`compaction.py:157-180`) still returns a sentence whole when it already fits in `limit`. `_goal_sentence` (`compaction.py:122-130`) was not changed. The 180-character cap was not raised.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed`, `- user: GOAL: keep the signup bug fixed` followed by thirteen `MIDWORD`s, `M`, and `ENDWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `GOAL: keep the signup bug fixed`, `ENDWORD`, and `AssertionError: 2 != 5`. `PREAMBLEWORD` stays out. The signup body is shorter than 180 characters, has fewer `MIDWORD`s than the sentence, and its 51 tokens fit in the measured room. The login phrase stays ahead of the signup phrase.
+
+The same command:
+
+```text
+Ran 29 tests in 0.239s
+OK
+```
+
+### Remaining
+
+- When no limit keeps `GOAL:` and the sentence's last word inside `room`, the arm still falls through (`compaction.py:232-239`). It tries `tail[:180]`, then the whole sentence, then `_fitting_goal_prefix` (`compaction.py:237`). That prefix can still drop the last word. No test was added for a room too small for `GOAL:` plus the last word. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 170. An earlier end-keeping clip leaves room for a later last word
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. The arm that runs when `GOAL:` is already inside the first 180 characters was not changed. The return that keeps a fitting 180-character clip was not changed. The room-1 fallthrough inside `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. `spent` starts at that header. A line increases `spent` only when the line fits in `summary_budget`. The room passed into `_older_summary_line` is `summary_budget - spent`.
+
+The first user message is the section 168 shape. It has no `.`, `!`, or `?`. It starts with `PREAMBLEWORD` sixteen times, stripped to 207 characters, so `GOAL:` is at index 208. The first 180 characters do not contain `GOAL:`. Then `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD ` nineteen times (152 characters), then `ENDWORD`. The message is 398 characters. The goal sentence is the whole tail: 190 characters. `ENDWORD` starts at index 183 of that tail. `tail[:180]` does not contain `ENDWORD`. `_clip_goal_sentence_ends(sentence, 180)` is 180 characters: the login phrase, seventeen `MIDWORD`s, the partial token `MIDWO`, and `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. The first line is built with room `80 - 16` = 64. 63 fits in 64, and 16 + 63 = 79, so `spent` becomes 79.
+
+Eight older lines sit between that login line and the replaced row. Four user lines are 188 characters and 63 tokens. Four assistant lines are 193 characters and 65 tokens. Each is above the 1 token left after the header and the login clip, so none of them increase `spent`. The later row is the old `filler user 4` index, not one of the two newest. The room that row receives is `80 - 79` = 1.
+
+That message has no `.`, `!`, or `?`. The same `PREAMBLEWORD` preamble puts `GOAL:` at index 208. Then `GOAL: keep the signup bug fixed ` (32 characters), then `MIDWORD ` nineteen times, then `LASTWORD`. The message is 400 characters. The goal sentence is the whole tail: 192 characters. `LASTWORD` starts at index 184 of that tail. `tail[:180]` does not contain `LASTWORD`. The 180-character clip is 63 tokens. The whole sentence line is 200 characters and 67 tokens. `- user: ` is 8 characters and 3 tokens. `- user: GOAL:` is 13 characters and 5 tokens. `- user: GOAL: LASTWORD` is 22 characters and 8 tokens. Room 1 cannot hold `GOAL:` plus a last word.
+
+No shorter limit keeps `GOAL:` and `LASTWORD` inside room 1, so the past-index-180 arm falls through (`compaction.py:232-240`) and returns the whole sentence. That candidate still contains `LASTWORD` and `GOAL: keep the signup bug fixed`. The keep loop cannot keep a 67-token sentence inside the 1 token that remains.
+
+Before the production edit, the packed summary was the header, `- user: GOAL: keep the login bug fixed` followed by seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was present. `LASTWORD` was absent. The signup phrase was absent. `PREAMBLEWORD` was already absent. The login phrase and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'LASTWORD' not found in` that summary (`endword=True login=True signup=False preamble=False`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 30 tests in 0.195s
+FAILED (failures=1)
+```
+
+### Change
+
+The room-1 fallthrough inside `_older_summary_line` was not changed. The summary keep loop (`compaction.py:631-669`) now calls `_shorten_end_clip_for_later_goal` (`compaction.py:287-328`) when the line already kept is an end-keeping clip of at least 180 characters and a later goal sentence's last word does not fit in the room that clip leaves. It walks that clip's character limit downward with `_clip_goal_sentence_ends`. It stops at the longest shorter body that still starts with `GOAL:`, still ends with that sentence's last word, and leaves room for an opening-and-end clip of the later sentence. The later clip is the longest one that fits in the room the shorter body leaves, starts with `GOAL:`, ends with the later last word, and still contains the goal opening. `_goal_opening_text` (`compaction.py:251-265`) drops a trailing run of one repeated word, so the opening that must remain here is `GOAL: keep the signup bug fixed`, not a stub such as `GOAL: LASTWORD`. The keep loop then stores that later clip in place of the whole sentence the room-1 fallthrough returned. If no shorter earlier body leaves that later clip room, the earlier body stays as it was (`compaction.py:328`). A later line that already fits does not shorten the earlier one. A line with no later goal is not shortened.
+
+For this pair the earlier limit is 136. The body is 136 characters: the login phrase, twelve `MIDWORD`s, the partial token `M`, and `ENDWORD`. Twelve is fewer than the nineteen in the sentence. `- user: ` plus that body is 144 characters and 48 tokens. The room left is `80 - 16 - 48` = 16. The signup clip that fills those 16 tokens is 40 characters: `GOAL: keep the signup bug fixed LASTWORD`. It has no `MIDWORD`. `- user: ` plus that body is 48 characters and 16 tokens. 16 + 48 + 16 = 80. Limit 137 is 137 characters and 49 tokens and leaves 15, which cannot hold the 16-token signup clip.
+
+The 180-character return (`compaction.py:216-218`) was not changed. Section 168 has no later goal, so its sole kept line stays the 180-character clip, seventeen `MIDWORD`s, and `ENDWORD`. Section 169's later clip already fits in its room of 51, so the login line stays `GOAL: keep the login bug fixed` and is not shortened. The inside-cut arm (`compaction.py:203-212`) was not changed. A short goal after `PREAMBLEWORD` still drops `PREAMBLEWORD` and keeps `GOAL: keep the login bug fixed`. `_clip_goal_sentence_ends` (`compaction.py:157-180`) was not changed. `_goal_sentence` (`compaction.py:122-130`) was not changed. The 180-character cap was not raised.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed` followed by twelve `MIDWORD`s, `M`, and `ENDWORD`, `- user: GOAL: keep the signup bug fixed LASTWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `ENDWORD`, `GOAL: keep the signup bug fixed`, `LASTWORD`, and `AssertionError: 2 != 5`. `PREAMBLEWORD` stays out. The login phrase stays ahead of the signup phrase. `ENDWORD` stays ahead of `LASTWORD`. Each body has fewer `MIDWORD`s than its original sentence. Both bodies fit with the header inside the 80-token summary budget.
+
+The same command:
+
+```text
+Ran 30 tests in 0.185s
+OK
+```
+
+### Remaining
+
+- If the shortest earlier body that still ends with its own last word leaves the later last word no room, that earlier body stays as it was (`compaction.py:328`). The later last word is still dropped. No test was added for an earlier line that cannot shrink without losing its own last word. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 171. A distinct later opening still leaves the last word
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. The arm that runs when `GOAL:` is already inside the first 180 characters was not changed. The room-1 fallthrough inside `_older_summary_line` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens.
+
+The first user message is the section 168 shape. It has no `.`, `!`, or `?`. `PREAMBLEWORD` sixteen times, stripped, is 207 characters, so `GOAL:` is at index 208. Then `GOAL: keep the login bug fixed ` (31 characters), `MIDWORD ` nineteen times, and `ENDWORD`. The goal sentence is 190 characters. `_clip_goal_sentence_ends(sentence, 180)` is the 180-character clip: the login phrase, seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. 16 + 63 = 79, so the later row receives room 1. `- user: GOAL:` is 5 tokens. `- user: GOAL: LASTWORD` is 22 characters and 8 tokens. Room 1 cannot hold `GOAL:` plus a last word.
+
+The later row is the old `filler user 4` index, not one of the two newest. The same preamble puts `GOAL:` at index 208. The sentence has no `.`, `!`, or `?` and no repeated word. It is `GOAL:`, `W000` through `W015`, `MIDMARK`, `W016` through `W033`, and `LASTWORD`: 37 words, 192 characters. `LASTWORD` starts at index 184 of that tail. `tail[:180]` does not contain `LASTWORD`. `MIDMARK` is the word at index 17, after `W015` and before `W016`. It is not the first word and not the last word. `_goal_opening_text` (`compaction.py:251-265`) keeps every word in front of a trailing run of one repeated word. Every word here is distinct, so the opening is everything except `LASTWORD`: 183 characters and 61 tokens. The line `- user: ` plus that opening is 191 characters and 64 tokens.
+
+The shortest earlier body that still starts with `GOAL:` and ends with `ENDWORD` is `GOAL: ENDWORD`, 13 characters. `- user: ` plus that body is 21 characters and 7 tokens. The room beside it is `80 - 16 - 7` = 57. The opening's 61 tokens do not fit in 57, and the 64-token opening line does not fit there either. A longer earlier body leaves less room, so no clip that still contains the opening fits beside any shorter earlier body.
+
+Room 1 makes the past-index-180 arm fall through (`compaction.py:232-240`) and return the whole sentence. That candidate is 200 characters and 67 tokens. It still contains `LASTWORD` and `MIDMARK`. Before the edit, `_longest_opening_end_clip` required the opening inside every clip, so it returned None for every shorter earlier body. The earlier body stayed the 180-character, 63-token clip. `LASTWORD` was dropped.
+
+Before the production edit, the packed summary was the header, `- user: GOAL: keep the login bug fixed` followed by seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was present. `LASTWORD` was absent. `MIDMARK` was absent. `PREAMBLEWORD` was absent. The login phrase and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'LASTWORD' not found in` that summary (`endword=True login=True midmark=False preamble=False`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 31 tests in 0.229s
+FAILED (failures=1)
+```
+
+### Change
+
+`_longest_opening_end_clip` (`compaction.py:268-293`) still returns the longest clip that fits in the room, starts with `GOAL:`, ends with the last word, and contains the goal opening. When no clip that fits can hold that opening, it returns the longest clip that still starts with `GOAL:` and ends with the last word.
+
+`_shorten_end_clip_for_later_goal` (`compaction.py:296-348`) still walks the earlier character limit downward. The first stub must not hide an opening that still fits beside a shorter body, or section 170 would stop at a 160-character earlier body and a later clip `GOAL: k LASTWORD`, dropping `GOAL: keep the signup bug fixed`. The walk returns the first pair whose later clip holds the opening. Only when that opening fits beside none of the shorter bodies does it keep the longest earlier body that leaves room for the fallback clip. If even `GOAL:` plus the later last word does not fit beside the shortest such body, the fallback stays empty and the earlier body is unchanged (`compaction.py:348`).
+
+Section 170 still packs `GOAL: keep the signup bug fixed` and `LASTWORD`. That opening fits beside the 136-character, 48-token earlier body, in the 40-character, 16-token clip `GOAL: keep the signup bug fixed LASTWORD`. The earlier body still ends with `ENDWORD`. `PREAMBLEWORD` stays out. Section 169's login line is shorter than 180 characters, so this shorten path does not apply, and the 51-token later clip ending in `ENDWORD` stays. Section 168 has no second goal, so its kept line stays the 180-character clip, seventeen `MIDWORD`s, and `ENDWORD`.
+
+For this pair the earlier limit is 160. The body is 160 characters: the login phrase, fifteen `MIDWORD`s, the partial token `M`, and `ENDWORD`. `- user: ` plus that body is 168 characters and 56 tokens. The room left is `80 - 16 - 56` = 8. The longest later clip that fills those 8 tokens is 16 characters: `GOAL: W LASTWORD`. The `W` is the first character of `W000`. `- user: ` plus that body is 24 characters and 8 tokens. 16 + 56 + 8 = 80. Limit 161 is 161 characters and 57 tokens and leaves 7, which cannot hold the 8-token clip. `MIDMARK` starts at character 86, past that 7-character head, so it is not in the clip.
+
+`_clip_goal_sentence_ends` (`compaction.py:157-180`) was not changed. `_goal_sentence` (`compaction.py:122-130`) was not changed. The 180-character cap was not raised. The room-1 fallthrough was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed` followed by fifteen `MIDWORD`s, `M`, and `ENDWORD`, `- user: GOAL: W LASTWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `ENDWORD`, and `LASTWORD`. `MIDMARK` stays out. `PREAMBLEWORD` stays out. The login phrase stays ahead of `LASTWORD`. `ENDWORD` stays ahead of `LASTWORD`. The earlier body starts with `GOAL:`, ends with `ENDWORD`, and is shorter than 180 characters. The later body starts with `GOAL:` and ends with `LASTWORD`. Both bodies fit with the header inside the 80-token summary budget.
+
+The same command:
+
+```text
+Ran 31 tests in 0.236s
+OK
+```
+
+### Remaining
+
+- If `GOAL:` plus the later last word still does not fit beside the shortest earlier body that starts with `GOAL:` and ends with its own last word, that earlier body stays as it was (`compaction.py:348`). The later last word is still dropped. No test was added for that case. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 172. A last word that cannot fit whole keeps its tail
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens.
+
+The first user message is the section 168 shape. It has no `.`, `!`, or `?`. `PREAMBLEWORD` sixteen times, stripped, is 207 characters, so `GOAL:` is at index 208. Then `GOAL: keep the login bug fixed ` (31 characters), `MIDWORD ` nineteen times, and `ENDWORD`. The goal sentence is 190 characters. `_clip_goal_sentence_ends(sentence, 180)` is the 180-character clip: the login phrase, seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. 16 + 63 = 79, so the later row receives room 1. `- user: GOAL:` is 5 tokens. Room 1 cannot hold `GOAL:`.
+
+The later row is the old `filler user 4` index, not one of the two newest. The same preamble puts `GOAL:` at index 208. The sentence has no `.`, `!`, or `?`. It is one word after `GOAL:`. That word starts with `HEADWORD` and ends with `TAILWORD`. The room beside the shortest earlier body `GOAL: ENDWORD` (13 characters, line 21 characters, 7 tokens) is `80 - 16 - 7` = 57. The longest suffix of a word that still fits in that room is 157 characters: `(16 + 157) // 3` = 57, and 158 characters is 58 tokens. The word is `HEADWORD`, then `z` one hundred forty-nine times, then `TAILWORD`: 165 characters. `- user: GOAL: ` plus that word is 179 characters and 60 tokens, which is more than 57. The 157-character suffix is the word from index 8, so it starts with `z`, ends with `TAILWORD`, and does not contain `HEADWORD`. `GOAL: TAILWORD` is 14 characters; `- user: ` plus that body is 22 characters and 8 tokens, which also fits in 57. `HEADWORD` is not in `TAILWORD`.
+
+A tail shorter than eight characters is not kept. Seven characters is 7 tokens, `(16 + 7) // 3` = 7, and the last seven characters of this word are `AILWORD`, which does not contain `TAILWORD`. The first earlier body that leaves 8 tokens is the 160-character clip: the login phrase, fifteen `MIDWORD`s, `M`, and `ENDWORD`. `- user: ` plus that body is 168 characters and 56 tokens. The room left is `80 - 16 - 56` = 8. The longest tail that fills those 8 tokens is 10 characters, `zzTAILWORD`. `- user: GOAL: zzTAILWORD` is 24 characters and 8 tokens. Limit 161 is 57 tokens and leaves 7, which cannot hold an eight-character tail. 16 + 56 + 8 = 80.
+
+Before the production edit, `_longest_opening_end_clip` required every clip to end with the entire last word. A 60-token word cannot end a clip inside 57 tokens, so the function returned None for every shorter earlier body. The earlier body stayed the 180-character, 63-token clip. `TAILWORD` was dropped.
+
+Before the production edit, the packed summary was the header, `- user: GOAL: keep the login bug fixed` followed by seventeen `MIDWORD`s, `MIDWO`, and `ENDWORD`, `- … 15 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was present. `TAILWORD` was absent. `HEADWORD` was absent. `PREAMBLEWORD` was absent. The login phrase and the assertion were present.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'TAILWORD' not found in` that summary (`endword=True login=True headword=False preamble=False`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 32 tests in 0.265s
+FAILED (failures=1)
+```
+
+### Change
+
+`_last_word_tail_clip` (`compaction.py:268-286`) returns `GOAL:` plus the longest suffix of the last word that fits in the room, when that suffix is at least eight characters. A last word of eight characters or fewer is not cut: a proper suffix of it is shorter than eight characters. `GOAL:` itself not fitting returns None.
+
+`_longest_opening_end_clip` (`compaction.py:289-318`) still returns the longest clip that fits, starts with `GOAL:`, ends with the whole last word, and contains the goal opening. When no such clip contains the opening, it still returns the longest clip that starts with `GOAL:` and ends with the whole last word. Only when no clip ending with the whole last word fits does it return the tail clip.
+
+`_shorten_end_clip_for_later_goal` (`compaction.py:346-381`) still returns the first pair whose later clip ends with the whole last word and holds the opening. A whole-word clip that does not hold the opening is still the longest earlier body that leaves room for that clip. A tail does not replace that whole word. A tail is kept only when no shorter body holds a clip that ends with the whole last word, and the tail that is kept is the one beside the longest such earlier body. The pre-check (`compaction.py:716-724`) skips shortening only when the clip already in the current room ends with the whole last word. A tail in that room still shortens the earlier line.
+
+Section 171 still packs the whole `LASTWORD`. `LASTWORD` is eight characters, so the tail path returns None, and the 8-token clip `GOAL: W LASTWORD` is still the whole word. The opening still does not fit, and `MIDMARK` stays out. The earlier body still ends with `ENDWORD`. Section 170 still packs `GOAL: keep the signup bug fixed` and the whole `LASTWORD`. Section 168 has no second goal, so its kept line stays the 180-character clip ending with `ENDWORD`.
+
+For this pair the earlier limit is 160. The body is 160 characters and 56 tokens. The later body is `GOAL: zzTAILWORD`, 16 characters and 8 tokens. 16 + 56 + 8 = 80. `TAILWORD` is in that body. `HEADWORD` is not.
+
+`_clip_goal_sentence_ends` was not changed. `_goal_sentence` was not changed. The 180-character cap was not raised. The room-1 fallthrough inside `_older_summary_line` was not changed.
+
+After the edit the packed text is the header, `- user: GOAL: keep the login bug fixed` followed by fifteen `MIDWORD`s, `M`, and `ENDWORD`, `- user: GOAL: zzTAILWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `ENDWORD`, `GOAL:`, `TAILWORD`, and `AssertionError: 2 != 5`. `HEADWORD` stays out. `PREAMBLEWORD` stays out. `ENDWORD` stays ahead of `TAILWORD`. The earlier body starts with `GOAL:`, ends with `ENDWORD`, and is shorter than 180 characters. The later body starts with `GOAL:` and ends with `TAILWORD`. Both bodies fit with the header inside the 80-token summary budget.
+
+The same command:
+
+```text
+Ran 32 tests in 0.283s
+OK
+```
+
+### Remaining
+
+- If `GOAL:` itself does not fit in the room beside the shortest earlier body that starts with `GOAL:` and ends with its own last word, every tail call returns None and that earlier body stays as it was (`compaction.py:280-281` and `compaction.py:381`). The later last word is still dropped. No test was added for that case. A tail shorter than eight characters is still not kept. The 180-character cap was not raised. The 157-character suffix that fits in the 57-token room is not the packed tail: packing it would shrink the earlier body to `GOAL: ENDWORD` and drop `GOAL: keep the login bug fixed`.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That path was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 173. A later goal inside the cut keeps its last word in the room
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary` was not changed. `model_switch.py` was not changed. The sealed handoff early return was not changed. `prompt_assembly.py` was not changed. `summary_budget`, the 40-token floor, and the 180-character cap were not raised. `_goal_sentence` was not changed. `_clip_goal_sentence_ends` was not changed. The past-index-180 arm was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Measure
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. Same 2048-token local plan. `history_tokens` is 0. The newest tool row `AssertionError: 2 != 5` is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. Sixteen older messages. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. `spent` starts at that header. A line increases `spent` only when the line fits in `summary_budget`. The room passed into `_older_summary_line` is `summary_budget - spent`.
+
+The first user message stays `GOAL: keep the login bug fixed`. Its summary line is `- user: GOAL: keep the login bug fixed`, 38 characters and 13 tokens. It is built with room `80 - 16` = 64, and 16 + 13 = 29, so `spent` becomes 29. Eight older lines sit between that login line and the replaced row. Four user lines are 63 tokens. Four assistant lines are 65 tokens. Each is above the 51 tokens left after the header and the login line, so none of them increase `spent`. The later row is the old `filler user 4` index, not one of the two newest. The room that row receives is `80 - 29` = 51.
+
+That message has no `.`, `!`, or `?`. It starts with `GOAL: keep the signup bug fixed ` (32 characters), so `GOAL:` is at index 0, inside the first 180 characters. Then `MIDWORD ` nineteen times (152 characters), then `ENDWORD`. The sentence is the whole line: 191 characters. `ENDWORD` starts at index 184. `text[:180]` contains the signup phrase and 18 `MIDWORD`s. It does not contain `ENDWORD`. The sentence has 19 `MIDWORD`s.
+
+`_clip_goal_sentence_ends(sentence, 180)` is 180 characters: the signup phrase, seventeen `MIDWORD`s, the partial token `MIDW`, and `ENDWORD`. `- user: ` plus that clip is 188 characters and 63 tokens. 63 is over the measured room of 51. `text[:180]` is the same 63 tokens and does not contain `ENDWORD`. The whole sentence line is 199 characters and 67 tokens. None of those fit in 51.
+
+Searching downward from 179, the longest limit whose clip starts with `GOAL:`, ends with `ENDWORD`, and fits in 51 is 145. That clip is 145 characters: the signup phrase, thirteen `MIDWORD`s, the partial token `M`, and `ENDWORD`. Thirteen is fewer than the nineteen in the sentence, and 145 is shorter than 180. `- user: ` plus that clip is 153 characters and 51 tokens, so it fills the measured room exactly. Limit 146 is 52 tokens. 16 + 13 + 51 = 80.
+
+Before the production edit, the inside-cut arm did not read `room`. It returned the 180-character clip. That line is 63 tokens, so the keep loop could not keep it. `_fitting_goal_prefix` then kept a 145-character head of that clip: the signup phrase, fourteen `MIDWORD`s, and a trailing `M`. That head does not contain `ENDWORD`. It is 51 tokens, so the loop kept it. The packed summary was the header, `- user: GOAL: keep the login bug fixed`, that head, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. `ENDWORD` was absent. The login phrase, the signup phrase, and the assertion were present. The login phrase stayed ahead of the signup phrase.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_model_switch -v
+```
+
+The failure was `AssertionError: 'ENDWORD' not found in` that summary (`login=True assertion=True signup=True`). The other chat-fit tests and the model-switch tests passed in the same run.
+
+```text
+Ran 33 tests in 0.200s
+FAILED (failures=1)
+```
+
+### Change
+
+The inside-cut arm (`compaction.py:213-232`) now uses the same room check as the past-index-180 arm. A sentence shorter than 180 characters is still returned whole (`compaction.py:214-215`). A longer sentence returns `_clip_goal_sentence_ends(sentence, 180)` when that clip fits in `room` (`compaction.py:216-218`). When it does not, the arm searches limits from 179 downward and returns the longest clip that fits in `room`, starts with `GOAL:`, and ends with the sentence's last word (`compaction.py:219-231`). It does not return the head from `_fitting_goal_prefix` when such a limit exists. If no limit keeps that last word inside `room`, the arm still returns the 180-character clip (`compaction.py:232`).
+
+For this sentence the limit is 145. The body starts with `GOAL:`, contains `GOAL: keep the signup bug fixed` and `ENDWORD`, is 145 characters, and contains 13 `MIDWORD`s. `- user: ` plus that body is 51 tokens. 16 + 13 + 51 = 80, so the candidate fits and the keep loop keeps the line whole. The keep loop was not changed.
+
+The 180-character return when the clip fits was not removed. The first-line room for a long goal at index 0 is still 64, and its 180-character clip is still 63 tokens, so that kept body stays the 180-character opening-and-end clip and `ENDWORD` stays. The 47-character sentence that includes `EXTRAWORD` is shorter than 180 and still packs whole. The past-index-180 clip on the first line still fits in its room of 64 and stays 180 characters. The later past-index-180 clip is still the 145-character clip in its room of 51. `_clip_goal_sentence_ends` still returns a sentence whole when it already fits in `limit`. The 180-character cap was not raised.
+
+The same check also applies to the logout line whose `GOAL:` is at index 0 and whose sentence runs past index 180. Its last word is `PADWORD`. `LONGWORD` is spliced at index 172 of the raw 180-character cut and is not the last word. The 180-character opening-and-end clip is 179 characters and 63 tokens, does not contain `LONGWORD`, and does not fit in room 51. The shorter clip is 145 characters and 51 tokens: `GOAL: keep the logout bug fixed`, fourteen `PADWORD`s, `P`, and `PADWORD`. Fourteen is fewer than the forty-eight in the sentence. `LONGWORD` stays out. The old head prefix of the raw cut was also 145 characters and 51 tokens, but it ended with `P` and did not end with `PADWORD`. That test now expects the end-keeping clip.
+
+After the edit the packed signup text is the header, `- user: GOAL: keep the login bug fixed`, `- user: GOAL: keep the signup bug fixed` followed by thirteen `MIDWORD`s, `M`, and `ENDWORD`, `- … 14 older lines omitted`, and `AssertionError: 2 != 5`. The packed text contains `GOAL: keep the login bug fixed`, `GOAL: keep the signup bug fixed`, `ENDWORD`, and `AssertionError: 2 != 5`. The signup body is shorter than 180 characters, has fewer `MIDWORD`s than the sentence, and its 51 tokens fit in the measured room. The login phrase stays ahead of the signup phrase.
+
+The same command:
+
+```text
+Ran 33 tests in 0.196s
+OK
+```
+
+### Remaining
+
+- If no limit keeps `GOAL:` and the sentence's last word inside `room`, the inside-cut arm still returns the 180-character clip (`compaction.py:232`). The keep loop can still drop that last word through `_fitting_goal_prefix`. No test was added for a room too small for `GOAL:` plus the last word on this arm. The 180-character cap was not raised.
+- `dialogue_prefix_summary` still uses `text[:180]` (`compaction.py:74`). This transcript has 17 user/assistant rows, which is not more than `keep_recent + 8` (20), so that function returns an empty summary. It was not this path, and it was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 174. A goal hidden past the prefix cut starts at GOAL:
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `model_switch.py` was not changed. `compact_history` and `_older_summary_line` were not changed. `summary_budget` was not raised. The 180-character cap was not raised for a line whose first 180 characters already contain `GOAL:`. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Limitation
+
+`dialogue_prefix_summary` cut every older line with `text[:180]`. The checkpoint path does the same cut in its own code: `_prefix_from_messages` and `_prefix_from_jsonl`. Those two do not call `dialogue_prefix_summary`. A chat of `keep_recent + 8` or fewer user/assistant rows returns `(0, "")` before any slice. The default `keep_recent` is 12, so 20 or fewer rows stay empty.
+
+The new chat is 25 pairs (50 user/assistant rows) under a temp directory. `memory.chat_log.chats_dir` is patched the way the perf test patches it. No chat was written under the repo data dir. The first user line is `PREAMBLEWORD` repeated to 207 characters, then `GOAL: keep the login bug fixed` (30 characters). `GOAL:` starts at index 208. The first 180 characters are preamble and end in `PREAMBLEWOR`. Twenty-four later pairs are short fillers. The last 12 rows are the recent window and do not hold the goal. The last assistant row is `RECENTWORD`. One older user line already contains `GOAL:` inside its first 180 characters and places `PASTCAP` after that cut.
+
+Before the production edit, `dialogue_prefix_summary` and `dialogue_prefix_for_checkpoint` returned the same pair, and both omitted `GOAL: keep the login bug fixed`. `PREAMBLEWORD` was present. `RECENTWORD` was absent. `PASTCAP` was absent. A 10-pair chat (20 rows) whose first line hides the same goal still returned `(0, "")`.
+
+The perf method is `ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies`, not `PerfPathTests`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: PREAMBLEWORD ...' : goal absent before the prefix slice starts at GOAL:; preamble=True checkpoint=False
+
+Ran 19 tests in 0.517s
+FAILED (failures=1)
+```
+
+The other 18 tests passed in that run, including the perf test. `FIRST_TURN` stayed in the long summary. `assistant-24` stayed out. That test's 10-pair chat stayed `(0, "")`.
+
+### Change
+
+`_prefix_clip` (`compaction.py:62-71`, and the same helper at `chat_log.py:1330-1339`) returns `text[:180]` when `GOAL:` is missing or already inside those 180 characters. When the marker sits past that cut, it returns `text[mark:mark + 180]`. `dialogue_prefix_summary` (`compaction.py:86`), `_prefix_from_messages` (`chat_log.py:1359`), and `_prefix_from_jsonl` (`chat_log.py:1410`) use that clip. The length gates are unchanged (`compaction.py:77`, `chat_log.py:1344`, `chat_log.py:1413`).
+
+On this chat the first older line is `- user: GOAL: keep the login bug fixed`. `PREAMBLEWORD` is not kept. The older line that already shows `GOAL:` in its first 180 characters stays `text[:180]`, so `PASTCAP` stays out. The two public functions still return the same pair. Clearing the chat cache and calling `dialogue_prefix_for_checkpoint` again returns that same pair and leaves the cache empty, so the JSONL slice is the one that ran. `RECENTWORD` stays out of the summary. A chat of 20 user/assistant rows still returns `(0, "")`.
+
+The same command:
+
+```text
+Ran 19 tests in 0.498s
+OK
+```
+
+### Remaining
+
+- `_compact_from_messages` still slices with `text[:180]` (`chat_log.py:1762`). The later JSONL export does the same (`chat_log.py:1827`). Those lines feed `compact_sections`. They are not `dialogue_prefix_for_checkpoint`. The new test did not show they are the checkpoint path, and they were not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 175. A goal hidden past the compact excerpt cut starts at GOAL:
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary`, `_prefix_from_messages`, and `_prefix_from_jsonl` were not changed. `compact_history` and `model_switch.py` were not changed. The recent-tail cap of 400 was not changed. The 180-character cap was not raised for a line whose first 180 characters already contain `GOAL:`. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Limitation
+
+`compact_sections` is the `/compact` excerpt. Older lines were still `text[:180]`: `_compact_from_messages` (`chat_log.py:1762`) and `_compact_from_jsonl` (`chat_log.py:1827`). The recent tail stayed `text[:400]` (`chat_log.py:1774` and `chat_log.py:1838`). The default `keep_recent` is 8.
+
+The new chat is a JSONL log (`excerpt.json`: one header line, then one object per message) under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Twelve message rows. The first user line is `PREAMBLEWORD` repeated to 207 characters, then `GOAL: keep the login bug fixed`. `GOAL:` starts at index 208. The first 180 characters are thirteen `PREAMBLEWORD`s and `PREAMBLEWOR`. The next older user line starts with `LEADWORD `; `GOAL:` is at index 9, inside the first 180 characters, and `PASTCAP` starts at index 398. The last row is the assistant text `RECENTWORD`, inside the recent eight. `compact_sections` is called with the default `keep_recent`.
+
+Before the production edit, the cold call left the cache empty, so `_compact_from_jsonl` ran. The joined `older_lines` omitted `GOAL: keep the login bug fixed`. `PREAMBLEWORD` was present. `RECENTWORD` was absent. The second older line still began with `LEADWORD` and did not contain `PASTCAP`. `older_count` was 4, `omitted` was 0, four older lines were kept, and the last recent row was `("assistant", "RECENTWORD")`. The in-memory slice was the same `text[:180]`. The test stopped on the cold assertion, so that path was not reached before the edit.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_compact_excerpt_cut_stays_in_older_lines -v
+```
+
+The new test is `ChatHistoryFitTests.test_a_goal_hidden_past_the_compact_excerpt_cut_stays_in_older_lines`. The module and that explicit name both load it, so the failure is reported twice.
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- **user:** PREAMBLEWORD ...' : goal absent before the compact excerpt starts at GOAL:; preamble=True recent=False path=cold
+
+Ran 23 tests in 0.659s
+FAILED (failures=2)
+```
+
+The other tests passed in that run, including `test_cold_compact_keeps_the_excerpt_and_the_tail` and `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies`. `FIRST` stayed in the cold compact excerpt. `"x" * 200` stayed out. `SECRET-TAIL` stayed out. `tail-end` stayed the last recent row. That chat has no `GOAL:`.
+
+### Change
+
+Both older-line slices now call `_prefix_clip` (`chat_log.py:1330-1339`, used at `chat_log.py:1762` and `chat_log.py:1827`). When `GOAL:` is missing or already inside the first 180 characters, the line stays `text[:180]`. When the marker sits past that cut, the line is `text[mark:mark + 180]`. The recent rows are still `text[:400]`.
+
+On this chat the first older line is `- **user:** GOAL: keep the login bug fixed`. `PREAMBLEWORD` is not kept. The older line that already shows `GOAL:` in its first 180 characters stays `text[:180]`, so it still starts with `LEADWORD` and `PASTCAP` stays out. `RECENTWORD` stays out of `older_lines` and stays the last recent row. The cold call still leaves the cache empty. Loading the chat fills the cache, and the next `compact_sections` uses `_compact_from_messages`. Both calls keep that same older line.
+
+The same command:
+
+```text
+Ran 23 tests in 0.648s
+OK
+```
+
+### Remaining
+
+- A recent row is still `text[:400]` (`chat_log.py:1774` and `chat_log.py:1838`). A goal that sits only in that tail, past the first 400 characters, is still dropped. The new test's recent row is `RECENTWORD`, which fits inside the cap. That cap was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 176. A goal hidden past the recent tail cut starts at GOAL:
+
+No commit was made. No goal in this file is marked complete. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. `dialogue_prefix_summary`, `compact_history`, and `model_switch.py` were not changed. `_prefix_clip`'s 180-character callers still omit the new limit and stay on 180. The 400-character cap was not raised. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+### Limitation
+
+The recent tail of `compact_sections` was a blind head clip: `_compact_from_messages` (`chat_log.py:1774` before this edit) and `_compact_from_jsonl` (`chat_log.py:1838` before this edit) stored `text[:400]`. `text` is `(message.get("content") or "").strip()`, with newlines left in place. A `GOAL:` that starts after character 400 of a recent row was absent from `recent`. Section 175 left that tail untested. The default `keep_recent` is 8.
+
+The new chat is a JSONL log (`tailcut.json`: one header line, then one object per message) under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Twelve message rows. The last user message is one line: `PREAMBLEWORD` repeated to 402 characters, then `GOAL: keep the login bug fixed`. `GOAL:` starts at index 403. The first 400 characters end in `PREAMBLEWO` and do not contain `GOAL:`. There is no newline in that message. That row is the last of the recent eight, so it is not in `older_lines`. Another recent row starts with `LEADWORD `; `GOAL:` is at index 9, inside the first 400 characters, and `PASTCAP` starts at index 518.
+
+Before the production edit, the cold call left the cache empty, so `_compact_from_jsonl` ran. The recent tuple for that user row was the 400-character preamble and did not contain `GOAL: keep the login bug fixed`. The joined `older_lines` also omitted that goal. The row that already shows `GOAL:` in its first 400 characters was still `text[:400]` (it starts with `LEADWORD`, and `PASTCAP` stays out). The test stopped on the cold assertion, so the in-memory slice was not reached before the edit.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_compact_excerpt_cut_stays_in_older_lines tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_prefix_cut_stays_in_the_checkpoint_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal -v
+```
+
+The new test is `ChatHistoryFitTests.test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal`.
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in 'PREAMBLEWORD PREAMBLEWORD ... PREAMBLEWO' : goal absent before the recent tail starts at GOAL:; preamble=True older=False path=cold
+
+Ran 4 tests in 0.243s
+FAILED (failures=1)
+```
+
+The other three tests passed in that run, including `test_cold_compact_keeps_the_excerpt_and_the_tail`. `FIRST` stayed in the cold compact excerpt. `"x" * 200` stayed out. `SECRET-TAIL` stayed out. `tail-end` stayed the last recent row. That chat has no `GOAL:`.
+
+### Change
+
+`_prefix_clip` (`chat_log.py:1330-1340`) takes `limit`, default 180. The two recent-tail slices call `_prefix_clip(text, 400)` (`chat_log.py:1775` and `chat_log.py:1839`). When `GOAL:` is missing or already inside the first 400 characters, the stored text stays `text[:400]`. When the marker sits past that cut, the stored text is `text[mark:mark + 400]`. The 180-character callers (`chat_log.py:1360`, `chat_log.py:1411`, `chat_log.py:1763`, `chat_log.py:1828`) still omit `limit`.
+
+On this chat the last recent entry is `("user", "GOAL: keep the login bug fixed")`. `PREAMBLEWORD` is not kept. `older_lines` do not contain that goal. The recent row that already shows `GOAL:` in its first 400 characters stays `text[:400]`, so it still starts with `LEADWORD` and `PASTCAP` stays out. The cold call still leaves the cache empty. Loading the chat fills the cache, and the next `compact_sections` uses `_compact_from_messages`. Both calls keep that same recent entry. `tail-end` stays the last recent row of the cold compact test.
+
+The same command:
+
+```text
+Ran 4 tests in 0.232s
+OK
+```
+
+### Remaining
+
+- A goal sentence longer than 400 characters after `GOAL:` is still cut at 400 characters starting at the marker. This chat's sentence is `GOAL: keep the login bug fixed` (30 characters), so the whole sentence fits. That longer sentence was not changed.
+- A sealed handoff body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not changed.
+- No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`).
+
+## 177. A long goal sentence past the recent tail cut keeps its end
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised.
+
+When `GOAL:` sits past the first `limit` characters, `_prefix_clip` returned `text[mark:mark + limit]`. A goal sentence longer than that slice lost its last word. Recent `/compact` rows call `_prefix_clip(text, 400)`. Callers that omit `limit` stay on 180.
+
+The new chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. The goal row is in the recent tail (`keep_recent` default 8). The last user message is one line. `PREAMBLEWORD` fills the first 400 characters, which do not contain `GOAL:`. Then `GOAL: keep the login bug fixed `, then `MIDWORD` repeated so the sentence is longer than 400 characters. `ENDWORD` is the last word. `text[mark:mark + 400]` does not contain `ENDWORD`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end -v
+```
+
+```text
+AssertionError: 'ENDWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD M' : recent tuple lacks ENDWORD; path=cold
+
+Ran 1 test in 0.016s
+FAILED (failures=1)
+```
+
+A sentence that already fits in `limit` stays the current slice. That check passed before the edit.
+
+`_prefix_clip` now keeps the opening and the last word of a longer goal sentence inside the same `limit`. The recent text starts with `GOAL:`, contains `ENDWORD`, is at most 400 characters, has fewer `MIDWORD`s than the sentence, and does not contain `PREAMBLEWORD`. `older_lines` do not contain `ENDWORD`.
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 3 tests in 0.008s
+OK
+```
+
+`test_a_goal_hidden_past_the_recent_tail_cut_starts_at_goal` still keeps `GOAL: keep the login bug fixed` and omits `PREAMBLEWORD`. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`.

@@ -198,7 +198,10 @@ def remove_skill(agent_id: str, skill_id: str):
 async def upload_knowledge(agent_id: str, files: list[UploadFile] = File(...)):
     _require(agent_id)
     added = []
+    errors: list[str] = []
     latest = None
+    # None means no add_knowledge result in this request returned a files list.
+    last_files = None
     for upload in files:
         data = await upload.read(store._KNOWLEDGE_MAX + 1)
         if len(data) > store._KNOWLEDGE_MAX:
@@ -206,9 +209,22 @@ async def upload_knowledge(agent_id: str, files: list[UploadFile] = File(...)):
         latest = store.add_knowledge(agent_id, upload.filename or "file", data)
         if latest and latest.get("added"):
             added.append(latest["added"])
+        # The store refusal is the current agent plus error, with no added entry and no files key.
+        # A later file must not drop that sentence. A later refusal must not replace a files list
+        # an earlier result actually returned. This route does not write.
+        if isinstance(latest, dict):
+            error = latest.get("error")
+            if isinstance(error, str) and error:
+                errors.append(error)
+            if "files" in latest:
+                listed = latest.get("files")
+                last_files = listed if isinstance(listed, list) else []
     if not latest:
         raise HTTPException(status_code=404, detail="Agent not found")
-    return {"files": latest.get("files") or [], "added": added}
+    body = {"files": [] if last_files is None else last_files, "added": added}
+    if errors:
+        body["error"] = "\n".join(errors)
+    return body
 
 
 @router.delete("/{agent_id}/knowledge/{filename}")

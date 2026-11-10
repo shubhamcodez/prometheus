@@ -1955,17 +1955,28 @@ _ACTIVE_LEASE: contextvars.ContextVar[Any] = contextvars.ContextVar(
 )
 
 
+# Stop waits this long for the HTTP read to leave after close().
+# The poll is the NPU abort's 0.02s wait. Two seconds is long enough for
+# close() to unblock a socket read, and short enough that a read which
+# never sets the flag cannot hang Stop. It is not a model-load wait.
+_HTTP_ABORT_JOIN_SEC = 2.0
+
+
 class _HttpAbort:
-    """Close one completion's HTTP client and stream.
+    """Close one completion's HTTP client and stream, then wait until the read leaves.
 
     Closing the client drops that request's socket. It does not stop the
-    shared llama-server process and does not start another one.
+    shared llama-server process and does not start another one. ``__call__``
+    does not return until ``read_left`` is set, or until
+    ``_HTTP_ABORT_JOIN_SEC`` expires. No done flag means return when
+    ``close()`` returns, which is what the NPU close loop calls.
     """
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, read_left: threading.Event | None = None) -> None:
         self.client = client
         self.stream: Any = None
         self.fired = False
+        self._read_left = read_left
 
     def arm_stream(self, stream: Any) -> None:
         self.stream = stream
@@ -1974,6 +1985,10 @@ class _HttpAbort:
         self.stream = None
 
     def __call__(self) -> None:
+        self._close_handles()
+        self._wait_for_read()
+
+    def _close_handles(self) -> None:
         for obj in (self.stream, self.client):
             if obj is None:
                 continue
@@ -1986,12 +2001,65 @@ class _HttpAbort:
             except Exception:
                 pass
 
+    def _wait_for_read(self) -> None:
+        left = self._read_left
+        if left is None or left.is_set():
+            return
+        deadline = time.monotonic() + _HTTP_ABORT_JOIN_SEC
+        while not left.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            left.wait(min(0.02, remaining))
+
+
+class _InProcessAbort:
+    """Wait until an in-process completion leaves, or until the join bound.
+
+    There is no socket to close and no server to stop. Stop calls this.
+    The ``with`` block sets ``left`` when that body returns, including when
+    the stream loop sees ``_generation_cancelled`` and returns. A body that
+    never returns still loses the slot at ``_HTTP_ABORT_JOIN_SEC``. The wait
+    is the same loop ``_HttpAbort._wait_for_read`` uses. This class does not
+    change that one.
+    """
+
+    def __init__(self) -> None:
+        self.left = threading.Event()
+        self.fired = False
+        self.bound = False
+
+    def __enter__(self) -> "_InProcessAbort":
+        self.bound = _bind_http_abort(self)
+        if not self.bound:
+            self.left.set()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        self.left.set()
+        if self.bound:
+            _unbind_http_abort(self)
+        return False
+
+    def __call__(self) -> None:
+        self.fired = True
+        left = self.left
+        if left.is_set():
+            return
+        deadline = time.monotonic() + _HTTP_ABORT_JOIN_SEC
+        while not left.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            left.wait(min(0.02, remaining))
+
 
 class _GenerationLease:
     """One held local slot. Stop and generator close both release it once.
 
-    ``abort`` closes the HTTP read for this lease. Stop calls it. A normal
-    finish clears it first, so the shared server is not touched.
+    ``abort`` closes the HTTP read for this lease, or waits for an in-process
+    body. Stop calls it. A normal finish clears it first, so the shared
+    server is not touched.
     """
 
     def __init__(self, run_id: str | None) -> None:
@@ -2092,12 +2160,13 @@ def _unbind_http_abort(abort: _HttpAbort) -> None:
 
 
 def release_local_generation_for_run(run_id: str | None) -> None:
-    """Return slots held by a stopped run and close that run's HTTP read.
+    """Return slots held by a stopped run and wake that run's abort.
 
-    The read is closed before the slot is returned, and the close runs
-    outside the slot lock. It does not stop the shared server and it does
-    not close a different run's client. A run that holds nothing still wakes
-    waiters; the slot count stays put.
+    The abort runs before the slot is returned. It waits until the HTTP read
+    or the in-process body leaves, or until the join bound, and it runs
+    outside the slot lock. It does not stop the shared server and it does not
+    close a different run's client. A run that holds nothing still wakes
+    waiters; the slot count stays put. An empty run id does nothing.
     """
     if not run_id:
         return
@@ -2124,9 +2193,9 @@ def release_local_generation_for_run(run_id: str | None) -> None:
 class _LocalGenerationSlot:
     """Held for the whole ``generate_chat`` generator, including its yields.
 
-    Stop can release the lease while the generator is still inside the
-    completion, and closes that lease's HTTP read. A later close releases
-    the slot only once.
+    Stop waits until that lease's HTTP read or in-process body leaves, or
+    until the join bound. Then it returns the slot. A later close releases
+    the slot only once. The slot is not held after this generator exits.
     """
 
     def __init__(self, *, wait: bool = True) -> None:
@@ -2157,6 +2226,44 @@ class _LocalGenerationSlot:
         return self._lease is not None
 
 
+def _llama_cpp_stream_deltas(llm: Any, messages: list[dict[str, str]], max_tokens: int):
+    """Yield llama.cpp content deltas. Return when this run is cancelled.
+
+    ``stream=True`` yields each delta. ``stream=False`` joins them and yields
+    that string once. Both use this loop, so Stop is seen between chunks.
+    """
+    it = llm.create_chat_completion(
+        messages=messages, max_tokens=max_tokens, stream=True
+    )
+    for chunk in it:
+        if _generation_cancelled():
+            return
+        delta = (
+            ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+            or ""
+        )
+        if delta:
+            yield delta
+
+
+def _transformers_stop_when_cancelled(input_ids, scores, **kwargs) -> bool:
+    """Stop ``model.generate`` when this run is cancelled.
+
+    Passed as ``stopping_criteria=[this]``. A member is called as
+    ``criteria(input_ids, scores) -> bool``. True means stop. ``**kwargs``
+    is accepted so a caller that forwards extra keywords still reaches this
+    check. ``input_ids`` and ``scores`` are unused; cancel is the only signal.
+
+    This checkout does not have the transformers package. This callable is
+    not a ``StoppingCriteria``, and it is not wrapped in a
+    ``StoppingCriteriaList``. The keyword ``stopping_criteria`` was not
+    checked against an installed copy. The return is a Python bool, not a
+    per-row boolean tensor.
+    """
+    del input_ids, scores, kwargs
+    return _generation_cancelled()
+
+
 def generate_chat(
     messages: list[dict[str, str]],
     *,
@@ -2168,9 +2275,9 @@ def generate_chat(
 
     The default waits while every slot is already inside this function.
     ``wait=False`` raises ``LocalGenerationBusy`` when every slot is taken.
-    That path does not cancel the holder. Stop returns that run's slot even
-    if this generator is still open, and closes that run's HTTP read so the
-    shared server is not left generating it. A stopped waiter leaves without
+    That path does not cancel the holder. Stop closes that run's HTTP read,
+    or waits for an in-process body, and returns the slot once it leaves or
+    when the join bound expires. A stopped waiter leaves without
     taking a slot. Cloud clients do not enter here, and this wait does not
     start or stop the shared server.
     """
@@ -2282,19 +2389,18 @@ def _generate_chat_body(
             )
 
         client = OpenAI(api_key="local", base_url=llm["base_url"])
-        # GenieX Stop waits until this read leaves. Llama still returns when close() returns.
-        read_left = None
+        # Every HTTP backend waits until this read leaves or the join bound expires.
+        # GenieX uses _NpuHttpAbort and the same _HTTP_ABORT_JOIN_SEC bound.
+        read_left = threading.Event()
         if backend == "geniex":
             from agents.models.npu_client import _NpuHttpAbort
 
-            read_left = threading.Event()
             abort = _NpuHttpAbort(client, read_left)
         else:
-            abort = _HttpAbort(client)
+            abort = _HttpAbort(client, read_left)
         if not _bind_http_abort(abort):
             # Stop already returned this lease. Do not open another read.
-            if read_left is not None:
-                read_left.set()
+            read_left.set()
             abort()
             return
         last_exc: BaseException | None = None
@@ -2345,10 +2451,9 @@ def _generate_chat_body(
         finally:
             # A poll can leave the read before Stop takes the lease. Close
             # once here as well. A normal finish is not a cancel, so this
-            # does not drop the server. GenieX Stop is still inside abort()
-            # until this read sets read_left.
-            if read_left is not None:
-                read_left.set()
+            # does not drop the server. Stop is still inside abort() until
+            # this read sets read_left, or until the join bound.
+            read_left.set()
             if _generation_cancelled():
                 try:
                     abort()
@@ -2371,50 +2476,50 @@ def _generate_chat_body(
             raise last_exc
         return
 
+    # No socket on these backends. Stop waits until this block leaves, or
+    # until the same join bound the HTTP abort uses.
     if backend == "llama_cpp":
-        if stream:
-            it = llm.create_chat_completion(
-                messages=clean, max_tokens=max_tokens, stream=True
-            )
-            for chunk in it:
-                if _generation_cancelled():
-                    return
-                delta = (
-                    ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
-                    or ""
-                )
-                if delta:
-                    yield delta
+        with _InProcessAbort() as abort:
+            if not abort.bound:
+                return
+            if stream:
+                yield from _llama_cpp_stream_deltas(llm, clean, max_tokens)
+                return
+            # One joined reply. Cancel between chunks returns before this yield,
+            # so a one-shot create_chat_completion cannot keep the slot.
+            text = "".join(_llama_cpp_stream_deltas(llm, clean, max_tokens))
+            if _generation_cancelled():
+                return
+            yield text
             return
-        if _generation_cancelled():
-            return
-        out = llm.create_chat_completion(messages=clean, max_tokens=max_tokens)
-        text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        yield text
-        return
 
     if backend == "transformers":
-        import torch
+        with _InProcessAbort() as abort:
+            if not abort.bound:
+                return
+            import torch
 
-        tok = llm["tok"]
-        model = llm["model"]
-        prompt = tok.apply_chat_template(
-            clean, tokenize=False, add_generation_prompt=True
-        )
-        inputs = tok(prompt, return_tensors="pt")
-        with torch.no_grad():
-            ids = model.generate(
-                **inputs,
-                max_new_tokens=max_tokens,
-                do_sample=False,
-                pad_token_id=tok.eos_token_id,
+            tok = llm["tok"]
+            model = llm["model"]
+            prompt = tok.apply_chat_template(
+                clean, tokenize=False, add_generation_prompt=True
             )
-        gen = ids[0][inputs["input_ids"].shape[1] :]
-        text = tok.decode(gen, skip_special_tokens=True)
-        if stream:
+            inputs = tok(prompt, return_tensors="pt")
+            with torch.no_grad():
+                ids = model.generate(
+                    **inputs,
+                    max_new_tokens=max_tokens,
+                    do_sample=False,
+                    pad_token_id=tok.eos_token_id,
+                    stopping_criteria=[_transformers_stop_when_cancelled],
+                )
+            gen = ids[0][inputs["input_ids"].shape[1] :]
+            text = tok.decode(gen, skip_special_tokens=True)
+            # Cancel during generate returns before this yield for both
+            # stream flags. Do not yield an empty string.
+            if _generation_cancelled():
+                return
             yield text
-        else:
-            yield text
-        return
+            return
 
     raise RuntimeError("No local model is loaded.")

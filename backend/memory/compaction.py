@@ -59,6 +59,18 @@ def _finish_compact(packed: list[dict], stats: dict, brief: str) -> tuple[list[d
     return _attach_brief(packed, text), out
 
 
+def _prefix_clip(text: str) -> str:
+    """180 characters, or 180 starting at ``GOAL:`` when the marker sits past that cut.
+
+    A line whose first 180 characters already contain ``GOAL:`` stays ``text[:180]``.
+    """
+    head = text[:180]
+    if "GOAL:" in head or "GOAL:" not in text:
+        return head
+    mark = text.find("GOAL:")
+    return text[mark : mark + 180]
+
+
 def dialogue_prefix_summary(messages: list[dict], *, keep_recent: int = 12, max_lines: int = 40) -> tuple[int, str]:
     """Extractive summary of the dialogue prefix. Returns (covered user/assistant count, text)."""
     dialogue = [m for m in messages or [] if (m.get("role") or "") in ("user", "assistant")]
@@ -71,13 +83,335 @@ def dialogue_prefix_summary(messages: list[dict], *, keep_recent: int = 12, max_
         text = (message.get("content") or "").replace("\n", " ").strip()
         if not text:
             continue
-        lines.append(f"- {role}: {text[:180]}")
+        lines.append(f"- {role}: {_prefix_clip(text)}")
     extra = len(older) - max_lines
     if extra > 0:
         lines.append(f"- … {extra} older lines omitted")
     if not lines:
         return 0, ""
     return len(older), "\n".join(lines)
+
+
+def _newest_opening_clip(body: str, budget: int, tail: str) -> str | None:
+    """Assertion and Decision lines when ``tail`` dropped them.
+
+    The assertion line is first. The Decision line is added only when that
+    whole line still fits in ``budget``. Filler after those lines is omitted.
+    None means the tail already kept every such line.
+    """
+    if budget <= 0 or not body:
+        return None
+    assertion = ""
+    decision = ""
+    for line in body.splitlines():
+        if not assertion and "AssertionError:" in line:
+            assertion = line
+        elif not decision and line.lstrip().startswith("Decision:"):
+            decision = line
+        if assertion and decision:
+            break
+    dropped_assertion = bool(assertion) and "AssertionError:" not in tail
+    dropped_decision = bool(decision) and decision not in tail
+    if not dropped_assertion and not dropped_decision:
+        return None
+    chosen: list[str] = []
+    if assertion:
+        chosen.append(assertion)
+    if decision and decision not in chosen:
+        chosen.append(decision)
+    kept: list[str] = []
+    for line in chosen:
+        candidate = "\n".join([*kept, line])
+        if estimate_tokens(candidate) <= budget:
+            kept.append(line)
+            continue
+        if not kept:
+            return clip_to_tokens(line, budget)
+        break
+    return "\n".join(kept) if kept else None
+
+
+def _goal_sentence(tail: str) -> str:
+    """``GOAL:`` through the end of that sentence, or the whole tail if it has none."""
+    end = len(tail)
+    for index, ch in enumerate(tail):
+        if index and ch in ".!?":
+            end = index + 1
+            break
+    sentence = tail[:end].strip()
+    return sentence or tail
+
+
+def _summary_line_tokens(role: str, body: str) -> int:
+    return estimate_tokens(f"- {role}: {body}")
+
+
+def _fitting_goal_prefix(role: str, body: str, room: int) -> str:
+    """Longest prefix of ``body`` that fits in ``room`` and still shows ``GOAL:``."""
+    if room <= 0 or "GOAL:" not in body:
+        return ""
+    prefix = f"- {role}: "
+    lo, hi = 0, len(body)
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(prefix + body[:mid]) <= room:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    chunk = body[:best].rstrip()
+    if "GOAL:" not in chunk or estimate_tokens(prefix + chunk) > room:
+        return ""
+    return chunk
+
+
+def _clip_goal_sentence_ends(sentence: str, limit: int = 180) -> str:
+    """Opening and end of a long goal sentence, inside ``limit`` characters.
+
+    The middle is dropped. A sentence that already fits is returned whole.
+    This cut is not fitted to a summary token room.
+    """
+    if len(sentence) <= limit:
+        return sentence
+    core = sentence.rstrip()
+    if len(core) <= limit:
+        return core
+    space = core.rfind(" ")
+    if space > 0:
+        last = core[space + 1 :]
+        opening = limit - len(last) - 1
+        if opening > 0:
+            head = core[:opening].rstrip()
+            if head:
+                body = f"{head} {last}"
+                if len(body) <= limit and body.endswith(last) and len(body) < len(sentence):
+                    return body
+    tail_len = min(len(core) // 2, limit // 2)
+    head_len = limit - tail_len
+    return core[:head_len] + core[-tail_len:]
+
+
+def _older_summary_line(role: str, text: str, *, room: int) -> str:
+    """One older-turn summary line.
+
+    A line whose goal sentence ends inside the first 180 characters keeps
+    that cut. When ``GOAL:`` is inside that cut and the sentence runs past
+    it, the body starts at ``GOAL:``. A sentence shorter than 180 characters
+    is kept whole. A longer one keeps the opening and the end of that
+    sentence inside the same 180 characters when that clip fits in
+    ``room``. When it does not, the longest shorter limit whose
+    opening-and-end clip fits in ``room``, starts with ``GOAL:``, and
+    ends with the sentence's last word is kept. When no such limit fits,
+    that 180-character clip is kept. When the marker sits past the cut,
+    the line starts at ``GOAL:``. A sentence
+    longer than 180 characters keeps the opening and the end of that
+    sentence inside the same 180 characters when that clip fits in
+    ``room``. When it does not, the longest shorter limit whose
+    opening-and-end clip fits in ``room``, starts with ``GOAL:``, and
+    ends with the sentence's last word is kept. A sentence of 180
+    characters or fewer, and a longer sentence that cannot keep that
+    last word inside ``room``, keeps a 180-character slice of that tail
+    when the slice fits in ``room``; otherwise the goal sentence is kept
+    so the summary does not drop the line.
+    """
+    ordinary = text[:180]
+    if "GOAL:" not in text or "GOAL:" in ordinary:
+        mark = ordinary.find("GOAL:")
+        if mark >= 0:
+            tail = text[mark:]
+            sentence = _goal_sentence(tail)
+            rel = tail.find(sentence)
+            if rel >= 0 and mark + rel + len(sentence) > 180:
+                if len(sentence) < 180:
+                    return f"- {role}: {sentence}"
+                clipped = _clip_goal_sentence_ends(sentence, 180)
+                if room > 0 and _summary_line_tokens(role, clipped) <= room:
+                    return f"- {role}: {clipped}"
+                if room > 0:
+                    core = sentence.rstrip()
+                    space = core.rfind(" ")
+                    last_word = core[space + 1 :] if space > 0 else ""
+                    if last_word:
+                        for limit in range(179, 0, -1):
+                            shorter = _clip_goal_sentence_ends(sentence, limit)
+                            if (
+                                shorter.startswith("GOAL:")
+                                and shorter.endswith(last_word)
+                                and _summary_line_tokens(role, shorter) <= room
+                            ):
+                                return f"- {role}: {shorter}"
+                return f"- {role}: {clipped}"
+        return f"- {role}: {ordinary}"
+    tail = text[text.find("GOAL:") :]
+    sentence = _goal_sentence(tail)
+    if len(sentence) > 180:
+        clipped = _clip_goal_sentence_ends(sentence, 180)
+        if room > 0 and _summary_line_tokens(role, clipped) <= room:
+            return f"- {role}: {clipped}"
+        if room > 0:
+            core = sentence.rstrip()
+            space = core.rfind(" ")
+            last_word = core[space + 1 :] if space > 0 else ""
+            if last_word:
+                for limit in range(179, 0, -1):
+                    shorter = _clip_goal_sentence_ends(sentence, limit)
+                    if (
+                        shorter.startswith("GOAL:")
+                        and shorter.endswith(last_word)
+                        and _summary_line_tokens(role, shorter) <= room
+                    ):
+                        return f"- {role}: {shorter}"
+    wide = tail[:180]
+    if room > 0 and _summary_line_tokens(role, wide) <= room:
+        return f"- {role}: {wide}"
+    if room > 0 and _summary_line_tokens(role, sentence) <= room:
+        return f"- {role}: {sentence}"
+    fitted = _fitting_goal_prefix(role, sentence, room)
+    if fitted:
+        return f"- {role}: {fitted}"
+    return f"- {role}: {sentence}"
+
+
+def _last_word(text: str) -> str:
+    core = (text or "").rstrip()
+    space = core.rfind(" ")
+    if space <= 0:
+        return ""
+    return core[space + 1 :]
+
+
+def _goal_opening_text(sentence: str) -> str:
+    """Words an end-keeping clip still has to show, apart from the final word.
+
+    A trailing run of one repeated word is the middle padding that clip may
+    drop. The distinct opening in front of that run stays.
+    """
+    words = (sentence or "").rstrip().split(" ")
+    if len(words) < 2:
+        return (sentence or "").strip()
+    body = words[:-1]
+    if len(body) >= 2 and body[-1] == body[-2]:
+        pad = body[-1]
+        while body and body[-1] == pad:
+            body.pop()
+    return " ".join(body)
+
+
+def _last_word_tail_clip(last: str, room: int, role: str) -> str | None:
+    """``GOAL:`` plus a suffix of ``last`` when the whole word does not fit.
+
+    A last word of eight characters or fewer is not cut. A proper suffix of
+    that word is shorter than eight characters, and returning it would
+    replace the word. A longer word keeps the longest tail of at least
+    eight characters that fits in ``room``. A shorter stub is not a tail:
+    the caller keeps walking until this tail fits. None when ``GOAL:``
+    itself does not fit.
+    """
+    if room <= 0 or len(last) < 9:
+        return None
+    if _summary_line_tokens(role, "GOAL:") > room:
+        return None
+    for size in range(len(last) - 1, 7, -1):
+        clip = f"GOAL: {last[-size:]}"
+        if _summary_line_tokens(role, clip) <= room:
+            return clip
+    return None
+
+
+def _longest_opening_end_clip(sentence: str, room: int, role: str) -> str | None:
+    """Longest opening-and-end clip that fits in ``room``.
+
+    The clip starts with ``GOAL:`` and ends with the sentence's last word.
+    One that still holds the goal opening wins. When no clip that fits can
+    hold that opening, the longest clip that still starts and ends that way
+    is returned. When no clip that ends with the whole last word fits, the
+    longest clip that starts with ``GOAL:`` and ends with a tail of at
+    least eight characters of that word is returned.
+    """
+    if room <= 0 or "GOAL:" not in (sentence or ""):
+        return None
+    last = _last_word(sentence)
+    if not last:
+        return None
+    opening = _goal_opening_text(sentence)
+    fallback: str | None = None
+    for limit in range(len(sentence), 0, -1):
+        clipped = sentence if len(sentence) <= limit else _clip_goal_sentence_ends(sentence, limit)
+        if not clipped.startswith("GOAL:") or not clipped.endswith(last):
+            continue
+        if _summary_line_tokens(role, clipped) > room:
+            continue
+        if not opening or opening in clipped:
+            return clipped
+        if fallback is None:
+            fallback = clipped
+    if fallback is not None:
+        return fallback
+    return _last_word_tail_clip(last, room, role)
+
+
+def _shorten_end_clip_for_later_goal(
+    role: str,
+    body: str,
+    *,
+    used: int,
+    summary_budget: int,
+    later_sentence: str,
+    later_role: str,
+) -> tuple[str, int, str] | None:
+    """Shorten ``body`` until a later goal last word fits beside it.
+
+    The longest shorter clip that still starts with ``GOAL:`` and ends with
+    ``body``'s last word is kept when the later clip still holds its goal
+    opening. A stub that fits beside a longer body does not hide that
+    opening: the walk continues while a shorter body might leave the
+    opening room. When the opening fits beside none of them, that same
+    longest body whose room holds a ``GOAL:`` clip ending with the later
+    last word is kept. When the whole last word fits in none of those
+    rooms, the longest body whose room holds a ``GOAL:`` clip ending with
+    a tail of that word is kept. None means even that tail does not fit
+    beside the shortest such body, so the caller keeps ``body`` unchanged.
+    """
+    last = _last_word(body)
+    if not last or not body.endswith(last):
+        return None
+    opening = _goal_opening_text(later_sentence)
+    later_last = _last_word(later_sentence)
+    fallback: tuple[str, int, str] | None = None
+    tail_fallback: tuple[str, int, str] | None = None
+    for limit in range(len(body) - 1, 0, -1):
+        shorter = _clip_goal_sentence_ends(body, limit)
+        if not (
+            shorter.startswith("GOAL:")
+            and shorter.endswith(last)
+            and len(shorter) < len(body)
+        ):
+            continue
+        shorter_cost = _summary_line_tokens(role, shorter)
+        if used + shorter_cost > summary_budget:
+            continue
+        remain = summary_budget - used - shorter_cost
+        later_clip = _longest_opening_end_clip(later_sentence, remain, later_role)
+        if later_clip is None:
+            continue
+        later_cost = _summary_line_tokens(later_role, later_clip)
+        if used + shorter_cost + later_cost > summary_budget:
+            continue
+        chosen = (
+            f"- {role}: {shorter}",
+            shorter_cost,
+            f"- {later_role}: {later_clip}",
+        )
+        if later_last and later_clip.endswith(later_last):
+            if not opening or opening in later_clip:
+                return chosen
+            if fallback is None:
+                fallback = chosen
+            continue
+        if tail_fallback is None:
+            tail_fallback = chosen
+    return fallback if fallback is not None else tail_fallback
 
 
 def _drop_covered(messages: list[dict], local_cover: int) -> list[dict]:
@@ -116,7 +450,39 @@ def compact_history(
     Prior compaction summaries are dropped so they are not treated as policy.
     A canonical task brief is kept whole: it is not summarized and not tail-clipped.
     If the recent tail alone exceeds the budget, oldest recent turns are dropped
-    and remaining contents are tail-clipped.
+    and remaining contents are tail-clipped. The latest tool result stays in
+    that tail. When the budget is already spent, that latest message is still
+    kept inside a 40-token clip, and the middle turns are not. If that newest
+    clip's tail would drop an AssertionError line or a Decision line, the clip
+    keeps those lines from the start, inside the same token room, and leaves
+    out the filler after them. An older line that hides ``GOAL:`` past its
+    first 180 characters is summarized from that marker. A sentence longer
+    than 180 characters keeps the opening and the end of that sentence
+    inside the same 180 characters when that clip fits in the summary room.
+    When that clip does not fit, the longest shorter limit that still keeps
+    the opening and the last word and fits in the summary room is kept.
+    A sentence of 180 characters or fewer, and a longer sentence that
+    cannot keep that last word inside the room, keeps the 180-character
+    tail slice only when it fits in the summary room; otherwise the goal
+    sentence is kept so that line is not dropped. When an earlier
+    end-keeping clip of at least 180 characters fits and a later goal
+    sentence's last word does not fit in the room it leaves, that clip is
+    shortened only until an opening-and-end clip of the later sentence fits
+    beside it. The earlier body still ends with its own last word. When the
+    whole later last word fits beside none of those shorter bodies, the
+    longest body that leaves room for a clip starting with ``GOAL:`` and
+    ending with a tail of at least eight characters of that word is kept.
+    If ``GOAL:`` itself does not fit beside the shortest such body, the
+    earlier line stays as it was. A later line that already
+    fits does not shrink the earlier one. When ``GOAL:`` is already
+    inside those 180 characters and
+    the goal sentence runs past that cut, the body starts at ``GOAL:``
+    instead of the filler. A sentence shorter than 180 characters is that
+    body. A longer sentence keeps the opening and the end of that sentence
+    inside the same 180 characters when that clip fits in the summary room.
+    When it does not, the longest shorter limit that still keeps the
+    opening and the last word and fits in the summary room is kept. When
+    no such limit fits, that 180-character clip is kept.
 
     `checkpoint` is the durable summary of a prefix of the full chat (MemGPT
     recall storage stays verbatim on disk; this is only the prompt stand-in).
@@ -143,10 +509,21 @@ def compact_history(
                 "content": f"{_CHECKPOINT_PREFIX}{through} earlier messages):\n{lead_body}",
             }
             token_budget = max(200, token_budget - estimate_tokens(lead["content"]) - 8)
+    indexed = list(messages or [])
+    latest_tool = -1
+    for index, message in enumerate(indexed):
+        if (message.get("role") or "") != "tool":
+            continue
+        if str(message.get("content") or "").strip():
+            latest_tool = index
     rows = []
     costs: list[int] = []
-    for m in messages or []:
-        if (m.get("role") or "") not in ("user", "assistant") or _is_prior_summary(m):
+    for index, m in enumerate(indexed):
+        role = m.get("role") or ""
+        if role == "tool":
+            if index != latest_tool:
+                continue
+        elif role not in ("user", "assistant") or _is_prior_summary(m):
             continue
         body = str(m.get("content") or "")
         if (m.get("role") or "") == "assistant" and is_agent_trace(body):
@@ -188,9 +565,15 @@ def compact_history(
                 tail = clip_tail_to_tokens(body, max(40, budget - estimate_tokens(head)))
                 body = head if not tail or tail in head else f"{head}\n{tail}"
             else:
-                body = clip_tail_to_tokens(body, budget)
+                tail = clip_tail_to_tokens(body, budget)
+                if not clipped:
+                    opening = _newest_opening_clip(body, budget, tail)
+                    if opening:
+                        tail = opening
+                body = tail
             cost = estimate_tokens(body)
-        if remain <= 0:
+        # A spent budget still keeps this latest message. Later (older) turns do not.
+        if remain <= 0 and clipped:
             break
         clipped.append({**m, "content": body})
         clipped_costs.append(cost)
@@ -201,12 +584,17 @@ def compact_history(
 
     header = f"{_SUMMARY_PREFIX}{len(older)} messages, compacted):"
     candidates: list[str] = []
+    spent = estimate_tokens(header)
     for m in older:
         role = m.get("role") or "user"
         text = (m.get("content") or "").replace("\n", " ").strip()
         if not text:
             continue
-        candidates.append(f"- {role}: {text[:180]}")
+        line = _older_summary_line(role, text, room=summary_budget - spent)
+        candidates.append(line)
+        cost = estimate_tokens(line)
+        if spent + cost <= summary_budget:
+            spent += cost
     if (query or "").strip() and candidates:
         from memory.query_pack import salience_lines
 
@@ -223,13 +611,168 @@ def compact_history(
         lines = [header]
         used = estimate_tokens(header)
         omitted = 0
-        for line in candidates:
+        # Earliest GOAL: line that fits in the header plus that line. Earlier
+        # non-goal lines that would leave it no room are dropped. An earlier
+        # GOAL: line is not dropped. Other lines stay only when they fit
+        # beside it. A GOAL: line that does not fit in the room left after
+        # lines already kept is kept as its sentence when that sentence fits.
+        # When that sentence does not fit, the longest prefix of the body
+        # that fits in that same room and still contains GOAL: is kept. The
+        # role prefix is counted inside the room. An empty prefix, or one
+        # that loses GOAL:, omits the line. A line with no GOAL: is not
+        # shortened and is not given that prefix. A GOAL: line that fits at
+        # full width is kept as its sentence when a later GOAL: sentence
+        # would not fit beside that full line and would fit beside this
+        # sentence. A later sentence that already fits beside the full line
+        # does not shrink this line. When that later sentence fits beside
+        # neither, this line is still kept as its sentence when a prefix of
+        # the later line fits beside this sentence and does not fit beside
+        # the full line. If that prefix does not fit beside the sentence
+        # either, this goal stays at full width. When the line is already
+        # that sentence and the body is an end-keeping clip of at least 180
+        # characters, a later goal whose last word does not fit in the room
+        # this clip leaves shortens the clip with _clip_goal_sentence_ends
+        # only until an opening-and-end clip of the later sentence fits in
+        # the same budget. When that opening fits beside none of the shorter
+        # bodies, the longest body that leaves room for a clip starting with
+        # GOAL: and ending with the later last word is kept. When the whole
+        # later last word fits beside none of them, the longest body that
+        # leaves room for a clip starting with GOAL: and ending with a tail
+        # of at least eight characters of that word is kept. The earlier
+        # body still starts with GOAL: and still ends with its last word. A
+        # later line that already fits does not shorten this one. If GOAL:
+        # itself does not fit beside the shortest such body, this line
+        # stays as it was. The sentence is the role
+        # prefix plus the goal sentence. Filler between that prefix and
+        # GOAL: is not part of the sentence. When GOAL: already starts
+        # immediately after the role prefix, the sentence stays that prefix
+        # plus the goal sentence. Order stays chronological.
+
+        def _as_goal_sentence(summary_line: str) -> str | None:
+            mark = summary_line.find("GOAL:")
+            if mark < 0:
+                return None
+            tail = _goal_sentence(summary_line[mark:])
+            head, sep, _body = summary_line.partition(": ")
+            if sep and head.startswith("- ") and mark > len(head) + len(sep):
+                return f"{head}{sep}{tail}"
+            return f"{summary_line[:mark]}{tail}"
+
+        reserved_at = None
+        for index, line in enumerate(candidates):
+            if "GOAL:" not in line:
+                continue
+            if used + estimate_tokens(line) <= summary_budget:
+                reserved_at = index
+                break
+        reserved = 0
+        if reserved_at is not None:
+            reserved = estimate_tokens(candidates[reserved_at])
+        for index, line in enumerate(candidates):
             cost = estimate_tokens(line)
-            if used + cost > summary_budget:
+            blocks_goal = (
+                reserved_at is not None
+                and index < reserved_at
+                and "GOAL:" not in line
+                and used + cost + reserved > summary_budget
+            )
+            if blocks_goal or used + cost > summary_budget:
+                mark = line.find("GOAL:")
+                if mark >= 0 and not blocks_goal:
+                    shrunk = _as_goal_sentence(line)
+                    shrunk_cost = estimate_tokens(shrunk) if shrunk is not None else cost
+                    if shrunk is not None and used + shrunk_cost <= summary_budget:
+                        lines.append(shrunk)
+                        used += shrunk_cost
+                        continue
+                    head, sep, body = line.partition(": ")
+                    if sep and head.startswith("- "):
+                        fitted = _fitting_goal_prefix(head[2:], body, summary_budget - used)
+                        if fitted and "GOAL:" in fitted:
+                            kept = f"{head}: {fitted}"
+                            kept_cost = estimate_tokens(kept)
+                            if used + kept_cost <= summary_budget:
+                                lines.append(kept)
+                                used += kept_cost
+                                continue
                 omitted += 1
                 continue
-            lines.append(line)
-            used += cost
+            kept_line = line
+            kept_cost = cost
+            sentence = _as_goal_sentence(line)
+            if sentence is not None:
+                sentence_cost = estimate_tokens(sentence)
+                if sentence_cost < cost:
+                    for later in candidates[index + 1 :]:
+                        later_sentence = _as_goal_sentence(later)
+                        if later_sentence is None:
+                            continue
+                        later_cost = estimate_tokens(later_sentence)
+                        beside_full = used + kept_cost + later_cost <= summary_budget
+                        beside_sentence = used + sentence_cost + later_cost <= summary_budget
+                        if not beside_full and beside_sentence:
+                            kept_line = sentence
+                            kept_cost = sentence_cost
+                        elif not beside_full:
+                            head, sep, body = later.partition(": ")
+                            if sep and head.startswith("- "):
+                                fitted = _fitting_goal_prefix(
+                                    head[2:],
+                                    body,
+                                    summary_budget - used - sentence_cost,
+                                )
+                                if fitted and "GOAL:" in fitted:
+                                    fitted_cost = estimate_tokens(f"{head}: {fitted}")
+                                    if fitted_cost > summary_budget - used - kept_cost:
+                                        kept_line = sentence
+                                        kept_cost = sentence_cost
+                        break
+                else:
+                    head, sep, body = kept_line.partition(": ")
+                    if (
+                        sep
+                        and head.startswith("- ")
+                        and body.startswith("GOAL:")
+                        and len(body) >= 180
+                    ):
+                        role = head[2:]
+                        for later_index, later in enumerate(
+                            candidates[index + 1 :], start=index + 1
+                        ):
+                            if "GOAL:" not in later:
+                                continue
+                            if used + kept_cost + estimate_tokens(later) <= summary_budget:
+                                break
+                            later_head, later_sep, _later_body = later.partition(": ")
+                            if not later_sep or not later_head.startswith("- "):
+                                break
+                            later_sentence = _goal_sentence(later[later.find("GOAL:") :])
+                            later_role = later_head[2:]
+                            remain = summary_budget - used - kept_cost
+                            fitted_later = _longest_opening_end_clip(
+                                later_sentence, remain, later_role
+                            )
+                            later_last = _last_word(later_sentence)
+                            if (
+                                fitted_later is not None
+                                and later_last
+                                and fitted_later.endswith(later_last)
+                            ):
+                                break
+                            shrunk = _shorten_end_clip_for_later_goal(
+                                role,
+                                body,
+                                used=used,
+                                summary_budget=summary_budget,
+                                later_sentence=later_sentence,
+                                later_role=later_role,
+                            )
+                            if shrunk is not None:
+                                kept_line, kept_cost, later_line = shrunk
+                                candidates[later_index] = later_line
+                            break
+            lines.append(kept_line)
+            used += kept_cost
     if omitted:
         lines.append(f"- … {omitted} older lines omitted")
     summary = "\n".join(lines)

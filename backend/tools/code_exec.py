@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -222,6 +223,60 @@ def node_argv(script: Path, jail: Path, extra: list[str] | None = None) -> list[
     argv.extend(_node_extra(extra))
     argv.append(script_s)
     return argv
+
+
+# FILE_ATTRIBUTE_REPARSE_POINT. A junction is not a hard link. Do not walk it.
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def _javascript_scratch_hard_link(
+    root: Path,
+    *,
+    skip_dir_names: frozenset[str] | None = None,
+) -> str | None:
+    """Refuse when a regular file under ``root`` has another name.
+
+    ``--allow-fs-read`` is that directory. A hard link's path is inside it, so
+    Node allows the path and the read uses the other inode. ``os.lstat`` sees
+    ``st_nlink`` before Node starts. ``FileNotFoundError`` is a new file, not
+    a hard link. The body is not read, and the extra name is not removed.
+
+    ``skip_dir_names`` is optional. Workspace Run passes the tree-walk junk
+    names so those directories are not entered. The scratch call omits it, and
+    a hard link at the scratch root stays refused. A hard link whose path is
+    under a skipped directory is not scanned. That includes one whose other
+    name is outside the project.
+    """
+    denied = "sandbox file access stays inside the scratch directory"
+    skipped = skip_dir_names or frozenset()
+    pending = [Path(root)]
+    while pending:
+        current = pending.pop()
+        try:
+            scanned = os.scandir(current)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return denied
+        with scanned:
+            for entry in scanned:
+                try:
+                    info = os.lstat(entry.path)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    return denied
+                attrs = getattr(info, "st_file_attributes", 0) or 0
+                if stat.S_ISLNK(info.st_mode) or attrs & _FILE_ATTRIBUTE_REPARSE_POINT:
+                    continue
+                if stat.S_ISDIR(info.st_mode):
+                    if entry.name in skipped:
+                        continue
+                    pending.append(Path(entry.path))
+                    continue
+                if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                    return denied
+    return None
 
 
 def _open_kill_job(*, active_process_limit: int | None = None, job_memory_bytes: int | None = None):
@@ -617,6 +672,17 @@ def run_sandboxed_code(
         except ValueError as exc:
             return {"ok": False, "error": str(exc), "language": "javascript"}
         script.parent.mkdir(parents=True, exist_ok=True)
+        refused = _javascript_scratch_hard_link(scratch)
+        if refused:
+            return {
+                "ok": False,
+                "error": refused,
+                "stdout": "",
+                "stderr": "",
+                "language": "javascript",
+                "runtime": "Node",
+                "network": False,
+            }
         script.write_text(text, encoding="utf-8")
         spawned = spawn_limited(
             node_argv(script, scratch),

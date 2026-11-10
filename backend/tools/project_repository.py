@@ -220,6 +220,7 @@ def build_repository_snapshot(path_str: str) -> str:
 
     ignore_rules = rules_for(root)
     from tools.workspace_io import linked_dir
+    import stat
 
     subdirs: list[tuple[str, str]] = []  # (sort_key, line)
     files_meta: list[tuple[str, str, Path]] = []  # (sort_key, index_line, rel Path)
@@ -264,6 +265,14 @@ def build_repository_snapshot(path_str: str) -> str:
                 rp = Path(rel) / name if rel else Path(name)
                 posix_f = rp.as_posix()
                 if path_denied(posix_f, ignore_rules):
+                    continue
+                # os.lstat, not DirEntry.stat: a hard link's st_nlink is visible here.
+                # Skip before any peek and before the excerpt list. Directories already continued.
+                try:
+                    link_info = os.lstat(ent.path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
                     continue
                 rel_paths_for_excerpts.append(rp)
                 try:
@@ -340,6 +349,12 @@ def build_repository_snapshot(path_str: str) -> str:
             if abs_p.is_symlink() or not abs_p.is_file():
                 continue
         except OSError:
+            continue
+        try:
+            link_info = os.lstat(abs_p)
+        except OSError:
+            continue
+        if stat.S_ISREG(link_info.st_mode) and link_info.st_nlink > 1:
             continue
         text = _read_text_limited(abs_p, MAX_BYTES_PER_FILE)
         if not text.strip():

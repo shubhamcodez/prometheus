@@ -14,12 +14,12 @@ The harness is free. Using Prometheus still allows Quantitative Super Intelligen
 
 ## Install
 
-This guide is for **version 0.1.5**. The installer includes the assistant runtime. Python, Node, and Rust are for building from source.
+This guide is for **version 0.1.6**. The installer includes the assistant runtime. Python, Node, and Rust are for building from source.
 
 | Computer | File |
 | --- | --- |
-| Windows Intel, current user | `Prometheus_0.1.5_x64-setup.exe` |
-| Windows Intel, every account | `Prometheus_0.1.5_x64-setup-admin.exe` |
+| Windows Intel, current user | `Prometheus_0.1.6_x64-setup.exe` |
+| Windows Intel, every account | `Prometheus_0.1.6_x64-setup-admin.exe` |
 | Windows ARM | The same two names with `arm64` in place of `x64` |
 | Linux | The `.deb` or `.AppImage` for amd64 or arm64 |
 | macOS | The `.dmg` for Apple silicon or Intel |
@@ -32,7 +32,7 @@ When Prometheus is already installed, setup replaces that copy in the same folde
 
 | | |
 | --- | --- |
-| Version | 0.1.5 |
+| Version | 0.1.6 |
 | Windows | Windows 10 or later, plus WebView2 |
 | Needs | An API key, or a local model downloaded from Settings |
 
@@ -141,6 +141,10 @@ python -m benchmarks.runner --suite gold
 ```
 
 ## Changelog
+
+### 0.1.6
+
+- A compacted chat keeps the last word of a long goal sentence when that sentence starts after the recent-tail cut. The 400-character and 180-character caps are unchanged.
 
 ### 0.1.5
 

@@ -237,6 +237,54 @@ def run_tree_file(
     t = _DEFAULT_TIMEOUT if timeout_sec is None else float(timeout_sec)
     t = max(1.0, min(_MAX_TIMEOUT, t))
 
+    # --allow-fs-read is this project. A hard link is an allowed path to another
+    # inode. The scratch walk refuses that before Node starts and does not unlink it.
+    # Workspace Run does not enter the junk directories a tree walk already skips.
+    # The scratch call does not pass that set. A name under a skipped directory
+    # is not scanned.
+    if runtime in {"Node", "TypeScript"}:
+        from tools.code_exec import _javascript_scratch_hard_link
+        from tools.workspace_io import _SKIP_DIR_NAMES
+
+        refused = _javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)
+        if refused:
+            return _fail(refused, display=display, runtime=runtime)
+
+    # The Python runtime is the normal interpreter. There is no Node jail. The
+    # same walk refuses a hard link before that process starts and does not
+    # unlink it. Junk directories stay skipped. The scratch call omits that set.
+    if runtime == "Python":
+        from tools.code_exec import _javascript_scratch_hard_link
+        from tools.workspace_io import _SKIP_DIR_NAMES
+
+        refused = _javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)
+        if refused:
+            return _fail(refused, display=display, runtime=runtime)
+
+    # PowerShell and Bash are host processes in this function. A hard link is
+    # another name for a file outside the project. The same walk refuses that
+    # before the process starts and does not unlink it. Junk directories stay
+    # skipped. The scratch call omits that set.
+    if runtime in {"PowerShell", "Bash"}:
+        from tools.code_exec import _javascript_scratch_hard_link
+        from tools.workspace_io import _SKIP_DIR_NAMES
+
+        refused = _javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)
+        if refused:
+            return _fail(refused, display=display, runtime=runtime)
+
+    # Batch is the host cmd.exe. A hard link is another name for a file outside
+    # the project. The same walk refuses that before cmd starts and does not
+    # unlink it. .bat and .cmd share this runtime. Junk directories stay
+    # skipped. The scratch call omits that set.
+    if runtime == "Batch":
+        from tools.code_exec import _javascript_scratch_hard_link
+        from tools.workspace_io import _SKIP_DIR_NAMES
+
+        refused = _javascript_scratch_hard_link(base, skip_dir_names=_SKIP_DIR_NAMES)
+        if refused:
+            return _fail(refused, display=display, runtime=runtime)
+
     from tools.code_exec import spawn_limited
 
     spawned = spawn_limited(

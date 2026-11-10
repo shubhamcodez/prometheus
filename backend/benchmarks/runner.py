@@ -30,11 +30,23 @@ def apply_gold(src: Path, dest: Path) -> None:
     gold = src / "gold"
     if not gold.is_dir():
         return
+    import os
+    import stat
+
     from tools.workspace_io import walk_tree
 
     for dirpath, _dirnames, filenames in walk_tree(gold):
         for name in filenames:
             path = Path(dirpath) / name
+            # os.lstat sees a hard link or a file symlink. copy2 would write the target bytes as a new file.
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
             rel = path.relative_to(gold)
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)

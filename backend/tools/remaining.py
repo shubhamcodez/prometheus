@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -329,6 +330,13 @@ def fan_worktrees(root: Path | str, count: int, rel_paths: list[str]) -> list[st
             except (OSError, ValueError):
                 continue
             if not src.is_file():
+                continue
+            # os.lstat sees the extra name. copy2 would write those bytes as a new file.
+            try:
+                info = os.lstat(src)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
                 continue
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -876,6 +884,17 @@ def export_handoff(root: Path | str, rel_paths: list[str]) -> dict[str, Any]:
         except (OSError, ValueError):
             skipped.append(rel_s)
             continue
+        # A hard link resolves inside the project. os.lstat sees the extra name before the file is opened.
+        try:
+            info = os.lstat(resolved)
+        except FileNotFoundError:
+            info = None
+        except OSError:
+            skipped.append(rel_s)
+            continue
+        if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+            skipped.append(rel_s)
+            continue
         if not resolved.is_file():
             continue
         try:
@@ -919,6 +938,17 @@ def apply_handoff(root: Path | str, files: dict[str, str]) -> dict[str, Any]:
         try:
             target.relative_to(base.resolve())
         except ValueError:
+            skipped.append(rel_s)
+            continue
+        # A hard link resolves inside the project. os.lstat sees the extra name before write_text or an append.
+        try:
+            info = os.lstat(target)
+        except FileNotFoundError:
+            info = None
+        except OSError:
+            skipped.append(rel_s)
+            continue
+        if info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
             skipped.append(rel_s)
             continue
         from tools.product_asks import decisions_rewrite_reason, resolved_decisions_reason

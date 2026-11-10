@@ -780,6 +780,10 @@ class ReplyHeadroomCapTests(unittest.TestCase):
 
             def create_chat_completion(self, **kwargs):
                 self.kwargs = kwargs
+                if kwargs.get("stream"):
+                    return iter(
+                        [{"choices": [{"delta": {"content": "ok"}}]}]
+                    )
                 return {"choices": [{"message": {"content": "ok"}}]}
 
         bucket = []

@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any, Optional
 
-from agents.local_models import _HttpAbort
+from agents.local_models import _HTTP_ABORT_JOIN_SEC, _HttpAbort
 
 CHAT_MODEL = "phi-3.5-mini-instruct-onnx-qnn"
 VISION_MODEL = "phi-3.5-mini-instruct-onnx-qnn"
@@ -60,8 +61,11 @@ class _NpuHttpAbort(_HttpAbort):
     """Close this completion's GenieX client, then wait until the read leaves.
 
     ``release_local_generation_for_run`` calls the lease abort before it
-    drops the slot. Waiting here keeps that drop after ``completion_or_none``
-    returns, including when Stop swaps in the real client mid-close.
+    drops the slot. The wait keeps that drop after the read leaves, including
+    when Stop swaps in the real client mid-close. It polls until ``left`` is
+    set or ``_HTTP_ABORT_JOIN_SEC`` elapses. A read that sets the flag at
+    once returns without waiting out that bound. A read that never sets it
+    cannot hold the slot past the bound.
     """
 
     def __init__(self, client: Any, left: threading.Event) -> None:
@@ -71,12 +75,16 @@ class _NpuHttpAbort(_HttpAbort):
     def __call__(self) -> None:
         self.fired = True
         seen: set[tuple[int, int]] = set()
+        deadline = time.monotonic() + _HTTP_ABORT_JOIN_SEC
         while True:
             self._close_current(seen)
             if self._left.is_set():
                 self._close_current(seen)
                 return
-            self._left.wait(0.02)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            self._left.wait(min(0.02, remaining))
 
     def _close_current(self, seen: set[tuple[int, int]]) -> None:
         stream = self.stream
@@ -112,7 +120,7 @@ class _Completions:
             norm.append({"role": role, "content": _flatten_user_content(content)})
         # One local generation lease for this completion, released on the way out.
         # Stop closes the GenieX read through the lease abort and does not
-        # return the slot until that read has left.
+        # return the slot until that read has left, or the join bound expires.
         from agents.local_models import (
             _ACTIVE_LEASE,
             _LocalGenerationSlot,

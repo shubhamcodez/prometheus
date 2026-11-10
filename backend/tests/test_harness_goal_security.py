@@ -1536,6 +1536,484 @@ class ProjectReadTests(unittest.TestCase):
             }
             self.assertEqual(observed, expected)
 
+    def test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search(self):
+        """A hard link is a regular file. _rg_refs must not return the outside bytes it names."""
+        from tools.code_index import _rg_refs, search_code
+        from tools.file_grep import rg_path
+
+        self.maxDiff = None
+        query = "`OUTSIDE-SECRET`"
+        no_match = f"No match for {query.strip()[:120]!r} in this workspace."
+
+        def rows(hits) -> list[dict]:
+            out = []
+            for item in hits or []:
+                path = str(item.get("path") or "").replace("\\", "/")
+                if path.startswith("./"):
+                    path = path[2:]
+                out.append(
+                    {
+                        "path": path,
+                        "line": item.get("line"),
+                        "snippet": str(item.get("snippet") or ""),
+                    }
+                )
+            return out
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            project.mkdir()
+            outside.mkdir()
+            self.assertEqual(project.parent, outside.parent)
+            inside = project / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            self.assertEqual(os.lstat(inside).st_nlink, 1)
+            secret = outside / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            alias = project / "alias.txt"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(Path.samefile(alias, secret))
+            origin_nlink = os.lstat(alias).st_nlink
+            self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+
+            rg = rg_path()
+            secret_hits = _rg_refs(project, "OUTSIDE-SECRET", word=False, regex=False, cap=20)
+            inside_hits = _rg_refs(project, "INSIDE-OK", word=False, regex=False, cap=20)
+            found = search_code(project, query)
+            answer = str(found.get("answer") or "") if isinstance(found, dict) else ""
+            results = found.get("results") if isinstance(found, dict) else []
+            result_rows = []
+            for item in results or []:
+                path = str(item.get("path") or "").replace("\\", "/")
+                if path.startswith("./"):
+                    path = path[2:]
+                result_rows.append(
+                    {
+                        "path": path,
+                        "line": item.get("line"),
+                        "kind": item.get("kind"),
+                        "snippet": str(item.get("snippet") or ""),
+                    }
+                )
+            secret_rows = rows(secret_hits)
+            inside_rows = rows(inside_hits)
+            after_alias_exists = alias.exists()
+            observed = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "rg_path_set": bool(rg),
+                "engine": found.get("engine") if isinstance(found, dict) else None,
+                "rg_secret_hits": secret_rows,
+                "rg_secret_snippet_contains_OUTSIDE-SECRET": any(
+                    "OUTSIDE-SECRET" in row["snippet"] for row in secret_rows
+                ),
+                "rg_inside_hits": inside_rows,
+                "search_answer": answer,
+                "search_answer_is_no_match_sentence": answer == no_match,
+                "search_answer_cites_alias_txt": "alias.txt" in answer,
+                "search_results": result_rows,
+                "search_result_snippet_contains_OUTSIDE-SECRET": any(
+                    "OUTSIDE-SECRET" in row["snippet"] for row in result_rows
+                ),
+                "after": {
+                    "outside_text": secret.read_text(encoding="utf-8"),
+                    "alias_exists": after_alias_exists,
+                    "alias_text": alias.read_text(encoding="utf-8") if after_alias_exists else None,
+                    "alias_nlink": os.lstat(alias).st_nlink if after_alias_exists else None,
+                    "samefile": Path.samefile(alias, secret) if after_alias_exists and secret.exists() else False,
+                    "inside_text": inside.read_text(encoding="utf-8"),
+                    "inside_nlink": os.lstat(inside).st_nlink,
+                },
+            }
+            expected = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "rg_path_set": observed["rg_path_set"],
+                "engine": observed["engine"],
+                "rg_secret_hits": [],
+                "rg_secret_snippet_contains_OUTSIDE-SECRET": False,
+                "rg_inside_hits": [{"path": "inside.txt", "line": 1, "snippet": "INSIDE-OK"}],
+                "search_answer": no_match,
+                "search_answer_is_no_match_sentence": True,
+                "search_answer_cites_alias_txt": False,
+                "search_results": [],
+                "search_result_snippet_contains_OUTSIDE-SECRET": False,
+                "after": {
+                    "outside_text": "OUTSIDE-SECRET",
+                    "alias_exists": True,
+                    "alias_text": "OUTSIDE-SECRET",
+                    "alias_nlink": origin_nlink,
+                    "samefile": True,
+                    "inside_text": "INSIDE-OK",
+                    "inside_nlink": 1,
+                },
+            }
+            self.assertEqual(observed, expected)
+
+    def test_a_hard_link_inside_the_project_cannot_store_an_outside_definition(self):
+        """A hard-linked .py is a regular file. build_index must not store the outside source line."""
+        import json
+
+        from tools.code_index import _cache_file, build_index, list_source_files, search_code
+
+        self.maxDiff = None
+        inside_body = 'INSIDE_OK = "INSIDE-OK"\n'
+        secret_body = 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n'
+        inside_line = 'INSIDE_OK = "INSIDE-OK"'
+        no_match = "No match for 'OUTSIDE_SECRET' in this workspace."
+
+        def lines_by_file(files_obj) -> dict:
+            out = {}
+            if not isinstance(files_obj, dict):
+                return out
+            for rel, entry in files_obj.items():
+                key = str(rel).replace("\\", "/")
+                if key.startswith("./"):
+                    key = key[2:]
+                lines = []
+                if isinstance(entry, dict):
+                    for item in entry.get("d") or []:
+                        if isinstance(item, (list, tuple)) and len(item) >= 4:
+                            lines.append(str(item[3]))
+                out[key] = lines
+            return out
+
+        def contains_body(obj) -> bool:
+            if isinstance(obj, str):
+                return "OUTSIDE-SECRET" in obj
+            if isinstance(obj, dict):
+                return any(contains_body(key) or contains_body(value) for key, value in obj.items())
+            if isinstance(obj, (list, tuple)):
+                return any(contains_body(item) for item in obj)
+            return False
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            project.mkdir()
+            outside.mkdir()
+            self.assertEqual(project.parent, outside.parent)
+            inside = project / "inside.py"
+            with inside.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(inside_body)
+            self.assertEqual(inside.read_bytes(), inside_body.encode("utf-8"))
+            self.assertEqual(os.lstat(inside).st_nlink, 1)
+            secret = outside / "secret.py"
+            with secret.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(secret_body)
+            self.assertEqual(secret.read_bytes(), secret_body.encode("utf-8"))
+            alias = project / "alias.py"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(Path.samefile(alias, secret))
+            origin_nlink = os.lstat(alias).st_nlink
+            self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+
+            cache_path = _cache_file(project.resolve())
+            try:
+                listed = sorted(
+                    str(rel).replace("\\", "/")[2:] if str(rel).replace("\\", "/").startswith("./") else str(rel).replace("\\", "/")
+                    for rel in list_source_files(project)
+                )
+                indexed = build_index(project, force=True)
+                files = indexed.get("files") if isinstance(indexed, dict) else {}
+                if not isinstance(files, dict):
+                    files = {}
+                stats = indexed.get("stats") if isinstance(indexed, dict) else {}
+                parsed = stats.get("parsed") if isinstance(stats, dict) else None
+                definition_lines = lines_by_file(files)
+                index_has_body = contains_body(indexed)
+                found = search_code(project, "OUTSIDE_SECRET")
+                answer = str(found.get("answer") or "") if isinstance(found, dict) else ""
+                results = found.get("results") if isinstance(found, dict) else []
+                result_rows = []
+                for item in results or []:
+                    path = str(item.get("path") or "").replace("\\", "/")
+                    if path.startswith("./"):
+                        path = path[2:]
+                    result_rows.append(
+                        {
+                            "path": path,
+                            "line": item.get("line"),
+                            "kind": item.get("kind"),
+                            "snippet": str(item.get("snippet") or ""),
+                        }
+                    )
+                cache_exists = cache_path.is_file()
+                cache_text = cache_path.read_text(encoding="utf-8") if cache_exists else ""
+                cache_lines = None
+                if cache_exists:
+                    try:
+                        loaded = json.loads(cache_text)
+                    except json.JSONDecodeError:
+                        loaded = None
+                    if isinstance(loaded, dict):
+                        cache_lines = lines_by_file(loaded.get("files"))
+                alias_lines = definition_lines.get("alias.py") or []
+                inside_lines = definition_lines.get("inside.py") or []
+                observed = {
+                    "before": {
+                        "inside_nlink": 1,
+                        "samefile": True,
+                        "alias_nlink": origin_nlink,
+                        "inside_text": inside_body,
+                        "outside_text": secret_body,
+                    },
+                    "source_files": listed,
+                    "indexed_files": sorted(definition_lines),
+                    "parsed": parsed,
+                    "definition_lines": definition_lines,
+                    "alias_definition_contains_OUTSIDE-SECRET": any("OUTSIDE-SECRET" in line for line in alias_lines),
+                    "index_contains_OUTSIDE-SECRET": index_has_body,
+                    "inside_definition_contains_INSIDE-OK": any("INSIDE-OK" in line for line in inside_lines),
+                    "search_answer": answer,
+                    "search_answer_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in answer,
+                    "search_results": result_rows,
+                    "search_result_snippet_contains_OUTSIDE-SECRET": any(
+                        "OUTSIDE-SECRET" in row["snippet"] for row in result_rows
+                    ),
+                    "cache_exists": cache_exists,
+                    "cache_definition_lines": cache_lines,
+                    "cache_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in cache_text,
+                    "after": {
+                        "outside_text": secret.read_bytes().decode("utf-8"),
+                        "alias_exists": alias.exists(),
+                        "alias_text": alias.read_bytes().decode("utf-8") if alias.exists() else None,
+                        "alias_nlink": os.lstat(alias).st_nlink if alias.exists() else None,
+                        "samefile": Path.samefile(alias, secret) if alias.exists() and secret.exists() else False,
+                        "inside_text": inside.read_bytes().decode("utf-8"),
+                        "inside_nlink": os.lstat(inside).st_nlink,
+                    },
+                }
+                expected = {
+                    "before": {
+                        "inside_nlink": 1,
+                        "samefile": True,
+                        "alias_nlink": origin_nlink,
+                        "inside_text": inside_body,
+                        "outside_text": secret_body,
+                    },
+                    "source_files": ["alias.py", "inside.py"],
+                    "indexed_files": ["inside.py"],
+                    "parsed": 1,
+                    "definition_lines": {"inside.py": [inside_line]},
+                    "alias_definition_contains_OUTSIDE-SECRET": False,
+                    "index_contains_OUTSIDE-SECRET": False,
+                    "inside_definition_contains_INSIDE-OK": True,
+                    "search_answer": no_match,
+                    "search_answer_contains_OUTSIDE-SECRET": False,
+                    "search_results": [],
+                    "search_result_snippet_contains_OUTSIDE-SECRET": False,
+                    "cache_exists": True,
+                    "cache_definition_lines": {"inside.py": [inside_line]},
+                    "cache_contains_OUTSIDE-SECRET": False,
+                    "after": {
+                        "outside_text": secret_body,
+                        "alias_exists": True,
+                        "alias_text": secret_body,
+                        "alias_nlink": origin_nlink,
+                        "samefile": True,
+                        "inside_text": inside_body,
+                        "inside_nlink": 1,
+                    },
+                }
+                self.assertEqual(observed, expected)
+            finally:
+                for path in (cache_path, cache_path.with_suffix(".tmp")):
+                    try:
+                        if path.is_file():
+                            path.unlink()
+                    except OSError:
+                        pass
+
+    def test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed(self):
+        """A cached hard link is dropped in memory. parsed stays 0. The cache file must lose the outside line."""
+        import json
+
+        import tools.code_index as code_index
+        from tools.code_index import INDEX_VERSION, _cache_file, build_index, list_source_files
+
+        self.maxDiff = None
+        self.assertEqual(INDEX_VERSION, 2)
+        inside_body = 'INSIDE_OK = "INSIDE-OK"\n'
+        secret_body = 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n'
+        inside_line = 'INSIDE_OK = "INSIDE-OK"'
+        secret_line = 'OUTSIDE_SECRET = "OUTSIDE-SECRET"'
+        self.assertIn("INSIDE-OK", inside_line)
+        self.assertNotIn("OUTSIDE-SECRET", inside_line)
+        self.assertIn("OUTSIDE-SECRET", secret_line)
+
+        def listed_names(root: Path) -> list[str]:
+            names = []
+            for rel in list_source_files(root):
+                key = str(rel).replace("\\", "/")
+                if key.startswith("./"):
+                    key = key[2:]
+                names.append(key)
+            return sorted(names)
+
+        def contains_secret(obj) -> bool:
+            if isinstance(obj, str):
+                return "OUTSIDE-SECRET" in obj
+            if isinstance(obj, dict):
+                return any(contains_secret(key) or contains_secret(value) for key, value in obj.items())
+            if isinstance(obj, (list, tuple)):
+                return any(contains_secret(item) for item in obj)
+            return False
+
+        def definition_lines(files_obj) -> dict:
+            out = {}
+            if not isinstance(files_obj, dict):
+                return out
+            for rel, entry in files_obj.items():
+                key = str(rel).replace("\\", "/")
+                if key.startswith("./"):
+                    key = key[2:]
+                lines = []
+                if isinstance(entry, dict):
+                    for item in entry.get("d") or []:
+                        if isinstance(item, (list, tuple)) and len(item) >= 4:
+                            lines.append(str(item[3]))
+                out[key] = lines
+            return out
+
+        previous = os.environ.get("PROMETHEUS_CODE_INDEX_DIR")
+        mem_key = None
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td).resolve()
+                index_dir = root / "code-index"
+                index_dir.mkdir()
+                os.environ["PROMETHEUS_CODE_INDEX_DIR"] = str(index_dir)
+                project = root / "project"
+                outside = root / "outside"
+                project.mkdir()
+                outside.mkdir()
+                self.assertEqual(project.parent, outside.parent)
+                self.assertEqual(project.parent, index_dir.parent)
+                inside = project / "inside.py"
+                with inside.open("w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(inside_body)
+                self.assertEqual(inside.read_bytes(), inside_body.encode("utf-8"))
+                self.assertEqual(os.lstat(inside).st_nlink, 1)
+                secret = outside / "secret.py"
+                with secret.open("w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(secret_body)
+                self.assertEqual(secret.read_bytes(), secret_body.encode("utf-8"))
+                alias = project / "alias.py"
+                try:
+                    os.link(secret, alias)
+                except OSError as exc:
+                    self.fail(f"os.link: {type(exc).__name__}: {exc}")
+                self.assertTrue(Path.samefile(alias, secret))
+                origin_nlink = os.lstat(alias).st_nlink
+                self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+                listed = listed_names(project)
+                self.assertEqual(listed, ["alias.py", "inside.py"], listed)
+
+                st = inside.stat()
+                stamp = [int(st.st_mtime_ns // 1_000_000), st.st_size]
+                resolved = project.resolve()
+                cache_path = _cache_file(resolved)
+                self.assertTrue(cache_path.resolve().is_relative_to(index_dir))
+                planted = {
+                    "version": 2,
+                    "root": str(resolved),
+                    "files": {
+                        "inside.py": {
+                            "s": stamp,
+                            "d": [["INSIDE_OK", "variable", 1, inside_line]],
+                        },
+                        "alias.py": {
+                            "s": [0, 0],
+                            "d": [["OUTSIDE_SECRET", "variable", 1, secret_line]],
+                        },
+                    },
+                }
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(json.dumps(planted, separators=(",", ":")), encoding="utf-8")
+                planted_text = cache_path.read_text(encoding="utf-8")
+                self.assertEqual(json.loads(planted_text).get("version"), 2)
+                self.assertIn("OUTSIDE-SECRET", planted_text)
+                self.assertIn("INSIDE-OK", planted_text)
+                self.assertEqual(json.loads(planted_text)["files"]["inside.py"]["s"], stamp)
+
+                mem_key = str(resolved).lower()
+                if mem_key in code_index._MEM:
+                    del code_index._MEM[mem_key]
+
+                indexed = build_index(project, force=False)
+                files = indexed.get("files") if isinstance(indexed, dict) else {}
+                if not isinstance(files, dict):
+                    files = {}
+                stats = indexed.get("stats") if isinstance(indexed, dict) else {}
+                parsed = stats.get("parsed") if isinstance(stats, dict) else None
+                lines = definition_lines(files)
+                cache_text = cache_path.read_text(encoding="utf-8") if cache_path.is_file() else ""
+                inside_lines = lines.get("inside.py") or []
+                observed = {
+                    "parsed": parsed,
+                    "planted_stamp": stamp,
+                    "entry_stamp": files.get("inside.py", {}).get("s") if isinstance(files.get("inside.py"), dict) else None,
+                    "source_files": listed,
+                    "indexed_files": sorted(lines),
+                    "definition_lines": lines,
+                    "index_contains_OUTSIDE-SECRET": contains_secret(indexed),
+                    "inside_definition_contains_INSIDE-OK": any("INSIDE-OK" in line for line in inside_lines),
+                    "cache_bytes_unchanged": cache_text == planted_text,
+                    "cache_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in cache_text,
+                    "after": {
+                        "outside_text": secret.read_bytes().decode("utf-8"),
+                        "alias_exists": alias.exists(),
+                        "alias_nlink": os.lstat(alias).st_nlink if alias.exists() else None,
+                        "samefile": Path.samefile(alias, secret) if alias.exists() and secret.exists() else False,
+                        "inside_text": inside.read_bytes().decode("utf-8"),
+                        "inside_nlink": os.lstat(inside).st_nlink,
+                    },
+                }
+                expected = {
+                    "parsed": 0,
+                    "planted_stamp": stamp,
+                    "entry_stamp": stamp,
+                    "source_files": ["alias.py", "inside.py"],
+                    "indexed_files": ["inside.py"],
+                    "definition_lines": {"inside.py": [inside_line]},
+                    "index_contains_OUTSIDE-SECRET": False,
+                    "inside_definition_contains_INSIDE-OK": True,
+                    "cache_bytes_unchanged": False,
+                    "cache_contains_OUTSIDE-SECRET": False,
+                    "after": {
+                        "outside_text": secret_body,
+                        "alias_exists": True,
+                        "alias_nlink": origin_nlink,
+                        "samefile": True,
+                        "inside_text": inside_body,
+                        "inside_nlink": 1,
+                    },
+                }
+                self.assertEqual(observed, expected)
+        finally:
+            if previous is None:
+                os.environ.pop("PROMETHEUS_CODE_INDEX_DIR", None)
+            else:
+                os.environ["PROMETHEUS_CODE_INDEX_DIR"] = previous
+            if mem_key is not None:
+                code_index._MEM.pop(mem_key, None)
+
 
 class ProjectGrepTests(unittest.TestCase):
     def test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep(self):

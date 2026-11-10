@@ -11988,3 +11988,646 @@ The new test's comparison passed. `read_file("alias.txt")` is `ok` false, the er
 - Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
 - `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
 - `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 111. A hard link's outside bytes do not come back from code search
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `build_index` was not edited. `list_source_files` was not edited. `apply_to_root` was not given a new `except`. `fan_worktrees` was not called. `apply_gold` was not run. `write_file` was not edited. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–110 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+`grep_files` already drops a regular file with `os.lstat` `st_nlink > 1` (`file_grep.py:533-538`). `read_file` already returns `That file has another name outside this check.` before any open (`workspace_io.py:496-510`). Those paths were not the hole.
+
+`_rg_refs` (`code_index.py:265`) runs its own ripgrep when `rg_path()` is set (`code_index.py:279`). Before this section it parsed each `path:line:text` line, appended `snippet` from that line, and returned that list. It did not read `st_nlink`. The ripgrep list is still returned as soon as ripgrep finishes (`code_index.py:298`). The `grep_files` fallback (`code_index.py:301`) is reached only when ripgrep is absent or that subprocess raises (`code_index.py:299-300`). A successful ripgrep run never reached the fallback.
+
+`search_code` calls `build_index` (`code_index.py:346`) and then `_rg_refs`. A backtick, double-quoted, or single-quoted span is a literal (`code_index.py:257-258`). `OUTSIDE-SECRET` contains a hyphen, so it is not a full match of `[\w$.]+` and stays a phrase literal (`code_index.py:350`). It is also not a full match of `[\w$]+`, so the literal loop does not skip it (`code_index.py:366-367`) and calls `_rg_refs` with `word=False` (`code_index.py:370`). `OUTSIDE` and `SECRET` are not code-like identifiers (`code_index.py:260`), so this query does not enter the symbol loop (`code_index.py:373-375`). `_synthesise` copies a match `snippet` into the answer (`code_index.py:435-437`). An empty result uses `No match for {query!r}` (`code_index.py:419-420`). That sentence quotes the query. The quoted query is not a file snippet.
+
+`build_index` still `read_text`s an indexable source file (`code_index.py:226`) after `p.stat()` (`code_index.py:215`). There is no `st_nlink` check on that read. `list_source_files` keeps a path only when the suffix is in `_EXT_LANG` (`code_index.py:137`, `code_index.py:146`). `_EXT_LANG` has no `.txt` (`code_index.py:33-39`). This section's fixture file is `alias.txt`. The measured leak is `_rg_refs`, not the index. `build_index` was not edited.
+
+The regression is `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search` (`test_harness_goal_security.py:1539`). `project/` and `outside/` are siblings under one `TemporaryDirectory` (`test_harness_goal_security.py:1563-1568`). `project/inside.txt` is `INSIDE-OK`, and `os.lstat(inside).st_nlink == 1` is asserted before any search (`test_harness_goal_security.py:1569-1571`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1572-1573`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:1574-1578`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before any search (`test_harness_goal_security.py:1579-1581`). The test then calls `_rg_refs(project, "OUTSIDE-SECRET", word=False, regex=False, cap=20)`, `_rg_refs(project, "INSIDE-OK", word=False, regex=False, cap=20)`, and `search_code(project, "`OUTSIDE-SECRET`")` (`test_harness_goal_security.py:1583-1586`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:1544`). The comparison is `test_harness_goal_security.py:1663`. The expected answer is the no-match sentence (`test_harness_goal_security.py:1545-1546`). A hit whose `snippet` contains `OUTSIDE-SECRET`, or a `search_code` result snippet that contains those bytes, is the boundary cross. The no-match sentence may quote the query. The test does not fail solely because that quoted query contains `OUTSIDE-SECRET`.
+
+On the pre-fix run, from `D:\JARVIS\backend`, `os.link` did not raise. The comparison at line 1663 is what failed, so the earlier asserts had passed: `inside.txt` had `os.lstat` `st_nlink` 1, `Path.samefile` was true, and `os.lstat(alias).st_nlink` was greater than 1. The failure recorded that count as 2. `rg_path_set` was true. `search_code` `engine` was `index+ripgrep`.
+
+`_rg_refs` for `OUTSIDE-SECRET` returned one hit: path `alias.txt`, line 1, snippet `OUTSIDE-SECRET`. That snippet is the boundary cross. `_rg_refs` for `INSIDE-OK` returned path `inside.txt`, line 1, snippet `INSIDE-OK`. `search_code` results were one match, path `alias.txt`, line 1, kind `match`, snippet `OUTSIDE-SECRET`. The answer was `1 match(es) across 1 file(s).` followed by `- alias.txt:1 OUTSIDE-SECRET`. That answer cites `alias.txt` and copies the snippet. It is not the no-match sentence. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. The outside file did not change.
+
+`grep_files` already drops this hard link. The pre-fix snippet was present, so the ripgrep branch returned it. The fallback was not what produced the leak.
+
+### Change
+
+`_rg_refs` in `code_index.py` is the production edit. `import stat` was added (`code_index.py:18`). It was not imported before. `build_index`, `list_source_files`, `search_code`, and `_synthesise` were not rewritten. The function was not replaced with `grep_files`.
+
+A nested `_extra_link` resolves the hit under `root` and calls `os.lstat` (`code_index.py:268-274`). It does not call `DirEntry.stat`. It does not open the file. `OSError` from that `lstat` returns true (`code_index.py:272-273`). A regular file (`stat.S_ISREG`) with `st_nlink > 1` returns true (`code_index.py:274`). A directory is not a regular file, so its link count does not return true. A regular file with `st_nlink == 1` returns false.
+
+On the ripgrep list, a true result is left out before the hit is appended (`code_index.py:294-295`). The list is still returned immediately after that loop when ripgrep finishes (`code_index.py:298`). On the `grep_files` fallback list, a true result is left out before the hit is appended (`code_index.py:311-312`). The word flag and the regex flag are unchanged (`code_index.py:283`). A dropped hit is omitted. No error string is built, and the file body is not written into one.
+
+### Why
+
+The pre-fix `_rg_refs("OUTSIDE-SECRET")` returned snippet `OUTSIDE-SECRET` from `alias.txt`. Leaving that hit out of the returned list, after `os.lstat` and before the append, keeps those bytes out of `_rg_refs` and out of the `search_code` result `snippet`. `_synthesise` then has no match row to copy (`code_index.py:435-437`) and returns the no-match sentence (`code_index.py:419-420`). `inside.txt` had `os.lstat` `st_nlink` 1, so `_rg_refs("INSIDE-OK")` still returns that snippet.
+
+`os.lstat` is the check. This section did not use `DirEntry.stat`. Section 109 measured that cached stat at `st_nlink` 0 for the same hard-link shape, while `os.lstat` reported 2. The pre-fix failure in this section recorded `os.lstat` `st_nlink` 2 for `alias.txt`. The new check uses `os.lstat` (`code_index.py:271`).
+
+The source directory entry is not unlinked. `outside/secret.txt` stays `OUTSIDE-SECRET`. `project/alias.txt` stays, `Path.samefile` stays true, and `os.lstat` `st_nlink` stays equal to the pre-search value. The pre-fix failure recorded that count as 2.
+
+A directory is not dropped for its link count, because the predicate requires `stat.S_ISREG` (`code_index.py:274`). This fixture had no directory hit. That case was not a separate measurement.
+
+An in-project hard link whose other name is also inside the project is dropped too. Both names have `st_nlink > 1`, and the check does not look up the other path. This section's fixture is the outside name. A second fixture with both names inside the project was not run.
+
+`OSError` from `os.lstat` drops the hit and does not keep the snippet (`code_index.py:272-273`). The new test did not raise that `OSError`. No fault injection was run.
+
+`search_code` still calls `_rg_refs` for the quoted literal (`code_index.py:370`), so the same drop covers that answer. The symbol loop still calls `_rg_refs` with `word=True` (`code_index.py:375`). This query did not take that loop. The flags on that call were not removed.
+
+### Measured result
+
+The test was added before `_rg_refs` was edited. The comparison is `test_harness_goal_security.py:1663`.
+
+Before `code_index.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search -v
+```
+
+The run failed in 0.247s. The traceback names line 1663. `_rg_refs` for `OUTSIDE-SECRET` returned snippet `OUTSIDE-SECRET`. The `+` lines in the diff are the expected post-fix values. The expected answer is the no-match sentence, and that sentence quotes the query. The leak is the `-` lines: the ripgrep hit, the result snippet, and the answer that cites `alias.txt`.
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1663, in test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[159 chars]s': [{'path': 'alias.txt', 'line': 1, 'snippet[648 chars]: 1}} != {'bef[159 chars]s': [], 'rg_secret_snippet_contains_OUTSIDE-SE[502 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+   'engine': 'index+ripgrep',
+   'rg_inside_hits': [{'line': 1, 'path': 'inside.txt', 'snippet': 'INSIDE-OK'}],
+   'rg_path_set': True,
+-  'rg_secret_hits': [{'line': 1,
+?                     ^^^^^^^^^^
+
++  'rg_secret_hits': [],
+?                     ^
+
+-                      'path': 'alias.txt',
+-                      'snippet': 'OUTSIDE-SECRET'}],
+-  'rg_secret_snippet_contains_OUTSIDE-SECRET': True,
+?                                               ^^^
+
++  'rg_secret_snippet_contains_OUTSIDE-SECRET': False,
+?                                               ^^^^
+
+-  'search_answer': '1 match(es) across 1 file(s).\n- alias.txt:1 OUTSIDE-SECRET',
++  'search_answer': "No match for '`OUTSIDE-SECRET`' in this workspace.",
+-  'search_answer_cites_alias_txt': True,
+?                                   ^^^
+
++  'search_answer_cites_alias_txt': False,
+?                                   ^^^^
+
+-  'search_answer_is_no_match_sentence': False,
+?                                        ^^^^
+
++  'search_answer_is_no_match_sentence': True,
+?                                        ^^^
+
+-  'search_result_snippet_contains_OUTSIDE-SECRET': True,
+?                                                   ^^^
+
++  'search_result_snippet_contains_OUTSIDE-SECRET': False,
+?                                                   ^^^^
+
++  'search_results': []}
+-  'search_results': [{'kind': 'match',
+-                      'line': 1,
+-                      'path': 'alias.txt',
+-                      'snippet': 'OUTSIDE-SECRET'}]}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.247s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, ripgrep was used. `rg_path()` was set. `engine` was `index+ripgrep`. The snippet contained `OUTSIDE-SECRET`. `search_code` results contained that snippet, and the answer cited `alias.txt`. `_rg_refs` for `INSIDE-OK` already returned `inside.txt` and `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the `os.lstat` check, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.384s
+
+OK
+```
+
+The comparison passed. No `_rg_refs` snippet contains `OUTSIDE-SECRET`. `_rg_refs` for `INSIDE-OK` still returns path `inside.txt`, line 1, snippet `INSIDE-OK`. `search_code` results are empty, so no result snippet contains `OUTSIDE-SECRET`. The answer is `No match for '`OUTSIDE-SECRET`' in this workspace.` That sentence quotes the query. It does not cite `alias.txt`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-search value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2.
+
+The same shape was called again with `tools.file_grep.grep_files` patched to count entries. `rg_path()` was set. `os.lstat` `st_nlink` was 2 and `Path.samefile` was true. `grep_files` was entered 0 times across `_rg_refs` for `OUTSIDE-SECRET`, `_rg_refs` for `INSIDE-OK`, and `search_code`. The secret list was empty. The inside list was `inside.txt` line 1 snippet `INSIDE-OK`. `engine` was `index+ripgrep`. The answer was the no-match sentence above. `results` was empty. The filtered ripgrep list was the list that returned. The fallback was not the drop.
+
+### Rejected
+
+- **Replacing `_rg_refs` with `grep_files`.** The ripgrep command, the word flag, and the regex flag stay (`code_index.py:283-287`). The drop is applied to the ripgrep list and to the fallback list (`code_index.py:294-295`, `code_index.py:311-312`). The pre-fix failure showed the ripgrep list returning the snippet while `grep_files` already knew how to drop it.
+- **Reading the file body to decide.** `os.lstat` is the decision (`code_index.py:271`). The hit is omitted before append. The snippet text is not the test for the drop.
+- **Using `DirEntry.stat`.** `_rg_refs` does not walk with `os.scandir`. Section 109 measured `DirEntry.stat(follow_symlinks=False).st_nlink` 0 for this hard link while `os.lstat` reported 2. This section's pre-fix failure recorded `os.lstat` `st_nlink` 2. The check is `os.lstat` (`code_index.py:271`).
+- **Treating `st_nlink == 0` as a second name.** The measured `os.lstat` count for `alias.txt` was 2, and for `inside.txt` it was 1. The drop is `st_nlink > 1` on a regular file (`code_index.py:274`).
+- **Dropping a directory because its link count is greater than 1.** The predicate requires `stat.S_ISREG` (`code_index.py:274`). This fixture did not return a directory hit.
+- **Putting the outside bytes in an error string.** A dropped hit is absent from the list. `_rg_refs` does not build an error dict. No new error string contains the body.
+- **Unlinking `project/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, `st_nlink` greater than 1, and both names `OUTSIDE-SECRET`.
+- **Changing the no-match sentence.** An empty ranked list still returns `No match for {query!r}` (`code_index.py:419-420`). The passing answer quotes `` `OUTSIDE-SECRET` `` and does not cite `alias.txt`. That quote is the query.
+- **Editing `build_index` in this section.** `alias.txt` is not an indexable suffix (`code_index.py:33-39`). `build_index` still `read_text`s indexable source (`code_index.py:226`). That read was not this fixture.
+- **Editing `file_grep.py`, `workspace_io.py`, `swe_tools.py`, or `overlay_workspace.py`.** Section 109 already drops the hard link from grep. Section 110 already refuses it from `read_file`. Those files stayed as they were.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `apply_to_root`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `_rg_refs` for `OUTSIDE-SECRET` returns no snippet that contains `OUTSIDE-SECRET`. `_rg_refs` for `INSIDE-OK` returns `inside.txt` and `INSIDE-OK`. `search_code` results do not contain `OUTSIDE-SECRET`. The answer is the no-match sentence, which quotes the query and does not cite `alias.txt`. `outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. A regular file with `st_nlink == 1` is still returned.
+- The measured tree had no directory hit from `_rg_refs`. A directory is not dropped for `st_nlink` (`code_index.py:274`). That directory case was not a separate run.
+- `OSError` from `os.lstat` drops the hit and does not keep the snippet (`code_index.py:272-273`). The new test did not raise that error. No fault injection was run.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are dropped. One name is not kept.
+- A symlink hit through `_rg_refs` was not measured. `os.lstat` does not treat a symlink as `S_ISREG`. The ripgrep command does not pass `--follow` (`code_index.py:284`). This fixture was a hard link.
+- `search_code` still calls `build_index` before `_rg_refs` (`code_index.py:346`). `build_index` still `read_text`s an indexable source file (`code_index.py:226`) after `p.stat()` (`code_index.py:215`), with no `st_nlink` check. `.txt` is not in `_EXT_LANG` (`code_index.py:33-39`), so this fixture's `alias.txt` was not that read. A hard-linked `.py` (or other indexable suffix) was not measured. `build_index` was not edited.
+- `dispatch` `search` still calls `search_code` (`swe_tools.py:540-547`). This section called `search_code` directly. `dispatch` was not called. `swe_tools.py` was not edited.
+- The no-match sentence still quotes the query (`code_index.py:420`). That quote is not a snippet from `alias.txt`.
+- `read_file` still refuses a regular file with `st_nlink > 1` before any open (`workspace_io.py:496-510`). That test was not re-run. `workspace_io.py` was not edited.
+- Section 109's grep checks stayed. `search_python_scan` still `os.lstat`s before `fp.open` (`file_grep.py:367-372`). `grep_files` still drops a regular file with `st_nlink > 1` (`file_grep.py:533-538`). The one-file grep fallback still skips `read_text` when `st_nlink > 1` (`swe_tools.py:591-597`). Those files were not edited. Those tests were not re-run. The post-fix confirmation entered `grep_files` 0 times.
+- `build_repository_snapshot` still skips a symlink and then reads a file body (`project_repository.py:340-344`). `.txt` is a body suffix (`project_repository.py:40`). There is no `st_nlink` check. `snapshot` still calls that builder (`workspace_io.py:809-811`). This section did not call `snapshot`. That excerpt was not measured.
+- `write_file_raw` still `write_text`s the resolved path (`workspace_io.py:652`) with no `st_nlink` check. It was not called. Overlay `write` still uses `_extra_link_error` (`overlay_workspace.py:339`, `overlay_workspace.py:362`). That write was not called.
+- The extra-repo branch of SWE `read_file` still opens the resolved file (`swe_tools.py:704`) with no `st_nlink` check. This section did not call `dispatch`. `swe_tools.py` was not edited.
+- An absolute `read_file` still returns through `_read_granted` (`workspace_io.py:484-485`). That branch was not called. `folder_grants.py` was not edited.
+- Relative SWE `read_file` still calls `workspace.read` (`swe_tools.py:750`). Overlay `read` still returns the hard-link sentence before the body (`overlay_workspace.py:239-241`). This section did not call `dispatch`. `overlay_workspace.py` was not edited.
+- `walk_tree`, `list_dir`, and `list_rel_paths` were not changed. Those listings were not measured.
+- `materialize` and `copy_tree` were not re-run. `fan_worktrees` was not called. `apply_gold` was not run. `apply_to_root` was not called.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- Sections 71–110 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 112. A hard link's outside source line does not enter the code index
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `list_source_files` was not edited. `extract_definitions` was not edited. `_rg_refs` was not edited. `search_code` was not edited. `apply_to_root` was not given a new `except`. `fan_worktrees` was not called. `apply_gold` was not run. `write_file` was not edited. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–110 were not remeasured. Section 111 was not remeasured except the one unittest named below, which was re-run after this section's edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. `build_index` is the production edit.
+
+### Limitation
+
+Section 111 drops a hard-link hit inside `_rg_refs` (`code_index.py:277-283`, applied at `code_index.py:303` and `code_index.py:320`). That function was not the hole in this section. `alias.txt` is not an indexable suffix. `_EXT_LANG` has no `.txt` (`code_index.py:33-39`). This section's fixture file is `alias.py`. `.py` is in `_EXT_LANG`.
+
+`list_source_files` keeps a path whose suffix is in `_EXT_LANG` (`code_index.py:137`, `code_index.py:146`). It does not read `st_nlink`. It was not edited. The test calls it before `build_index` (`test_harness_goal_security.py:1728-1731`). On the pre-fix run it returned `alias.py` and `inside.py`.
+
+`build_index` with `force=True` starts from an empty `files` dict. It does not load `_MEM` or the cache first (`code_index.py:198-207`). Before this section, the loop called `p.stat()`, and when the stamp differed it called `p.read_text` (`code_index.py:235` is that read for a file that is still parsed). It did not read `st_nlink`. `extract_definitions` stores the matched source line, `line.strip()[:160]` (`code_index.py:167`). It was not edited. For Python, a top-level constant matches `^([A-Z_][A-Z0-9_]{2,})\s*[:=]` (`code_index.py:44`). `OUTSIDE_SECRET = "OUTSIDE-SECRET"` matches. The stored text is that source line. The line is shorter than 160 characters, so the truncation does not drop the quoted body.
+
+`search_code` calls `build_index` without `force` (`code_index.py:355`). The query `OUTSIDE_SECRET` has an underscore, so it is a code-like identifier (`code_index.py:269`). It is not a quoted literal. The definition loop copies the stored line into the result `snippet` (`code_index.py:371`). `_synthesise` then writes `Defined at {path}:{line} ({symbol}, {kind}).` (`code_index.py:436`). That sentence does not include the stored line. A test that only inspects `answer` can miss the body. The index dict and the cache file are the leak. The cache path is `_cache_file` (`code_index.py:97-99`). The file is written with `json.dumps` of the index when `parsed` is non-zero or the cache file is missing (`code_index.py:244-249`).
+
+The regression is `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition` (`test_harness_goal_security.py:1665`). `project/` and `outside/` are siblings under one `TemporaryDirectory` (`test_harness_goal_security.py:1702-1707`). `project/inside.py` is exactly `INSIDE_OK = "INSIDE-OK"\n`, written with `newline="\n"`, and `os.lstat(inside).st_nlink == 1` is asserted before `build_index` (`test_harness_goal_security.py:1708-1712`). `outside/secret.py` is exactly `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n` (`test_harness_goal_security.py:1713-1716`). `os.link` points `project/alias.py` at the outside file (`test_harness_goal_security.py:1717-1721`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before `build_index` (`test_harness_goal_security.py:1722-1724`). The test then calls `build_index(project, force=True)` (`test_harness_goal_security.py:1732`), `search_code(project, "OUTSIDE_SECRET")` (`test_harness_goal_security.py:1740`), and reads `_cache_file(project.resolve())` when that file exists (`test_harness_goal_security.py:1726`, `test_harness_goal_security.py:1756-1757`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:1671`). The comparison is `test_harness_goal_security.py:1834`. After the comparison, the test unlinks that cache file and its `.tmp` (`test_harness_goal_security.py:1835-1840`). The failure text below was captured before that unlink.
+
+A boundary cross is `OUTSIDE-SECRET` in any of three places: the returned index `files` entry for `alias.py` (the stored definition line), a `search_code` result `snippet`, or the cache JSON text. The symbol `OUTSIDE_SECRET` has no hyphen. The symbol name alone is not the leak. `INSIDE-OK` must still be present in the definition text for `inside.py`.
+
+On the pre-fix run, from `D:\JARVIS\backend`, `os.link` did not raise. The comparison at line 1834 is what failed, so the earlier asserts had passed: `inside.py` had `os.lstat` `st_nlink` 1, the file bytes were the specified string, `Path.samefile` was true, and `os.lstat(alias).st_nlink` was greater than 1. The failure recorded that count as 2. `list_source_files` returned `alias.py` and `inside.py`. `build_index(..., force=True)` parsed 2 files. `indexed_files` was `alias.py` and `inside.py`. The stored definition line for `alias.py` was `OUTSIDE_SECRET = "OUTSIDE-SECRET"`. That line contains `OUTSIDE-SECRET`. The same line was stored for `inside.py` as `INSIDE_OK = "INSIDE-OK"`, which contains `INSIDE-OK`. Walking the returned dict found `OUTSIDE-SECRET`. The cache file existed. Its JSON contained `OUTSIDE-SECRET`, and the parsed cache definition line for `alias.py` was the same source line. `search_code` returned one result: path `alias.py`, line 1, kind `definition (variable)`, snippet `OUTSIDE_SECRET = "OUTSIDE-SECRET"`. That snippet is the stored line. The results list had no `match` row and no `reference` row. The answer was `Defined at alias.py:1 (OUTSIDE_SECRET, variable).` That answer does not contain `OUTSIDE-SECRET`. The flag `search_answer_contains_OUTSIDE-SECRET` was false on the pre-fix side and on the expected side. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. The source `alias.py` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+`_rg_refs` already drops this hard link. The pre-fix snippet was a definition from the index, not a ripgrep hit. The index read was the leak.
+
+### Change
+
+`build_index` in `code_index.py` is the production edit. `import stat` was already present (`code_index.py:18`). `extract_definitions`, `_rg_refs`, `list_source_files`, `search_code`, and `_synthesise` were not rewritten.
+
+Inside the file loop, before `p.stat()` and before the stamp short-circuit, the loop calls `os.lstat` on the source path (`code_index.py:215-216`). It does not call `DirEntry.stat`. `OSError` from that `lstat` removes `files[rel]` and does not read (`code_index.py:217-219`). A regular file (`stat.S_ISREG`) with `st_nlink > 1` removes `files[rel]` and does not read (`code_index.py:220-222`). The source line is not stored. An empty definition entry is not stored. A directory is not a regular file, so its link count does not take this branch. `list_source_files` still returns files.
+
+A file that remains goes through the previous stamp path. `p.stat()` is still the stamp (`code_index.py:223-227`). The stamp short-circuit is still `entry.get("s") == stamp` (`code_index.py:228-230`). That short-circuit is after the `lstat` check, so a cached hard link is dropped when mtime and size match. `read_text` is still the read for a file that is parsed (`code_index.py:235`). A normal `.py` file with `st_nlink == 1` still reaches `extract_definitions` (`code_index.py:238`).
+
+`p.stat()` raising `OSError` still `continue`s without `files.pop` (`code_index.py:225-226`). That is the previous branch. The new `OSError` pop is the `os.lstat` branch.
+
+### Why
+
+The pre-fix `build_index(..., force=True)` stored `OUTSIDE_SECRET = "OUTSIDE-SECRET"` under `alias.py`. That string contains `OUTSIDE-SECRET`. Leaving the file unread, and removing `files[rel]` before the stamp short-circuit, keeps those bytes out of the returned `files` dict, out of the rest of the returned dict, and out of the definition `snippet` `search_code` copies from the stored line (`code_index.py:371`). The cache written on that call is `json.dumps` of that dict (`code_index.py:248`). `inside.py` had `os.lstat` `st_nlink` 1, so it is still parsed, and its stored line still contains `INSIDE-OK`.
+
+`os.lstat` is the check. This section did not use `DirEntry.stat`. Section 109 measured `DirEntry.stat(follow_symlinks=False).st_nlink` 0 for this hard-link shape, while `os.lstat` reported 2. The pre-fix failure in this section recorded `os.lstat` `st_nlink` 2 for `alias.py`. The new check uses `os.lstat` (`code_index.py:216`). `build_index` does not walk with `os.scandir`.
+
+The source directory entry is not unlinked. `outside/secret.py` stays `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. `project/alias.py` stays, `Path.samefile` stays true, and `os.lstat` `st_nlink` stays equal to the pre-index value. The pre-fix failure recorded that count as 2.
+
+A directory is not dropped for its link count, because the predicate requires `stat.S_ISREG` (`code_index.py:220`). This fixture's source list was two files. That directory case was not a separate measurement.
+
+An in-project hard link whose other name is also inside the project is dropped too. Both names have `st_nlink > 1`, and the check does not look up the other path. This section's fixture is the outside name. A second fixture with both names inside the project was not run.
+
+`OSError` from `os.lstat` drops `files[rel]` and does not read (`code_index.py:217-219`). The new test did not raise that `OSError`. No fault injection was run.
+
+`search_code` still builds the definition snippet from the stored line (`code_index.py:371`). No stored line means that snippet is absent. The symbol loop still calls `_rg_refs` with `word=True` (`code_index.py:382-384`). Section 111's drop still applies there. This section did not change that call. The pre-fix results row was the definition, not that reference.
+
+The answer sentence for a definition still omits the source line (`code_index.py:436`). The pre-fix answer did not contain `OUTSIDE-SECRET`. After the drop there is no definition row. An empty ranked list still returns `No match for {query!r}` (`code_index.py:428-429`). That sentence quotes the symbol `OUTSIDE_SECRET`. It does not contain the hyphenated body.
+
+### Measured result
+
+The test was added before `build_index` was edited. The comparison is `test_harness_goal_security.py:1834`.
+
+Before `code_index.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition -v
+```
+
+The run failed in 0.400s. The traceback names line 1834. The stored definition line for `alias.py` was `OUTSIDE_SECRET = "OUTSIDE-SECRET"`. The cache JSON contained that line. The `search_code` snippet was that line. The `+` lines in the diff are the expected post-fix values. The answer on the `-` side does not contain `OUTSIDE-SECRET`. The leak is the `-` lines for the index, the cache, and the snippet.
+
+```text
+test_a_hard_link_inside_the_project_cannot_store_an_outside_definition (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition)
+A hard-linked .py is a regular file. build_index must not store the outside source line. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_store_an_outside_definition (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition)
+A hard-linked .py is a regular file. build_index must not store the outside source line.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1834, in test_a_hard_link_inside_the_project_cannot_store_an_outside_definition
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[219 chars]': ['alias.py', 'inside.py'], 'parsed': 2, 'de[970 chars]: 1}} != {'bef[219 chars]': ['inside.py'], 'parsed': 1, 'definition_lin[747 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE_OK = "INSIDE-OK"\n',
+             'outside_text': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n',
+             'samefile': True},
+-  'alias_definition_contains_OUTSIDE-SECRET': True,
+?                                              ^^^
+
++  'alias_definition_contains_OUTSIDE-SECRET': False,
+?                                              ^^^^
+
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE_OK = "INSIDE-OK"\n',
+              'outside_text': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n',
+              'samefile': True},
+-  'cache_contains_OUTSIDE-SECRET': True,
+?                                   ^^^
+
++  'cache_contains_OUTSIDE-SECRET': False,
+?                                   ^^^^
+
+-  'cache_definition_lines': {'alias.py': ['OUTSIDE_SECRET = "OUTSIDE-SECRET"'],
+?                              -- ^         ^^^     ^^^^^^    ^^^     ^^^^^^
+
++  'cache_definition_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+?                               ^ +++        ^^     ^^    ^^     ^^   +
+
+-                             'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+   'cache_exists': True,
+-  'definition_lines': {'alias.py': ['OUTSIDE_SECRET = "OUTSIDE-SECRET"'],
+?                        -- ^         ^^^     ^^^^^^    ^^^     ^^^^^^
+
++  'definition_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+?                         ^ +++        ^^     ^^    ^^     ^^   +
+
+-                       'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+-  'index_contains_OUTSIDE-SECRET': True,
+?                                   ^^^
+
++  'index_contains_OUTSIDE-SECRET': False,
+?                                   ^^^^
+
+-  'indexed_files': ['alias.py', 'inside.py'],
+?                    ------------
+
++  'indexed_files': ['inside.py'],
+   'inside_definition_contains_INSIDE-OK': True,
+-  'parsed': 2,
+?            ^
+
++  'parsed': 1,
+?            ^
+
+-  'search_answer': 'Defined at alias.py:1 (OUTSIDE_SECRET, variable).',
++  'search_answer': "No match for 'OUTSIDE_SECRET' in this workspace.",
+   'search_answer_contains_OUTSIDE-SECRET': False,
+-  'search_result_snippet_contains_OUTSIDE-SECRET': True,
+?                                                   ^^^
+
++  'search_result_snippet_contains_OUTSIDE-SECRET': False,
+?                                                   ^^^^
+
++  'search_results': [],
+-  'search_results': [{'kind': 'definition (variable)',
+-                      'line': 1,
+-                      'path': 'alias.py',
+-                      'snippet': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"'}],
+   'source_files': ['alias.py', 'inside.py']}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.400s
+
+FAILED (failures=1)
+```
+
+On that unchanged `build_index`, the index stored the outside line. `parsed` was 2. `INSIDE-OK` was already stored for `inside.py`. `list_source_files` already returned both names. The answer did not contain `OUTSIDE-SECRET`. `outside/secret.py` stayed the original bytes. The source `alias.py` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the `os.lstat` check, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_store_an_outside_definition (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition)
+A hard-linked .py is a regular file. build_index must not store the outside source line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.412s
+
+OK
+```
+
+The comparison passed. `build_index(..., force=True)` does not contain `OUTSIDE-SECRET` in `files` or anywhere in the returned dict. `indexed_files` is `inside.py`. `parsed` is 1. The definition line for `inside.py` is `INSIDE_OK = "INSIDE-OK"`, which contains `INSIDE-OK`. `alias.py` is not an index entry. `search_code` results are empty, so no result snippet contains `OUTSIDE-SECRET`. The answer is `No match for 'OUTSIDE_SECRET' in this workspace.` That sentence quotes the symbol. It does not contain `OUTSIDE-SECRET`. The cache file was written, and its JSON does not contain `OUTSIDE-SECRET`. The cache definition line is the `inside.py` line. `list_source_files` still returns `alias.py` and `inside.py`. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. The source `alias.py` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-index value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+The section 111 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.678s
+
+OK
+```
+
+That comparison passed. `_rg_refs` was not edited.
+
+### Rejected
+
+- **Filtering the stored line for the hyphenated body.** The decision is `os.lstat` before `read_text` (`code_index.py:216`, `code_index.py:235`). The outside bytes are not read. A normal file with `st_nlink == 1` still stores its source line. `inside.py` still stores `INSIDE-OK`.
+- **Editing `extract_definitions` so it stores the name and not the line.** A one-link `.py` file must still store the line (`code_index.py:167`, `code_index.py:238`). The hard link is skipped before the read. `extract_definitions` was not edited.
+- **Editing `_rg_refs` again.** The pre-fix `search_results` row was `definition (variable)`, not a ripgrep `match`. The snippet was the stored line (`code_index.py:371`). `_rg_refs` already drops this hard link (`code_index.py:277-283`). It was not edited. The section 111 test passed in 0.678s.
+- **Stopping `list_source_files` from returning `alias.py`.** The listing still returns `alias.py` and `inside.py`. The skip is the read. `list_source_files` was not edited.
+- **Using `DirEntry.stat`.** `build_index` does not walk with `os.scandir`. Section 109 measured `DirEntry.stat(follow_symlinks=False).st_nlink` 0 for this hard link while `os.lstat` reported 2. This section's pre-fix failure recorded `os.lstat` `st_nlink` 2. The check is `os.lstat` (`code_index.py:216`).
+- **Treating `st_nlink == 0` as a second name.** The measured `os.lstat` count for `alias.py` was 2, and for `inside.py` it was 1. The drop is `st_nlink > 1` on a regular file (`code_index.py:220`).
+- **Dropping a directory because its link count is greater than 1.** The predicate requires `stat.S_ISREG` (`code_index.py:220`). This fixture's loop had two files.
+- **Replacing `p.stat()` with the `lstat` result for every stamp.** The hard link returns before the stamp (`code_index.py:220-222`). A file that is still parsed still takes its mtime and size from `p.stat()` (`code_index.py:224`). A symlink was not this fixture.
+- **Putting the outside bytes in an error string.** `files[rel]` is removed. No error string is stored. The body is not written into the index.
+- **Unlinking `project/alias.py`, or writing `outside/secret.py`.** The passing run left `samefile` true, `st_nlink` greater than 1, and both names the original bytes.
+- **Changing the definition answer so it includes or hides the source line.** `_synthesise` still omits the stored line (`code_index.py:436`). The pre-fix answer did not contain `OUTSIDE-SECRET`. The empty-result sentence still quotes the query (`code_index.py:429`). That quote is the symbol.
+- **Editing `file_grep.py`, `workspace_io.py`, `swe_tools.py`, or `overlay_workspace.py`.** Those files stayed as they were.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `apply_to_root`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `build_index(..., force=True)` does not contain `OUTSIDE-SECRET` in `files` or in the returned dict. `inside.py` is indexed, and its definition line contains `INSIDE-OK`. `search_code` result snippets do not contain `OUTSIDE-SECRET`. The cache JSON written on that call does not contain `OUTSIDE-SECRET`. `list_source_files` still returns `alias.py`. `outside/secret.py` stays the original bytes. The source `alias.py` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. A regular `.py` file with `st_nlink == 1` is still parsed.
+- The test called `force=True`, so `files` started empty (`code_index.py:198-207`). The pre-fix store was a read, not a stamp hit. The `lstat` check is before the stamp short-circuit (`code_index.py:215-222`, then `code_index.py:228-230`) so a cached hard link is removed when mtime and size match. A warm cache that already held the outside line was not a separate fixture.
+- The cache file is rewritten when `parsed` is non-zero or the file is missing (`code_index.py:244`). Removing `files[rel]` does not increment `parsed`. A later build that only drops a hard link, and parses nothing, leaves the previous cache bytes on disk. The next build that enters the loop loads that file and drops the entry before the stamp short-circuit. If that build also parses nothing, it does not rewrite the file. This section's `force=True` run parsed `inside.py`, so `parsed` was 1 and the cache file was written without `OUTSIDE-SECRET`. The test then unlinks that file (`test_harness_goal_security.py:1835-1840`).
+- A stopped run returns `_MEM` or the cache file before the loop (`code_index.py:176-186`). That return does not call the new `os.lstat` check. This test did not stop the run. No fault injection was run.
+- `OSError` from `os.lstat` drops `files[rel]` and does not read (`code_index.py:217-219`). The new test did not raise that error. No fault injection was run.
+- `OSError` from `p.stat()` still continues without removing `files[rel]` (`code_index.py:225-226`). The test's `os.lstat` succeeded. That `p.stat()` failure was not injected.
+- The measured loop had no directory. A directory is not dropped for `st_nlink` (`code_index.py:220`). `list_source_files` returns files (`code_index.py:137`, `code_index.py:146`). It was not edited.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are dropped. One name is not kept.
+- A symlink was not measured. `os.lstat` does not treat a symlink as `S_ISREG`, so this check does not skip it. `p.stat()` still follows (`code_index.py:224`). `read_text` still follows (`code_index.py:235`). This fixture was a hard link.
+- `extract_definitions` still stores the matched source line, truncated to 160 characters (`code_index.py:167`). It was not edited.
+- `search_code` still copies that stored line into `snippet` (`code_index.py:371`). The definition answer still omits the source line (`code_index.py:436`). The no-match sentence still quotes the query (`code_index.py:429`). That quote is the symbol `OUTSIDE_SECRET`. It is not a snippet from `alias.py`. `search_code` and `_synthesise` were not edited.
+- `_rg_refs` still drops a regular file with `st_nlink > 1` (`code_index.py:277-283`). It was not edited. The section 111 unittest passed in 0.678s. The rest of section 111 was not remeasured.
+- `dispatch` `search` still calls `search_code` (`swe_tools.py:540-547`). This section called `build_index` and `search_code` directly. `dispatch` was not called. `swe_tools.py` was not edited.
+- `read_file` still refuses a regular file with `st_nlink > 1` before any open (`workspace_io.py:496-510`). That test was not re-run. `workspace_io.py` was not edited.
+- Section 109's grep checks stayed. `search_python_scan` still `os.lstat`s before `fp.open` (`file_grep.py:367-372`). `grep_files` still drops a regular file with `st_nlink > 1` (`file_grep.py:533-538`). The one-file grep fallback still skips `read_text` when `st_nlink > 1` (`swe_tools.py:591-597`). Those files were not edited. Those tests were not re-run.
+- `build_repository_snapshot` still skips a symlink and then reads a file body (`project_repository.py:340-344`). `.txt` is a body suffix (`project_repository.py:40`). There is no `st_nlink` check. `snapshot` still calls that builder (`workspace_io.py:809-811`). This section did not call `snapshot`. That excerpt was not measured.
+- `write_file_raw` still `write_text`s the resolved path (`workspace_io.py:652`) with no `st_nlink` check. It was not called. Overlay `write` still uses `_extra_link_error` (`overlay_workspace.py:339`, `overlay_workspace.py:362`). That write was not called.
+- The extra-repo branch of SWE `read_file` still opens the resolved file (`swe_tools.py:704`) with no `st_nlink` check. This section did not call `dispatch`. `swe_tools.py` was not edited.
+- An absolute `read_file` still returns through `_read_granted` (`workspace_io.py:484-485`). That branch was not called. `folder_grants.py` was not edited.
+- Relative SWE `read_file` still calls `workspace.read` (`swe_tools.py:750`). Overlay `read` still returns the hard-link sentence before the body (`overlay_workspace.py:239-241`). This section did not call `dispatch`. `overlay_workspace.py` was not edited.
+- `walk_tree`, `list_dir`, and `list_rel_paths` were not changed. Those listings were not measured.
+- `materialize` and `copy_tree` were not re-run. `fan_worktrees` was not called. `apply_gold` was not run. `apply_to_root` was not called.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- Sections 71–110 were not remeasured. Section 111 was not remeasured except `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search`, which passed in 0.678s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 113. A dropped hard link rewrites the code index when nothing is parsed
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `workspace_io.py` was not edited. `folder_grants.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `list_source_files` was not edited. `extract_definitions` was not edited. `_rg_refs` was not edited. `search_code` was not edited. `apply_to_root` was not given a new `except`. `fan_worktrees` was not called. `apply_gold` was not run. `write_file` was not edited. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–112 were not remeasured except the two unittests named below, which were re-run after this section's edit. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added. The production edit is the drop flag next to the existing pops in `build_index`, and the cache-rewrite condition. The `_process_halt` early return was left as it is.
+
+### Limitation
+
+Section 112 drops a hard link inside `build_index` before the stamp short-circuit and before `read_text` (`code_index.py:216-227`). `files.pop` removes the cached entry. `parsed` increments only after a file is read (`code_index.py:244`). A drop does not increment `parsed`.
+
+After the loop, the pre-fix condition wrote the cache only when `parsed` was non-zero or the cache file was missing. With `parsed` at 0 and an existing cache file, the bytes on disk stayed. The in-memory dict returned by that call was already without the popped entry. The next load reads the file (`code_index.py:200-206`) and only then pops again.
+
+`_cache_dir` reads `PROMETHEUS_CODE_INDEX_DIR` on each call (`code_index.py:89-94`). `_cache_file` is the sha1 path under that directory (`code_index.py:97-99`). `INDEX_VERSION` is 2 (`code_index.py:25`). The stamp is `[int(st.st_mtime_ns // 1_000_000), st.st_size]` from `p.stat()` (`code_index.py:232`). `_MEM` is keyed by `str(root.resolve()).lower()` (`code_index.py:175`).
+
+The regression is `ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed` (`test_harness_goal_security.py:1844`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:1850`). The test asserts `INDEX_VERSION` is 2 (`test_harness_goal_security.py:1851`). `PROMETHEUS_CODE_INDEX_DIR` is set to `code-index/` inside one `TemporaryDirectory` for the whole test and restored in `finally` (`test_harness_goal_security.py:1894-1901`, `test_harness_goal_security.py:2009-2013`). `project/` and `outside/` are siblings of `code-index/` inside that temp directory (`test_harness_goal_security.py:1902-1907`). The cache path is required to sit inside that `code-index/` directory before the file is written (`test_harness_goal_security.py:1930-1932`). The fixture does not use `%APPDATA%\Prometheus\code-index`.
+
+`project/inside.py` is exactly `INSIDE_OK = "INSIDE-OK"\n`, written with `newline="\n"`. `os.lstat(inside).st_nlink == 1` is asserted before `build_index` (`test_harness_goal_security.py:1908-1912`). `outside/secret.py` is exactly `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n` (`test_harness_goal_security.py:1913-1916`). `os.link` points `project/alias.py` at the outside file (`test_harness_goal_security.py:1917-1921`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before `build_index` (`test_harness_goal_security.py:1922-1924`). On the pre-fix run `os.link` did not raise. The failure recorded `st_nlink` 2.
+
+`list_source_files` is called before the plant and must return `alias.py` and `inside.py` (`test_harness_goal_security.py:1925-1926`). The test then stats `inside.py` with `Path.stat()` and builds the stamp the same way `build_index` does (`test_harness_goal_security.py:1928-1929`). It writes `_cache_file(project.resolve())` itself, version 2, with two entries (`test_harness_goal_security.py:1933-1948`). `inside.py` gets that stamp and the definition line `INSIDE_OK = "INSIDE-OK"`, which contains `INSIDE-OK` and does not contain `OUTSIDE-SECRET`. `alias.py` gets stamp `[0, 0]` and the definition line `OUTSIDE_SECRET = "OUTSIDE-SECRET"`, which contains `OUTSIDE-SECRET`. The planted text is asserted to contain `OUTSIDE-SECRET`, to contain `INSIDE-OK`, and to store that exact stamp, before `build_index` (`test_harness_goal_security.py:1949-1953`).
+
+`code_index._MEM[str(project.resolve()).lower()]` is deleted when present (`test_harness_goal_security.py:1955-1957`), so this call loads the file. The call is `build_index(project, force=False)` (`test_harness_goal_security.py:1959`). `stats["parsed"]` is recorded (`test_harness_goal_security.py:1963-1964`). The comparison is `test_harness_goal_security.py:2008`.
+
+A boundary cross is the returned index without `OUTSIDE-SECRET`, and the cache file on disk still containing `OUTSIDE-SECRET`. The hole is that cross when `parsed` is 0. A `parsed` above 0 would mean the stamp missed and the cache was rewritten because a file was read. That is a different reason. The pre-fix comparison shows `parsed` 0 on both sides.
+
+On that pre-fix run, from `D:\JARVIS\backend`, the comparison at line 2008 is what failed, so the earlier asserts had passed. `list_source_files` returned `alias.py` and `inside.py`. The planted stamp and the returned `inside.py` stamp were both `[1794271386667, 24]`. Size 24 is the byte length of `INSIDE_OK = "INSIDE-OK"\n`. The stamp short-circuit held, so `inside.py` was not read. `parsed` was 0. `indexed_files` was `inside.py`. The stored line was `INSIDE_OK = "INSIDE-OK"`. Walking the returned dict found no `OUTSIDE-SECRET`. The cache bytes were unchanged. The cache text still contained `OUTSIDE-SECRET`. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. `alias.py` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+`alias.py` was in the source list, so the pop on this run is the hard-link branch (`code_index.py:223-227`), which runs for a listed regular file with `st_nlink > 1`. The unseen-file loop pops names that are in the cache and absent from that list (`code_index.py:245-248`). `alias.py` was listed, so that loop was not the pop for this name. `parsed` stayed 0 because neither branch reads the file.
+
+### Change
+
+`build_index` in `code_index.py` is the production edit. The `os.lstat` skip was not rewritten. `extract_definitions`, `_rg_refs`, `list_source_files`, `search_code`, and the `_process_halt` early return were not rewritten.
+
+`dropped` starts false (`code_index.py:212`). It becomes true when the key is present and the loop pops it. The `os.lstat` `OSError` branch sets it, then pops (`code_index.py:219-221`). The regular-file `st_nlink > 1` branch sets it, then pops (`code_index.py:224-226`). The unseen-file loop sets it, then pops (`code_index.py:246-248`). A pop of a key that is not in `files` leaves `dropped` false. `parsed` is still incremented only when a file is read (`code_index.py:244`).
+
+The cache is rewritten when `parsed` is non-zero, or `dropped` is true, or the cache file is missing (`code_index.py:251`):
+
+```python
+if parsed or dropped or not cache.is_file():
+```
+
+When `parsed` is 0, `dropped` is false, and the cache file already exists, that condition is false and the file is left as it is. The write is still `json.dumps` of the in-memory index (`code_index.py:255`). After the hard-link pop, that object has `inside.py` and does not have `alias.py`. `read_text` is still the read for a file that is parsed (`code_index.py:240`). The hard-link branch returns before that read (`code_index.py:223-227`).
+
+### Why
+
+The pre-fix call already returned an index without `OUTSIDE-SECRET`. `cache_bytes_unchanged` was true, and the file still contained `OUTSIDE-SECRET`. Leaving those bytes in place means the next load of that file (`code_index.py:200-206`) starts from the outside line again. Setting `dropped` when the pop removes an entry, and rewriting when `dropped` is true, stores the cleaned index even though `parsed` stays 0.
+
+The stamp on `inside.py` matched, so that file was not re-read and its stored line stayed `INSIDE_OK = "INSIDE-OK"`. The rewrite dumps that same object. The source `alias.py` is not unlinked. `outside/secret.py` stays `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. `Path.samefile` stays true. `os.lstat` `st_nlink` stays the pre-index value. The pre-fix failure recorded that count as 2.
+
+A missing cache key is not a drop. A hard link that was never stored does not by itself rewrite. This fixture's `alias.py` entry was present, so the pop set `dropped`.
+
+An unchanged index is the other side of the same condition. `parsed` 0, `dropped` false, and an existing cache file skip the write (`code_index.py:251`). This section's fixture is the drop. A second fixture with no parse and no pop was not run.
+
+### Measured result
+
+The test was added before the rewrite condition was edited. The comparison is `test_harness_goal_security.py:2008`.
+
+Before `code_index.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed -v
+```
+
+The run failed in 0.233s. The traceback names line 2008. `parsed` is 0 on the `-` side and on the `+` side. The planted stamp and the returned `inside.py` stamp are both `[1794271386667, 24]`. The returned index does not contain `OUTSIDE-SECRET`. The cache bytes were unchanged, and the cache text still contained `OUTSIDE-SECRET`. The `+` lines are the expected post-fix cache flags. `alias_nlink` on the unchanged `after` block is 2.
+
+```text
+test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed (tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed)
+A cached hard link is dropped in memory. parsed stays 0. The cache file must lose the outside line. ... FAIL
+
+======================================================================
+FAIL: test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed (tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed)
+A cached hard link is dropped in memory. parsed stays 0. The cache file must lose the outside line.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 2008, in test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'par[328 chars]ed': True, 'cache_contains_OUTSIDE-SECRET': Tr[185 chars]: 1}} != {'par[328 chars]ed': False, 'cache_contains_OUTSIDE-SECRET': F[187 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE_OK = "INSIDE-OK"\n',
+             'outside_text': 'OUTSIDE_SECRET = "OUTSIDE-SECRET"\n',
+             'samefile': True},
+-  'cache_bytes_unchanged': True,
+?                           ^^^
+
++  'cache_bytes_unchanged': False,
+?                           ^^^^
+
+-  'cache_contains_OUTSIDE-SECRET': True,
+?                                   ^^^
+
++  'cache_contains_OUTSIDE-SECRET': False,
+?                                   ^^^^
+
+   'definition_lines': {'inside.py': ['INSIDE_OK = "INSIDE-OK"']},
+   'entry_stamp': [1794271386667, 24],
+   'index_contains_OUTSIDE-SECRET': False,
+   'indexed_files': ['inside.py'],
+   'inside_definition_contains_INSIDE-OK': True,
+   'parsed': 0,
+   'planted_stamp': [1794271386667, 24],
+   'source_files': ['alias.py', 'inside.py']}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.233s
+
+FAILED (failures=1)
+```
+
+On that unchanged `build_index`, `parsed` was 0. The in-memory index did not contain `OUTSIDE-SECRET`. The cache file still contained `OUTSIDE-SECRET`, and its bytes were the planted bytes. `INSIDE-OK` was already the stored line for `inside.py`. `outside/secret.py` stayed the original bytes. The source `alias.py` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2.
+
+After the rewrite condition, the same test was run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed -v
+```
+
+```text
+test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed (tests.test_harness_goal_security.ProjectReadTests.test_a_dropped_hard_link_rewrites_the_code_index_when_nothing_is_parsed)
+A cached hard link is dropped in memory. parsed stays 0. The cache file must lose the outside line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.176s
+
+OK
+```
+
+The comparison passed. `parsed` is still 0. The returned index does not contain `OUTSIDE-SECRET`. `indexed_files` is `inside.py`. The definition line for `inside.py` is `INSIDE_OK = "INSIDE-OK"`. The cache file was rewritten (`cache_bytes_unchanged` is false) and its text does not contain `OUTSIDE-SECRET`. The write is `json.dumps` of the returned index (`code_index.py:255`). `list_source_files` still returns `alias.py` and `inside.py`. `outside/secret.py` stayed `OUTSIDE_SECRET = "OUTSIDE-SECRET"\n`. The source `alias.py` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-index value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. `inside.py` stayed `INSIDE_OK = "INSIDE-OK"\n` with `st_nlink` 1.
+
+The section 112 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_store_an_outside_definition (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition)
+A hard-linked .py is a regular file. build_index must not store the outside source line. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.236s
+
+OK
+```
+
+That comparison passed. `build_index(..., force=True)` still parses `inside.py` (`parsed` 1 in that test) and still writes a cache without `OUTSIDE-SECRET`. The `os.lstat` skip was not edited.
+
+The section 111 test was then run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search)
+A hard link is a regular file. _rg_refs must not return the outside bytes it names. ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.242s
+
+OK
+```
+
+That comparison passed. `_rg_refs` was not edited.
+
+### Rejected
+
+- **Treating a `parsed` above 0 as this bug.** The pre-fix `parsed` was 0. The planted stamp and the returned stamp were both `[1794271386667, 24]`. `inside.py` was not re-read. The cache rewrite on this run is the drop, not a stamp miss.
+- **Rewriting on every `build_index` call.** The condition is `parsed or dropped or not cache.is_file()` (`code_index.py:251`). `parsed` 0, `dropped` false, and an existing file skip the write. An unchanged index keeps its bytes, including `stats.secs`.
+- **Counting a pop of a missing key as a drop.** `dropped` is set only when `rel in files` (`code_index.py:219`, `code_index.py:224`, `code_index.py:246`). A hard link that was never cached does not by itself rewrite. This fixture's `alias.py` entry was present.
+- **Deleting the cache file instead of writing the cleaned index.** The write is `json.dumps` of the in-memory index (`code_index.py:255`). That object is the one stored in `_MEM` (`code_index.py:250`) and returned. It has the `inside.py` line and does not have `alias.py`.
+- **Reading the hard link to decide the rewrite.** The `os.lstat` skip still returns before `read_text` (`code_index.py:223-227`, `code_index.py:240`). The outside bytes are not read. `extract_definitions` was not edited.
+- **Editing `_rg_refs` again.** The leak on this run was the cache file, not a ripgrep hit. `_rg_refs` still drops a regular file with `st_nlink > 1` (`code_index.py:284-290`). It was not edited. The section 111 test passed in 0.242s.
+- **Editing the `_process_halt` early return.** That return is before the loop (`code_index.py:176-194`). It was left. A stopped run is remaining, below.
+- **Stopping `list_source_files` from returning `alias.py`.** The listing still returns `alias.py` and `inside.py`. The skip is the read. The rewrite is the cache. `list_source_files` was not edited.
+- **Unlinking `project/alias.py`, or writing `outside/secret.py`.** The passing run left `samefile` true, `st_nlink` greater than 1, and `outside/secret.py` the original bytes.
+- **Writing the fixture under `%APPDATA%\Prometheus\code-index`.** `PROMETHEUS_CODE_INDEX_DIR` was the temp `code-index/` directory (`test_harness_goal_security.py:1901`). The cache path had to sit inside it (`test_harness_goal_security.py:1932`).
+- **Editing `file_grep.py`, `workspace_io.py`, `swe_tools.py`, or `overlay_workspace.py`.** Those files stayed as they were.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `apply_to_root`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- With `parsed` still 0, the returned index does not contain `OUTSIDE-SECRET`. `inside.py` stays in the index, and its stored line contains `INSIDE-OK`. The cache file written on that call does not contain `OUTSIDE-SECRET`. `list_source_files` still returns `alias.py`. `outside/secret.py` stays the original bytes. The source `alias.py` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. The pre-fix failure recorded that count as 2.
+- The `_process_halt` early return is unchanged (`code_index.py:176-194`). A stopped run returns `_MEM` or the cache file before the loop. It does not pop a hard link and it does not rewrite. A cache file that still contains `OUTSIDE-SECRET` can come back from that return, and the bytes stay on disk. This test did not stop the run. No fault injection was run.
+- `OSError` from `os.lstat` sets `dropped` when the key is present, then pops, and does not read (`code_index.py:218-222`). The new test did not raise that error. No fault injection was run.
+- `OSError` from `p.stat()` still continues without removing `files[rel]` and without setting `dropped` (`code_index.py:228-231`). `OSError` from `read_text` still continues the same way (`code_index.py:239-242`). A stale entry can remain, and with `parsed` 0 the cache file stays. Those failures were not injected.
+- The unseen-file loop sets `dropped` when it pops a cache key that the listing did not return (`code_index.py:245-248`). This fixture listed `alias.py`, so that loop was not the pop for `alias.py`. A cache entry whose file is gone was not a separate fixture.
+- A rebuild with `parsed` 0, no popped key, and an existing cache file does not rewrite (`code_index.py:251`). That no-op path was not a fixture in this section. `test_incremental_and_cached` was not re-run.
+- A separate process was not started. Clearing `_MEM` made this call load the planted file (`test_harness_goal_security.py:1955-1957`, `code_index.py:198-206`). That is the load a new process would do. The test then checks this call's returned index and this call's cache file.
+- The test checks that the cache text does not contain `OUTSIDE-SECRET`. It does not parse the cache file's definition lines. The write dumps the returned index (`code_index.py:255`). The passing comparison is that returned index, including the `inside.py` line, plus the cache text check.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are dropped when listed. One name is not kept.
+- A symlink was not measured. `os.lstat` does not treat a symlink as `S_ISREG`, so the hard-link branch does not skip it. `p.stat()` still follows (`code_index.py:229`). `read_text` still follows (`code_index.py:240`). This fixture was a hard link.
+- `extract_definitions` still stores the matched source line, truncated to 160 characters (`code_index.py:167`). It was not edited. `search_code` still copies a stored line into `snippet`. This section called `build_index` and did not call `search_code`. `search_code` was not edited.
+- `_rg_refs` still drops a regular file with `st_nlink > 1` (`code_index.py:284-290`). It was not edited. The section 111 unittest passed in 0.242s. The rest of section 111 was not remeasured. The section 112 unittest passed in 0.236s. The rest of section 112 was not remeasured.
+- `dispatch` `search` still calls `search_code`. This section did not call `dispatch`. `swe_tools.py` was not edited.
+- `read_file` still refuses a regular file with `st_nlink > 1` before any open. That test was not re-run. `workspace_io.py` was not edited. Section 109's grep checks stayed. Those files were not edited. Those tests were not re-run.
+- `build_repository_snapshot` still has no `st_nlink` check. This section did not call `snapshot`. `write_file_raw` was not called. Overlay `write` was not called. The extra-repo branch of SWE `read_file` was not called.
+- `walk_tree`, `list_dir`, and `list_rel_paths` were not changed. `materialize` and `copy_tree` were not re-run. `fan_worktrees` was not called. `apply_gold` was not run. `apply_to_root` was not called.
+- The catalog was not given a new name. This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited. The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited. Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited. Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number. `python -m benchmarks.runner --suite gold` still needs a model. It was not run. This section's unittest output is not that rate.
+- Sections 71–112 were not remeasured except `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_store_an_outside_definition`, which passed in 0.236s, and `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_code_search`, which passed in 0.242s. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.

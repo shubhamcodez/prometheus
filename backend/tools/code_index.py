@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import threading
 import time
@@ -208,8 +209,22 @@ def build_index(root: Path | str, *, force: bool = False) -> dict[str, Any]:
         current = list_source_files(root)
         seen = set(current)
         parsed = 0
+        dropped = False
         for rel in current:
             p = root / rel
+            # os.lstat sees the extra name. Before the stamp short-circuit, so a cached line is dropped.
+            try:
+                info = os.lstat(p)
+            except OSError:
+                if rel in files:
+                    dropped = True
+                files.pop(rel, None)
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                if rel in files:
+                    dropped = True
+                files.pop(rel, None)
+                continue
             try:
                 st = p.stat()
             except OSError:
@@ -228,10 +243,12 @@ def build_index(root: Path | str, *, force: bool = False) -> dict[str, Any]:
             files[rel] = {"s": stamp, "d": extract_definitions(text, _EXT_LANG[p.suffix.lower()])}
             parsed += 1
         for rel in [r for r in files if r not in seen]:
+            if rel in files:
+                dropped = True
             files.pop(rel, None)
         idx["stats"] = {"files": len(files), "parsed": parsed, "secs": round(time.time() - t0, 3)}
         _MEM[key] = idx
-        if parsed or not cache.is_file():
+        if parsed or dropped or not cache.is_file():
             try:
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 tmp = cache.with_suffix(".tmp")
@@ -264,6 +281,14 @@ def query_terms(query: str) -> dict[str, Any]:
 def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> list[dict[str, Any]]:
     from tools.file_grep import grep_files, rg_path
 
+    def _extra_link(rel: str) -> bool:
+        # resolve() stays on a hard link. os.lstat sees the extra name; the body is not read.
+        try:
+            info = os.lstat((Path(root) / str(rel)).resolve())
+        except OSError:
+            return True
+        return stat.S_ISREG(info.st_mode) and info.st_nlink > 1
+
     if _process_halt():
         return []
     rg = rg_path()
@@ -282,7 +307,8 @@ def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> l
                 if m:
                     rel = m.group(1).replace("\\", "/")
                     rel = rel[2:] if rel.startswith("./") else rel
-                    out.append({"path": rel, "line": int(m.group(2)), "snippet": m.group(3).strip()[:200]})
+                    if not _extra_link(rel):
+                        out.append({"path": rel, "line": int(m.group(2)), "snippet": m.group(3).strip()[:200]})
                 if len(out) >= cap:
                     break
             return out
@@ -297,6 +323,8 @@ def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> l
             rel = str(m.get("path") or "")
         snip = str(m.get("snippet") or "")
         if word and not re.search(r"(?<![\w$])" + re.escape(needle) + r"(?![\w$])", snip):
+            continue
+        if _extra_link(rel):
             continue
         out.append({"path": rel, "line": m.get("line"), "snippet": snip[:200]})
     return out

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -363,6 +364,12 @@ def search_python_scan(
                 st = ent.stat(follow_symlinks=False)
             except OSError:
                 continue
+            try:
+                info = os.lstat(ent.path)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
             suf = Path(name).suffix.lower()
             if name.lower() in {".env", ".env.local", ".env.production"} or suf in {".pem", ".key", ".p12"}:
                 continue
@@ -517,10 +524,17 @@ def grep_files(
         for hit in matches:
             raw = str(hit.get("path") or "")
             try:
-                rel = Path(raw).resolve().relative_to(r).as_posix()
+                resolved = Path(raw).resolve()
+                rel = resolved.relative_to(r).as_posix()
             except (OSError, ValueError):
                 continue
             if path_denied(rel, ignore_rules):
+                continue
+            try:
+                info = os.lstat(resolved)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
                 continue
             kept.append(hit)
         matches = kept

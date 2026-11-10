@@ -587,7 +587,14 @@ def dispatch(
             try:
                 text = workspace.raw_text(str(target.relative_to(workspace.root.resolve())).replace("\\", "/"))
             except Exception:
-                text = target.read_text(encoding="utf-8", errors="replace")
+                try:
+                    shared = target.lstat().st_nlink > 1
+                except OSError:
+                    shared = True
+                if shared:
+                    text = ""
+                else:
+                    text = target.read_text(encoding="utf-8", errors="replace")
             for i, line in enumerate(str(text).splitlines(), 1):
                 if rx.search(line):
                     hits.append({"path": str(target), "line": i, "snippet": line.strip()})

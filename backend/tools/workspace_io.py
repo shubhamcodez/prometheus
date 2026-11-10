@@ -493,6 +493,21 @@ def read_file(rel_path: str, max_bytes: int = 100_000) -> dict[str, Any]:
         return {"ok": False, "error": blocked, "path": rel_path}
     if not target.is_file():
         return {"ok": False, "error": "File not found.", "path": rel_path}
+    # resolve() stays on a hard link. os.lstat sees the extra name before any open.
+    try:
+        info = os.lstat(target)
+    except OSError:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
+    if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return {
+            "ok": False,
+            "error": "That file has another name outside this check.",
+            "path": rel_path,
+        }
     try:
         size = target.stat().st_size
     except OSError as e:

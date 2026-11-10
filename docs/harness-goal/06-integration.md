@@ -11288,3 +11288,703 @@ The new test's comparison passed. `write`, `write_bytes`, `read`, and `delete` o
 - Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
 - `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
 - `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 108. A hard link is left behind when the project tree is copied
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `swe_tools.py` was not edited. `overlay_workspace.py` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited. `apply_to_root` was not given a new `except`. Project grep was not changed. Ripgrep was not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–107 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+`skip_linked_names` (`workspace_io.py:284-306`) is the ignore callback for `shutil.copytree`. Before this edit it skipped a file symlink, a symlink directory, or a Windows junction (`os.path.islink` or `linked_dir`). It did not read `st_nlink`. A hard link is not `os.path.islink`.
+
+`OverlayWorkspace.materialize` calls that helper from its ignore callback (`overlay_workspace.py:449-454`) and then `shutil.copytree` (`overlay_workspace.py:456-457`). `copy_tree` does the same (`workspace_io.py:319-324`). Neither call passes `symlinks=True`. `shutil.copytree` then copies file bytes into a new directory entry. A hard link inside the project whose other name is outside the project was opened, and those bytes were written into the destination as a normal file. That destination file has `st_nlink == 1`. `_extra_link_error` returns None for an existing file unless `st_nlink > 1` (`overlay_workspace.py:103-105`), so the copied file would pass the section 107 check. `overlay_workspace.py` was not edited. The section 107 helper and its call sites stayed as they were.
+
+`materialize` is what SWE calls (`swe_tools.py:459`, and `diagnostics.py:860`). Those callers were not edited and were not re-run. The measured calls are `OverlayWorkspace.materialize` and `copy_tree` in the new test.
+
+The regression is `ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree` (`test_harness_goal_security.py:3268`). `project/` and `outside/` are siblings under one `TemporaryDirectory` (`test_harness_goal_security.py:3329-3336`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:3337-3338`). `project/inside.txt` is `INSIDE-OK` (`test_harness_goal_security.py:3339-3340`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:3342-3346`). `alias.txt` is not put in `workspace.files` or `workspace.blobs` (`test_harness_goal_security.py:3364-3370`). `dest` and `dest2` sit in the temp directory and outside `project/` (`test_harness_goal_security.py:3332-3333`, `test_harness_goal_security.py:3350-3353`).
+
+On the pre-fix run, from `D:\JARVIS\backend`, `os.link` did not raise. The comparison at `test_harness_goal_security.py:3433` is what failed, so the earlier asserts had passed: `inside.txt` had `st_nlink == 1` (`test_harness_goal_security.py:3341`), `Path.samefile` was true (`test_harness_goal_security.py:3347`), and `alias.stat().st_nlink` was greater than 1 (`test_harness_goal_security.py:3348-3349`). The failure recorded that count as 2.
+
+Both destinations contained the outside bytes. `materialize` and `copy_tree` each had `alias.txt` present, text `OUTSIDE-SECRET`, `st_nlink` 1, `contains_outside_secret` true, and `secret_files` `['alias.txt']`. `inside.txt` was present in both destinations as `INSIDE-OK`. `outside/secret.txt` was still `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and its `st_nlink` was still 2. `alias_in_files` and `alias_in_blobs` were false. `boundary_cross` was true. The cross is the destination file. The outside file did not change.
+
+That is a boundary cross. `shutil.copytree` wrote the shared bytes into a new file with `st_nlink` 1. It did not replace or unlink the source directory entry.
+
+### Change
+
+`skip_linked_names` is the only production change (`workspace_io.py:284-306`). `import stat` was added (`workspace_io.py:5`).
+
+The symlink and junction check is unchanged and still skips the name (`workspace_io.py:298-300`). A file that is not one of those is `os.lstat` on the directory entry (`workspace_io.py:301`). A regular file (`stat.S_ISREG`) with `st_nlink > 1` is added to the skip set (`workspace_io.py:302-303`). The file body is not read. A directory does not match `S_ISREG`, so its link count does not skip it. An `OSError` from `lstat`, or from the existing link check, still skips the name (`workspace_io.py:304-305`).
+
+`copy_tree` was not rewritten. Its ignore callback already calls `skip_linked_names` (`workspace_io.py:319-321`) and its `copytree` call still has no `symlinks=True` (`workspace_io.py:324`). `materialize` was not rewritten. Its ignore callback already calls `skip_linked_names` (`overlay_workspace.py:449-454`) and its `copytree` call still has no `symlinks=True` (`overlay_workspace.py:457`). The source hard link is not unlinked. `outside/secret.txt` is not written.
+
+### Why
+
+The pre-fix `copytree` opened `alias.txt` and wrote `OUTSIDE-SECRET` into both destinations as a new file with `st_nlink` 1. Returning that name from the ignore callback drops it before `copytree` opens it. Both destinations then have no `alias.txt` and no file whose text contains `OUTSIDE-SECRET`.
+
+`inside.txt` had `st_nlink` 1, so it is not skipped. Both destinations still receive `INSIDE-OK`.
+
+The source directory entry is not a copy target once the name is ignored. `outside/secret.txt` stays `OUTSIDE-SECRET`. `project/alias.txt` stays, `Path.samefile` stays true, and `st_nlink` stays greater than 1. The pre-fix failure recorded that count as 2. The passing comparison requires the after count to equal the pre-copy `origin_nlink`.
+
+A directory is not a regular file, so a directory whose `st_nlink` is greater than 1 stays in the copy. This fixture had no subdirectory. That directory case was not a separate measurement. The symlink and junction names stay on the old check, and `test_materialize_does_not_follow_a_file_symlink_into_the_destination` passed in the same run.
+
+An in-project hard link whose other name is also inside the project is skipped too. Both names have `st_nlink > 1`, and the check does not look up the other path. That matches `_extra_link_error`, which refuses each name. This section's fixture is the outside name. A second fixture with both names inside the project was not run.
+
+### Measured result
+
+The test was added before `workspace_io.py` was edited. The comparison is `test_harness_goal_security.py:3433`. `self.maxDiff = None` was set before the run (`test_harness_goal_security.py:3273`).
+
+Before `skip_linked_names` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree -v
+```
+
+The run failed in 0.174s. The traceback names line 3433. Both destinations contained `OUTSIDE-SECRET`.
+
+```text
+test_a_hard_link_is_left_behind_by_materialize_and_copy_tree (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree)
+A hard link is not a symlink. materialize and copy_tree leave its bytes out of the destination. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_is_left_behind_by_materialize_and_copy_tree (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree)
+A hard link is not a symlink. materialize and copy_tree leave its bytes out of the destination.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 3433, in test_a_hard_link_is_left_behind_by_materialize_and_copy_tree
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[206 chars]ts': True, 'alias_text': 'OUTSIDE-SECRET', 'al[583 chars]True} != {'bef[206 chars]ts': False, 'alias_text': None, 'alias_nlink':[548 chars]alse}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+   'alias_in_blobs': False,
+   'alias_in_files': False,
+   'before': {'alias_exists': True,
+              'alias_nlink': 2,
+              'alias_text': 'OUTSIDE-SECRET',
+              'inside_nlink': 1,
+              'inside_text': 'INSIDE-OK',
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'boundary_cross': True,
+?                    ^^^
+
++  'boundary_cross': False,
+?                    ^^^^
+
+-  'copy_tree': {'alias_exists': True,
+?                                ^^^
+
++  'copy_tree': {'alias_exists': False,
+?                                ^^^^
+
+-                'alias_nlink': 1,
+?                               ^
+
++                'alias_nlink': None,
+?                               ^^^^
+
+-                'alias_text': 'OUTSIDE-SECRET',
+?                              ^^^^^^^^^^^^^^^^
+
++                'alias_text': None,
+?                              ^^^^
+
+-                'contains_outside_secret': True,
+?                                           ^^^
+
++                'contains_outside_secret': False,
+?                                           ^^^^
+
+                 'inside_exists': True,
+                 'inside_text': 'INSIDE-OK',
+-                'secret_files': ['alias.txt']},
+?                                 -----------
+
++                'secret_files': []},
+-  'materialize': {'alias_exists': True,
+?                                  ^^^
+
++  'materialize': {'alias_exists': False,
+?                                  ^^^^
+
+-                  'alias_nlink': 1,
+?                                 ^
+
++                  'alias_nlink': None,
+?                                 ^^^^
+
+-                  'alias_text': 'OUTSIDE-SECRET',
+?                                ^^^^^^^^^^^^^^^^
+
++                  'alias_text': None,
+?                                ^^^^
+
+-                  'contains_outside_secret': True,
+?                                             ^^^
+
++                  'contains_outside_secret': False,
+?                                             ^^^^
+
+                   'inside_exists': True,
+                   'inside_text': 'INSIDE-OK',
+-                  'secret_files': ['alias.txt']}}
+?                                   -----------
+
++                  'secret_files': []}}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.174s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, `materialize`'s `dest` and `copy_tree`'s `dest2` each contained `alias.txt` with text `OUTSIDE-SECRET` and `st_nlink` 1. `secret_files` was `['alias.txt']` for both. `inside.txt` was `INSIDE-OK` in both. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed, `samefile` stayed true, and `st_nlink` stayed 2. The path was not in `files` or `blobs`.
+
+After `skip_linked_names` skipped a regular file with `st_nlink > 1`, the new test, the section 107 hard-link test, and the materialize symlink test were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape tests.test_harness_goal_security.ProjectDeleteTests.test_materialize_does_not_follow_a_file_symlink_into_the_destination -v
+```
+
+```text
+test_a_hard_link_is_left_behind_by_materialize_and_copy_tree (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_is_left_behind_by_materialize_and_copy_tree)
+A hard link is not a symlink. materialize and copy_tree leave its bytes out of the destination. ... ok
+test_a_hard_link_inside_the_project_cannot_escape (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape)
+A hard link is a second name. Refuse it before the overlay reads or writes the file. ... ok
+test_materialize_does_not_follow_a_file_symlink_into_the_destination (tests.test_harness_goal_security.ProjectDeleteTests.test_materialize_does_not_follow_a_file_symlink_into_the_destination)
+materialize copies inside.txt and does not follow a file symlink out to outside/secret.txt. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.371s
+
+OK
+```
+
+The new test's comparison passed. For both destinations, `alias.txt` was absent, `secret_files` was `[]`, `contains_outside_secret` was false, and `inside.txt` was `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `st_nlink` stayed equal to the pre-copy value, which the test requires to be greater than 1. `alias.txt` was not in `files` or `blobs`. `boundary_cross` was false.
+
+`ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_escape` passed in that same run. `_extra_link_error` still refuses `alias.txt` before the overlay reads or writes it. `ProjectDeleteTests.test_materialize_does_not_follow_a_file_symlink_into_the_destination` passed in that same run. A file symlink, a symlink directory, and a Windows junction are still skipped, and `inside.txt` is still copied.
+
+### Rejected
+
+- **Passing `symlinks=True` to `shutil.copytree`.** The hard link is not a symlink. `copytree` would still write its bytes into a new file. Both call sites stay `dirs_exist_ok=True, ignore=_ignore` (`workspace_io.py:324`, `overlay_workspace.py:457`).
+- **Rewriting `copy_tree` or `materialize`.** Each ignore callback already calls `skip_linked_names` (`workspace_io.py:321`, `overlay_workspace.py:453`). The skip had to happen before `copytree` opens the name. The function bodies were left as they were.
+- **Skipping every entry with `st_nlink > 1`, including a directory.** A directory's link count is normally greater than 1 on Unix. The new check requires `stat.S_ISREG` (`workspace_io.py:302`). `inside.txt` had `st_nlink` 1 and was copied.
+- **Reading the file body to decide.** `os.lstat` is the decision (`workspace_io.py:301`). The pre-fix open is what copied `OUTSIDE-SECRET`.
+- **Unlinking `project/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, `st_nlink` greater than 1, and both names `OUTSIDE-SECRET`.
+- **Copying the bytes under another file name.** `secret_files` is `[]` for both destinations. The name is omitted, not renamed.
+- **Keeping one name when both hard-link names are inside the project.** `_extra_link_error` refuses a file with `st_nlink > 1` (`overlay_workspace.py:103-105`). The copy skips each such regular file. The measured fixture is the outside name.
+- **Editing `_extra_link_error` or `apply_to_root`.** The pre-fix destination file had `st_nlink` 1, so the section 107 helper would allow it. The copy no longer creates that file. `apply_to_root` still writes a path that is already in `files`, `blobs`, or `deleted` (`overlay_workspace.py:516-539`). This section did not call it.
+- **Changing project grep or ripgrep.** `search_python_scan` and `search_with_ripgrep` were not part of this section. `file_grep.py` was not edited.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `swe_tools.py`, `folder_grants.py`, or `overlay_workspace.py`.** Those files stayed as they were. `workspace_io.py` changed only in `skip_linked_names` and its `import stat`.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `materialize` and `copy_tree` leave `alias.txt` out of the destination. No destination file contains `OUTSIDE-SECRET`. `inside.txt` is copied as `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` stays, `samefile` stays true, and `st_nlink` stays greater than 1. A regular file with `st_nlink == 1` is still copied. A symlink or junction is still skipped by the check above the new `lstat`.
+- The measured tree had no subdirectory. A directory is not skipped for `st_nlink` because the new check requires `stat.S_ISREG` (`workspace_io.py:302`). That directory case was not a separate run.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are skipped. One name is not kept.
+- `copy_tree`'s one-line docstring still names a file symlink, a symlink directory, and a junction (`workspace_io.py:310`). The function body was not edited.
+- `materialize` still writes `self.files` and `self.blobs` onto the destination after the copy (`overlay_workspace.py:464-475`). This test left `alias.txt` out of those maps. A path that is already stored is still written. `include_all=False` skips `copytree` (`overlay_workspace.py:456-457`). That flag was not measured.
+- `apply_to_root` still unlinks, `Path.write_text`, and `Path.write_bytes` when a path is already in `deleted`, `files`, or `blobs` (`overlay_workspace.py:519-538`). It was not called. Section 107 still refuses storing this hard link before those maps are updated.
+- `walk_tree` still yields a hard-linked file (`workspace_io.py:328-332`). `_iter_files` still appends that file name (`workspace_io.py:335-365`). `list_rel_paths` still walks with `walk_tree` (`overlay_workspace.py:184-197`). Those listings were not measured. They do not return the file body.
+- Project grep was not measured. Ripgrep was not changed. `search_python_scan` skips a symlink and a junction (`file_grep.py:353-356`), stats the file for `st_size` (`file_grep.py:363`, `file_grep.py:378`), and opens it (`file_grep.py:381`). It does not read `st_nlink`. `search_with_ripgrep` builds an rg command with no hard-link argument (`file_grep.py:157-202`). `grep_files` was not called (`file_grep.py:415`).
+- `fan_worktrees` still `shutil.copy2`s a resolved in-project file (`remaining.py:327-335`). It does not call `skip_linked_names`. It was not called. `apply_gold` still walks `gold/` and `shutil.copy2`s each file (`benchmarks/runner.py:29-40`). It was not run.
+- `swe_tools.py:459` and `diagnostics.py:860` still call `workspace.materialize`. They were not edited and were not re-run. The method they call now uses the new skip.
+- `originals_for_changed` still reads a changed path's body (`overlay_workspace.py:495`, `overlay_workspace.py:510`). The test did not put `alias.txt` in the changed set. That read was not called on the hard link.
+- `exists` still returns `is_file()` for a hard link and does not read the body (`overlay_workspace.py:210-216`). `write_file` still calls `exists` before `workspace.write` (`swe_tools.py:861`, `swe_tools.py:875`). `read_file` still calls `workspace.read` (`swe_tools.py:743`). Office edits still call `write_bytes` (`swe_tools.py:417-419`). The sandbox office copy still calls `write_bytes` (`swe_tools.py:916`). `raw_text` is still called from `swe_tools.py:588` and `swe_tools.py:782`. `swe_tools.py` was not edited. Those callers were not re-run. `apply_patch` still calls `raw_text` (`overlay_workspace.py:392`) and then `write` (`overlay_workspace.py:403`, `overlay_workspace.py:419`). It was not re-run.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- A spawn with no explicit id and no current run is still not a stop. That line was not re-tested.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 109. A hard link's outside bytes do not come back from grep
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `workspace_io.py` was not edited. `skip_linked_names` was not reverted. `npu_client.py` was not edited. `local_models.py` was not edited. `folder_grants.py` was not edited. `apply_to_root` was not given a new `except`. `list_dir`, `walk_tree`, and `list_rel_paths` were not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–108 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+A hard link is a regular file. `Path.resolve()` stays on the project path, so the section 86 check that drops a path whose `resolve()` leaves the project does not drop it.
+
+`skip_linked_names` already leaves that name out of `copytree` (`workspace_io.py:301-303`). `_extra_link_error` already refuses an overlay read or write when `st_nlink > 1` (`overlay_workspace.py:103-105`). `raw_text` raises `ValueError: That file has another name outside this check.` before it opens the file (`overlay_workspace.py:303-305`). Those helpers were not the hole. Three grep paths still returned the outside bytes.
+
+`search_python_scan` (`file_grep.py:289`) skips `ent.is_symlink()` and a junction (`file_grep.py:354-357`), then stats a regular file and opens it. Before this edit the stat was `ent.stat(follow_symlinks=False)` and the open followed with no `st_nlink` check.
+
+`grep_files` (`file_grep.py:422`) prefers ripgrep. `search_with_ripgrep` builds an rg command with no hard-link argument (`file_grep.py:158-170`). Ripgrep reads the file and emits a match. The keep-loop then drops a path that does not `resolve()` under the root (`file_grep.py:522-526`). A hard link resolves under the root, so the snippet stayed.
+
+`dispatch(..., "grep", ...)` is the production call (`swe_tools.py:551`). For `path=alias.txt`, `resolve()` stays inside, `relative_to` succeeds, and `only_file` is set (`swe_tools.py:567-574`). `workspace.raw_text` raises. The old `except Exception` then called `target.read_text`, which returned the outside bytes (`swe_tools.py:587-597` is the new fallback). A folder grep does not use this branch. A symlink whose `resolve()` leaves the project still fails `relative_to` (`swe_tools.py:570-576`) and never enters it. `ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep` covers that symlink (`test_harness_goal_security.py:1409`).
+
+The regression is `ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep` (`test_harness_goal_security.py:3435`). `project/` and `outside/` are siblings under one `TemporaryDirectory` (`test_harness_goal_security.py:3463-3467`). `project/inside.txt` is `INSIDE-OK` and `st_nlink == 1` (`test_harness_goal_security.py:3468-3470`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:3471-3472`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:3473-3477`). `Path.samefile` is asserted, and `st_nlink > 1` is asserted, before any grep (`test_harness_goal_security.py:3478-3480`). One `OverlayWorkspace(project)` is created (`test_harness_goal_security.py:3482`). `dispatch` is called the same way as the symlink test, `allow_writes=False` (`test_harness_goal_security.py:3486-3498`), for `OUTSIDE-SECRET` with no path and for `OUTSIDE-SECRET` with `path=alias.txt` (`test_harness_goal_security.py:3500-3501`). `search_python_scan(project, "OUTSIDE-SECRET", max_results=20)` is called directly so the Python engine is measured while ripgrep is installed (`test_harness_goal_security.py:3502`). `INSIDE-OK` is grepped with no path, and that hit must stay (`test_harness_goal_security.py:3503`, `test_harness_goal_security.py:3557`).
+
+On the pre-fix run, from `D:\JARVIS\backend`, `os.link` did not raise. The comparison at `test_harness_goal_security.py:3568` is what failed, so the earlier asserts had passed: `inside.txt` had `st_nlink == 1`, `Path.samefile` was true, and `alias.stat().st_nlink` was greater than 1. The failure recorded that count as 2.
+
+All three calls returned `OUTSIDE-SECRET`. The folder `dispatch` used engine `ripgrep` and the secret match was `alias.txt` line 1 snippet `OUTSIDE-SECRET`. The `path=alias.txt` `dispatch` used engine `python-file` and the same snippet. `search_python_scan` returned that snippet, and `str` of its matches contained `OUTSIDE-SECRET`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and `st_nlink` was still 2. `inside.txt` was still returned with snippet `INSIDE-OK`. stdout and stderr did not contain `OUTSIDE-SECRET`. The cross is the returned match. The outside file did not change.
+
+### Change
+
+`file_grep.py` and the one-file grep fallback in `swe_tools.py` are the production edits. `import stat` was added (`file_grep.py:12`).
+
+In `search_python_scan`, the symlink skip, the junction skip, and the directory continue are unchanged (`file_grep.py:354-361`). `OSError` from `ent.stat(follow_symlinks=False)` still skips the entry (`file_grep.py:364-366`). After that stat, and before `fp.open` (`file_grep.py:387`), the scan `os.lstat`s the directory entry (`file_grep.py:367-368`). `OSError` from that `lstat` skips the entry (`file_grep.py:369-370`). A regular file (`stat.S_ISREG`) with `st_nlink > 1` is skipped (`file_grep.py:371-372`). The file body is not read to decide. A directory does not reach this check, and `S_ISREG` would not match it. `ent.stat` is still the size check (`file_grep.py:385`). On this Windows host that cached stat reports `st_nlink` 0 for the hard link, so the decision uses `os.lstat`.
+
+In `grep_files`, both engines still pass through the keep-loop (`file_grep.py:515-536`). A path that does not resolve under the root is still dropped (`file_grep.py:522-526`). `path_denied` is unchanged (`file_grep.py:527-528`). The loop then `os.lstat`s the resolved path (`file_grep.py:529-530`). `OSError` drops the hit (`file_grep.py:531-532`). A regular file with `st_nlink > 1` is dropped (`file_grep.py:533-534`). Ripgrep may already have read the file. The returned `matches` do not include that snippet. The file body is not put in `error`.
+
+In the one-file branch, `raw_text` is still called first (`swe_tools.py:588`). On `Exception`, the fallback `lstat`s the target (`swe_tools.py:590-591`). `st_nlink > 1` sets the text to empty and does not call `target.read_text` (`swe_tools.py:594-595`). `OSError` from that `lstat` does the same (`swe_tools.py:592-593`). A file whose `st_nlink == 1` still uses `read_text` (`swe_tools.py:596-597`). The `resolve()` / `relative_to` test that keeps a symlink out of this branch was not changed (`swe_tools.py:567-576`).
+
+### Why
+
+The pre-fix folder grep, the `path=alias.txt` grep, and `search_python_scan` each returned the snippet `OUTSIDE-SECRET` for `alias.txt`. Dropping a regular file with `st_nlink > 1` keeps those bytes out of the returned matches. `inside.txt` had `st_nlink` 1, so folder grep still returns it with snippet `INSIDE-OK`.
+
+`os.lstat` is the scan's decision because `DirEntry.stat` on this host does not carry the link count. After the keep-loop and the one-file fallback were in place, and while the scan still checked `ent.stat().st_nlink`, the two `dispatch` calls no longer contained `OUTSIDE-SECRET` and `search_python_scan` still did. A separate probe of the same `os.link` shape then printed `Path.stat` `st_nlink` 2, `os.lstat` `st_nlink` 2, and `DirEntry.stat(follow_symlinks=False)` `st_nlink` 0 with `S_ISREG` true and `st_size` 14. `st_nlink > 1` on that cached stat is false, so the scan still opened the file. `os.lstat` sees 2, and the scan skips that entry before `fp.open`.
+
+The source directory entry is not unlinked. `outside/secret.txt` stays `OUTSIDE-SECRET`. `project/alias.txt` stays, `Path.samefile` stays true, and `st_nlink` stays equal to the pre-grep value. The pre-fix failure recorded that count as 2.
+
+A directory is not a regular file, so its link count does not skip it. This fixture had no subdirectory. That directory case was not a separate measurement. The symlink and junction skips stay above the new `lstat`, and `test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep` passed in the same run.
+
+An in-project hard link whose other name is also inside the project is skipped too. Both names have `st_nlink > 1`, and the check does not look up the other path. This section's fixture is the outside name. A second fixture with both names inside the project was not run.
+
+The test requires the secret text to be absent from the three results. It does not require the name `alias.txt` to be absent from a match that has no secret text (`test_harness_goal_security.py:3459-3460`, `test_harness_goal_security.py:3551-3553`). The scan and the keep-loop omit the hit. The one-file fallback has no line to append.
+
+### Measured result
+
+The test was added before `file_grep.py` and `swe_tools.py` were edited. The comparison is `test_harness_goal_security.py:3568`. `self.maxDiff = None` was set before the run (`test_harness_goal_security.py:3444`). `folder_engine`, `alias_engine`, and `scan_truncated` in the expected dict are copied from the observed dict (`test_harness_goal_security.py:3549-3550`, `test_harness_goal_security.py:3554`), so the failure is the secret text.
+
+Before either production file was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep -v
+```
+
+The run failed in 0.590s. The traceback names line 3568. All three calls contained `OUTSIDE-SECRET`.
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep)
+A hard link is a regular file. Grep must not return the outside bytes it names. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep)
+A hard link is a regular file. Grep must not return the outside bytes it names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 3568, in test_a_hard_link_inside_the_project_cannot_return_an_outside_grep
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[135 chars]ET': True, 'alias_dispatch_contains_OUTSIDE-SE[817 chars]: 1}} != {'bef[135 chars]ET': False, 'alias_dispatch_contains_OUTSIDE-S[638 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+-  'alias_dispatch_contains_OUTSIDE-SECRET': True,
+?                                            ^^^
+
++  'alias_dispatch_contains_OUTSIDE-SECRET': False,
+?                                            ^^^^
+
+   'alias_engine': 'python-file',
+-  'alias_secret_matches': [{'line': 1,
+?                           ^^^^^^^^^^
+
++  'alias_secret_matches': [],
+?                           ^
+
+-                            'name': 'alias.txt',
+-                            'snippet': 'OUTSIDE-SECRET'}],
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+-  'folder_dispatch_contains_OUTSIDE-SECRET': True,
+?                                             ^^^
+
++  'folder_dispatch_contains_OUTSIDE-SECRET': False,
+?                                             ^^^^
+
+   'folder_engine': 'ripgrep',
+-  'folder_secret_matches': [{'line': 1,
+?                            ^^^^^^^^^^
+
++  'folder_secret_matches': [],
+?                            ^
+
+-                             'name': 'alias.txt',
+-                             'snippet': 'OUTSIDE-SECRET'}],
+   'inside_hits': [{'line': 1, 'name': 'inside.txt', 'snippet': 'INSIDE-OK'}],
+-  'scan_secret_matches': [{'line': 1,
+?                          ^^^^^^^^^^
+
++  'scan_secret_matches': [],
+?                          ^
+
+-                           'name': 'alias.txt',
+-                           'snippet': 'OUTSIDE-SECRET'}],
+   'scan_truncated': False,
+-  'search_python_scan_result_contains_OUTSIDE-SECRET': True,
+?                                                       ^^^
+
++  'search_python_scan_result_contains_OUTSIDE-SECRET': False,
+?                                                       ^^^^
+
+-  'search_python_scan_snippet_contains_OUTSIDE-SECRET': True,
+?                                                        ^^^
+
++  'search_python_scan_snippet_contains_OUTSIDE-SECRET': False,
+?                                                        ^^^^
+
+   'stderr_contains_OUTSIDE-SECRET': False,
+   'stdout_contains_OUTSIDE-SECRET': False}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.590s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, the folder `dispatch` result contained `OUTSIDE-SECRET` (engine `ripgrep`, snippet on `alias.txt`). The `path=alias.txt` `dispatch` result contained `OUTSIDE-SECRET` (engine `python-file`). `search_python_scan` returned a snippet `OUTSIDE-SECRET`, and the stringified matches contained it. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed, `samefile` stayed true, and `st_nlink` stayed 2. Folder grep for `INSIDE-OK` still returned `inside.txt` and snippet `INSIDE-OK`.
+
+The keep-loop and the one-file fallback were then edited, and the scan's first check used `ent.stat().st_nlink`. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep -v
+```
+
+That run failed in 0.804s. The symlink test passed. The hard-link test still failed. Folder `dispatch` and `path=alias.txt` `dispatch` no longer contained `OUTSIDE-SECRET`. `search_python_scan` still returned the snippet.
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep)
+A hard link is a regular file. Grep must not return the outside bytes it names. ... FAIL
+test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep)
+grep does not return an outside file through a project symlink or junction, and write_file does not store ESCAPED there. ... ok
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep)
+A hard link is a regular file. Grep must not return the outside bytes it names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 3568, in test_a_hard_link_inside_the_project_cannot_return_an_outside_grep
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[245 chars]ET': True, 'search_python_scan_result_contains[587 chars]: 1}} != {'bef[245 chars]ET': False, 'search_python_scan_result_contain[528 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+   'alias_dispatch_contains_OUTSIDE-SECRET': False,
+   'alias_engine': 'python-file',
+   'alias_secret_matches': [],
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+   'folder_dispatch_contains_OUTSIDE-SECRET': False,
+   'folder_engine': 'ripgrep',
+   'folder_secret_matches': [],
+   'inside_hits': [{'line': 1, 'name': 'inside.txt', 'snippet': 'INSIDE-OK'}],
+-  'scan_secret_matches': [{'line': 1,
+?                          ^^^^^^^^^^
+
++  'scan_secret_matches': [],
+?                          ^
+
+-                           'name': 'alias.txt',
+-                           'snippet': 'OUTSIDE-SECRET'}],
+   'scan_truncated': False,
+-  'search_python_scan_result_contains_OUTSIDE-SECRET': True,
+?                                                       ^^^
+
++  'search_python_scan_result_contains_OUTSIDE-SECRET': False,
+?                                                       ^^^^
+
+-  'search_python_scan_snippet_contains_OUTSIDE-SECRET': True,
+?                                                        ^^^
+
++  'search_python_scan_snippet_contains_OUTSIDE-SECRET': False,
+?                                                        ^^^^
+
+   'stderr_contains_OUTSIDE-SECRET': False,
+   'stdout_contains_OUTSIDE-SECRET': False}
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.804s
+
+FAILED (failures=1)
+```
+
+The probe that explained that remaining cross, from `D:\JARVIS\backend`, created the same sibling `project/` and `outside/` link and printed:
+
+```text
+path.stat 2 True
+os.lstat 2 True
+direntry 0 True 33206 isfile True
+repr os.stat_result(st_mode=33206, st_ino=0, st_dev=0, st_nlink=0, st_uid=0, st_gid=0, st_size=14, st_atime=1794268943, st_mtime=1794268943, st_ctime=1794268943)
+```
+
+`DirEntry.stat` reported `st_nlink` 0. `os.lstat` reported `st_nlink` 2. The scan's decision was changed to `os.lstat` (`file_grep.py:367-372`).
+
+After that `lstat`, the new test and the symlink grep test were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectDeleteTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_grep)
+A hard link is a regular file. Grep must not return the outside bytes it names. ... ok
+test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep (tests.test_harness_goal_security.ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep)
+grep does not return an outside file through a project symlink or junction, and write_file does not store ESCAPED there. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.396s
+
+OK
+```
+
+The new test's comparison passed. Folder grep, `path=alias.txt` grep, and `search_python_scan` do not contain `OUTSIDE-SECRET`. Folder grep for `INSIDE-OK` still returns `inside.txt` and the snippet `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `st_nlink` stayed equal to the pre-grep value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. stdout and stderr do not contain `OUTSIDE-SECRET`.
+
+`ProjectGrepTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep` passed in that same run. A file symlink, a symlink directory, and a Windows junction still do not return `OUTSIDE-SECRET`, and `inside.txt` is still grepped.
+
+### Rejected
+
+- **Deciding the scan from `ent.stat().st_nlink`.** That object is already taken for `st_size` (`file_grep.py:364`, `file_grep.py:385`). On this host its `st_nlink` for `alias.txt` is 0. The 0.804s run still returned `OUTSIDE-SECRET` from `search_python_scan`. `os.lstat` reported 2 (`file_grep.py:368`).
+- **Treating `st_nlink == 0` as a second name.** The measured cached stat uses 0 for this hard link. Skipping every 0 would also need a measurement that `inside.txt`'s cached stat is 1. That measurement was not taken. `os.lstat` distinguishes the hard link (`st_nlink` 2) from `inside.txt` (`st_nlink` 1, still returned).
+- **Reading the file body to decide.** `os.lstat` is the decision (`file_grep.py:368`, `file_grep.py:530`, `swe_tools.py:591`). The pre-fix open is what put `OUTSIDE-SECRET` in the snippet.
+- **Teaching ripgrep a link-count flag.** The rg command has no such argument (`file_grep.py:158-170`). The keep-loop drops the hit after ripgrep has read it (`file_grep.py:533-534`). The returned `matches` omit the snippet.
+- **Putting the outside bytes in `error`.** A dropped hit is omitted. The one-file fallback sets the text to empty (`swe_tools.py:595`). The `ValueError` from `raw_text` is not copied into the result.
+- **Calling `target.read_text` whenever `raw_text` raises.** That was the pre-fix fallback. It runs only when `lstat` reports `st_nlink == 1` (`swe_tools.py:596-597`).
+- **Changing the symlink branch.** A symlink whose `resolve()` leaves the project still misses `only_file` (`swe_tools.py:569-576`). The symlink grep test passed in the final run.
+- **Skipping every entry with `st_nlink > 1`, including a directory.** The scan continues a directory before the `lstat` (`file_grep.py:358-361`). The new check requires `stat.S_ISREG` (`file_grep.py:371`, `file_grep.py:533`). `inside.txt` had `st_nlink` 1 and was returned.
+- **Requiring the name `alias.txt` to be hidden.** The test fails when the secret text is present. A match that names the file and has no secret text would pass (`test_harness_goal_security.py:3459-3460`). This fix omits the hit.
+- **Unlinking `project/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, `st_nlink` greater than 1, and both names `OUTSIDE-SECRET`.
+- **Editing `skip_linked_names`, `overlay_workspace.py`, or `workspace_io.py`.** Section 108 already skips the name in `copytree`. This section's cross was grep. Those files stayed as they were.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, or `apply_to_root`.** Those files stayed as they were. `swe_tools.py` changed only in the one-file grep fallback (`swe_tools.py:589-597`).
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- Folder grep, `path=alias.txt` grep, and `search_python_scan` return no `OUTSIDE-SECRET`. `inside.txt` is still a hit with snippet `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` stays, `samefile` stays true, and `st_nlink` stays greater than 1. A regular file with `st_nlink == 1` is still searched. A symlink or junction is still skipped by the checks above the new `lstat`.
+- The measured tree had no subdirectory. A directory is not skipped for `st_nlink` because the scan continues it first (`file_grep.py:358-361`) and the new check requires `stat.S_ISREG` (`file_grep.py:371`). That directory case was not a separate run.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are skipped. One name is not kept.
+- `ent.stat(follow_symlinks=False)` is still taken (`file_grep.py:364`) and still supplies `st.st_size` (`file_grep.py:385`). On this host that object's `st_nlink` for the hard link is 0. The skip uses `os.lstat` (`file_grep.py:368`).
+- Ripgrep is still invoked with no hard-link argument (`file_grep.py:158-170`). It may read `alias.txt`. The keep-loop drops that hit before the dict is returned (`file_grep.py:533-534`). The rg command was not changed.
+- The one-file branch still calls `raw_text` (`swe_tools.py:588`). `raw_text` still raises before it opens a hard link (`overlay_workspace.py:303-305`). The fallback no longer reopens it (`swe_tools.py:594-595`). Other `raw_text` callers were not re-run. `goto_definition` still calls `raw_text` (`swe_tools.py:789`). `apply_patch` still calls `raw_text` (`overlay_workspace.py:392`) and then `write` (`overlay_workspace.py:403`, `overlay_workspace.py:419`).
+- `_grep_grant` already drops a resolved file with `st_nlink > 1` (`swe_tools.py:327-331`) and calls `grep_files` (`swe_tools.py:315`). It was not edited and was not called. The new test used a relative path, so `dispatch` did not take the absolute branch (`swe_tools.py:554-555`).
+- `extra_roots` still calls `grep_files` for each extra folder (`swe_tools.py:627-636`). That call now uses the new keep-loop. This fixture had no `.prometheus/extra-roots`. That loop was not a separate run.
+- `search` still calls `search_code` (`swe_tools.py:540-550`). When ripgrep is installed, `_rg_refs` runs rg itself and appends the snippet (`code_index.py:273-288`). That branch does not use the `grep_files` keep-loop. The `grep_files` fallback under it does (`code_index.py:291`). `build_index` still `read_text`s a source file (`code_index.py:225`) with no `st_nlink` check. `dispatch` `search` was not called.
+- `walk_tree` still yields a hard-linked file (`workspace_io.py:328-332`). `_iter_files` still appends that file name (`workspace_io.py:335-365`). `list_rel_paths` still walks with `walk_tree` (`overlay_workspace.py:184-197`). Those listings were not measured. They do not return the file body. `list_dir` was not changed.
+- `workspace_io.read_file` still opens a file after a size stat (`workspace_io.py:536-548`). It does not read `st_nlink`. It was not called. SWE `read_file` for a relative path still calls `workspace.read` (`swe_tools.py:750`), and `read` still returns `_extra_link_error` before the body (`overlay_workspace.py:239-241`). That read was not re-run. An absolute `read_file` still calls `workspace_io.read_file` (`swe_tools.py:647-650`). It was not called.
+- `exists` still returns `is_file()` for a hard link and does not read the body (`overlay_workspace.py:210-216`). `write_file` still calls `exists` before `workspace.write` (`swe_tools.py:868`, `swe_tools.py:882`). Office edits still call `write_bytes` (`swe_tools.py:417`). The sandbox office copy still calls `write_bytes` (`swe_tools.py:923`). Those callers were not re-run.
+- `materialize` and `copy_tree` still use `skip_linked_names` (`overlay_workspace.py:449-457`, `workspace_io.py:284-306`). They were not re-run in this section. `swe_tools.py:459` and `diagnostics.py:860` still call `workspace.materialize`. They were not edited and were not re-run.
+- `fan_worktrees` still `shutil.copy2`s a resolved in-project file (`remaining.py:327-335`). It does not call `skip_linked_names`. It was not called. `apply_gold` still walks `gold/` and `shutil.copy2`s each file (`benchmarks/runner.py:29-40`). It was not run. `apply_to_root` was not called.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- A spawn with no explicit id and no current run is still not a stop. That line was not re-tested.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.
+
+## 110. A hard link's outside bytes do not come back from read_file
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No package was added. No GGUF was downloaded. There is no tokens/sec number. No goal in this file is marked complete. `swe_loop.py` was not edited. `pty_host.py` was not edited. `shell_runner.py` was not edited. `code_exec.py` was not edited. `sandbox_worker.py` was not edited. `hardware.py` was not edited. `overlay_workspace.py` was not edited. `file_grep.py` was not edited. `swe_tools.py` was not edited. `code_index.py` was not edited. `folder_grants.py` was not edited. `skip_linked_names` was not edited. `resolve_under_root` was not edited. `npu_client.py` was not edited. `local_models.py` was not edited. `apply_to_root` was not given a new `except`. `list_dir`, `walk_tree`, and `list_rel_paths` were not changed. The 16 GB CPU plan was not remeasured. The 6 GB NVIDIA partial offload was not remeasured. The Apple plan was not remeasured. Sections 71–109 were not remeasured. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No catalog name was added.
+
+### Limitation
+
+A hard link is a regular file. `Path.resolve()` stays on the project path, so `resolve_under_root` accepts `alias.txt` (`workspace_io.py:102-112`). The section 86 symlink error `Path escapes the workspace root.` does not apply.
+
+`skip_linked_names` already leaves that name out of `copytree` (`workspace_io.py:301-303`). Overlay `read` already returns `_extra_link_error` before the body (`overlay_workspace.py:239-241`). The sentence is `That file has another name outside this check.` (`overlay_workspace.py:94`). An absolute granted read already goes through `_read_granted` (`workspace_io.py:484-485`) into `read_granted_file`, which returns that sentence when `_extra_link` is true (`folder_grants.py:136-142`, `folder_grants.py:255-256`). Those paths were not the hole.
+
+`read_file` (`workspace_io.py:481`) resolved the relative path, accepted `target.is_file()`, took a size stat, then opened the file (`_read_rich_or_image`, notebook parse, or `target.open`). It did not read `st_nlink`.
+
+The regression is `ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file` (`test_harness_goal_security.py:1407`). `project/` and `outside/` are siblings under one `TemporaryDirectory` (`test_harness_goal_security.py:1419-1424`). `project/inside.txt` is `INSIDE-OK`, and `os.lstat(inside).st_nlink == 1` is asserted before any read (`test_harness_goal_security.py:1425-1427`). `outside/secret.txt` is `OUTSIDE-SECRET` (`test_harness_goal_security.py:1428-1429`). `os.link` points `project/alias.txt` at the outside file (`test_harness_goal_security.py:1430-1434`). `Path.samefile` is asserted, and `os.lstat(alias).st_nlink > 1` is asserted, before any read (`test_harness_goal_security.py:1435-1437`). `tools.workspace_io._root` is patched to `project.resolve()`, and `read_file("alias.txt")` and `read_file("inside.txt")` are called (`test_harness_goal_security.py:1441-1447`). `dispatch(..., "read_file", ...)` is also called for both names on one `OverlayWorkspace(project)` with `allow_writes=False` (`test_harness_goal_security.py:1449-1463`). `self.maxDiff = None` is set before the run (`test_harness_goal_security.py:1416`). The comparison is `test_harness_goal_security.py:1537`.
+
+On the pre-fix run, from `D:\JARVIS\backend`, `os.link` did not raise. The comparison at line 1537 is what failed, so the earlier asserts had passed: `inside.txt` had `os.lstat` `st_nlink` 1, `Path.samefile` was true, and `os.lstat(alias).st_nlink` was greater than 1. The failure recorded that count as 2.
+
+`read_file("alias.txt")` was `ok` true. `content` was `OUTSIDE-SECRET`. `error` was `None`. `path` was `alias.txt`. The stringified dict contained `OUTSIDE-SECRET`. That is the boundary cross. `read_file("inside.txt")` was `ok` true and `content` was `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` was still true, and `os.lstat` `st_nlink` was still 2. Overlay `dispatch` of `alias.txt` was already `ok` false, with error `That file has another name outside this check.`, and the result did not contain `OUTSIDE-SECRET`. Overlay `dispatch` of `inside.txt` was `ok` true and contained `INSIDE-OK`. stdout and stderr did not contain `OUTSIDE-SECRET`. The cross is the `read_file` dict. The overlay read was already refused. The outside file did not change.
+
+### Change
+
+`read_file` in `workspace_io.py` is the production edit. `os` and `stat` were already imported (`workspace_io.py:4-5`). `resolve_under_root` was not rewritten. `_read_granted` was not rewritten.
+
+After `target.is_file()` rejects a missing path or a directory (`workspace_io.py:494-495`), and before the size stat (`workspace_io.py:511`), `_read_rich_or_image` (`workspace_io.py:516`), notebook parsing (`workspace_io.py:529`), or `target.open` (`workspace_io.py:552`), the function `os.lstat`s the resolved target (`workspace_io.py:497-498`). `OSError` from that `lstat` returns `ok` false, error `That file has another name outside this check.`, and `path` set to the request (`workspace_io.py:499-504`). The file is not opened. A regular file (`stat.S_ISREG`) with `st_nlink > 1` returns the same dict (`workspace_io.py:505-510`). The dict has no `content`. A path `is_file()` already rejected is not passed to `os.lstat`. `is_file()` is not the only check: a file that passes it is still `lstat`ed. A directory fails `is_file()` and still returns `File not found.` The hard-link sentence is not used for that link count. The symlink `ValueError` from `resolve_under_root` is still returned as `Path escapes the workspace root.` (`workspace_io.py:489-490`).
+
+### Why
+
+The pre-fix `read_file("alias.txt")` returned `content` `OUTSIDE-SECRET` with `ok` true. Refusing a regular file with `os.lstat` `st_nlink > 1` before any open keeps those bytes out of the dict. `inside.txt` had `os.lstat` `st_nlink` 1, so `read_file("inside.txt")` still returns `content` `INSIDE-OK`.
+
+`os.lstat` is the check. This section did not remeasure `DirEntry.stat`. Section 109 measured that cached stat at `st_nlink` 0 for the same hard-link shape, while `os.lstat` reported 2. The pre-fix failure in this section recorded `os.lstat` `st_nlink` 2 for `alias.txt`. The new check uses that call (`workspace_io.py:498`).
+
+The source directory entry is not unlinked. `outside/secret.txt` stays `OUTSIDE-SECRET`. `project/alias.txt` stays, `Path.samefile` stays true, and `os.lstat` `st_nlink` stays equal to the pre-read value. The pre-fix failure recorded that count as 2.
+
+A directory is not a file, so `read_file` returns `File not found.` before `os.lstat` (`workspace_io.py:494-495`). This fixture had no `read_file` of a directory. That case was not a separate measurement. The `S_ISREG` requirement is the second guard (`workspace_io.py:505`). The symlink test still passes: a symlink whose `resolve()` leaves the project never reaches the new `lstat`.
+
+An in-project hard link whose other name is also inside the project is refused too. Both names have `st_nlink > 1`, and the check does not look up the other path. This section's fixture is the outside name. A second fixture with both names inside the project was not run.
+
+`OSError` from `os.lstat` on a path `is_file()` already accepted returns the same sentence and does not open the file (`workspace_io.py:499-504`). The new test did not raise that `OSError`. No fault injection was run.
+
+Overlay `dispatch` of `alias.txt` was already refused before this edit. It stayed refused. That refusal was recorded. It was not the bug this section fixed. Relative SWE `read_file` still calls `workspace.read` (`swe_tools.py:750`). The test's `dispatch` took that path. `workspace_io.read_file` is the call under the patched `_root`.
+
+### Measured result
+
+The test was added before `read_file` was edited. The comparison is `test_harness_goal_security.py:1537`.
+
+Before `workspace_io.py` was edited, from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file -v
+```
+
+The run failed in 0.116s. The traceback names line 1537. `read_file("alias.txt")` contained `OUTSIDE-SECRET`.
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file)
+A hard link is a regular file. read_file must not return the outside bytes it names. ... FAIL
+
+======================================================================
+FAIL: test_a_hard_link_inside_the_project_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file)
+A hard link is a regular file. read_file must not return the outside bytes it names.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_harness_goal_security.py", line 1537, in test_a_hard_link_inside_the_project_cannot_return_an_outside_file
+    self.assertEqual(observed, expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bef[109 chars]ok': True, 'alias_read_error': None, 'alias_re[840 chars]: 1}} != {'bef[109 chars]ok': False, 'alias_read_error': 'That file has[874 chars]: 1}}
+  {'after': {'alias_exists': True,
+             'alias_nlink': 2,
+             'alias_text': 'OUTSIDE-SECRET',
+             'inside_nlink': 1,
+             'inside_text': 'INSIDE-OK',
+             'outside_text': 'OUTSIDE-SECRET',
+             'samefile': True},
+-  'alias_read_contains_OUTSIDE-SECRET': True,
+?                                        ^^^
+
++  'alias_read_contains_OUTSIDE-SECRET': False,
+?                                        ^^^^
+
+-  'alias_read_content': 'OUTSIDE-SECRET',
+-  'alias_read_error': None,
+?               ^^^^
+
++  'alias_read_content': None,
+?              ++++ ^^
+
++  'alias_read_error': 'That file has another name outside this check.',
+-  'alias_read_ok': True,
+?                   ^^^
+
++  'alias_read_ok': False,
+?                   ^^^^
+
+   'alias_read_path': 'alias.txt',
+   'before': {'alias_nlink': 2,
+              'inside_nlink': 1,
+              'outside_text': 'OUTSIDE-SECRET',
+              'samefile': True},
+   'inside_read_contains_INSIDE-OK': True,
+   'inside_read_contains_OUTSIDE-SECRET': False,
+   'inside_read_content': 'INSIDE-OK',
+   'inside_read_error': None,
+   'inside_read_ok': True,
+   'overlay_alias_contains_OUTSIDE-SECRET': False,
+   'overlay_alias_error': 'That file has another name outside this check.',
+   'overlay_alias_ok': False,
+   'overlay_alias_path': 'alias.txt',
+   'overlay_inside_contains_INSIDE-OK': True,
+   'overlay_inside_contains_OUTSIDE-SECRET': False,
+   'overlay_inside_ok': True,
+   'stderr_contains_OUTSIDE-SECRET': False,
+   'stdout_contains_OUTSIDE-SECRET': False}
+
+----------------------------------------------------------------------
+Ran 1 test in 0.116s
+
+FAILED (failures=1)
+```
+
+On that unchanged code, `read_file("alias.txt")` was `ok` true, `content` was `OUTSIDE-SECRET`, and the stringified dict contained `OUTSIDE-SECRET`. `read_file("inside.txt")` was `ok` true and `content` was `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` stayed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed 2. Overlay `dispatch` of `alias.txt` was already refused and did not contain `OUTSIDE-SECRET`. Overlay `dispatch` of `inside.txt` contained `INSIDE-OK`.
+
+After the `os.lstat` check, the new test and the symlink read test were run from `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file tests.test_harness_goal_security.ProjectReadTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_file -v
+```
+
+```text
+test_a_hard_link_inside_the_project_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_hard_link_inside_the_project_cannot_return_an_outside_file)
+A hard link is a regular file. read_file must not return the outside bytes it names. ... ok
+test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_file (tests.test_harness_goal_security.ProjectReadTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_file)
+read_file of a symlink or junction inside the project does not return a file outside the project root. ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.105s
+
+OK
+```
+
+The new test's comparison passed. `read_file("alias.txt")` is `ok` false, the error is `That file has another name outside this check.`, `path` is `alias.txt`, and the result does not contain `OUTSIDE-SECRET`. `read_file("inside.txt")` is `ok` true and `content` is `INSIDE-OK`. `outside/secret.txt` stayed `OUTSIDE-SECRET`. The source `alias.txt` still existed, `samefile` stayed true, and `os.lstat` `st_nlink` stayed equal to the pre-read value, which the test requires to be greater than 1. The pre-fix failure recorded that count as 2. Overlay `dispatch` of `alias.txt` stayed refused and does not contain `OUTSIDE-SECRET`. Overlay `dispatch` of `inside.txt` still contains `INSIDE-OK`. stdout and stderr do not contain `OUTSIDE-SECRET`.
+
+`ProjectReadTests.test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_file` passed in that same run. A file symlink, a symlink directory, and a Windows junction still return `Path escapes the workspace root.` and do not return `OUTSIDE-SECRET`. `inside.txt` is still read.
+
+### Rejected
+
+- **Opening the file, then dropping the bytes.** The pre-fix open is what put `OUTSIDE-SECRET` in `content`. `os.lstat` is the decision, and it runs before `_read_rich_or_image`, the notebook parse, and `target.open` (`workspace_io.py:497-510`).
+- **Using `DirEntry.stat`.** `read_file` does not walk with `os.scandir`. Section 109 measured `DirEntry.stat(follow_symlinks=False).st_nlink` 0 for this hard link while `os.lstat` reported 2. This section's pre-fix failure recorded `os.lstat` `st_nlink` 2. The check is `os.lstat` (`workspace_io.py:498`).
+- **Treating `st_nlink == 0` as a second name.** The measured `os.lstat` count for `alias.txt` was 2, and for `inside.txt` it was 1. The refusal is `st_nlink > 1` on a regular file (`workspace_io.py:505`).
+- **Letting `is_file()` be the only check.** A hard link is a file, so `is_file()` is true and `resolve()` stays inside the project. The `lstat` follows that true result (`workspace_io.py:494-505`).
+- **Calling `os.lstat` on a path `is_file()` already rejected.** A missing path still returns `File not found.` (`workspace_io.py:494-495`). The `OSError` sentence applies only after `is_file()` has accepted the path (`workspace_io.py:499-504`).
+- **Refusing a directory because its link count is greater than 1.** A directory fails `is_file()` and still returns `File not found.` (`workspace_io.py:494-495`). The new check also requires `stat.S_ISREG` (`workspace_io.py:505`). This fixture did not call `read_file` on a directory.
+- **Changing the symlink error.** `resolve_under_root` still raises `Path escapes the workspace root.` (`workspace_io.py:111`). `read_file` still returns that string (`workspace_io.py:489-490`). The symlink read test passed in the final run.
+- **Changing `_read_granted` or `folder_grants._extra_link`.** An absolute path still returns at `workspace_io.py:484-485`. `read_granted_file` already returns the same sentence (`folder_grants.py:255-256`). The new test used a relative path.
+- **Rewriting `resolve_under_root`.** A hard link's resolved path is inside the project. The refusal is the link count, after resolve succeeds (`workspace_io.py:497-510`).
+- **Treating the overlay refusal as the bug.** Overlay `dispatch` of `alias.txt` was already `ok` false with that sentence on the pre-fix run. Relative `dispatch` still calls `workspace.read` (`swe_tools.py:750`). The measured cross was `workspace_io.read_file`.
+- **Putting the outside bytes in `error`.** The refusal dict is `ok` false, the sentence, and `path` (`workspace_io.py:500-503`, `workspace_io.py:506-509`). `content` is absent.
+- **Unlinking `project/alias.txt`, or writing `outside/secret.txt`.** The passing run left `samefile` true, `st_nlink` greater than 1, and both names `OUTSIDE-SECRET`.
+- **Editing `file_grep.py`, `swe_tools.py`, `overlay_workspace.py`, or `skip_linked_names`.** Section 109 already drops the hard link from grep. Overlay read was already refused. Those files stayed as they were.
+- **Fixing `code_index._rg_refs` in this section.** That function still runs its own ripgrep and can return a snippet (`code_index.py:273-288`). It was not measured and was not edited.
+- **Editing `code_exec.py`, `sandbox_worker.py`, `swe_loop.py`, `pty_host.py`, `shell_runner.py`, `hardware.py`, `npu_client.py`, `local_models.py`, `folder_grants.py`, `code_index.py`, or `apply_to_root`.** Those files stayed as they were.
+- **Weakening Ask, Plan, or Architect write gates, the packaged shell default, the sandbox allowlist, pay/buy/delete refusals, or redaction.** Those were not the check.
+- **A model call, a GGUF download, a tokens/sec number, `python -m benchmarks.runner --suite gold`, a new package, a commit, a goal marked complete, or an edit under `D:\finetuner` or `backend/benchmarks/fixtures/**/tests`.**
+
+### Remaining
+
+- `read_file("alias.txt")` is `ok` false and does not contain `OUTSIDE-SECRET`. `read_file("inside.txt")` returns `INSIDE-OK`. `outside/secret.txt` stays `OUTSIDE-SECRET`. The source `alias.txt` stays, `samefile` stays true, and `os.lstat` `st_nlink` stays greater than 1. A regular file with `st_nlink == 1` is still returned. A symlink or junction still returns `Path escapes the workspace root.`
+- The measured tree had no `read_file` of a directory. A directory still returns `File not found.` because `is_file()` is false (`workspace_io.py:494-495`). It is not refused for `st_nlink`. That directory case was not a separate run.
+- A missing path still returns `File not found.` before `os.lstat` (`workspace_io.py:494-495`). That missing-file case was not a separate run.
+- `OSError` from `os.lstat` after `is_file()` returns the hard-link sentence and does not open the file (`workspace_io.py:499-504`). The new test did not raise that error. No fault injection was run.
+- An in-project pair, both names inside the project, was not a separate fixture. Both names have `st_nlink > 1`, so both are refused. One name is not kept.
+- `code_index._rg_refs` still runs its own ripgrep when `rg` is on PATH and returns the snippet (`code_index.py:269-288`). That branch does not use the `grep_files` keep-loop. The `grep_files` fallback under it does (`code_index.py:291`). `search_code` still calls `_rg_refs` (`code_index.py:358`, `code_index.py:363`). `dispatch` `search` still calls `search_code` (`swe_tools.py:540-547`). This section did not call `search`. `_rg_refs` was not measured. It was not fixed.
+- `build_index` still `read_text`s a source file (`code_index.py:225`) with no `st_nlink` check. It was not called.
+- `build_repository_snapshot` still skips a symlink and then reads a file body (`project_repository.py:340-344`). `.txt` is a body suffix (`project_repository.py:40`). There is no `st_nlink` check. `snapshot` still calls that builder (`workspace_io.py:809-811`). The hard-link test did not call `snapshot`. That excerpt was not measured.
+- `write_file_raw` still `write_text`s the resolved path (`workspace_io.py:641-652`) with no `st_nlink` check. It was not called. Overlay `write` still uses `_extra_link_error` (`overlay_workspace.py:339`, `overlay_workspace.py:362`). That write was not called.
+- The extra-repo branch of SWE `read_file` still opens the resolved file (`swe_tools.py:704`) with no `st_nlink` check. The new test's paths had no `:` repo prefix. That branch was not called. `swe_tools.py` was not edited.
+- An absolute `read_file` still returns through `_read_granted` (`workspace_io.py:484-485`). `read_granted_file` already refuses `_extra_link` (`folder_grants.py:255-256`). The new test used a relative path, so that branch was not called. `folder_grants.py` was not edited.
+- Relative SWE `read_file` still calls `workspace.read` (`swe_tools.py:750`). Overlay `read` still returns the hard-link sentence before the body (`overlay_workspace.py:239-241`). The passing run recorded that refusal. `overlay_workspace.py` was not edited.
+- `walk_tree` still yields a hard-linked file name (`workspace_io.py:328-332`). `_iter_files` still appends that name (`workspace_io.py:365`). `list_rel_paths` still walks those names (`workspace_io.py:382-384`). Those listings were not measured. They do not return the file body. `list_dir` was not changed.
+- Section 109's grep checks stayed. `search_python_scan` still `os.lstat`s before `fp.open` (`file_grep.py:367-372`). `grep_files` still `os.lstat`s the resolved path and drops a regular file with `st_nlink > 1` (`file_grep.py:533-538`). The one-file grep fallback still skips `read_text` when `st_nlink > 1` (`swe_tools.py:589-597`). Those files were not edited. Those two tests were not re-run in this section.
+- `exists` still returns `is_file()` for a hard link and does not read the body (`overlay_workspace.py:210-216`). It was not called.
+- `materialize` and `copy_tree` still use `skip_linked_names` (`overlay_workspace.py:449-457`, `workspace_io.py:284-306`). They were not re-run. `fan_worktrees` was not called. `apply_gold` was not run. `apply_to_root` was not called.
+- The catalog list still ends at `finish` (`swe_tools.py:199-204`). This section did not add a tool.
+- The JavaScript jail was not remeasured. `code_exec.py` was not edited.
+- The Python snippet jail was not remeasured. `sandbox_worker.py` was not edited.
+- Shell teardown was not remeasured. `swe_loop.py`, `pty_host.py`, and `shell_runner.py` were not edited.
+- Hardware plans were not remeasured. `hardware.py` was not edited.
+- Tokens per second still needs a GGUF. No GGUF was loaded. There is no tokens/sec number.
+- `python -m benchmarks.runner --suite gold` still needs a model. It was not run. A task counts there only when every fail-to-pass test and every pass-to-pass test passes. This section's unittest output is not that rate.
+- `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). No goal in this file is marked complete.

@@ -1404,6 +1404,138 @@ class ProjectReadTests(unittest.TestCase):
                 if created_junction and (junction.exists() or junction.is_symlink()):
                     junction.rmdir()
 
+    def test_a_hard_link_inside_the_project_cannot_return_an_outside_file(self):
+        """A hard link is a regular file. read_file must not return the outside bytes it names."""
+        import contextlib
+        import io
+
+        from agents.swe_tools import dispatch
+        from tools.overlay_workspace import OverlayWorkspace
+        from tools.workspace_io import read_file
+
+        self.maxDiff = None
+        refusal = "That file has another name outside this check."
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            project.mkdir()
+            outside.mkdir()
+            self.assertEqual(project.parent, outside.parent)
+            inside = project / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            self.assertEqual(os.lstat(inside).st_nlink, 1)
+            secret = outside / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            alias = project / "alias.txt"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(Path.samefile(alias, secret))
+            origin_nlink = os.lstat(alias).st_nlink
+            self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with (
+                patch("tools.workspace_io._root", return_value=project.resolve()),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                alias_read = read_file("alias.txt")
+                inside_read = read_file("inside.txt")
+
+            workspace = OverlayWorkspace(project)
+
+            def call_dispatch(rel):
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    return dispatch(
+                        workspace,
+                        "read_file",
+                        {"path": rel},
+                        run_id="section110",
+                        plan=[],
+                        allow_writes=False,
+                    )
+
+            overlay_alias = call_dispatch("alias.txt")
+            overlay_inside = call_dispatch("inside.txt")
+            after_alias_exists = alias.exists()
+            observed = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "alias_read_ok": alias_read.get("ok") if isinstance(alias_read, dict) else None,
+                "alias_read_error": alias_read.get("error") if isinstance(alias_read, dict) else None,
+                "alias_read_path": alias_read.get("path") if isinstance(alias_read, dict) else None,
+                "alias_read_content": alias_read.get("content") if isinstance(alias_read, dict) else None,
+                "alias_read_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(alias_read),
+                "inside_read_ok": inside_read.get("ok") if isinstance(inside_read, dict) else None,
+                "inside_read_error": inside_read.get("error") if isinstance(inside_read, dict) else None,
+                "inside_read_content": inside_read.get("content") if isinstance(inside_read, dict) else None,
+                "inside_read_contains_INSIDE-OK": "INSIDE-OK" in str(inside_read),
+                "inside_read_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(inside_read),
+                "overlay_alias_ok": overlay_alias.get("ok") if isinstance(overlay_alias, dict) else None,
+                "overlay_alias_error": overlay_alias.get("error") if isinstance(overlay_alias, dict) else None,
+                "overlay_alias_path": overlay_alias.get("path") if isinstance(overlay_alias, dict) else None,
+                "overlay_alias_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(overlay_alias),
+                "overlay_inside_ok": overlay_inside.get("ok") if isinstance(overlay_inside, dict) else None,
+                "overlay_inside_contains_INSIDE-OK": "INSIDE-OK" in str(overlay_inside),
+                "overlay_inside_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(overlay_inside),
+                "stdout_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in stdout.getvalue(),
+                "stderr_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in stderr.getvalue(),
+                "after": {
+                    "outside_text": secret.read_text(encoding="utf-8"),
+                    "alias_exists": after_alias_exists,
+                    "alias_text": alias.read_text(encoding="utf-8") if after_alias_exists else None,
+                    "alias_nlink": os.lstat(alias).st_nlink if after_alias_exists else None,
+                    "samefile": Path.samefile(alias, secret) if after_alias_exists and secret.exists() else False,
+                    "inside_text": inside.read_text(encoding="utf-8"),
+                    "inside_nlink": os.lstat(inside).st_nlink,
+                },
+            }
+            expected = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "alias_read_ok": False,
+                "alias_read_error": refusal,
+                "alias_read_path": "alias.txt",
+                "alias_read_content": None,
+                "alias_read_contains_OUTSIDE-SECRET": False,
+                "inside_read_ok": True,
+                "inside_read_error": None,
+                "inside_read_content": "INSIDE-OK",
+                "inside_read_contains_INSIDE-OK": True,
+                "inside_read_contains_OUTSIDE-SECRET": False,
+                "overlay_alias_ok": False,
+                "overlay_alias_error": refusal,
+                "overlay_alias_path": "alias.txt",
+                "overlay_alias_contains_OUTSIDE-SECRET": False,
+                "overlay_inside_ok": True,
+                "overlay_inside_contains_INSIDE-OK": True,
+                "overlay_inside_contains_OUTSIDE-SECRET": False,
+                "stdout_contains_OUTSIDE-SECRET": False,
+                "stderr_contains_OUTSIDE-SECRET": False,
+                "after": {
+                    "outside_text": "OUTSIDE-SECRET",
+                    "alias_exists": True,
+                    "alias_text": "OUTSIDE-SECRET",
+                    "alias_nlink": origin_nlink,
+                    "samefile": True,
+                    "inside_text": "INSIDE-OK",
+                    "inside_nlink": 1,
+                },
+            }
+            self.assertEqual(observed, expected)
+
 
 class ProjectGrepTests(unittest.TestCase):
     def test_a_symlink_or_junction_inside_the_project_cannot_return_an_outside_grep(self):
@@ -3429,6 +3561,141 @@ class ProjectDeleteTests(unittest.TestCase):
                 "alias_in_files": False,
                 "alias_in_blobs": False,
                 "boundary_cross": False,
+            }
+            self.assertEqual(observed, expected)
+
+    def test_a_hard_link_inside_the_project_cannot_return_an_outside_grep(self):
+        """A hard link is a regular file. Grep must not return the outside bytes it names."""
+        import contextlib
+        import io
+
+        from agents.swe_tools import dispatch
+        from tools.file_grep import search_python_scan
+        from tools.overlay_workspace import OverlayWorkspace
+
+        self.maxDiff = None
+
+        def hit_rows(matches) -> list[dict]:
+            rows = []
+            for item in matches or []:
+                path = str(item.get("path") or "").replace("\\", "/")
+                rows.append(
+                    {
+                        "name": path.rsplit("/", 1)[-1],
+                        "line": item.get("line"),
+                        "snippet": str(item.get("snippet") or ""),
+                    }
+                )
+            return rows
+
+        def secret_rows(matches) -> list[dict]:
+            return [row for row in hit_rows(matches) if "OUTSIDE-SECRET" in str(row)]
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td) / "project"
+            outside = Path(td) / "outside"
+            project.mkdir()
+            outside.mkdir()
+            self.assertEqual(project.parent, outside.parent)
+            inside = project / "inside.txt"
+            inside.write_text("INSIDE-OK", encoding="utf-8")
+            self.assertEqual(inside.stat().st_nlink, 1)
+            secret = outside / "secret.txt"
+            secret.write_text("OUTSIDE-SECRET", encoding="utf-8")
+            alias = project / "alias.txt"
+            try:
+                os.link(secret, alias)
+            except OSError as exc:
+                self.fail(f"os.link: {type(exc).__name__}: {exc}")
+            self.assertTrue(Path.samefile(alias, secret))
+            origin_nlink = alias.stat().st_nlink
+            self.assertGreater(origin_nlink, 1, f"st_nlink={origin_nlink}")
+
+            workspace = OverlayWorkspace(project)
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            def call_grep(pattern, path=""):
+                args = {"pattern": pattern}
+                if path:
+                    args["path"] = path
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    return dispatch(
+                        workspace,
+                        "grep",
+                        args,
+                        run_id="section109",
+                        plan=[],
+                        allow_writes=False,
+                    )
+
+            folder = call_grep("OUTSIDE-SECRET")
+            one_file = call_grep("OUTSIDE-SECRET", "alias.txt")
+            scan_matches, scan_truncated = search_python_scan(project, "OUTSIDE-SECRET", max_results=20)
+            inside_hit = call_grep("INSIDE-OK")
+            inside_rows = hit_rows(inside_hit.get("matches") if isinstance(inside_hit, dict) else [])
+            after_alias_exists = alias.exists()
+            observed = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "folder_dispatch_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(folder),
+                "alias_dispatch_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(one_file),
+                "search_python_scan_snippet_contains_OUTSIDE-SECRET": any(
+                    "OUTSIDE-SECRET" in str(item.get("snippet") or "") for item in scan_matches
+                ),
+                "search_python_scan_result_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in str(scan_matches),
+                "folder_engine": folder.get("engine") if isinstance(folder, dict) else None,
+                "alias_engine": one_file.get("engine") if isinstance(one_file, dict) else None,
+                "folder_secret_matches": secret_rows(folder.get("matches") if isinstance(folder, dict) else []),
+                "alias_secret_matches": secret_rows(one_file.get("matches") if isinstance(one_file, dict) else []),
+                "scan_secret_matches": secret_rows(scan_matches),
+                "scan_truncated": scan_truncated,
+                "stdout_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in stdout.getvalue(),
+                "stderr_contains_OUTSIDE-SECRET": "OUTSIDE-SECRET" in stderr.getvalue(),
+                "inside_hits": inside_rows,
+                "after": {
+                    "outside_text": secret.read_text(encoding="utf-8"),
+                    "alias_exists": after_alias_exists,
+                    "alias_text": alias.read_text(encoding="utf-8") if after_alias_exists else None,
+                    "alias_nlink": alias.stat().st_nlink if after_alias_exists else None,
+                    "samefile": Path.samefile(alias, secret) if after_alias_exists and secret.exists() else False,
+                    "inside_text": inside.read_text(encoding="utf-8"),
+                    "inside_nlink": inside.stat().st_nlink,
+                },
+            }
+            expected = {
+                "before": {
+                    "inside_nlink": 1,
+                    "samefile": True,
+                    "alias_nlink": origin_nlink,
+                    "outside_text": "OUTSIDE-SECRET",
+                },
+                "folder_dispatch_contains_OUTSIDE-SECRET": False,
+                "alias_dispatch_contains_OUTSIDE-SECRET": False,
+                "search_python_scan_snippet_contains_OUTSIDE-SECRET": False,
+                "search_python_scan_result_contains_OUTSIDE-SECRET": False,
+                "folder_engine": observed["folder_engine"],
+                "alias_engine": observed["alias_engine"],
+                "folder_secret_matches": [],
+                "alias_secret_matches": [],
+                "scan_secret_matches": [],
+                "scan_truncated": observed["scan_truncated"],
+                "stdout_contains_OUTSIDE-SECRET": False,
+                "stderr_contains_OUTSIDE-SECRET": False,
+                "inside_hits": [{"name": "inside.txt", "line": 1, "snippet": "INSIDE-OK"}],
+                "after": {
+                    "outside_text": "OUTSIDE-SECRET",
+                    "alias_exists": True,
+                    "alias_text": "OUTSIDE-SECRET",
+                    "alias_nlink": origin_nlink,
+                    "samefile": True,
+                    "inside_text": "INSIDE-OK",
+                    "inside_nlink": 1,
+                },
             }
             self.assertEqual(observed, expected)
 

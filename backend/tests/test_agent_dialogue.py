@@ -190,5 +190,102 @@ class RoutineScopeTests(unittest.TestCase):
         self.assertEqual(out["status"], "skipped")
 
 
+class ScheduledPromptTests(unittest.TestCase):
+    def test_scheduled_system_prompt_lists_finance_without_the_gated_tools(self):
+        import asyncio
+
+        from custom_agents.context import build_agent_system_prompt
+
+        tools = ["desktop", "browser", "mcp", "send", "delete", "finance"]
+        profile = {
+            "id": "sched-244",
+            "name": "Ledger",
+            "scope_ready": True,
+            "chat_id": "",
+            "tools": list(tools),
+            "skills": [],
+            "knowledge": [],
+            "routines": [
+                {
+                    "id": "r1",
+                    "prompt": "Check the quote",
+                    "enabled": True,
+                    "respect_quiet_hours": False,
+                    "schedule": {"kind": "once", "at": "2020-01-01T00:00:00+00:00"},
+                }
+            ],
+        }
+        direct = build_agent_system_prompt(profile, "Check the quote") or ""
+        self.assertIn("send", direct)
+        self.assertIn("browser", direct)
+
+        class Graph:
+            def __init__(self):
+                self.state = None
+
+            async def ainvoke(self, state):
+                self.state = state
+                return {"reply": "ok"}
+
+        routine_graph = Graph()
+        fire_row = Graph()
+        fire_profile = Graph()
+        saved = {}
+
+        def _save(item):
+            saved["tools"] = list(item.get("tools") or [])
+            return item
+
+        async def run():
+            from agents.orchestrator_schedule import _fire_one
+            from custom_agents.scheduler import execute_routine
+
+            with (
+                patch("custom_agents.store.get_agent", return_value=profile),
+                patch("custom_agents.store.save_agent", side_effect=_save),
+                patch("config.in_quiet_hours", return_value=False),
+                patch("config.get_llm_api_key", return_value=""),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("memory.chat_log.append_chat_log"),
+                patch("agents.router.create_router_graph", return_value=routine_graph),
+                patch("agents.orchestrator_schedule._advance"),
+            ):
+                await execute_routine("sched-244", "r1")
+            row = {
+                "chat_id": "",
+                "task": "Check the quote",
+                "custom_agent_id": "sched-244",
+            }
+            with (
+                patch("custom_agents.store.get_agent", return_value=profile),
+                patch("config.get_llm_api_key", return_value=""),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("memory.chat_log.append_chat_log"),
+                patch("agents.router.create_router_graph", return_value=fire_row),
+                patch("agents.orchestrator_schedule._advance"),
+            ):
+                await _fire_one({**row, "id": "row-244", "custom_agent_tools": list(tools)})
+            with (
+                patch("custom_agents.store.get_agent", return_value=profile),
+                patch("config.get_llm_api_key", return_value=""),
+                patch("config.get_llm_provider", return_value="openai"),
+                patch("memory.chat_log.append_chat_log"),
+                patch("agents.router.create_router_graph", return_value=fire_profile),
+                patch("agents.orchestrator_schedule._advance"),
+            ):
+                await _fire_one({**row, "id": "row-244b"})
+
+        asyncio.run(run())
+
+        for state in (routine_graph.state, fire_row.state, fire_profile.state):
+            system = (state or {}).get("custom_agent_system") or ""
+            self.assertIn("finance", system)
+            for name in ("send", "delete", "browser", "desktop", "mcp"):
+                self.assertNotIn(name, system)
+            self.assertEqual((state or {}).get("custom_agent_tools"), ["finance"])
+        self.assertEqual(profile["tools"], tools)
+        self.assertEqual(saved["tools"], tools)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6499,5 +6499,285 @@ class UnifiedMemoryPlanTests(unittest.TestCase):
         self.assertEqual(round(low_fit["gpu_need"] + low_fit["ram_need"], 2), 9067.63)
 
 
+class MeasuredLocalPlanTests(unittest.TestCase):
+    """Section 247 CPU rows. The planner gets explicit RAM. No probe and no GGUF.
+
+    ``devices`` is ``[]`` and ``runtimes`` is ``{}``. ``detect_hardware``,
+    ``schedule_hardware_probe``, and ``subprocess.run`` raise if called.
+    """
+
+    def test_cpu_free_ram_rows_match_the_measured_plans(self):
+        import asyncio
+        import inspect
+
+        from agents.hardware import PUBLIC_INFERENCE_BUDGET_KEYS
+        from agents.local_models import _plan_reference_gb, _planned_local_slots, _suggest_entry, recommend
+        from main import api_get_runtime
+
+        cases = (
+            {
+                "ram_gb": 16,
+                "free_ram_gb": 6,
+                "free_mb": 6144,
+                "reference_gb": 2.5,
+                "ram_mb": 16384,
+                "headroom_mb": 4096,
+                "label": "a 3B-4B Q4 model",
+                "pressure": False,
+            },
+            {
+                "ram_gb": 16,
+                "free_ram_gb": 3072 / 1024,
+                "free_mb": 3072,
+                "reference_gb": 2.5,
+                "ram_mb": 16384,
+                "headroom_mb": 4096,
+                "label": "a 3B-4B Q4 model",
+                "pressure": False,
+            },
+            {
+                "ram_gb": 16,
+                "free_ram_gb": 3071 / 1024,
+                "free_mb": 3071,
+                "reference_gb": 2.0,
+                "ram_mb": 16384,
+                "headroom_mb": 4096,
+                "label": "a 3B-4B Q4 model",
+                "pressure": True,
+            },
+            {
+                "ram_gb": 4,
+                "free_ram_gb": 6,
+                "free_mb": 6144,
+                "reference_gb": 0.8,
+                "ram_mb": 4096,
+                "headroom_mb": 1024,
+                "label": "about a 1B Q4 model",
+                "pressure": False,
+            },
+            {
+                "ram_gb": 4,
+                "free_ram_gb": 2,
+                "free_mb": 2048,
+                "reference_gb": 0.8,
+                "ram_mb": 4096,
+                "headroom_mb": 1024,
+                "label": "about a 1B Q4 model",
+                "pressure": True,
+            },
+        )
+        plans = {}
+        with (
+            patch("agents.hardware.detect_hardware", side_effect=AssertionError("detect_hardware")) as detect,
+            patch(
+                "agents.hardware.schedule_hardware_probe",
+                side_effect=AssertionError("schedule_hardware_probe"),
+            ) as schedule,
+            patch("agents.hardware.subprocess.run", side_effect=AssertionError("subprocess")) as spawned,
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch("agents.llama_cpp_bin.start_server", side_effect=AssertionError("start_server")),
+            patch("agents.llama_cpp_bin.ensure_binary", side_effect=AssertionError("ensure_binary")),
+        ):
+            for case in cases:
+                free_mb = max(0, int(round(float(case["free_ram_gb"]) * 1024)))
+                self.assertEqual(free_mb, case["free_mb"])
+                self.assertEqual(free_mb < 3072, case["pressure"])
+                budget = plan_inference_budget(
+                    ram_gb=case["ram_gb"],
+                    devices=[],
+                    runtimes={},
+                    free_ram_gb=case["free_ram_gb"],
+                )
+                plans[(case["ram_gb"], case["free_mb"])] = budget
+                with self.subTest(ram_gb=case["ram_gb"], free_mb=case["free_mb"]):
+                    self.assertEqual(budget["device"], "cpu")
+                    self.assertEqual(budget["runtime"], "llama.cpp-cpu")
+                    self.assertEqual(budget["reference_gb"], case["reference_gb"])
+                    self.assertEqual(budget["context_tokens"], 4096)
+                    self.assertEqual(budget["max_concurrent_local_slots"], 1)
+                    self.assertEqual(budget["ram_mb"], case["ram_mb"])
+                    self.assertEqual(budget["headroom_mb"], case["headroom_mb"])
+                    self.assertTrue(budget["reliable"])
+                    self.assertEqual(budget["profile"], "cpu_only")
+                    self.assertIsNone(budget["vram_mb"])
+                    self.assertIn(case["label"], budget["notes"])
+                    if case["pressure"]:
+                        self.assertIn(
+                            f"Free RAM is {case['free_mb']} MB, under the 3072 MB pressure line",
+                            budget["notes"],
+                        )
+                    else:
+                        self.assertNotIn("3072", budget["notes"])
+
+            hw = _hw(8.5, 16, [])
+            expected_names = (
+                (plans[(16, 6144)], "phi35-mini-q4"),
+                (plans[(16, 3071)], "qwen25-3b-q4"),
+                (plans[(4, 6144)], "llama32-1b-q4"),
+            )
+            for plan, model_id in expected_names:
+                payload = recommend(hw, budget=plan)
+                suggested = _row(payload, payload["suggested_model_id"])
+                ceiling = _plan_reference_gb(plan)
+                with self.subTest(model_id=model_id, reference_gb=plan["reference_gb"]):
+                    self.assertEqual(ceiling, plan["reference_gb"])
+                    self.assertEqual(payload["suggested_model_id"], model_id)
+                    self.assertEqual(suggested["size_gb"], ceiling)
+                    self.assertEqual(payload["suggested_context_tokens"], plan["context_tokens"])
+            for fn in (recommend, _suggest_entry, _plan_reference_gb):
+                self.assertNotIn("2.5", inspect.getsource(fn), fn.__name__)
+
+            wide = plans[(16, 6144)]
+            self.assertNotIn("reference_gb", PUBLIC_INFERENCE_BUDGET_KEYS)
+            with (
+                patch(
+                    "agents.hardware.hardware_snapshot",
+                    return_value={"probe": "ready", "system_ram_gb": 16, "devices": []},
+                ),
+                patch("agents.hardware.inference_budget", return_value=wide),
+            ):
+                shown = asyncio.run(api_get_runtime())["inference_budget"]
+            self.assertNotIn("reference_gb", shown)
+            self.assertEqual(shown["device"], "cpu")
+            self.assertEqual(shown["context_tokens"], wide["context_tokens"])
+            self.assertEqual(shown["max_concurrent_local_slots"], wide["max_concurrent_local_slots"])
+            self.assertIn("a 3B-4B Q4 model", shown["notes"])
+            for value in shown.values():
+                self.assertNotEqual(value, wide["reference_gb"])
+
+            slot_rows = (
+                {},
+                {"max_concurrent_local_slots": None},
+                {"max_concurrent_local_slots": True},
+                {"max_concurrent_local_slots": "nope"},
+                {"max_concurrent_local_slots": 0},
+                {"max_concurrent_local_slots": -2},
+            )
+            for raw in slot_rows:
+                seen = []
+
+                def budget(*, allow_probe=True, value=raw):
+                    seen.append(allow_probe)
+                    if allow_probe:
+                        raise AssertionError("probe")
+                    return dict(value)
+
+                with patch("agents.hardware.inference_budget", budget):
+                    slots = _planned_local_slots()
+                with self.subTest(raw=raw):
+                    self.assertEqual(seen, [False])
+                    self.assertEqual(slots, 1)
+
+            self.assertEqual(detect.call_count, 0)
+            self.assertEqual(schedule.call_count, 0)
+            self.assertEqual(spawned.call_count, 0)
+
+
+class MeasuredGpuPlanTests(unittest.TestCase):
+    """Section 249. Shared non-Apple GPUs stay off Metal.
+
+    NVIDIA CUDA, unverified NVIDIA with Vulkan, and Apple Metal already
+    have tests. These calls pass fake device dicts at ``ram_gb`` 31.57
+    and ``free_ram_gb`` 12. Probe entry points raise.
+    """
+
+    def test_adreno_and_other_shared_gpus_stay_off_metal(self):
+        adreno = {
+            "kind": "gpu",
+            "vendor": "qualcomm",
+            "name": "Qualcomm(R) Adreno(TM) X1-85 GPU",
+            "memory_gb": None,
+            "memory_shared": True,
+        }
+        intel = {
+            "kind": "gpu",
+            "vendor": "intel",
+            "name": "Intel UHD Graphics",
+            "memory_gb": None,
+            "memory_shared": True,
+            "memory_gb_estimate": 4.0,
+        }
+        amd_shared = {
+            "kind": "gpu",
+            "vendor": "amd",
+            "name": "AMD Radeon RX 7800 XT",
+            "memory_gb": 16.0,
+            "memory_shared": True,
+        }
+        metal_on = {"cuda": False, "rocm": False, "vulkan": False, "metal": True, "geniex": False}
+        metal_off = dict(metal_on, metal=False)
+        self.assertTrue(metal_on["metal"])
+        self.assertFalse(metal_off["metal"])
+        adreno_note = (
+            "Adreno graphics share system RAM. The OpenCL llama.cpp build is not selected; "
+            "it fails to reserve multi-GB GGUF buffers."
+        )
+        shared_note = "Integrated graphics share system RAM and stay unused."
+        rows = (
+            ("adreno", adreno, adreno_note),
+            ("intel", intel, shared_note),
+            ("amd_shared", amd_shared, shared_note),
+        )
+        with (
+            patch("agents.hardware.detect_hardware", side_effect=AssertionError("detect_hardware")) as detect,
+            patch(
+                "agents.hardware.schedule_hardware_probe",
+                side_effect=AssertionError("schedule_hardware_probe"),
+            ) as schedule,
+            patch("agents.hardware.hardware_snapshot", side_effect=AssertionError("snapshot")) as snapshot,
+            patch("agents.hardware._run", side_effect=AssertionError("probe")) as probe,
+            patch("agents.hardware.subprocess.run", side_effect=AssertionError("subprocess")) as spawned,
+            patch("agents.hardware._nvidia_gpus", side_effect=AssertionError("nvidia-smi")) as nvidia,
+            patch("agents.hardware._macos_displays", side_effect=AssertionError("system_profiler")) as apple_probe,
+            patch("agents.hardware._available_ram_gb", side_effect=AssertionError("free-ram")) as free_ram,
+            patch("agents.hardware._vulkan_loader_present", side_effect=AssertionError("vulkan")) as vulkan,
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+            patch("agents.llama_cpp_bin.start_server", side_effect=AssertionError("start_server")),
+            patch("agents.llama_cpp_bin.ensure_binary", side_effect=AssertionError("ensure_binary")),
+        ):
+            for name, device, note in rows:
+                self.assertTrue(device["memory_shared"])
+                self.assertNotEqual(device["vendor"], "apple")
+                on = plan_inference_budget(
+                    ram_gb=31.57,
+                    free_ram_gb=12,
+                    devices=[dict(device)],
+                    runtimes=dict(metal_on),
+                )
+                off = plan_inference_budget(
+                    ram_gb=31.57,
+                    free_ram_gb=12,
+                    devices=[dict(device)],
+                    runtimes=dict(metal_off),
+                )
+                with self.subTest(device=name):
+                    self.assertEqual(on, off)
+                    self.assertEqual(on["device"], "cpu")
+                    self.assertEqual(on["runtime"], "llama.cpp-cpu")
+                    self.assertNotEqual(on["device"], "metal")
+                    self.assertNotEqual(on["runtime"], "llama.cpp-metal")
+                    self.assertIsNone(on["vram_mb"])
+                    self.assertEqual(on["offload"], "none")
+                    self.assertEqual(on["reference_gb"], 4.9)
+                    self.assertEqual(on["context_tokens"], 8192)
+                    self.assertEqual(on["max_concurrent_local_slots"], 1)
+                    self.assertEqual(on["ram_mb"], 32328)
+                    self.assertEqual(on["headroom_mb"], 8082)
+                    self.assertTrue(on["reliable"])
+                    self.assertEqual(on["profile"], "cpu_only")
+                    self.assertIn(note, on["notes"])
+                    self.assertNotIn("Metal", on["notes"])
+                    self.assertNotIn("unified", on["notes"].lower())
+            self.assertEqual(detect.call_count, 0)
+            self.assertEqual(schedule.call_count, 0)
+            self.assertEqual(snapshot.call_count, 0)
+            self.assertEqual(probe.call_count, 0)
+            self.assertEqual(spawned.call_count, 0)
+            self.assertEqual(nvidia.call_count, 0)
+            self.assertEqual(apple_probe.call_count, 0)
+            self.assertEqual(free_ram.call_count, 0)
+            self.assertEqual(vulkan.call_count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

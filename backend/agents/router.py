@@ -54,6 +54,106 @@ def _asks_for_edit(goal: str) -> bool:
     except Exception:
         return True
 
+
+def _set_to_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _SET_TO_EDIT
+
+        return bool(_SET_TO_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _turn_into_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _TURN_INTO_EDIT
+
+        return bool(_TURN_INTO_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _switch_to_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _SWITCH_TO_EDIT
+
+        return bool(_SWITCH_TO_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _bump_the_version_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _BUMP_THE_VERSION_EDIT
+
+        return bool(_BUMP_THE_VERSION_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _make_return_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _MAKE_RETURN_EDIT
+
+        return bool(_MAKE_RETURN_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _convert_into_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _CONVERT_INTO_EDIT
+
+        return bool(_CONVERT_INTO_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _swap_for_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _SWAP_FOR_EDIT
+
+        return bool(_SWAP_FOR_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _flip_to_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _FLIP_TO_EDIT
+
+        return bool(_FLIP_TO_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _toggle_the_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _TOGGLE_THE_EDIT
+
+        return bool(_TOGGLE_THE_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _enable_the_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _ENABLE_THE_EDIT
+
+        return bool(_ENABLE_THE_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
+def _disable_the_edit(goal: str) -> bool:
+    try:
+        from tools.coding_harness import _DISABLE_THE_EDIT
+
+        return bool(_DISABLE_THE_EDIT.search(goal or ""))
+    except Exception:
+        return False
+
+
 def apply_supervisor_gates(
     decision: Optional[dict],
     *,
@@ -108,6 +208,30 @@ def apply_supervisor_gates(
             codeish = tool0 in ("swe", "coding", "code", "subagent", "skill") or (tool0 == "shell" and len(goal0.split()) > 3)
             if goal0 and codeish and not _asks_for_edit(goal0):
                 kept = [{"tool": "coding", "agent": "coding", "goal": goal0}]
+        if mode_name == "ask":
+            # The coding allowlist runs before the edit check. Drop "set … to …",
+            # "turn … into …", "switch … to …", "bump the version",
+            # "make <word> return <word>", "convert … into …", "swap … for …",
+            # "flip … to …", "toggle the <word>", "enable the <word>",
+            # and "disable the <word>".
+            kept = [
+                item
+                for item in kept
+                if _plan_step_tool(item) != "coding"
+                or not (
+                    _set_to_edit(str(item.get("goal") or ""))
+                    or _turn_into_edit(str(item.get("goal") or ""))
+                    or _switch_to_edit(str(item.get("goal") or ""))
+                    or _bump_the_version_edit(str(item.get("goal") or ""))
+                    or _make_return_edit(str(item.get("goal") or ""))
+                    or _convert_into_edit(str(item.get("goal") or ""))
+                    or _swap_for_edit(str(item.get("goal") or ""))
+                    or _flip_to_edit(str(item.get("goal") or ""))
+                    or _toggle_the_edit(str(item.get("goal") or ""))
+                    or _enable_the_edit(str(item.get("goal") or ""))
+                    or _disable_the_edit(str(item.get("goal") or ""))
+                )
+            ]
         agents = kept
     out["agents"] = agents
     out["run_agent"] = bool(agents)
@@ -255,7 +379,10 @@ def _result_files(goal: str, reply: str) -> frozenset[str]:
 
 def _shared_finding(title: str, reply: str, files: frozenset[str]) -> str:
     """A short finding for the next wave. The other subagent's transcript stays out."""
-    clip = " ".join((reply or "").split())[:500]
+    from memory.thread_context import assertion_line, clip_keeping_assertion
+
+    flat = " ".join((reply or "").split())
+    clip = clip_keeping_assertion(flat, 500, line=assertion_line(reply or ""))
     file_line = ""
     if files:
         file_line = "Files: " + ", ".join(sorted(files)[:8]) + "\n"
@@ -725,6 +852,8 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
     from observability.spans import span
     from tools.web_search import augment_goal_with_web_search
 
+    from memory.thread_context import clip_keeping_assertion
+
     from .agent_state import mark_plan_step, record_action_signature, record_error, record_thread_turn
     from .control_loop import (
         classify_failure,
@@ -914,7 +1043,7 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
                 ast,
                 plan_index,
                 record_status,
-                finding=reply[:400],
+                finding=clip_keeping_assertion(reply or "", 400),
             )
             try:
                 from memory.thread_context import desktop_unfinished

@@ -164,11 +164,75 @@ _REPORT_ASK = re.compile(
     re.IGNORECASE,
 )
 _REPORT_RUN = re.compile(r"\b(?:run|execute|rerun|re-run)\b|\b(?:tests?|pytest|unittest|output|terminal)\b", re.IGNORECASE)
+# "set value to 2" is an assignment. A bare "set" is not: "the set of tests" stays a question.
+_SET_TO_EDIT = re.compile(
+    r"\bset\s+(?!of\b)(?:\S+\s+){1,8}to\s+\S+",
+    re.IGNORECASE,
+)
+# "turn the flag into true" is an edit. A bare "turn" is not: "the turn of the century" stays a question.
+_TURN_INTO_EDIT = re.compile(
+    r"\bturn\s+(?:\S+\s+){1,8}into\s+\S+",
+    re.IGNORECASE,
+)
+# "switch the default to dark" is an edit. A bare "switch" is not: "explain the switch in parser.py" stays a question.
+_SWITCH_TO_EDIT = re.compile(
+    r"\bswitch\s+(?:\S+\s+){1,8}to\s+\S+",
+    re.IGNORECASE,
+)
+# "bump the version" is an edit. A bare "bump" is not: "explain the bump in the chart" stays a question.
+_BUMP_THE_VERSION_EDIT = re.compile(
+    r"\bbump\s+the\s+version\b",
+    re.IGNORECASE,
+)
+# "make a.py return 2" is an edit: one word, then return, then one word.
+# "make a list of the callers" stays a question. A bare "make" is not an edit.
+_MAKE_RETURN_EDIT = re.compile(
+    r"\bmake\s+\S+\s+return\s+\S+",
+    re.IGNORECASE,
+)
+# "convert the flag into true" is an edit. A bare "convert" is not: "explain the convert function in parser.py" stays a question.
+_CONVERT_INTO_EDIT = re.compile(
+    r"\bconvert\s+(?:\S+\s+){1,8}into\s+\S+",
+    re.IGNORECASE,
+)
+# "swap the flag for true" is an edit. A bare "swap" is not: "what is a swap file" stays a question.
+_SWAP_FOR_EDIT = re.compile(
+    r"\bswap\s+(?:\S+\s+){1,8}for\s+\S+",
+    re.IGNORECASE,
+)
+# "flip the flag to true" is an edit. A bare "flip" is not: "explain the flip in the animation" stays a question.
+_FLIP_TO_EDIT = re.compile(
+    r"\bflip\s+(?:\S+\s+){1,8}to\s+\S+",
+    re.IGNORECASE,
+)
+# "toggle the flag" is an edit. A bare "toggle" is not: "what is a toggle" and
+# "explain the toggle in the settings" stay questions. "the toggle" is not this phrase.
+_TOGGLE_THE_EDIT = re.compile(
+    r"\btoggle\s+the\s+\S+",
+    re.IGNORECASE,
+)
+# "enable the flag" is an edit. A bare "enable" is not: "explain the enable function" stays a question.
+# "the enable" is not this phrase.
+_ENABLE_THE_EDIT = re.compile(
+    r"\benable\s+the\s+\S+",
+    re.IGNORECASE,
+)
+# "disable the flag" is an edit. A bare "disable" is not: "what is a disable switch" stays a question.
+# "the disable" is not this phrase.
+_DISABLE_THE_EDIT = re.compile(
+    r"\bdisable\s+the\s+\S+",
+    re.IGNORECASE,
+)
 _EDIT_ASK = re.compile(
     r"\b(?:fix|fixes|repair|debug|patch|change|edit|modify|update|implement|add|refactor|rename|remove|delete|"
     r"rewrite|write|create|make (?:it|them|the tests?) pass|resolve|correct|"
     # QA-74: "replace every call of X with Y" / "continue the rename" are edits, not reports.
-    r"replace|renamed?|renaming|migrate|extract|inline|move)\b",
+    r"replace|renamed?|renaming|migrate|extract|inline|move)\b"
+    r"|" + _SET_TO_EDIT.pattern + r"|" + _TURN_INTO_EDIT.pattern + r"|" + _SWITCH_TO_EDIT.pattern
+    + r"|" + _BUMP_THE_VERSION_EDIT.pattern + r"|" + _MAKE_RETURN_EDIT.pattern
+    + r"|" + _CONVERT_INTO_EDIT.pattern + r"|" + _SWAP_FOR_EDIT.pattern
+    + r"|" + _FLIP_TO_EDIT.pattern + r"|" + _TOGGLE_THE_EDIT.pattern
+    + r"|" + _ENABLE_THE_EDIT.pattern + r"|" + _DISABLE_THE_EDIT.pattern,
     re.IGNORECASE,
 )
 

@@ -219,6 +219,81 @@ def _newest_opening_clip(body: str, budget: int, tail: str) -> str | None:
     return "\n".join(kept) if kept else None
 
 
+def _newest_goal_line(body: str, budget: int, tail: str) -> str | None:
+    """A whole ``GOAL:`` line the tail dropped, when that line fits.
+
+    None means the tail already contains the line, the line does not fit
+    in ``budget``, or the tail already holds an AssertionError or Decision
+    line. Those lines stay. Filler after the goal is not part of the
+    result. The budget is not raised.
+    """
+    if budget <= 0 or not body or not tail:
+        return None
+    if "AssertionError:" in tail or "Decision:" in tail:
+        return None
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("GOAL:"):
+            continue
+        if stripped in tail:
+            return None
+        if estimate_tokens(stripped) <= budget:
+            return stripped
+        return None
+    return None
+
+
+def _newest_goal_after_opening(body: str, budget: int, opening: str) -> str | None:
+    """A whole ``GOAL:`` line that fits after ``opening`` in the same budget.
+
+    The opening already restored a dropped AssertionError or Decision line.
+    None means that goal line is already in the opening, or the line plus
+    the opening does not fit. Filler after the goal is not included. The
+    opening lines stay as they are. The budget is not raised.
+    """
+    if budget <= 0 or not body or not opening:
+        return None
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("GOAL:"):
+            continue
+        if stripped in opening:
+            return None
+        candidate = f"{opening}\n{stripped}"
+        if estimate_tokens(candidate) <= budget:
+            return stripped
+        return None
+    return None
+
+
+def _newest_later_goals(body: str, budget: int, kept: str) -> str | None:
+    """Later distinct ``GOAL:`` lines that still fit after ``kept``.
+
+    ``kept`` already holds the opening and the first goal line. A duplicate
+    of a goal already kept stays out. A later whole line is kept when it
+    still fits in ``budget``. Order stays chronological. None means no later
+    line fits. Filler after the goals is not included. The budget is not
+    raised.
+    """
+    if budget <= 0 or not body or not kept:
+        return None
+    seen = {line.strip() for line in kept.splitlines() if line.strip()}
+    extra: list[str] = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("GOAL:"):
+            continue
+        if stripped in seen:
+            continue
+        candidate = "\n".join([kept, *extra, stripped])
+        if estimate_tokens(candidate) <= budget:
+            extra.append(stripped)
+            seen.add(stripped)
+            continue
+        break
+    return "\n".join(extra) if extra else None
+
+
 def _goal_sentence(tail: str) -> str:
     """``GOAL:`` through the end of that sentence, or the whole tail if it has none."""
     end = len(tail)
@@ -765,7 +840,15 @@ def compact_history(
     kept inside a 40-token clip, and the middle turns are not. If that newest
     clip's tail would drop an AssertionError line or a Decision line, the clip
     keeps those lines from the start, inside the same token room, and leaves
-    out the filler after them. An older line that hides ``GOAL:`` past its
+    out the filler after them. When a whole ``GOAL:`` line fits after those
+    lines in the same room, the clip keeps that line too. A ``GOAL:`` line
+    that does not fit beside them stays out. The opening lines are not
+    dropped. When that tail drops no AssertionError line
+    and no Decision line, and it drops a whole ``GOAL:`` line that fits in
+    the same room, the clip keeps that line and leaves the filler out. A
+    ``GOAL:`` line that does not fit stays out. A tail that already holds
+    an AssertionError or Decision line is left as it is. The 40-token floor
+    is not raised. An older line that hides ``GOAL:`` past its
     first 180 characters is summarized from that marker. A sentence longer
     than 180 characters keeps the opening and the end of that sentence
     inside the same 180 characters when that clip fits in the summary room.
@@ -886,7 +969,16 @@ def compact_history(
                 if not clipped:
                     opening = _newest_opening_clip(body, budget, tail)
                     if opening:
-                        tail = opening
+                        goal_line = _newest_goal_after_opening(body, budget, opening)
+                        tail = f"{opening}\n{goal_line}" if goal_line else opening
+                        if goal_line:
+                            later = _newest_later_goals(body, budget, tail)
+                            if later:
+                                tail = f"{tail}\n{later}"
+                    else:
+                        goal_line = _newest_goal_line(body, budget, tail)
+                        if goal_line:
+                            tail = goal_line
                 body = tail
             cost = estimate_tokens(body)
         # A spent budget still keeps this latest message. Later (older) turns do not.

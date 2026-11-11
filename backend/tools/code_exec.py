@@ -343,6 +343,35 @@ def _close_job(job) -> None:
             pass
 
 
+def _release_job_handle(holder: list[Any]) -> None:
+    """Close ``holder[0]`` once and clear it when that close returns.
+
+    Same contract as ``spawn_limited``'s ``_release_job``. ``_close_job`` is
+    the success close. When that call raises before ``CloseHandle``,
+    ``CloseHandle`` runs once and the exception still propagates. A returned
+    ``_close_job`` does not close the handle again. When that ``CloseHandle``
+    also fails, the handle stays in ``holder[0]``.
+    """
+    if not holder:
+        return
+    held = holder[0]
+    if not held:
+        return
+    closed = False
+    try:
+        _close_job(held)
+        closed = True
+    finally:
+        if not closed and _kernel32 is not None:
+            try:
+                _kernel32.CloseHandle(held)
+                closed = True
+            except Exception:
+                closed = False
+        if closed:
+            holder[0] = None
+
+
 def _kill_proc(proc: subprocess.Popen) -> None:
     try:
         proc.kill()
@@ -439,9 +468,27 @@ def spawn_limited(
 
     def _release_job() -> None:
         nonlocal job
+        # Hold the handle until a close returns. Clearing it first drops the
+        # only reference when _close_job raises before CloseHandle, and the
+        # finally close cannot retry. A returned _close_job is the one close.
+        # The fallback runs only when that call does not return, so the
+        # success path does not close the handle twice.
         held = job
-        job = None
-        _close_job(held)
+        if not held:
+            return
+        closed = False
+        try:
+            _close_job(held)
+            closed = True
+        finally:
+            if not closed and _kernel32 is not None:
+                try:
+                    _kernel32.CloseHandle(held)
+                    closed = True
+                except Exception:
+                    closed = False
+            if closed:
+                job = None
 
     try:
         proc = popen_hidden(
@@ -457,8 +504,12 @@ def spawn_limited(
         )
         if job and not _assign_job(job, proc):
             containment = "subprocess"
-            _close_job(job)
-            job = None
+            # The process is not in the job. Close the handle and keep
+            # running it. A raising _close_job still CloseHandles once.
+            try:
+                _release_job()
+            except Exception:
+                pass
         if stdin_text is not None and proc.stdin is not None:
             try:
                 proc.stdin.write(stdin_text)
@@ -600,7 +651,10 @@ def spawn_limited(
             "containment": containment,
         }
     finally:
-        _close_job(job)
+        # Normal exit has not released yet. A job already released by cancel,
+        # timeout, the poll error, or assign failure is a no-op, so this does
+        # not close the handle twice.
+        _release_job()
 
 
 def _clip(text: str) -> str:

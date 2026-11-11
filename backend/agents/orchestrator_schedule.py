@@ -1178,7 +1178,9 @@ async def _fire_one(row: dict[str, Any]) -> None:
             state["custom_agent_id"] = agent_id
             state["custom_agent_tools"] = list(tools)
             if agent:
-                state["custom_agent_system"] = build_agent_system_prompt(agent, task)
+                scheduled_agent = dict(agent)
+                scheduled_agent["tools"] = list(tools)
+                state["custom_agent_system"] = build_agent_system_prompt(scheduled_agent, task)
         except Exception:
             _LOG.warning("scheduled custom-agent context failed", exc_info=True)
     from agents.lifecycles.schedule import ScheduleFireStatus

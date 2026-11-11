@@ -130,6 +130,302 @@ class SupervisorGateTests(unittest.TestCase):
         self.assertEqual(shell_only["agents"], [])
         self.assertFalse(shell_only["run_agent"])
 
+    def test_ask_coding_mode_drops_set_value_to(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "set value to 2 in a.py"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("what is the set of tests"))
+        self.assertFalse(_asks_for_edit("explain the offset in parser.py"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        readonly = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "what is the set of tests"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in readonly["agents"]], ["coding"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the offset in parser.py"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+        mixed = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [
+                    {"tool": "finance", "agent": "finance", "goal": "AAPL YTD"},
+                    {"tool": "coding", "goal": goal},
+                    {"tool": "shell", "goal": "echo hi"},
+                ],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in mixed["agents"]], ["finance"])
+
+    def test_ask_coding_mode_drops_turn_into(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "turn the flag into true"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("what is the turn of the century"))
+        self.assertFalse(_asks_for_edit("explain the offset in parser.py"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        century = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "what is the turn of the century"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in century["agents"]], ["coding"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the offset in parser.py"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_switch_to(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "switch the default to dark"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("explain the switch in parser.py"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the switch in parser.py"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_bump_the_version(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "bump the version"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("explain the bump in the chart"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the bump in the chart"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_make_return(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "make a.py return 2"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("make a list of the callers"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        listed = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "make a list of the callers"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in listed["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_convert_into(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "convert the flag into true"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("explain the convert function in parser.py"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the convert function in parser.py"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_swap_for(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "swap the flag for true"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("what is a swap file"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        swap_file = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "what is a swap file"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in swap_file["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_flip_to(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "flip the flag to true"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("explain the flip in the animation"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the flip in the animation"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_toggle_the(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        goal = "toggle the flag"
+        self.assertTrue(_asks_for_edit(goal))
+        self.assertFalse(_asks_for_edit("what is a toggle"))
+        self.assertFalse(_asks_for_edit("explain the toggle in the settings"))
+        gated = apply_supervisor_gates(
+            {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+            mode="ask",
+            coding_mode=True,
+        )
+        tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+        self.assertNotIn("coding", tools)
+        self.assertFalse(gated["run_agent"])
+        what = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "what is a toggle"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in what["agents"]], ["coding"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the toggle in the settings"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+
+    def test_ask_coding_mode_drops_enable_and_disable(self):
+        from agents.router import _asks_for_edit, apply_supervisor_gates
+
+        enable = "enable the flag"
+        disable = "disable the flag"
+        self.assertTrue(_asks_for_edit(enable))
+        self.assertTrue(_asks_for_edit(disable))
+        self.assertFalse(_asks_for_edit("explain the enable function"))
+        self.assertFalse(_asks_for_edit("what is a disable switch"))
+        for goal in (enable, disable):
+            gated = apply_supervisor_gates(
+                {"run_agent": True, "agents": [{"tool": "coding", "goal": goal}]},
+                mode="ask",
+                coding_mode=True,
+            )
+            tools = [str(step.get("tool") or step.get("agent") or "") for step in gated["agents"]]
+            self.assertNotIn("coding", tools)
+            self.assertFalse(gated["run_agent"])
+        explained = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "explain the enable function"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in explained["agents"]], ["coding"])
+        what = apply_supervisor_gates(
+            {
+                "run_agent": True,
+                "agents": [{"tool": "coding", "goal": "what is a disable switch"}],
+            },
+            mode="ask",
+            coding_mode=True,
+        )
+        self.assertEqual([step["tool"] for step in what["agents"]], ["coding"])
+
 
 class FinanceHeuristicTests(unittest.TestCase):
     def test_company_shares_this_year_routes_to_finance(self):

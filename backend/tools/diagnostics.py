@@ -451,9 +451,11 @@ def _take_worker_job() -> Any:
 def _close_job_handle(job: Any) -> None:
     if not job:
         return
-    from tools.code_exec import _close_job
+    from tools.code_exec import _release_job_handle
 
-    _close_job(job)
+    # _close_job is the success close. A raise before CloseHandle still
+    # closes this handle once. A returned close is not closed again.
+    _release_job_handle([job])
 
 
 def _arm_worker_job(proc: subprocess.Popen[str]) -> None:
@@ -463,12 +465,15 @@ def _arm_worker_job(proc: subprocess.Popen[str]) -> None:
     test starts later is in the job. Closing the handle reaps that tree.
     """
     global _WORKER_JOB
-    from tools.code_exec import _assign_job, _close_job, _open_kill_job
+    from tools.code_exec import _assign_job, _open_kill_job, _release_job_handle
 
     job = _open_kill_job()
     if job and not _assign_job(job, proc):
-        _close_job(job)
-        job = None
+        # The process is not in the job. Close the handle and leave it off
+        # this worker. A raising _close_job still CloseHandles once.
+        holder = [job]
+        _release_job_handle(holder)
+        job = holder[0]
     _WORKER_JOB = job
 
 
@@ -726,13 +731,14 @@ def _run_command(
     err_thread = threading.Thread(target=_read_tail, args=(proc.stderr, 3000, stderr_box), daemon=True)
     out_thread.start()
     err_thread.start()
-    from tools.code_exec import _assign_job, _close_job, _open_kill_job
+    from tools.code_exec import _assign_job, _open_kill_job, _release_job_handle
 
-    job = _open_kill_job()
-    if job and not _assign_job(job, proc):
-        _close_job(job)
-        job = None
-    containment = "job" if job else "subprocess"
+    holder = [_open_kill_job()]
+    if holder[0] and not _assign_job(holder[0], proc):
+        # The process is not in the job. Close the handle and keep the child.
+        # A raising _close_job still CloseHandles once. Do not kill here.
+        _release_job_handle(holder)
+    containment = "job" if holder[0] else "subprocess"
     deadline = time.monotonic() + max(5.0, min(float(timeout_sec), 120.0))
     timed_out = False
     cancelled = ""
@@ -749,8 +755,8 @@ def _run_command(
             time.sleep(0.05)
         if timed_out or cancelled:
             # Close the job first so npm/pytest children die with the parent on Windows.
-            _close_job(job)
-            job = None
+            # A raising _close_job still CloseHandles once, and this stays before the kill.
+            _release_job_handle(holder)
             try:
                 proc.kill()
             except Exception:
@@ -760,7 +766,8 @@ def _run_command(
             except Exception:
                 pass
     finally:
-        _close_job(job)
+        # A job already closed above is empty, so this does not CloseHandle again.
+        _release_job_handle(holder)
     out_thread.join(timeout=2)
     err_thread.join(timeout=2)
     for stream in (proc.stdout, proc.stderr):

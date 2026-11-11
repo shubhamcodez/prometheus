@@ -151,6 +151,13 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
         from agents.router import create_router_graph
 
         graph = create_router_graph()
+        scheduled_tools = [
+            name
+            for name in (agent.get("tools") or [])
+            if str(name).strip().lower() not in {"desktop", "browser", "send", "delete", "mcp"}
+        ]
+        scheduled_agent = dict(agent)
+        scheduled_agent["tools"] = list(scheduled_tools)
         result = await graph.ainvoke(
             {
                 "message": prompt,
@@ -160,12 +167,8 @@ async def execute_routine(agent_id: str, routine_id: str) -> dict[str, Any]:
                 "coding_mode": False,
                 "coding_project_context": "",
                 "custom_agent_id": agent_id,
-                "custom_agent_system": build_agent_system_prompt(agent, prompt),
-                "custom_agent_tools": [
-                    name
-                    for name in (agent.get("tools") or [])
-                    if str(name).strip().lower() not in {"desktop", "browser", "send", "delete", "mcp"}
-                ],
+                "custom_agent_system": build_agent_system_prompt(scheduled_agent, prompt),
+                "custom_agent_tools": scheduled_tools,
             }
         )
         reply = ((result or {}).get("reply") or "").strip() or "No response."

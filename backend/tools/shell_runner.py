@@ -273,16 +273,19 @@ def why_command_blocked(command: str) -> str | None:
 
 
 def _kill_proc(proc: subprocess.Popen) -> None:
+    # Kill before the pipes. stop_shell_session reaches this when close
+    # raised, including a failed job close. A grandchild that still holds
+    # stdout can block a pipe close that runs first.
+    try:
+        proc.kill()
+    except Exception:
+        pass
     for stream in (proc.stdin, proc.stdout, proc.stderr):
         try:
             if stream:
                 stream.close()
         except Exception:
             pass
-    try:
-        proc.kill()
-    except Exception:
-        pass
     try:
         proc.wait(timeout=2)
     except Exception:
@@ -588,13 +591,48 @@ class _ShellSession:
             return "".join(self.lines)
 
     def _release_job(self) -> None:
+        # Hold the handle until a close is attempted. Clearing it first drops
+        # the only reference when the import or _close_job raises before
+        # CloseHandle, and a later close cannot retry. A returned _close_job
+        # is the one close. The fallback runs only when that call does not
+        # return, so the success path does not close the handle twice.
         job = self._job
-        self._job = None
         if not job:
             return
-        from tools.code_exec import _close_job
+        closed = False
+        try:
+            from tools.code_exec import _close_job
 
-        _close_job(job)
+            _close_job(job)
+            closed = True
+        finally:
+            if not closed:
+                kernel = None
+                try:
+                    from tools.code_exec import _kernel32
+
+                    kernel = _kernel32
+                except Exception:
+                    kernel = None
+                if kernel is not None:
+                    try:
+                        kernel.CloseHandle(job)
+                        closed = True
+                    except Exception:
+                        closed = False
+                elif isinstance(job, int):
+                    try:
+                        import ctypes
+                        from ctypes import wintypes
+
+                        lib = ctypes.WinDLL("kernel32", use_last_error=True)
+                        lib.CloseHandle.argtypes = [wintypes.HANDLE]
+                        lib.CloseHandle(job)
+                        closed = True
+                    except Exception:
+                        closed = False
+            if closed:
+                self._job = None
 
     def close(self) -> None:
         # Close the job before the pipes. TerminateProcess on PowerShell leaves
@@ -874,7 +912,7 @@ def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
             "phase": _phase_for(session),
         }
 
-    from tools.code_exec import _assign_job, _close_job, _open_kill_job
+    from tools.code_exec import _assign_job, _open_kill_job, _release_job_handle
     from tools.win_subprocess import popen_hidden
 
     mode, cmd = _interactive_argv(for_pty=False)
@@ -889,11 +927,23 @@ def start_shell_session(*, cols: int = 80, rows: int = 24) -> dict:
             env=_session_env(),
         )
     except Exception:
-        _close_job(job)
+        # Close the job, then re-raise the start failure. Swallow a close
+        # error so it does not replace that failure.
+        holder = [job]
+        try:
+            _release_job_handle(holder)
+        except Exception:
+            pass
         raise
     if job is not None and not _assign_job(job, proc):
-        _close_job(job)
-        job = None
+        # The process is not in the job. Close the handle and still start
+        # the session. A raising _close_job still CloseHandles once.
+        holder = [job]
+        try:
+            _release_job_handle(holder)
+        except Exception:
+            pass
+        job = holder[0]
     session = _ShellSession(proc, mode, job)
     _SESSIONS[sid] = session
     return {

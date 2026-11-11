@@ -1252,7 +1252,11 @@ class DemoEditTests(unittest.TestCase):
                 return '{"score": 1.0, "passed": true, "issues": [], "retry_instructions": ""}'
             messages = args[3] if len(args) > 3 else []
             blob = str(messages[-1].get("content") if messages else "")
-            if "read_file the file" in blob:
+            if (
+                "read_file the file" in blob
+                or "read_file that path" in blob
+                or "copy a unique block" in blob
+            ):
                 return read
             if "value = 1" in blob and "not found" not in blob:
                 return good

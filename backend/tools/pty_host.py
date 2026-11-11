@@ -630,7 +630,7 @@ class _ConPtyHost(_BasePtyHost):
         self._assign_kill_job()
 
     def _assign_kill_job(self) -> None:
-        from tools.code_exec import _assign_job, _close_job, _open_kill_job
+        from tools.code_exec import _assign_job, _open_kill_job, _release_job_handle
 
         class _JobProc:
             def __init__(self, handle: int) -> None:
@@ -640,17 +640,27 @@ class _ConPtyHost(_BasePtyHost):
         if job is not None and _assign_job(job, _JobProc(self._handle_value(self._proc_handle))):
             self._job = job
             return
-        _close_job(job)
-        self._job = None
+        # The process is not in the job. Close the handle and leave it off
+        # this host. A raising _close_job still CloseHandles once. Do not
+        # kill or close the pipes here.
+        holder = [job]
+        try:
+            _release_job_handle(holder)
+        finally:
+            self._job = holder[0]
 
     def _release_kill_job(self) -> None:
-        job = getattr(self, "_job", None)
-        self._job = None
-        if not job:
-            return
-        from tools.code_exec import _close_job
+        # Hold the handle until a close returns. Clearing it first drops the
+        # only reference when _close_job raises before CloseHandle, and kill
+        # cannot retry. A returned _close_job is the one close. This stays
+        # before the pipes.
+        from tools.code_exec import _release_job_handle
 
-        _close_job(job)
+        holder = [getattr(self, "_job", None)]
+        try:
+            _release_job_handle(holder)
+        finally:
+            self._job = holder[0]
 
     def _read_loop(self) -> None:
         import ctypes

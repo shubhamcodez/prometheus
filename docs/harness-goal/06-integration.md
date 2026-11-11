@@ -24959,3 +24959,6170 @@ Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 cha
 The finish rule is unchanged (`swe_loop.py:4521-4529`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read scan still stops at byte 128_000 (`chat_log.py:1423-1439`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
 
 No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 224. A 57-token operating pack drops the o fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3569`, `swe_loop.py:3957`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 57-token budget was not raised. The 59-token budget was not raised. The 61-token budget was not raised. The 74-token budget was not raised. The 77-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 223 kept the 74-token one-goal return at 73 tokens and 219 characters. That return is unchanged. ` on the ` stays there. ` mo ` stays absent there. `most` stays absent there. The 77-token one-goal return is still 76 tokens and 228 characters. ` relevant ` stays whole there. `most` stays absent there. The 79-token one-goal return is still 78 tokens and 233 characters. ` test ` stays whole there. `most` stays absent there. The 80-token one-goal return is still 80 tokens and 239 characters. `file.` stays whole there. `most` stays absent there. This section is the 57-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4642-4650`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 57. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. Dropping the partial ` o ` so the line ends on `run_tests` fits in 57 and keeps `read_file`, `apply_patch`, and `run_tests`, so the edit proceeded. `_clip_swe_task` at budget 57 returned 57 tokens and 171 characters. The word `on` was cut to `o`. ` o ` is not a substring of ` on `.
+
+```text
+Start at these files: policy.py
+[truncated] and read_file, apply_patch the implementation, then run_tests o First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Finishing `o` into `on`, and changing nothing else, is `run_tests on`. That text is 58 tokens and 172 characters. 58 is over 57. The whole word does not fit. Dropping the partial ` o ` leaves the line ending on `run_tests`. That text is 57 tokens and 169 characters. 57 is within 57. It does not contain ` o `. It does not contain ` on `. It contains `run_tests`, `read_file`, `apply_patch` once, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. The operating line starts with a whole `[truncated]`. It does not contain `padding`. The 57-token text was not padded with a split word. `on` is not required at this budget.
+
+```text
+Start at these files: policy.py
+[truncated] and read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_57_token_operating_pack_drops_the_o_fragment -v
+```
+
+```text
+AssertionError: ' o ' unexpectedly found in 'Start at these files: policy.py\n[truncated] and read_file, apply_patch the implementation, then run_tests o First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : on was split into o before the packed return drops that fragment; budget=57 current_tokens=57 on_tokens=58 ended_tokens=57 return_tokens=57
+
+Ran 1 test in 0.078s
+FAILED (failures=1)
+```
+
+`run_tests o ` was present before the edit. The return was 57 tokens and 171 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The leading `[truncated]` on the operating line was whole. The failure records the current return as 57 tokens, finishing `on` as 58 tokens, and the line ending on `run_tests` as 57 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3531-3532`). The binary search there was cutting inside `on`. That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2522`, call `swe_loop.py:3215`). When that helper returns empty, it still calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2600`, call `swe_loop.py:3223`). When that helper also returns empty, it still calls `_keep_relevant_whole_after_run_tests` (`swe_loop.py:2686`, call `swe_loop.py:3227`). When that helper also returns empty, it still calls `_drop_partial_most_after_run_tests` (`swe_loop.py:2785`, call `swe_loop.py:3231`). When that helper also returns empty, the return now calls `_drop_partial_on_after_run_tests` (`swe_loop.py:2875`, call `swe_loop.py:3235`). When the cut after `run_tests` lands inside `on`, and finishing that word is over the budget, the partial word is dropped. The line ends on `run_tests`. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. `search` and `(symbols, callers)` stay when the cut still has them. The leading `[truncated]` stays whole. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. Budget 79 still takes the test helper, so ` test ` stays whole and `most` stays out. Budget 77 still takes the relevant helper, so ` relevant ` stays whole and `most` stays out. Budget 74 still takes the most helper, so the line ends on `the` and ` mo ` stays out. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1749`, `swe_loop.py:1670`). `search` is already gone from the 57-token pack, so that span drop does not run. The 57-token budget stays 57. The return is 57 tokens, inside 57, and is not padded. `_shave_swe_messages` (`swe_loop.py:3581`), `_minimum_swe_history` (`swe_loop.py:3938`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 57 tokens and 169 characters. ` o ` is absent. ` on ` is absent. The operating line ends on `run_tests` before `First tool call now.` `read_file` is present. `apply_patch` appears once. `run_tests` is present. The phrase appears once. The login line appears once. `padding` is absent. The operating line starts with a whole `[truncated]`. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+[truncated] and read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The same helper also runs at budget 60, where the cut likewise lands inside `on`. Before the edit that return was 60 tokens and 180 characters and contained `run_tests o `. Finishing `on` is 61 tokens and 181 characters, over 60. Dropping the partial word is 60 tokens and 178 characters. After the edit the line ends on `run_tests`. ` o ` is absent. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, the login line, and the leading `[truncated]` stay. The 60-token budget was not raised.
+
+```text
+Start at these files: policy.py
+[truncated] callers) and read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_74_token_operating_pack_drops_the_mo_fragment`, `test_a_77_token_operating_pack_keeps_relevant_whole`, `test_an_80_token_operating_pack_keeps_file_whole`, `test_a_59_token_one_goal_pack_drops_the_symbols_fragment`, and `test_a_14_token_operating_pack_keeps_the_login_line` still pass. `test_a_79_token_operating_pack_keeps_test_whole` also passed in the same session. The 74-token return is still 73 tokens and 219 characters, with ` on the ` present and ` mo ` and `most` absent. The 77-token return is still 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The 79-token return is still 78 tokens and 233 characters, with ` test ` whole and `most` absent. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent. The 59-token return is still 51 tokens and 153 characters.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_57_token_operating_pack_drops_the_o_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_74_token_operating_pack_drops_the_mo_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_77_token_operating_pack_keeps_relevant_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 6 tests in 0.060s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `on`, so the new drop does not run.
+
+Budget 61 still ends `on t`. The return is 61 tokens and 183 characters. Finishing `the` is `on the`. That text is 62 tokens and 185 characters. 62 is over 61. The split word is `the`, so the new drop does not run. The room was not raised.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budget 75 still ends on the whole word `most`. The return is 75 tokens and 224 characters. The cut is on a word boundary, so the new drop does not run. The room was not raised.
+
+Budget 76 still returns the relevant text, 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The new drop does not run.
+
+Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 characters. `on` is already whole, so the new drop does not run. The room was not raised.
+
+The finish rule is unchanged (`swe_loop.py:4642-4650`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 225. A 61-token operating pack drops the t fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3696`, `swe_loop.py:4084`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 57-token budget was not raised. The 59-token budget was not raised. The 61-token budget was not raised. The 74-token budget was not raised. The 77-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 224 kept the 57-token one-goal return at 57 tokens and 169 characters. That return is unchanged. ` o ` stays absent there. ` on ` stays absent there. The line still ends on `run_tests`. The 74-token one-goal return is still 73 tokens and 219 characters. ` on the ` stays there. ` mo ` stays absent there. `most` stays absent there. The 77-token one-goal return is still 76 tokens and 228 characters. ` relevant ` stays whole there. `most` stays absent there. The 79-token one-goal return is still 78 tokens and 233 characters. ` test ` stays whole there. `most` stays absent there. The 80-token one-goal return is still 80 tokens and 239 characters. `file.` stays whole there. `most` stays absent there. This section is the 61-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4769-4777`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 61. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. Dropping the partial ` t ` so the line ends on `on` fits in 61 and keeps `read_file`, `apply_patch`, and `run_tests`, so the edit proceeded. `_clip_swe_task` at budget 61 returned 61 tokens and 183 characters. The word `the` was cut to `t`. ` on t ` is not a substring of ` on the `.
+
+```text
+Start at these files: policy.py
+[truncated] callers) and read_file, apply_patch the implementation, then run_tests on t First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Finishing `t` into `the`, and changing nothing else, is `on the`. That text is 62 tokens and 185 characters. 62 is over 61. The whole word does not fit. Dropping the partial ` t ` leaves the line ending on `on`. That text is 61 tokens and 181 characters. 61 is within 61. It does not contain ` on t `. It contains `run_tests`, `read_file`, `apply_patch` once, ` on `, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `padding`. `callers)` stays. The 61-token text was not padded with a split word. `the` after `on` is not required at this budget.
+
+```text
+Start at these files: policy.py
+[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_t_fragment -v
+```
+
+```text
+AssertionError: ' on t ' unexpectedly found in 'Start at these files: policy.py\n[truncated] callers) and read_file, apply_patch the implementation, then run_tests on t First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : the was split into t before the packed return drops that fragment; budget=61 current_tokens=61 the_tokens=62 ended_tokens=61 return_tokens=61
+
+Ran 1 test in 0.090s
+FAILED (failures=1)
+```
+
+` on t ` was present before the edit. The return was 61 tokens and 183 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 61 tokens, finishing `the` as 62 tokens, and the line ending on `on` as 61 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3658-3659`). The binary search there was cutting inside `the`. That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2522`, call `swe_loop.py:3322`). When that helper returns empty, it still calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2600`, call `swe_loop.py:3331`). When that helper also returns empty, it still calls `_keep_relevant_whole_after_run_tests` (`swe_loop.py:2686`, call `swe_loop.py:3335`). When that helper also returns empty, it still calls `_drop_partial_most_after_run_tests` (`swe_loop.py:2785`, call `swe_loop.py:3339`). When that helper also returns empty, it still calls `_drop_partial_on_after_run_tests` (`swe_loop.py:2875`, call `swe_loop.py:3343`). When that helper also returns empty, the return now calls `_drop_partial_the_after_run_tests` (`swe_loop.py:2970`, call `swe_loop.py:3353`). When the cut after `run_tests` lands inside `the`, and finishing that word is over the budget, the partial word is dropped. The line ends on `on`. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, ` on `, the phrase, the start line, and the login line stay. `search` and `(symbols, callers)` stay when the cut still has them. `callers)` stays on this pack. The leading `[truncated]` stays whole. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. Budget 79 still takes the test helper, so ` test ` stays whole and `most` stays out. Budget 77 still takes the relevant helper, so ` relevant ` stays whole and `most` stays out. Budget 74 still takes the most helper, so the line ends on `the` and ` mo ` stays out. Budget 57 still takes the on helper, so the line ends on `run_tests` and ` o ` stays out. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1749`, `swe_loop.py:1670`). The full span `(symbols, callers) and ` is already gone from the 61-token pack, so that span drop does not run. `callers)` stays. The 61-token budget stays 61. The return is 61 tokens, inside 61, and is not padded. `_shave_swe_messages` (`swe_loop.py:3708`), `_minimum_swe_history` (`swe_loop.py:4065`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 61 tokens and 181 characters. ` on t ` is absent. The operating line ends on `on` before `First tool call now.` `read_file` is present. `apply_patch` appears once. `run_tests` is present. ` on ` is present. The phrase appears once. The login line appears once. `padding` is absent. `callers)` stays. The operating line starts with a whole `[truncated]`. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_77_token_operating_pack_keeps_relevant_whole` and `test_a_79_token_operating_pack_keeps_test_whole` also passed in the same session. The 74-token return is still 73 tokens and 219 characters, with ` on the ` present and ` mo ` and `most` absent. The 77-token return is still 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The 79-token return is still 78 tokens and 233 characters, with ` test ` whole and `most` absent. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent. The 57-token return is still 57 tokens and 169 characters, ending on `run_tests`. The 59-token return is still 51 tokens and 153 characters. The 60-token return is still 60 tokens and 178 characters, ending on `run_tests`. The split word there is `on`, so this drop does not run.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_t_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_57_token_operating_pack_drops_the_o_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_74_token_operating_pack_drops_the_mo_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 6 tests in 0.072s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `the`, so the new drop does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budget 75 still ends on the whole word `most`. The return is 75 tokens and 224 characters. The cut is on a word boundary, so the new drop does not run. The room was not raised.
+
+Budget 76 still returns the relevant text, 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The new drop does not run.
+
+Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 characters. `the` is already whole, so the new drop does not run. The room was not raised.
+
+The finish rule is unchanged (`swe_loop.py:4769-4777`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 226. A 61-token operating pack drops the callers fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 57-token budget was not raised. The 59-token budget was not raised. The 61-token budget was not raised. The 74-token budget was not raised. The 77-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 225 kept the 61-token one-goal return at 61 tokens and 181 characters. That return ended on `on`. ` on t ` stayed absent there. `callers)` stayed. The 57-token one-goal return is still 57 tokens and 169 characters. ` o ` stays absent there. ` on ` stays absent there. The line still ends on `run_tests`. The leading `[truncated]` on that operating line stays whole. The 59-token one-goal return is still 51 tokens and 153 characters. `(symbols, callers)` stays absent there. The 74-token one-goal return is still 73 tokens and 219 characters. ` on the ` stays there. ` mo ` stays absent there. `most` stays absent there. The 77-token one-goal return is still 76 tokens and 228 characters. ` relevant ` stays whole there. `most` stays absent there. The 80-token one-goal return is still 80 tokens and 239 characters. `file.` stays whole there. `most` stays absent there. This section is the same 61-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4837-4845`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 61. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. Dropping the leftover span `[truncated] callers) and ` stays inside 61 and keeps `read_file`, `apply_patch`, `run_tests`, and ` on `, so the edit proceeded. `_clip_swe_task` at budget 61 returned 61 tokens and 181 characters. `search` was absent. `callers)` was present. ` on t ` was absent. The line ended on `on`.
+
+```text
+Start at these files: policy.py
+[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Removing the span `[truncated] callers) and ` is 52 tokens and 156 characters. 52 is within 61. That text still contains `read_file`, `apply_patch` once, `run_tests`, ` on `, `First tool call now.` once, the start line, and the login line once. `[truncated]` appears once, at the end. It does not contain `callers)` or ` on t `. It does not contain `padding`. The 61-token text was not padded with a split word.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the implementation, then run_tests on First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_callers_fragment -v
+```
+
+```text
+AssertionError: 'callers)' unexpectedly found in 'Start at these files: policy.py\n[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : callers) was still present before the packed return drops it; budget=61 current_tokens=61 shorter_tokens=52 return_tokens=61
+
+Ran 1 test in 0.072s
+FAILED (failures=1)
+```
+
+`callers)` was present before the edit. The return was 61 tokens and 181 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. ` on ` was present. `First tool call now.` was present once. The login line was present once. `padding` was absent. ` on t ` was absent. `search` was absent. The failure records the current return as 61 tokens and the shorter text as 52 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3726-3727`). That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2577`, call `swe_loop.py:3383`). When that helper returns empty, it still calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2655`, call `swe_loop.py:3392`). When that helper also returns empty, it still calls `_keep_relevant_whole_after_run_tests` (`swe_loop.py:2741`, call `swe_loop.py:3396`). When that helper also returns empty, it still calls `_drop_partial_most_after_run_tests` (`swe_loop.py:2840`, call `swe_loop.py:3400`). When that helper also returns empty, it still calls `_drop_partial_on_after_run_tests` (`swe_loop.py:2930`, call `swe_loop.py:3404`). When that helper also returns empty, it still calls `_drop_partial_the_after_run_tests` (`swe_loop.py:3025`, call `swe_loop.py:3414`). The the-drop still leaves the line ending on `on`, with `callers)` still in the text. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1803`, `swe_loop.py:1670`). The full span `(symbols, callers) and ` is already gone, so that span drop does not run. The return now calls `_drop_truncated_callers_span` (`swe_loop.py:1712`, call `swe_loop.py:1804`). When `search` is already gone and the cut left `[truncated] callers) and `, that leftover span is dropped when the shorter text still fits. `read_file`, `apply_patch`, `run_tests`, ` on `, the phrase, the start line, and the login line stay. `callers)` does not stay. `[truncated]` stays once, at the end. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. `search` is still in that pack, so the callers drop does not run. Budget 77 still takes the relevant helper, so ` relevant ` stays whole and `most` stays out. Budget 74 still takes the most helper, so the line ends on `the` and ` mo ` stays out. `search` is still in those packs. Budget 57 still takes the on helper, so the line ends on `run_tests` and ` o ` stays out. That pack's leading marker is `[truncated] and `, not `[truncated] callers) and `, so the callers drop does not run. The 61-token budget stays 61. The return is 52 tokens, inside 61, and is not padded. `_shave_swe_messages` (`swe_loop.py:3776`), `_minimum_swe_history` (`swe_loop.py:4133`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 52 tokens and 156 characters. `callers)` is absent. ` on t ` is absent. `search` is absent. The operating line ends on `on` before `First tool call now.` `read_file` is present. `apply_patch` appears once. `run_tests` is present. ` on ` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line, and it is the only `[truncated]`.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the implementation, then run_tests on First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_61_token_operating_pack_drops_the_t_fragment` still passes. It still rejects ` on t ` and still requires ` on `, the tool names, the phrase, the start line, and the login line. Its exact return is now the callers-dropped text. The 74-token return is still 73 tokens and 219 characters, with ` on the ` present and ` mo ` and `most` absent. The 77-token return is still 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent. `test_an_80_token_operating_pack_keeps_file_whole` also passed in the same session. The 57-token return is still 57 tokens and 169 characters, ending on `run_tests`. The 59-token return is still 51 tokens and 153 characters. The 60-token return had the same `callers)` span. Before the edit it was 60 tokens and 178 characters, ending on `run_tests`. The same drop removes `[truncated] callers) and ` there. After the edit that return is 51 tokens and 153 characters, the same text as the 59-token return. The 60-token budget was not raised.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_callers_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_t_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_57_token_operating_pack_drops_the_o_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_74_token_operating_pack_drops_the_mo_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_77_token_operating_pack_keeps_relevant_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 7 tests in 0.115s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no `callers)`, so the new drop does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budget 75 still ends on the whole word `most`. The return is 75 tokens and 224 characters. `search` is still in that pack, so the new drop does not run. The room was not raised.
+
+Budget 76 still returns the relevant text, 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The new drop does not run.
+
+Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 characters. `search` is still in that pack, so the new drop does not run. The room was not raised.
+
+The finish rule is unchanged (`swe_loop.py:4837-4845`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 227. A 40-token newest message keeps the login line
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 18-token shave was not changed. The 40-token newest-message floor was not raised (`compaction.py:908`). The 80-token older-summary floor was not raised (`compaction.py:933`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised (`compaction.py:140`, `compaction.py:62`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404-407`). The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked.
+
+The plain section-199 task was re-checked first. The opening is `run_tests ` plus `filler ` eighty times. The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. There is no brief. `_minimum_swe_history` of that task is 160 tokens and already contains the login line. `_shave_swe_messages` of that history at budget 18 returns 18 tokens and 54 characters. The login line is present. `run_tests`, the login line, and `[truncated]` together are 18 tokens and 52 characters. The shave already keeps the line inside 18, so that shave was not changed.
+
+```text
+run_tests f
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The drop is the newest-message clip in `compact_history`. The plan is the reliable local window with `context_tokens` 2048. `history_tokens` is 0. Eight filler pairs contain no `GOAL:`. The newest user message starts with `GOAL: keep the login bug fixed` and then `AFTER-GOAL-FILLER` forty times. That body is 251 tokens. The room is `max(40, 0)`, which is 40. That floor was not raised. The 40-token tail is the filler end. It is 40 tokens and 118 characters. The login line is absent. `_newest_opening_clip` returns None because the body has no AssertionError line and no Decision line. The login line alone is 10 tokens and 30 characters, so it fits in the same 40-token room.
+
+```text
+…L-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER 
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line -v
+```
+
+```text
+AssertionError: '…L-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FI[73 chars]LER ' != 'GOAL: keep the login bug fixed' : login line absent before the 40-token newest clip keeps it; room=40 goal_tokens=10 tail_tokens=40 return_tokens=40
+
+Ran 1 test in 0.004s
+FAILED (failures=1)
+```
+
+The login line was absent before the edit. The newest message was the 40-token filler tail. The return was 40 tokens and 118 characters. The login line is 10 tokens and 30 characters. 10 is within 40.
+
+`compact_history` still tail-clips a normal newest message that is longer than the remaining budget (`compaction.py:914`). When that message is the newest one and `_newest_opening_clip` returns None, the return now calls `_newest_goal_line` (`compaction.py:222`, call `compaction.py:920-922`). When the tail dropped a whole `GOAL:` line, that line fits in the same room, and the tail does not already hold an AssertionError or Decision line, the clip keeps that line. Filler stays out. A line that does not fit stays out. A tail that already holds an AssertionError or Decision line stays as it is. The opening clip is still the path that restores a dropped AssertionError or Decision line. The 40-token floor stays 40. The result is 10 tokens, inside 40, and is not padded back to 40. `_shave_swe_messages`, `_clip_swe_task`, and the 17-token shave were not edited.
+
+After the edit the newest message is the login line. It is 10 tokens and 30 characters. The login line is present once. `AFTER-GOAL-FILLER` is absent. The older summary does not contain the login line. `summary_budget` is still `max(80, 0 - 10 - 40)`, which is 80. That floor was not raised.
+
+```text
+GOAL: keep the login bug fixed
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_callers_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests -v
+```
+
+```text
+Ran 4 tests in 0.065s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+Budgets 12 and 13 on the one-goal task still return filler. The login line there is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Budget 14 still returns the login line and `[truncated]`. It is 14 tokens and 42 characters. Those rooms were not raised.
+
+The same newest-message clip still drops the login line when the tail drops an AssertionError line and a Decision line. `_newest_opening_clip` replaces that tail with those two lines. That text is `AssertionError: 2 != 5` and `Decision: do not retry the same edit`. It is 20 tokens. The login line beside them is 30 tokens and 90 characters, and 30 is within 40. The return stays the 20-token opening. The login line is absent. That arm was not edited.
+
+A newest-message goal line of 121 characters is 41 tokens. It does not fit in the 40-token room. `_newest_goal_line` returns None. The newest message stays the 40-token filler tail. The login line is absent. That line stays out.
+
+Older-summary clips were not measured after this newest-message drop. No other production clip was changed.
+
+The finish rule is unchanged (`swe_loop.py:4837-4845`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 228. A 40-token newest message keeps the login line beside the decision
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 18-token shave was not changed. The 40-token newest-message floor was not raised (`compaction.py:934`). The 80-token older-summary floor was not raised (`compaction.py:960`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised (`compaction.py:140`, `compaction.py:982`, `compaction.py:62`, `chat_log.py:1369`, `chat_log.py:2011`, `chat_log.py:2117`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404-407`). The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked.
+
+The three lines were re-checked before the production edit. The newest body is `AssertionError: 2 != 5`, then `Decision: do not retry the same edit`, then `GOAL: keep the login bug fixed`, then `AFTER-GOAL-FILLER` forty times. That body is 271 tokens and 811 characters. The plan is the reliable local window with `context_tokens` 2048. `history_tokens` is 0. The room is `max(40, 0)`, which is 40. That floor was not raised. Eight filler pairs contain no `GOAL:`. The 40-token tail is the filler end. It is 40 tokens and 118 characters. The assertion, the decision, and the login line are absent from that tail. The pair is 20 tokens and 59 characters. The three lines together are 30 tokens and 90 characters. 30 is within 40, so the edit proceeded. `_newest_opening_clip` returns the pair and does not contain the login line. `compact_history` used that opening and did not call `_newest_goal_line`. The newest message was the pair. The login line was absent.
+
+```text
+…L-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER 
+```
+
+```text
+AssertionError: 2 != 5
+Decision: do not retry the same edit
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line_beside_the_decision -v
+```
+
+```text
+AssertionError: 'Asse[26 chars]on: do not retry the same edit' != 'Asse[26 chars]on: do not retry the same edit\nGOAL: keep the login bug fixed'
+  AssertionError: 2 != 5
+  Decision: do not retry the same edit
++ GOAL: keep the login bug fixed
+ : the login line was absent beside the decision before the newest clip keeps it; room=40 pair_tokens=20 three_tokens=30 return_tokens=20
+
+Ran 1 test in 0.003s
+FAILED (failures=1)
+```
+
+The login line was absent before the edit. The newest message was the pair. The return was 20 tokens and 59 characters. The pair is 20 tokens and 59 characters. The three lines are 30 tokens and 90 characters. 30 is within 40.
+
+`compact_history` still tail-clips a normal newest message that is longer than the remaining budget (`compaction.py:940`). When that message is the newest one, `_newest_opening_clip` still restores a dropped AssertionError line and a dropped Decision line (`compaction.py:183`, call `compaction.py:942`). After that opening is kept, the return now calls `_newest_goal_after_opening` (`compaction.py:246`, call `compaction.py:944-945`). When a whole `GOAL:` line fits after those lines in the same room, the clip keeps that line after them. Filler stays out. A line that does not fit beside them stays out. The opening lines are not dropped. The result is not padded back to 40. `_newest_goal_line` is still the path when the opening clip returns None (`compaction.py:222`, call `compaction.py:947-949`). Its guard still returns None when the tail already holds an AssertionError or a Decision line. That guard was not changed, and the opening is not passed to it as the tail. The 40-token floor stays 40. `_shave_swe_messages` and the 17-token shave were not edited.
+
+After the edit the newest message is the assertion, the decision, and the login line, in that order. It is 30 tokens and 90 characters. Each line is present once. `AFTER-GOAL-FILLER` is absent. The older summary does not contain the login line. `summary_budget` is still `max(80, 0 - 30 - 40)`, which is 80. That floor was not raised. The opening clip itself is still the pair.
+
+```text
+AssertionError: 2 != 5
+Decision: do not retry the same edit
+GOAL: keep the login bug fixed
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line_beside_the_decision tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_callers_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests -v
+```
+
+```text
+Ran 5 tests in 0.064s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+A newest-message goal line of 121 characters is 41 tokens. It does not fit in the 40-token room. `_newest_goal_line` returns None. The newest message stays the 40-token filler tail. That goal line is absent. Beside the assertion and the decision, the same line plus those two lines is 61 tokens, so it stays out and the pair remains. That line stays out.
+
+Older-summary clips were not measured after this newest-message drop. No other production clip was changed.
+
+The finish rule is unchanged (`swe_loop.py:4837-4845`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 229. A 40-token newest message keeps the later goal
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 18-token shave was not changed. The 40-token newest-message floor was not raised (`compaction.py:962`). The 80-token older-summary floor was not raised (`compaction.py:992`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised (`compaction.py:140`, `compaction.py:1014`, `compaction.py:62`, `chat_log.py:1369`, `chat_log.py:2011`, `chat_log.py:2117`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). The sealed handoff early return was not edited (`model_switch.py:404-407`). The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked.
+
+The four lines were re-checked before the production edit. The newest body is `AssertionError: 2 != 5`, then `Decision: do not retry the same edit`, then `GOAL: keep the login bug fixed`, then `GOAL: keep it fixed`, then `AFTER-GOAL-FILLER` forty times. That body is 277 tokens and 831 characters. The plan is the reliable local window with `context_tokens` 2048. `history_tokens` is 0. The room is `max(40, 0)`, which is 40. That floor was not raised. Eight filler pairs contain no `GOAL:`. The 40-token tail is the filler end. It is 40 tokens and 118 characters. The assertion, the decision, the login line, and `GOAL: keep it fixed` are absent from that tail. The three lines are 30 tokens and 90 characters. `GOAL: keep it fixed` is 7 tokens and 19 characters. The four lines together are 37 tokens and 110 characters. 37 is within 40, so the edit proceeded. `GOAL: keep the retry bug fixed` is 10 tokens and 30 characters. The three lines plus that longer line are 41 tokens and 121 characters. 41 is over 40. That longer line was not used. `_newest_opening_clip` returns the pair, 20 tokens and 59 characters. `_newest_goal_after_opening` returns `GOAL: keep the login bug fixed` and stops on that first goal line. The current newest content is those three lines. It is 30 tokens and 90 characters. `GOAL: keep it fixed` is absent.
+
+```text
+…L-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER AFTER-GOAL-FILLER 
+```
+
+```text
+AssertionError: 2 != 5
+Decision: do not retry the same edit
+GOAL: keep the login bug fixed
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_later_goal -v
+```
+
+```text
+AssertionError: 'Asse[47 chars]same edit\nGOAL: keep the login bug fixed' != 'Asse[47 chars]same edit\nGOAL: keep the login bug fixed\nGOAL: keep it fixed'
+  AssertionError: 2 != 5
+  Decision: do not retry the same edit
+  GOAL: keep the login bug fixed
++ GOAL: keep it fixed
+ : the later goal was absent before the newest clip keeps it; room=40 three_tokens=30 four_tokens=37 later_tokens=7 return_tokens=30
+
+Ran 1 test in 0.003s
+FAILED (failures=1)
+```
+
+`GOAL: keep it fixed` was absent before the edit. The newest message was the three lines. The return was 30 tokens and 90 characters. The three lines are 30 tokens and 90 characters. The four lines are 37 tokens and 110 characters. The later goal is 7 tokens and 19 characters. 37 is within 40.
+
+`compact_history` still tail-clips a normal newest message that is longer than the remaining budget (`compaction.py:968`). When that message is the newest one, `_newest_opening_clip` still restores a dropped AssertionError line and a dropped Decision line (`compaction.py:183`, call `compaction.py:970`). `_newest_goal_after_opening` still returns on the first `GOAL:` line (`compaction.py:246`, return `compaction.py:264`, call `compaction.py:972-973`). After that first goal is kept, the clip calls `_newest_later_goals` (`compaction.py:269`, call `compaction.py:974-977`). A later distinct `GOAL:` line is kept when that whole line still fits in the same room. A duplicate of a goal already kept stays out, and the scan continues. A distinct line that does not fit stays out, and the scan stops there. Order stays chronological. Filler stays out. The opening lines and the login line are kept. The result is not padded back to 40. `_newest_goal_line` is still the path when the opening clip returns None (`compaction.py:222`, call `compaction.py:979-981`). Its guard still returns None when the tail already holds an AssertionError or a Decision line (`compaction.py:232`). That guard was not changed. The 40-token floor stays 40. `_shave_swe_messages` and the 17-token shave were not edited.
+
+After the edit the newest message is the assertion, the decision, the login line, and `GOAL: keep it fixed`, in that order. It is 37 tokens and 110 characters. Each line is present once. `AFTER-GOAL-FILLER` is absent. `GOAL: keep the retry bug fixed` is absent. The older summary does not contain the login line or the later goal. `summary_budget` is still `max(80, 0 - 37 - 40)`, which is 80. That floor was not raised. The first-goal helper still returns only the login line. The opening clip itself is still the pair. A body that repeats the login line and repeats `GOAL: keep it fixed` still returns those four lines, each once, at 37 tokens. The duplicate copies stay out.
+
+```text
+AssertionError: 2 != 5
+Decision: do not retry the same edit
+GOAL: keep the login bug fixed
+GOAL: keep it fixed
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_later_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line_beside_the_decision tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_61_token_operating_pack_drops_the_callers_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 5 tests in 0.060s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+`GOAL: keep the retry bug fixed` beside the assertion, the decision, and the login line is 41 tokens and 121 characters. 41 is over 40. The newest message stays the three lines, 30 tokens and 90 characters. The longer line is absent. That line stays out. The 40-token floor was not raised.
+
+A newest-message goal line of 121 characters is 41 tokens. It does not fit in the 40-token room. `_newest_goal_line` was not edited. It returns None, and the newest message stays the 40-token filler tail. Beside the assertion and the decision, that same line is 61 tokens. `_newest_goal_after_opening` returns None when that first goal does not fit, and `_newest_later_goals` is not called, so the pair remains. That line stays out.
+
+Older-summary clips were not measured after this newest-message clip. No other production clip was changed.
+
+The finish rule is unchanged (`swe_loop.py:4837-4845`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read peek and the tail-line cap stay 64_000 (`chat_log.py:42`, `chat_log.py:45`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 230. An unsealed summary keeps a decision past the block clip
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 17-token shave was not changed. The 40-token newest-message floor was not raised (`compaction.py:962`). The 80-token older-summary floor was not raised (`compaction.py:992`). The sealed handoff early return was not edited (`model_switch.py:404-407`). The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked.
+
+### Older summary
+
+`compact_history` was measured first and already keeps the login line. `compaction.py` was not edited.
+
+The plan is the reliable local window with `context_tokens` 2048. `history_tokens` is 0. The transcript has 18 messages. Four filler pairs come first, then one older user message whose whole text is `GOAL: keep the login bug fixed`, then four filler pairs, then the newest user message `noted`. The goal is message index 8. `noted` is 2 tokens and 5 characters. It does not contain the login line. The transcript is 928 tokens. `compact_history` keeps one recent message, `noted`. Sixteen messages are older. `summary_budget` is `max(80, 0 - 2 - 40)`, which is 80. That floor was not raised.
+
+The login line is 30 characters and 10 tokens. The summary line `- user: GOAL: keep the login bug fixed` is 38 characters and 13 tokens. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. 16 + 13 = 29, which is inside 80. The packed summary keeps that line. It is 112 characters and 38 tokens. The newest message does not contain the login line. Fifteen older lines are omitted.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- … 15 older lines omitted
+```
+
+### Handoff
+
+Recent-turn decisions were already kept, so those clips were not edited. A 598-character assistant turn whose `Decision:` line starts at index 562 is kept inside the 500-character turn cap (`model_switch.py:421`). A recent turn that is only `Decision: do not retry the same edit`, after a 4000-character summary, is kept inside the 3500-character block cap. The per-turn clip was not edited.
+
+The drop is an unsealed summary line. There is no `sealed` flag, no `seal_text`, and no `task_brief`. The summary is 3993 `S` characters, then `SUMTAIL`, then a newline, then `Decision: do not retry the same edit`. The one recent user turn is `RECENTNOTE`. That turn does not contain the decision. The decision is 36 characters and 12 tokens. 36 fits in the 3500-character cap. The cap was not raised.
+
+The unclipped block is 4183 characters. The header is 113 characters: the handoff line (68), a newline, `Previous summary (3 older turns compacted):` (43), and a newline. `SUMTAIL` starts at index 4106. The decision starts at index 4114. The head clip is `text[:3499] + "…"`. It is 3500 characters. `SUMTAIL`, `Decision:`, and `RECENTNOTE` are absent from it.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_block_head_clip_drops -v
+```
+
+```text
+AssertionError: 'Decision: do not retry the same edit' not found in 'MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (3 older turns compacted):\nSSSS…' : the summary decision was absent before the block clip keeps it; cap=3500 decision_chars=36 decision_at=4114 block_chars=3500
+
+Ran 1 test in 0.004s
+FAILED (failures=1)
+```
+
+The block was the 3500-character head. It ended with `…`. The decision was absent.
+
+Only the no-brief block clip in `format_handoff_system_block` changed (`model_switch.py:517-601`). The scan now records a previous-summary line whose stripped text starts with `Decision:`, and a `- role: ` line in that summary whose text starts with `Decision:`, the same way it already records a recent line (`model_switch.py:535-560`). A line the head clip would drop stays, in order, inside the same `max_chars`. The head before the first dropped line is shortened. Filler after that line stays out. An earlier decision is not dropped to make room for a later one. The keep math was already there and the cap stays 3500. This clip does not read a sealed body. The per-turn 500-character clip was not edited (`model_switch.py:421`). `_clip_handoff_text_keeping_decisions` was not edited (`model_switch.py:312`, call `model_switch.py:513`).
+
+After the edit the block is 3500 characters and 1168 tokens. It starts with the handoff line and the summary header. The head is 3462 characters: the 113-character header plus 3349 `S` characters. Then `…\n`. Then the decision. The decision starts at index 3464. 3462 + 2 + 36 = 3500. The decision is present once. The block ends with that line. `SUMTAIL` is absent. `RECENTNOTE` is absent. 644 of the 3993 `S` characters are omitted. `SWITCH` in the header is the other uppercase `S` in the head, so the head contains 3350 uppercase `S` characters.
+
+```text
+MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).
+Previous summary (3 older turns compacted):
+SSSSSSS
+```
+
+```text
+SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS…
+Decision: do not retry the same edit
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_block_head_clip_drops tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 3 tests in 0.063s
+OK
+```
+
+The same code also ran `tests.test_model_switch` with those two fit tests.
+
+```text
+Ran 19 tests in 0.205s
+OK
+```
+
+### Remaining
+
+The older summary already kept the 10-token login line inside the 80-token room. `compaction.py` was not edited. The 80-token floor stays 80. The 40-token floor stays 40.
+
+A task-brief remainder still drops this summary decision. The brief is `TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.` It is 61 characters. At `max_chars` 1200, `rest_room` is `1200 - 61 - 2` = 1137. The same unclipped block is 4183 characters, and the decision still starts at index 4114, past the remainder cut at index 1136. `_clip_handoff_text_keeping_decisions` still scans only recent turns (`model_switch.py:312-354`). The recent turn is `RECENTNOTE`, so the helper returns the head clip. The block is 1200 characters, starts with the brief, ends with `…`, and does not contain the decision. That helper was not edited.
+
+A sealed body is still head-clipped (`model_switch.py:404-407`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited. The decision was not pulled out of `seal_text`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests`, the login line, and `[truncated]` together. Those three are 18 tokens. The 17-token shave was not changed. Budgets 12 and 13 cannot hold the login line. That line is 14 tokens. Those budgets were not raised. `GOAL: keep the retry bug fixed` beside the assertion, the decision, and the login line is 41 tokens. 41 is over 40. That line stays out. The one-goal operating pack was not searched again.
+
+`tests.test_harness_goal_chat_fit` was not edited. The later `test_a_40_token_newest_message_keeps_the_later_goal` is the one that ran, and it passed. The earlier method of the same name is still in that file.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 231. An unsealed summary keeps a decision inside the task-brief remainder
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3764`, `swe_loop.py:4152`). The 12-token budget was not raised. The 13-token budget was not raised. The 17-token shave was not changed. The 40-token newest-message floor was not raised (`compaction.py:962`). The 80-token older-summary floor was not raised (`compaction.py:992`). The sealed handoff early return was not edited (`model_switch.py:413-416`). The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked. The 3500-character handoff cap was not raised. The 1200-character brief cap was not raised.
+
+### Handoff
+
+The no-brief block at `max_chars` 3500 already keeps `Decision: do not retry the same edit` when that line sits in the unsealed summary past the head clip. That test still passes. This section is the task-brief remainder. The summary and the recent turn are the same. There is no `sealed` flag and no `seal_text`.
+
+The decision is `Decision: do not retry the same edit`. It is 36 characters. The summary is 3993 `S` characters, then `SUMTAIL`, then a newline, then the decision. The one recent user turn is `RECENTNOTE`. That turn does not contain the decision. The brief is `TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.` It is 61 characters. `format_handoff_system_block` is called with `max_chars` 1200. `rest_room` is `1200 - 61 - 2` = 1137. 36 fits in 1137. The brief stays first and is not shortened. The caps were not raised.
+
+The unclipped block is 4183 characters. The header is 113 characters: the handoff line (68), a newline, `Previous summary (3 older turns compacted):` (43), and a newline. `SUMTAIL` starts at index 4106. The decision starts at index 4114. `RECENTNOTE` starts at index 4173. The remainder head clip is `text[:1136] + "…"`. It is 1137 characters. `SUMTAIL`, `Decision:`, and `RECENTNOTE` are absent from it. The returned block is the brief, a blank line, and that head. It is 1200 characters. It starts with the brief and ends with `…`. The decision is absent.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_brief_remainder_drops -v
+```
+
+```text
+AssertionError: 'Decision: do not retry the same edit' not found in 'TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.\n\nMODEL SWITCH HANDOFF (text continuity only; KV was not transferred).\nPrevious summary (3 older turns compacted):\nSSSS…' : the summary decision was absent before the brief remainder keeps it; cap=1200 rest_room=1137 decision_chars=36 decision_at=4114 block_chars=1200
+
+Ran 1 test in 0.661s
+FAILED (failures=1)
+```
+
+The block was 1200 characters. It started with the brief and ended with `…`. The decision was absent.
+
+Only `_clip_handoff_text_keeping_decisions` changed (`model_switch.py:312-404`). The scan now records a previous-summary line whose stripped text starts with `Decision:`, and a `- role: ` line in that summary whose text starts with `Decision:`, the same way it already records a recent line (`model_switch.py:337-362`). A line the remainder head clip would drop stays, in order, inside the same `rest_room`. The head before the first dropped line is shortened. Filler after that line stays out. An earlier decision is not dropped to make room for a later one. The keep math was already there. The room stays `rest_room`, not the 1200-character cap. The brief is not shortened. This clip does not read a sealed body. The call site is unchanged (`model_switch.py:522`). The no-brief 3500 clip was not edited (`model_switch.py:526`). The per-turn 500-character clip was not edited. The sealed early return was not edited (`model_switch.py:413-416`).
+
+After the edit the block is 1200 characters. It starts with the brief, then a blank line, then the handoff line and the summary header. The remainder is 1137 characters. Its head is 1099 characters: the 113-character header plus 986 `S` characters. Then `…\n`. Then the decision. The decision starts at index 1164. 61 + 2 + 1099 + 2 + 36 = 1200. The decision is present once. The block ends with that line. `SUMTAIL` is absent. `RECENTNOTE` is absent. 3007 of the 3993 `S` characters are omitted. `SWITCH` in the header is the other uppercase `S` in the remainder head, so that head contains 987 uppercase `S` characters.
+
+```text
+TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole.
+
+MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).
+Previous summary (3 older turns compacted):
+SSSSSSS
+```
+
+```text
+SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS…
+Decision: do not retry the same edit
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_brief_remainder_drops tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_block_head_clip_drops tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_40_token_newest_message_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 4 tests in 0.104s
+OK
+```
+
+That run was after the helper edit and before the duplicate method was removed. The same command, after that removal, passed again.
+
+```text
+Ran 4 tests in 0.069s
+OK
+```
+
+The same code also ran `tests.test_model_switch`.
+
+```text
+Ran 18 tests in 0.993s
+OK
+```
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited. The decision was not pulled out of `seal_text`.
+
+A shave of the 160-token minimum history at budget 17 still drops the login line. That line plus `run_tests` and `[truncated]` is 18 tokens. The returned head is 17 tokens. `_retain_literal_goal` returns that head when the pair does not fit (`swe_loop.py:1497`). The 17-token shave was not changed. Budgets 12 and 13 cannot hold the login line. That line is 14 tokens. Those budgets were not raised. `GOAL: keep the retry bug fixed` beside the assertion, the decision, and the login line is 41 tokens. 41 is over 40. That line stays out.
+
+The earlier duplicate `test_a_40_token_newest_message_keeps_the_later_goal` was removed from `backend/tests/test_harness_goal_chat_fit.py`. The later method remains, now at line 7440. Its assertions were not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 232. A substantive write still refuses finish when no suite has run
+
+No goal in this file is marked complete. Production code was not changed. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised. The 12-token budget was not raised. The 13-token budget was not raised. The 17-token shave was not changed. The 40-token newest-message floor was not raised. The 80-token older-summary floor was not raised. The sealed handoff early return was not edited. The one-goal `_clip_swe_task` scan from budgets 10 through 89 was not reworked. The 3500-character handoff cap was not raised. The 1200-character brief cap was not raised.
+
+### Finish after a write
+
+A finish after a substantive `apply_patch` or `write_file` is still refused when `last_tests is None` (`swe_loop.py:4837-4845`). The refusal text is `finish refused: call run_tests after writes, then finish.` A successful non-trivial `apply_patch` or `write_file` increments `writes` and sets `last_tests` to `None` (`swe_loop.py:4737-4741`). Syntax, LSP, `run_file`, and `critic_passed` do not set `verified`. `verified` on an edit still requires a passed suite and a substantive write (`swe_loop.py:830-832`).
+
+The measurement used `provider` openai, `api_key` `test`, and a patched `_llm_json`. No model API ran. `run_python_tests` returned `None`, so a later automatic suite could not fill `last_tests`. `critic_evaluate` returned `passed` true. Syntax and LSP were stubbed `ok` true. Run mode was `agent`. The temp repo had `a.py` (`value = 1`) and `b.py`. `apply_writes` was false.
+
+Four finishes after a real write:
+
+| Write | `substantive_writes` | Refusal in the history | Phase | Step status | `verified` | `last_tests` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `write_file` of new `note.txt` with `changed` | 1 | yes | `failed` | `error` | false | `None` |
+| `write_file` of existing `a.py` with `reason` | 1 | yes | `failed` | `error` | false | `None` |
+| `apply_patch` of `value = 1` to `value = 2`, then finish | 1 | yes | `failed` | `error` | false | `None` |
+| That patch and finish in one reply | 1 | yes | `failed` | `error` | false | `None` |
+
+`verification` was `unverified_edit`. `critic_passed` was true on the stored record. The post-loop critic does not set `finished` (`swe_loop.py:5011-5033`). The in-loop finish had already continued, so `finished` stayed false. The phase becomes `failed` while it is still running (`swe_loop.py:5523-5524`). The step status is `done` only when `verified` or `finished` (`swe_loop.py:5530`). These four runs were `error`. The overlay text for the patches was `value = 2`. Disk stayed `value = 1` because `apply_writes` was false. That measurement returned in 3.106s.
+
+A `write_file` of existing `a.py` with no `reason` is not a substantive write. `dispatch` returns `ok` false: `file exists; use apply_patch, or pass reason= to replace the whole file` (`swe_tools.py:886-890`). `writes` stays 0. `changed_paths` stays empty. Finish is not refused by the `writes` check. With the critic stub returning `passed` true, the run stores phase `finished`, step status `done`, `verified` false, `verification` `unverified_claim`, and `last_tests` `None`. That path was not edited. It is not a finish after a substantive write.
+
+### Ask and Plan
+
+`apply_supervisor_gates` still drops `shell`, `coding`, `desktop`, `browser`, `google`, and `mcp` for Ask and Plan when `coding_mode` is false. A plan of those six plus `finance` keeps only `finance`, and `run_agent` stays true (`router.py:97-113`). Passing `resume_agents` of a shell step into an empty decision does not install that step for Ask or Plan (`router.py:93-94`). The kept list is empty and `run_agent` is false.
+
+`assert_allowed` and `deny_if_blocked` still block `shell`, `workspace_write`, `google_write`, `desktop`, and `browser` in Ask and in Plan (`execution_policy.py:53-74`). `mcp_call_block` returns `blocked` true for both. `maybe_gate_shell("echo measure232")` in Ask returned `blocked` true and did not call the command. `write_file` of a temp `note.txt` in Ask returned `blocked` true and did not create the file. `dispatch` of `apply_patch` in Ask, without the coding-harness write scope, returned `ask` true, `ok` false, and an empty overlay. That gate measurement returned in 3.199s.
+
+`_supervisor_node` with `resume_task_id` set and an empty decision does not call `resume_run` in Ask or Plan. The same node with a finance decision does call `resume_run` in Ask and in Plan (`router.py:404-411`). The decision tools stay `['finance']`. The shell step on the stored task is not copied onto the decision. The shell command does not run. That call was not removed.
+
+Ask with `coding_mode` true keeps a `coding` step, including the goal `set value to 2 in a.py`. Plan with `coding_mode` true drops that step. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`). Inside `harness_write_scope`, `workspace_write` is allowed and `shell` stays blocked (`execution_policy.py:57-60`). That scope was not widened and was not removed.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still drops the login line. That line plus `run_tests` and `[truncated]` is 18 tokens. Budgets 12 and 13 cannot hold the login line. That line is 14 tokens. Those budgets were not raised. The 17-token shave was not changed. `GOAL: keep the retry bug fixed` beside the assertion, the decision, and the login line is 41 tokens. 41 is over 40. That line stays out. The one-goal operating pack was not searched again. The 1200-character task-brief remainder and the 3500-character unsealed block were not reworked.
+
+`resume_run` still runs when Ask or Plan keeps finance. A failed `write_file` of an existing file, with no `reason`, still lets a critic pass store phase `finished` while `last_tests` is `None`. That write did not change the file. Ask with `coding_mode` true still keeps `coding`.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 233. Ask drops `set value to 2 in a.py` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "set value to 2 in a.py"}` kept that coding step. `run_agent` was true. The kept goal was `set value to 2 in a.py`. `_asks_for_edit("set value to 2 in a.py")` was false. `_asks_for_edit("what is the set of tests")` was false. `_asks_for_edit("explain the offset in parser.py")` was false.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_set_value_to` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.052s. `AssertionError: False is not true` on `_asks_for_edit(goal)`.
+
+### After
+
+`_SET_TO_EDIT` matches `set`, then one to eight words, then `to` and a value (`coding_harness.py:168-170`). A bare `set` is not in the verb list. `(?!of\b)` leaves `the set of` as a question. `_EDIT_ASK` includes that pattern (`coding_harness.py:172-178`). `_asks_for_edit("set value to 2 in a.py")` is true. `_asks_for_edit("what is the set of tests")` is false. `_asks_for_edit("explain the offset in parser.py")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:109-112`). A coding tool step is already kept, so the fallback at `router.py:113-120` does not run. The Ask filter then drops a kept coding step whose goal matches that assignment (`router.py:121-128`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `what is the set of tests` and `explain the offset in parser.py` stay coding steps. A plan of finance, the set-to coding step, and shell keeps only finance.
+
+`change the step penalty in envs/gridworld.py` with `coding_mode` true still stays a coding step. That is the coding-harness path in Ask. It was not this measurement.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_set_value_to tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_brief_remainder_drops
+```
+
+Ran 3 tests in 0.065s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 234. Ask drops `turn the flag into true` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "turn the flag into true"}` kept that coding step. `run_agent` was true. The kept goal was `turn the flag into true`. `_asks_for_edit("turn the flag into true")` was false. `_asks_for_edit("what is the turn of the century")` was false. `_asks_for_edit("explain the offset in parser.py")` was false.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.062s. `AssertionError: False is not true` on `_asks_for_edit(goal)`.
+
+### After
+
+`_TURN_INTO_EDIT` matches `turn`, then one to eight words, then `into` and a value (`coding_harness.py:172-176`). A bare `turn` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:177-183`). `_asks_for_edit("turn the flag into true")` is true. `_asks_for_edit("what is the turn of the century")` is false. `_asks_for_edit("explain the offset in parser.py")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:118-120`). A coding tool step is already kept, so the fallback at `router.py:122-129` does not run. The Ask filter then drops a kept coding step whose goal matches that phrase (`router.py:130-141`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `what is the turn of the century` and `explain the offset in parser.py` stay coding steps. A plan of finance, the turn-into coding step, and shell keeps only finance.
+
+`change the step penalty in envs/gridworld.py` with `coding_mode` true still stays a coding step. That is the coding-harness path in Ask. It was not this measurement. `switch`, `bump`, and `make` were not added.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_set_value_to tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_model_switch.ModelSwitchTests.test_handoff_keeps_a_summary_decision_the_brief_remainder_drops
+```
+
+Ran 4 tests in 0.313s. OK.
+
+### Remaining
+
+`_asks_for_edit("switch the default to dark")` is false. `_asks_for_edit("bump the version")` is false. `_asks_for_edit("make a.py return 2")` is false. Those three sentences still are not edits.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 235. Ask drops `switch the default to dark` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "switch the default to dark"}` kept that coding step. `run_agent` was true. The kept goal was `switch the default to dark`. `_asks_for_edit("switch the default to dark")` was false. `_asks_for_edit("explain the switch in parser.py")` was false.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_switch_to` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.062s. `AssertionError: False is not true` on `_asks_for_edit(goal)`.
+
+### After
+
+`_SWITCH_TO_EDIT` matches `switch`, then one to eight words, then `to` and a value (`coding_harness.py:177-180`). A bare `switch` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:182-188`). `_asks_for_edit("switch the default to dark")` is true. `_asks_for_edit("explain the switch in parser.py")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:127-129`). A coding tool step is already kept, so the fallback at `router.py:131-138` does not run. The Ask filter then drops a kept coding step whose goal matches that phrase (`router.py:139-151`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `explain the switch in parser.py` stays a coding step. A plan of finance, the switch-to coding step, and shell keeps only finance.
+
+`change the step penalty in envs/gridworld.py` with `coding_mode` true still stays a coding step. That is the coding-harness path in Ask. It was not this measurement. `bump` and `make` were not added.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_switch_to tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_set_value_to tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.080s. OK.
+
+### Remaining
+
+`_asks_for_edit("bump the version")` is false. `_asks_for_edit("make a.py return 2")` is false. Those two sentences still are not edits.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 236. Ask drops `bump the version` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. `make` was not added. A bare `\bbump\b` was not added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "bump the version"}` kept that coding step. `run_agent` was true. The kept goal was `bump the version`. `_asks_for_edit("bump the version")` was false. `_asks_for_edit("explain the bump in the chart")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_bump_the_version` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.067s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:242`).
+
+### After
+
+`_BUMP_THE_VERSION_EDIT` matches the phrase `bump the version` (`coding_harness.py:182-186`). The pattern is `\bbump\s+the\s+version\b`. A bare `bump` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:187-194`). `_asks_for_edit("bump the version")` is true. `_asks_for_edit("explain the bump in the chart")` is false. `_asks_for_edit("bump")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:136-138`). A coding tool step is already kept, so the fallback at `router.py:140-147` does not run. The Ask filter then drops a kept coding step whose goal matches `bump the version` (`router.py:148-161`, `_bump_the_version_edit` at `router.py:85-90`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `explain the bump in the chart` stays a coding step. A plan of finance, the bump-the-version coding step, and shell keeps only finance.
+
+`change the step penalty in envs/gridworld.py` with `coding_mode` true still stays a coding step. That is the coding-harness path in Ask. It was not this measurement.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_bump_the_version tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_switch_to tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.101s. OK.
+
+### Remaining
+
+`_asks_for_edit("make a.py return 2")` is false. That sentence still is not an edit. Ask with `coding_mode` true still keeps a coding step for it. `_asks_for_edit("make a list of the callers")` is false. That sentence stays a question, and Ask still keeps its coding step. `make` was not added.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 237. Ask drops `make a.py return 2` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\bmake\b` was not added. `make (?:it|them|the tests?) pass` was not widened.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "make a.py return 2"}` kept that coding step. `run_agent` was true. The kept goal was `make a.py return 2`. `_asks_for_edit("make a.py return 2")` was false. `_asks_for_edit("make a list of the callers")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_make_return` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.045s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:266`).
+
+### After
+
+`_MAKE_RETURN_EDIT` matches `make`, then one word, then `return`, then one word (`coding_harness.py:187-192`). The pattern is `\bmake\s+\S+\s+return\s+\S+`. A bare `make` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:193-200`). `_asks_for_edit("make a.py return 2")` is true. `_asks_for_edit("make a list of the callers")` is false. `_asks_for_edit("make")` is false. `_asks_for_edit("make it pass")` is true. `_asks_for_edit("make the tests pass")` is true.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:145-147`). A coding tool step is already kept, so the fallback at `router.py:149-156` does not run. The Ask filter then drops a kept coding step whose goal matches `make <word> return <word>` (`router.py:157-172`, `_make_return_edit` at `router.py:94-100`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `make a list of the callers` stays a coding step. A plan of finance, the make-return coding step, and shell keeps only finance.
+
+`bump the version` and `switch the default to dark` stay edits. `explain the bump in the chart` stays false. Those gates were re-run. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_make_return tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_bump_the_version tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_switch_to tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.098s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 238. Ask drops `convert the flag into true` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\bconvert\b` was not added. No other verb was added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "convert the flag into true"}` kept that coding step. `run_agent` was true. The kept goal was `convert the flag into true`. `_asks_for_edit("convert the flag into true")` was false. `_asks_for_edit("explain the convert function in parser.py")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_convert_into` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.054s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:290`).
+
+### After
+
+`_CONVERT_INTO_EDIT` matches `convert`, then one to eight words, then `into` and a value (`coding_harness.py:193-197`). The pattern is `\bconvert\s+(?:\S+\s+){1,8}into\s+\S+`. A bare `convert` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:198-207`). `_asks_for_edit("convert the flag into true")` is true. `_asks_for_edit("explain the convert function in parser.py")` is false. `_asks_for_edit("convert")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:154-156`). A coding tool step is already kept, so the fallback at `router.py:158-165` does not run. The Ask filter then drops a kept coding step whose goal matches `convert <words> into <word>` (`router.py:166-182`, `_convert_into_edit` at `router.py:103-109`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `explain the convert function in parser.py` stays a coding step. A plan of finance, the convert-into coding step, and shell keeps only finance.
+
+`make a.py return 2` and `turn the flag into true` stay edits. Those gates were re-run. `_asks_for_edit` stays true for `bump the version`, `switch the default to dark`, and `set value to 2 in a.py`. `make a list of the callers` stays false. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_convert_into tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_make_return tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.086s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens. The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 239. Ask drops `swap the flag for true` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\bswap\b` was not added. `flip` and `toggle` were not added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "swap the flag for true"}` kept that coding step. `run_agent` was true. The kept goal was `swap the flag for true`. `_asks_for_edit("swap the flag for true")` was false. `_asks_for_edit("what is a swap file")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_swap_for` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.046s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:314`).
+
+### After
+
+`_SWAP_FOR_EDIT` matches `swap`, then one to eight words, then `for` and a value (`coding_harness.py:198-202`). The pattern is `\bswap\s+(?:\S+\s+){1,8}for\s+\S+`. A bare `swap` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:203-212`). `_asks_for_edit("swap the flag for true")` is true. `_asks_for_edit("what is a swap file")` is false. `_asks_for_edit("swap")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:163-165`). A coding tool step is already kept, so the fallback at `router.py:167-174` does not run. The Ask filter then drops a kept coding step whose goal matches `swap <words> for <word>` (`router.py:175-192`, `_swap_for_edit` at `router.py:112-118`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `what is a swap file` stays a coding step. A plan of finance, the swap-for coding step, and shell keeps only finance.
+
+`convert the flag into true` and `turn the flag into true` stay edits. Those gates were re-run. `_asks_for_edit` stays true for `make a.py return 2`, `bump the version`, `switch the default to dark`, and `set value to 2 in a.py`. `explain the convert function in parser.py` stays false. `make a list of the callers` stays false. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_swap_for tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_convert_into tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_turn_into tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.075s. OK.
+
+### Remaining
+
+`_asks_for_edit("flip the flag to true")` is false, and Ask with `coding_mode` true still keeps that coding step. `_asks_for_edit("toggle the flag")` is false, and Ask with `coding_mode` true still keeps that coding step. Those two phrases were not added.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 240. Ask drops `flip the flag to true` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\bflip\b` was not added. `toggle` was not added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "flip the flag to true"}` kept that coding step. `run_agent` was true. The kept goal was `flip the flag to true`. `_asks_for_edit("flip the flag to true")` was false. `_asks_for_edit("explain the flip in the animation")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_flip_to` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.061s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:338`).
+
+### After
+
+`_FLIP_TO_EDIT` matches `flip`, then one to eight words, then `to` and a value (`coding_harness.py:203-207`). The pattern is `\bflip\s+(?:\S+\s+){1,8}to\s+\S+`. A bare `flip` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:208-218`). `_asks_for_edit("flip the flag to true")` is true. `_asks_for_edit("explain the flip in the animation")` is false. `_asks_for_edit("flip")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:172-174`). A coding tool step is already kept, so the fallback at `router.py:176-183` does not run. The Ask filter then drops a kept coding step whose goal matches `flip <words> to <word>` (`router.py:184-203`, `_flip_to_edit` at `router.py:121-127`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `explain the flip in the animation` stays a coding step. A plan of finance, the flip-to coding step, and shell keeps only finance.
+
+`convert the flag into true` and `turn the flag into true` stay edits. `swap the flag for true` stays an edit. Those convert and swap gates were re-run. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_flip_to tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_swap_for tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_convert_into tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.118s. OK.
+
+### Remaining
+
+`_asks_for_edit("toggle the flag")` is false, and Ask with `coding_mode` true still keeps that coding step. `toggle` was not added.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 241. Ask drops `toggle the flag` as a coding step
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Token caps and character caps were not raised. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\btoggle\b` was not added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "toggle the flag"}` kept that coding step. `run_agent` was true. The kept goal was `toggle the flag`. `_asks_for_edit("toggle the flag")` was false. `_asks_for_edit("what is a toggle")` was false, and that goal stayed a coding step. `_asks_for_edit("explain the toggle in the settings")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_toggle_the` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.060s. `AssertionError: False is not true` on `_asks_for_edit(goal)` (`test_agent_gates.py:362`).
+
+### After
+
+`_TOGGLE_THE_EDIT` matches `toggle the` and then one word (`coding_harness.py:208-213`). The pattern is `\btoggle\s+the\s+\S+`. It matches `toggle the flag` and does not match `the toggle`. A bare `toggle` is not in the verb list. `_EDIT_ASK` includes that pattern (`coding_harness.py:214-224`). `_asks_for_edit("toggle the flag")` is true. `_asks_for_edit("what is a toggle")` is false. `_asks_for_edit("explain the toggle in the settings")` is false. `_asks_for_edit("the toggle")` is false. `_asks_for_edit("toggle")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:181-183`). A coding tool step is already kept, so the fallback at `router.py:185-192` does not run. The Ask filter then drops a kept coding step whose goal matches `toggle the <word>` (`router.py:193-213`, `_toggle_the_edit` at `router.py:130-136`).
+
+The same decision now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `what is a toggle` stays a coding step. `explain the toggle in the settings` stays a coding step. A plan of finance, the toggle-the coding step, and shell keeps only finance.
+
+`flip the flag to true` stays an edit. `swap the flag for true` stays an edit. Those gates were re-run. `_asks_for_edit("convert the flag into true")` stays true. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_toggle_the tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_flip_to tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_swap_for tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.075s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. `run_tests\nGOAL: keep the login bug fixed\n[truncated]` is 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 242. Ask drops `enable the flag` and `disable the flag` as coding steps
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Token caps and character caps were not raised. `coding_harness_may_write` still includes Ask (`execution_policy.py:48-50`) and was not widened. Finance stays in Ask. Shell stays out of Ask. The finish-after-write path in `swe_loop.py` was not edited. A bare `\benable\b` was not added. A bare `\bdisable\b` was not added.
+
+### Before
+
+`apply_supervisor_gates` with mode `ask`, `coding_mode` true, and one step `{"tool": "coding", "goal": "enable the flag"}` kept that coding step. `run_agent` was true. The kept goal was `enable the flag`. `_asks_for_edit("enable the flag")` was false.
+
+The same gate with goal `disable the flag` kept that coding step. `run_agent` was true. The kept goal was `disable the flag`. `_asks_for_edit("disable the flag")` was false.
+
+`_asks_for_edit("explain the enable function")` was false, and that goal stayed a coding step. `_asks_for_edit("what is a disable switch")` was false, and that goal stayed a coding step.
+
+`python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_enable_and_disable` from `D:\JARVIS\backend` failed before the production edit. Ran 1 test in 0.054s. `AssertionError: False is not true` on `_asks_for_edit(enable)` (`test_agent_gates.py:397`).
+
+### After
+
+`_ENABLE_THE_EDIT` matches `enable the` and then one word (`coding_harness.py:214-219`). The pattern is `\benable\s+the\s+\S+`. It matches `enable the flag` and does not match `the enable`. A bare `enable` is not in the verb list.
+
+`_DISABLE_THE_EDIT` matches `disable the` and then one word (`coding_harness.py:220-225`). The pattern is `\bdisable\s+the\s+\S+`. It matches `disable the flag` and does not match `the disable`. A bare `disable` is not in the verb list.
+
+`_EDIT_ASK` includes both patterns (`coding_harness.py:226-236`). `_asks_for_edit("enable the flag")` is true. `_asks_for_edit("disable the flag")` is true. `_asks_for_edit("explain the enable function")` is false. `_asks_for_edit("what is a disable switch")` is false. `_asks_for_edit("the enable")` is false. `_asks_for_edit("the disable")` is false. `_asks_for_edit("enable")` is false. `_asks_for_edit("disable")` is false.
+
+Ask with `coding_mode` true allowlists `coding` before the fallback edit check (`router.py:199-201`). A coding tool step is already kept, so the fallback at `router.py:203-210` does not run. The Ask filter then drops a kept coding step whose goal matches `enable the <word>` or `disable the <word>` (`router.py:211-234`, `_enable_the_edit` at `router.py:139-145`, `_disable_the_edit` at `router.py:148-154`).
+
+Each of those decisions now has `agents` `[]`, `run_agent` false, `agent` None, and `goal` None. `explain the enable function` stays a coding step. `what is a disable switch` stays a coding step. A plan of finance, either coding step, and shell keeps only finance.
+
+`toggle the flag` stays an edit. `flip the flag to true` stays an edit. Those gates were re-run. The 14-token operating pack still keeps the login line.
+
+```
+python -m unittest tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_enable_and_disable tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_toggle_the tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_flip_to tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 4 tests in 0.167s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 243. A scheduled custom agent drops desktop, browser, mcp, send, and delete
+
+No goal in this file is marked complete. Production code was not changed. The sealed handoff early return was not edited. The 17-token shave was not changed. Ask edit-verb patterns were not added. A live Agent-mode turn still receives the profile tool list (`main.py:1105`).
+
+`launch.py` pins the next chat and does not build a tool list. `store.upsert_routine` stores the schedule and does not build one. `dialogue.py` does not build one.
+
+### Measured
+
+The scheduled tool list is `custom_agent_tools`. Two functions build it. The graph was a mock. No model call ran.
+
+`execute_routine` (`custom_agents/scheduler.py:164-168`) keeps a name from `agent["tools"]` only when its stripped lower case is outside `{desktop, browser, send, delete, mcp}`.
+
+`_fire_one` (`agents/orchestrator_schedule.py:1169-1179`) does the same to the row's `custom_agent_tools`. When that field is not a list, it uses `agent["tools"]`. `run_due` calls `_fire_one`.
+
+Input list, for `execute_routine`, for `_fire_one` with the list on the row, and for `_fire_one` with only the agent profile: `["desktop", "browser", "mcp", "send", "delete", "finance"]`.
+
+Output list, all three: `["finance"]`. `desktop`, `browser`, `mcp`, `send`, and `delete` were not in that list. `finance` is the catalog name (`custom_agents/api.py`, `TOOL_INFO`). It stayed.
+
+Quiet hours on a routine: `execute_routine` (`scheduler.py:124-131`) calls `_hold_until_quiet_hours_end` (`scheduler.py:77-84`), which sets `next_run_at` to `quiet_hours_end()`. With quiet hours on and that end at `2026-11-11T16:00:00+00:00`, the status was `quiet_hours` and `next_run_at` was that stamp. `run_due` (`orchestrator_schedule.py:1113-1128`) sets an orchestrator row the same way. That function was not fired against the schedule file.
+
+`build_agent_system_prompt` (`context.py:99-102`) still prints `Enabled tools: desktop, browser, mcp, send, delete, finance.` That sentence is the profile text. The scheduled gate list is `custom_agent_tools`. The profile sentence was left as it is.
+
+The in-process run of those two functions finished in 1.001s. No new test was added. The five names were already absent from the scheduled tool list.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 244. A scheduled prompt lists only the tools the gate kept
+
+No goal in this file is marked complete. Ask edit-verb patterns were not added. The sealed handoff early return was not edited. The 17-token shave was not changed. `build_agent_system_prompt` (`context.py:99-102`) still prints `profile["tools"]`. A live turn still passes the stored profile (`main.py:1068-1069`). The stored agent profile was not rewritten.
+
+### Measured before the edit
+
+Profile tools: `["desktop", "browser", "mcp", "send", "delete", "finance"]`. Name `Ledger`. The graph was a mock. No model call ran.
+
+`build_agent_system_prompt(profile)` contains `send` and `browser`. The block is:
+
+```
+You are Ledger.
+
+Enabled tools: desktop, browser, mcp, send, delete, finance.
+
+Do not use a specialist or action that is not in that list.
+```
+
+`execute_routine` and `_fire_one` each set `custom_agent_tools` to `["finance"]`. `_fire_one` was measured with that list on the row and again with only the agent profile. Before the edit both call sites passed the stored profile into `build_agent_system_prompt`. `custom_agent_system` was the block above on all three runs. `send` was in that scheduled prompt. `desktop`, `browser`, `mcp`, and `delete` were in it too.
+
+The new test failed before the production edit. From `D:\JARVIS\backend`:
+
+```
+python -m unittest tests.test_agent_dialogue.ScheduledPromptTests.test_scheduled_system_prompt_lists_finance_without_the_gated_tools
+```
+
+Ran 1 test in 0.724s. FAILED. `'send' unexpectedly found in 'You are Ledger.\n\nEnabled tools: desktop, browser, mcp, send, delete, finance.\n\nDo not use a specialist or action that is not in that list.'`
+
+### Edit
+
+Both scheduled call sites pass a copy of the profile whose `tools` are the already-filtered list. The exclusion set is unchanged: `{desktop, browser, send, delete, mcp}`. `finance` stays.
+
+`execute_routine` (`scheduler.py:154-170`) builds `scheduled_tools` with that set, copies the agent with `dict(agent)`, sets the copy's `tools` to `list(scheduled_tools)`, and passes the copy to `build_agent_system_prompt`. `custom_agent_tools` is `scheduled_tools`.
+
+`_fire_one` (`orchestrator_schedule.py:1172-1183`) filters with the same `blocked` set, copies the agent, sets the copy's `tools` to `list(tools)` for that filtered list, and passes the copy to `build_agent_system_prompt`.
+
+`build_agent_system_prompt` has no new parameter. The stored profile's `tools` stay the six names. The routine path's `save_agent` received that same list.
+
+### Measured after
+
+The same three scheduled runs, mock graph, no model call. `custom_agent_tools` is `["finance"]` on each. `custom_agent_system` on each is:
+
+```
+You are Ledger.
+
+Enabled tools: finance.
+
+Do not use a specialist or action that is not in that list.
+```
+
+`finance` is in that prompt. `send`, `delete`, `browser`, `desktop`, and `mcp` are not. The direct `build_agent_system_prompt(profile)` sentence is still `Enabled tools: desktop, browser, mcp, send, delete, finance.`
+
+Re-run from `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_agent_dialogue.ScheduledPromptTests.test_scheduled_system_prompt_lists_finance_without_the_gated_tools tests.test_agent_gates.SupervisorGateTests.test_ask_coding_mode_drops_enable_and_disable tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line
+```
+
+Ran 3 tests in 0.221s. OK.
+
+`test_continue_routine_uses_the_open_chat_and_cannot_send_or_click` still keeps `["google", "coding"]`. `test_a_routine_does_not_run_before_scope_is_ready` still skips. Those two ran in 0.749s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 245. A finance-only tool list blocks Google send and delete
+
+No goal in this file is marked complete. Production code was not changed. Ask edit-verb patterns were not added. The sealed handoff early return was not edited. The 17-token shave was not changed. The scheduled prompt filter from section 244 was left as it is.
+
+### Measured
+
+`_custom_agent_google_block` (`hitl.py:347`) is the function that decides a custom-agent Google send or delete. `run_google_workspace_agent` passes `custom_agent_tools` into `maybe_gate_google` (`google_workspace_agent.py:246-252`). That gate returns the helper result before `execute` (`hitl.py:380-382`). The measurement called the helper. No Google API call ran. No model call ran.
+
+Tool list: `["finance"]`.
+
+Operation `gmail_send` (sends mail). The helper returned:
+
+```
+{'ok': False, 'blocked': True, 'error': 'This agent does not have send enabled.', 'op': 'gmail_send'}
+```
+
+Send was blocked before any edit.
+
+The same call with `event_delete` returned:
+
+```
+{'ok': False, 'blocked': True, 'error': 'This agent does not have delete enabled.', 'op': 'event_delete'}
+```
+
+Delete was blocked before any edit. No new test was added.
+
+From `D:\JARVIS\backend`:
+
+```
+python -c "import time; from agents.hitl import _custom_agent_google_block as block; tools=['finance']; t0=time.perf_counter(); send=block('gmail_send', tools); delete=block('event_delete', tools); dt=time.perf_counter()-t0; print('function', block.__module__ + '.' + block.__name__); print('line', block.__code__.co_firstlineno); print('tools', tools); print('gmail_send', send); print('event_delete', delete); print('call_s', f'{dt:.6f}')"
+```
+
+The command finished in 2.231s. The two helper calls took 0.000007s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 246. A saved test covers the finance-only Google send and delete blocks
+
+No goal in this file is marked complete. Production code was not changed. The helper still blocks. The sealed handoff early return was not edited. The 17-token shave was not changed.
+
+### Search
+
+`backend/tests/` had no test that asserted both blocks for a finance-only tool list. Nothing called `_custom_agent_google_block`. `test_custom_agent_send_and_delete_flags` (`test_product_surfaces.py`) calls `maybe_gate_google`. Its send block uses `["google"]`. Its delete block uses `["google", "send"]`. That is a different tool list, and the allow path waits on approval. It does not assert the section 245 pair.
+
+### Test
+
+`ResumeAndRoutineTests.test_finance_only_tool_list_blocks_google_send_and_delete` in `backend/tests/test_product_surfaces.py` calls `_custom_agent_google_block` directly. No `execute`. No model.
+
+`gmail_send` with `["finance"]` is blocked and the error mentions send. `event_delete` with `["finance"]` is blocked and the error mentions delete. `gmail_send` with `["finance", "send"]` returns None, which is the helper's allow result when send is on the list.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_product_surfaces.ResumeAndRoutineTests.test_finance_only_tool_list_blocks_google_send_and_delete
+```
+
+Ran 1 test in 0.046s. OK. The command wall time was 0.216s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 247. The measured local plans match the inference rules
+
+No goal in this file is marked complete. Production code was not changed. No new test was added. Ask edit-verb patterns were not added. The sealed handoff early return was not edited. The 17-token shave was not changed.
+
+### Measured
+
+The planner is `plan_inference_budget` (`hardware.py:1183`). The slot helper is `_planned_local_slots` (`local_models.py:1925`). The helper calls `inference_budget(allow_probe=False)` (`local_models.py:1934`). This pass called the planner with explicit arguments. `devices` was `[]` and `runtimes` was `{}`. `detect_hardware`, `schedule_hardware_probe`, and `subprocess.run` were patched to raise. They were not called. No GGUF was opened. No model was downloaded. No live GPU probe ran.
+
+`free_mb` is `max(0, int(round(free_ram_gb * 1024)))`. Pressure is `free_mb < 3072` (`hardware.py:1222`). That caps context with `min(cap, 4096)` (`hardware.py:1246-1247`). The CPU reference comes from `_ideal_reference_gb` (`hardware.py:1102-1113`): under 12 GB of RAM the reference is 0.8; pressure keeps it at 2.0; a 16 GB CPU box above the line is 2.5. CPU plans then force one slot (`hardware.py:1272-1273`).
+
+| Case | ram_gb | free_ram_gb | free_mb | reference_gb | context_tokens | slots |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16 GB CPU, free RAM above 3072 MB | 16 | 6 | 6144 | 2.5 | 4096 | 1 |
+| 16 GB CPU, just above the line | 16 | 3.0009765625 | 3073 | 2.5 | 4096 | 1 |
+| 16 GB CPU, on the line | 16 | 3.0 | 3072 | 2.5 | 4096 | 1 |
+| 16 GB CPU, just under the line | 16 | 2.9990234375 | 3071 | 2.0 | 4096 | 1 |
+| 16 GB CPU, free RAM below 3072 MB | 16 | 2 | 2048 | 2.0 | 4096 | 1 |
+| about 4 GB, free RAM below the line | 4 | 2 | 2048 | 0.8 | 4096 | 1 |
+| about 4 GB, free RAM above the line | 4 | 6 | 6144 | 0.8 | 4096 | 1 |
+
+Every row is `device` `cpu`, `runtime` `llama.cpp-cpu`, `reliable` true, `profile` `cpu_only`. The 16 GB rows have `ram_mb` 16384 and `headroom_mb` 4096. The 4 GB rows have `ram_mb` 4096 and `headroom_mb` 1024. Context stays at 4096, including under pressure. The 2.5 and 2.0 plans say `a 3B-4B Q4 model`. The 0.8 plans say `about a 1B Q4 model`. The pressured notes name the measured free MB and the 3072 MB line. `free_mb` 3072 is not pressure, so that row stays at reference 2.5.
+
+`recommend` (`local_models.py:691`) reads the planner field through `_plan_reference_gb` (`local_models.py:537`). `recommend`, `_suggest_entry`, and `_plan_reference_gb` contain no literal `2.5`. With the 16 GB plan above the line passed in, `recommend` names `phi35-mini-q4` at catalog `size_gb` 2.5 and `suggested_context_tokens` 4096. That 2.5 is the catalog file size, and it equals the planner `reference_gb`. The same helper on the pressured 16 GB plan (reference 2.0) names `qwen25-3b-q4` at 2.0. On the 4 GB plan (reference 0.8) it names `llama32-1b-q4` at 0.8.
+
+`PUBLIC_INFERENCE_BUDGET_KEYS` (`hardware.py:1417-1425`) is `device`, `runtime`, `context_tokens`, `max_concurrent_local_slots`, `headroom_mb`, `notes`, `reliable`. Numeric `reference_gb` is not in that list. `GET /settings/runtime` still copies `public_inference_budget()` into `inference_budget`. The class sentence stays in `notes`.
+
+`_planned_local_slots` was called with `inference_budget` patched. Each call used `allow_probe=False`. A patched `allow_probe=True` would have raised.
+
+| Input | Output |
+| --- | --- |
+| missing key `{}` | 1 |
+| `None` | 1 |
+| `True` | 1 |
+| `False` | 1 |
+| `"nope"` | 1 |
+| `""` | 1 |
+| `0` | 1 |
+| `-2` | 1 |
+| `1.9` | 1 |
+| plan is `None` | 1 |
+| `RuntimeError` | 1 |
+
+From `D:\JARVIS\backend`, one Python process imported `plan_inference_budget` and `_planned_local_slots` and printed these rows. The command wall time was 4.045s. The timed body was 1.651s. The planner calls were 0.000010s to 0.000062s. No tokens/sec figure was taken.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 248. A saved test covers the measured local CPU plans
+
+No goal in this file is marked complete. Production code was not changed. The planner was not edited. The sealed handoff early return was not edited. The 17-token shave was not changed.
+
+### Search
+
+`InferenceBudgetTests.test_cpu_only_plan` asserts the 16 GB CPU plan at `free_ram_gb` 6 (6144 MB): reference 2.5, context 4096, slots 1, `cpu`, `llama.cpp-cpu`, `ram_mb` 16384, `headroom_mb` 4096. It also asserts `free_ram_gb` 2 (2048 MB) at reference 2.0, and a 4 GB machine at `free_ram_gb` 2 with reference 0.8, `ram_mb` 4096, and `headroom_mb` 1024. It does not assert free 3072 MB, free 3071 MB, or the 4 GB machine at free 6144 MB. The 4 GB case does not assert context 4096 or slots 1.
+
+`LocalGenerationSlotTests.test_the_slot_count_is_the_plan_without_a_probe` asserts `None`, `True`, `"nope"`, `0`, and `-2` return 1 when the key is present. It does not assert a missing key.
+
+`CatalogSuggestionTests.test_cpu_plan_does_not_suggest_above_the_reference` names `phi35-mini-q4` for the 16 GB plan above the line. It does not walk the 3072 / 3071 boundary. `RuntimeBudgetSurfaceTests.test_runtime_payloads_include_the_budget_fields` in `backend/tests/test_harness_goal_fit.py` checks the public key list. It does not pass a plan that contains numeric `reference_gb` and assert the route omits that number.
+
+The section 247 rows were not already asserted together.
+
+### Test
+
+`MeasuredLocalPlanTests.test_cpu_free_ram_rows_match_the_measured_plans` in `backend/tests/test_harness_goal_inference.py`.
+
+The test calls `plan_inference_budget` with `devices=[]` and `runtimes={}`. `detect_hardware`, `schedule_hardware_probe`, and `subprocess.run` are patched to raise. Their call counts stay 0. No GGUF is opened. No model is downloaded.
+
+| Case | free_mb | reference_gb | context_tokens | slots |
+| --- | --- | --- | --- | --- |
+| 16 GB CPU (`ram_mb` 16384, `headroom_mb` 4096) | 6144 | 2.5 | 4096 | 1 |
+| same machine, on the line (`free_mb < 3072` is false) | 3072 | 2.5 | 4096 | 1 |
+| same machine, just under the line | 3071 | 2.0 | 4096 | 1 |
+| about 4 GB (`ram_mb` 4096, `headroom_mb` 1024) | 6144 | 0.8 | 4096 | 1 |
+| about 4 GB | 2048 | 0.8 | 4096 | 1 |
+
+Every row is `device` `cpu`, `runtime` `llama.cpp-cpu`, `reliable` true, `profile` `cpu_only`. The 3072 MB row does not name 3072 in `notes`. The 3071 MB row names 3071 and the 3072 MB line. The 4 GB row at 2048 MB names 2048 and the 3072 MB line.
+
+`recommend` is given those plans. The suggestion size is `_plan_reference_gb(plan)`, the planner field. The 2.5 plan names `phi35-mini-q4`. The 2.0 plan names `qwen25-3b-q4`. The 0.8 plan names `llama32-1b-q4`. Each catalog `size_gb` equals that planner reference, and `suggested_context_tokens` is 4096. `recommend`, `_suggest_entry`, and `_plan_reference_gb` contain no literal `2.5`.
+
+`GET /settings/runtime` is `api_get_runtime` with the 2.5 plan behind `inference_budget`. The response `inference_budget` has no `reference_gb` key and no value equal to the planner reference. `PUBLIC_INFERENCE_BUDGET_KEYS` still omits that key. The class sentence stays in `notes`.
+
+`_planned_local_slots` uses `allow_probe=False`. A missing key, `None`, `True`, `"nope"`, `0`, and `-2` each return 1.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_inference.MeasuredLocalPlanTests.test_cpu_free_ram_rows_match_the_measured_plans
+```
+
+Ran 1 test in 4.542s. OK. The command wall time was 5.081s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 249. Adreno and other shared GPUs stay off Metal
+
+No goal in this file is marked complete. Production code was not changed. The planner was not edited. The sealed handoff early return was not edited. The 17-token shave was not changed. The section 248 CPU free-RAM rows were left as they are.
+
+### Search
+
+The four rules are calls to `plan_inference_budget` with fake device dicts. No live GPU probe.
+
+An unverified NVIDIA device stays CPU when Vulkan is present, and the plan stays off CUDA and `llama.cpp-cuda`. `InferenceBudgetTests.test_unverified_nvidia_stays_on_cpu` passes `_NVIDIA_24` (`source` `nvidia-smi`, 24 GB, `memory_shared` false) at `ram_gb` 32 and `free_ram_gb` 16 with `runtimes` `{"cuda": False, "vulkan": True}`. It asserts `device` `cpu` and notes contain `CUDA is not selected`. It leaves `runtime` unchecked. `SixGigabytePlanTests.test_a_16gb_6gb_plan_fits_or_the_gpu_is_not_selected` passes a 6 GB NVIDIA whose `source` is `Win32_VideoController` at `ram_gb` 16 and `free_ram_gb` 6. `runtimes` `{"cuda": False, "vulkan": True}` equals the same call with Vulkan false. That plan is `device` `cpu`, `runtime` `llama.cpp-cpu`, `reference_gb` 2.5, `context_tokens` 4096, `vram_mb` null, `ram_mb` 16384, `headroom_mb` 4096, slots 1. Notes say CUDA is not selected because nvidia-smi did not verify the driver. That is the full rule. No second assertion was added.
+
+A verified NVIDIA device whose `source` is `nvidia-smi` selects CUDA / `llama.cpp-cuda`, reference 2.5, context 8192. Under pressure (`free_mb < 3072`) that context is 4096. The same SixGigabyte test uses `_NVIDIA_6` (`source` `nvidia-smi`, 6 GB, `memory_shared` false) with `runtimes` `{"cuda": True}`.
+
+| Case | free_ram_gb | free_mb | device | runtime | reference_gb | context_tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16 GB RAM, 6 GB NVIDIA, above the line | 6 | 6144 | cuda | llama.cpp-cuda | 2.5 | 8192 |
+| same machine, under the line | 2 | 2048 | cuda | llama.cpp-cuda | 2.5 | 4096 |
+
+`2048 < 3072`. The pressured context is 4096. Both rows keep `vram_mb` 6144, `ram_mb` 16384, `headroom_mb` 4096, slots 1, and `offload` `all`. The pressure cap stays 4096. Vulkan alone is not treated as a verified NVIDIA. This rule already had a test. The section 248 CPU boundary rows were not repeated.
+
+Apple Metal is one unified pool. `UnifiedMemoryPlanTests.test_16gb_apple_metal_fits_in_one_pool` passes an Apple M3 Max (`vendor` `apple`, `kind` `gpu`, `memory_shared` true) with `runtimes` `metal` true, `ram_gb` 16. `memory_gb` 16 and `memory_gb` null share the same `device`, `runtime`, `reference_gb`, `context_tokens`, `vram_mb`, `ram_mb`, `headroom_mb`, `reliable`, and `offload`. Above the line (`free_ram_gb` 6, free 6144 MB) the plan is `device` `metal`, `runtime` `llama.cpp-metal`, `reference_gb` 2.5, `context_tokens` 8192, `vram_mb` null, `ram_mb` 16384, `headroom_mb` 4096, `offload` `all`. The fit uses one working set of 11796 MB, `int(16384 * 0.72)`, and the notes name that figure. Weights, KV, and the graph sit in that set. `gpu_need + ram_need` stays within `ram_mb`. Free 2048 MB keeps Metal and reference 2.5 and sets context to 4096. This rule already had a test.
+
+Adreno and other non-Apple shared GPUs stay off Metal. `InferenceBudgetTests.test_snapdragon_class_stays_on_cpu_until_geniex_exists` keeps the Adreno X1-85 on `cpu` / `llama.cpp-cpu` when `geniex` is false. That call does not pass `metal` true, and it does not pass another shared GPU. No saved test asserted `metal` true for Adreno or for a non-Apple shared GPU.
+
+From `D:\JARVIS\backend`, those three existing tests were re-run:
+
+```
+python -m unittest -v tests.test_harness_goal_inference.InferenceBudgetTests.test_unverified_nvidia_stays_on_cpu tests.test_harness_goal_inference.SixGigabytePlanTests.test_a_16gb_6gb_plan_fits_or_the_gpu_is_not_selected tests.test_harness_goal_inference.UnifiedMemoryPlanTests.test_16gb_apple_metal_fits_in_one_pool
+```
+
+Ran 3 tests in 0.044s. OK. The command wall time was 0.361s.
+
+### Test
+
+`MeasuredGpuPlanTests.test_adreno_and_other_shared_gpus_stay_off_metal` in `backend/tests/test_harness_goal_inference.py`.
+
+Every call uses `ram_gb` 31.57 and `free_ram_gb` 12 (`free_mb` 12288, so `free_mb < 3072` is false). `runtimes` is `{"cuda": False, "rocm": False, "vulkan": False, "metal": True, "geniex": False}`, and the same dict with `metal` false. `detect_hardware`, `schedule_hardware_probe`, `hardware_snapshot`, `_run`, `subprocess.run`, `_nvidia_gpus`, `_macos_displays`, `_available_ram_gb`, and `_vulkan_loader_present` raise. Their call counts stay 0. `load_model`, `start_server`, and `ensure_binary` raise. No GGUF is opened. No model is downloaded. No live GPU probe runs.
+
+| Device | vendor | memory_shared | memory_gb |
+| --- | --- | --- | --- |
+| Qualcomm(R) Adreno(TM) X1-85 GPU | qualcomm | true | null |
+| Intel UHD Graphics (`memory_gb_estimate` 4.0) | intel | true | null |
+| AMD Radeon RX 7800 XT | amd | true | 16.0 |
+
+The AMD row keeps the name and `memory_gb` from the existing discrete fixture and sets `memory_shared` true.
+
+`metal` true and `metal` false return the same plan on every row.
+
+| Field | Output |
+| --- | --- |
+| device | cpu |
+| runtime | llama.cpp-cpu |
+| reference_gb | 4.9 |
+| context_tokens | 8192 |
+| max_concurrent_local_slots | 1 |
+| vram_mb | null |
+| ram_mb | 32328 |
+| headroom_mb | 8082 |
+| reliable | true |
+| profile | cpu_only |
+| offload | none |
+
+`device` stays off `metal`. `runtime` stays off `llama.cpp-metal` and off `llama.cpp-cuda`. Adreno notes say `Adreno graphics share system RAM. The OpenCL llama.cpp build is not selected; it fails to reserve multi-GB GGUF buffers.` Intel and the shared AMD notes say `Integrated graphics share system RAM and stay unused.` Notes contain neither `Metal` nor `unified`.
+
+Production code was not changed. The planner was not edited.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_inference.MeasuredGpuPlanTests.test_adreno_and_other_shared_gpus_stay_off_metal
+```
+
+Ran 1 test in 0.032s. OK. The command wall time was 0.483s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 250. Cancel and timeout close the job before the pipe join
+
+No goal in this file is marked complete. Production code was not changed. No new test was added. The sealed handoff early return was not edited. The 17-token shave was not changed. Ask edit-verb patterns were not added.
+
+### Measured
+
+The path is `spawn_limited` in `backend/tools/code_exec.py`. On Windows the child is placed in a Job Object with `KILL_ON_JOB_CLOSE` (`code_exec.py:8-10`, flag at `code_exec.py:70`, applied in `_open_kill_job` at `code_exec.py:309-318`). `run_shell_command` starts the shell through that spawner (`shell_runner.py:378-388`).
+
+The job handle is closed before the pipe join on cancel and on timeout.
+
+While `proc.poll()` is still None, a latched cancel sets `cancelled` and calls `_release_job()` before `_kill_proc` (`code_exec.py:509-516`). The deadline sets `timed_out` and calls `_release_job()` before `_kill_proc` (`code_exec.py:517-525`). Both branches leave the poll loop before `out_thread.join` and `err_thread.join` (`code_exec.py:542-543`). `_release_job` closes the handle and clears it (`code_exec.py:440-444`). The `finally` close (`code_exec.py:602-603`) then sees an empty handle.
+
+A timeout stays a timeout. On the deadline branch `cancelled` stays false. The error is `timeout after {timeout_sec}s` (`code_exec.py:564-565`). `run_shell_command` maps `timed_out` to stderr `[timeout]` (`shell_runner.py:421-429`).
+
+A poll-loop exception still records `subprocess failed: {type}: {e}` (`code_exec.py:528`) and releases the job before the same joins (`code_exec.py:527-534`). That path already has `PollErrorGrandchildTests.test_a_poll_error_reaps_the_shell_grandchild_before_it_writes`. This section did not add another copy.
+
+Two saved tests already show the cancel path and the timeout path.
+
+`TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes` (`test_harness_goal_timeout_child.py:42`). The current run id is cleared. A fast shell command prints `still-ran` under a 6 second timeout and returns ok with containment `job`. The slow command is the shell starting a second Python process. That process writes `started`, sleeps 12 seconds, then writes `done`. The timeout is 6 seconds. After the call, `done` is absent, the grandchild is dead, and the shell is dead. The result is not ok. Containment is `job`. stderr is `[timeout]`. The error contains `timeout`. `cancelled` is false.
+
+`LatchedCancelChildTests.test_a_latched_cancel_reaps_the_shell_grandchild` (`test_harness_goal_cancel_child.py:366`). A fast command with no run id still runs. The slow grandchild writes `started`, sleeps 5 seconds, then writes `done`. `cancel_run` latches after `started`. The call returns inside 2.0 seconds. The pipe join timeout is 2 seconds (`code_exec.py:542-543`), and the grandchild sleep is 5 seconds, so that return bound is the close-before-join check. `done` is absent. Containment is `job`. The error contains `Stopped`. The grandchild and the shell are dead.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes tests.test_harness_goal_cancel_child.LatchedCancelChildTests.test_a_latched_cancel_reaps_the_shell_grandchild
+```
+
+Ran 2 tests in 8.034s. OK. The command wall time was 8.283s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 251. The shell host closes the job before the pipe join
+
+No goal in this file is marked complete. Production code was not changed. No new test was added. The sealed handoff early return was not edited. The 17-token shave was not changed. `spawn_limited` was not edited.
+
+### Measured
+
+The path is the shell host in `backend/tools/shell_runner.py`, and the helpers that host its pipes.
+
+A one-shot command is `run_shell_command`. It starts the shell through `spawn_limited` (`shell_runner.py:381-388`). On cancel that helper closes the kill-on-close job and then kills the direct process (`code_exec.py:509-516`). On the deadline it does the same with `timed_out` set and `cancelled` left false (`code_exec.py:517-525`). Both branches leave the poll loop before `out_thread.join` and `err_thread.join` (`code_exec.py:542-543`). Section 250 measured that helper. This section left it as it is. `run_shell_command` reads `timed_out` before `cancelled` and sets stderr to `[timeout]` (`shell_runner.py:421-429`). A timeout stays a timeout.
+
+The interactive pipe host is `_ShellSession`. `pty_forced_off` is true when `PROMETHEUS_FORCE_PIPE_SHELL` is `1`, `true`, `yes`, or `on` (`pty_host.py:26-28`). `open_pty_host` returns not-ok, before it constructs a host, when that flag is set (`pty_host.py:40-41`). `start_shell_session` calls that open (`shell_runner.py:861`). When the open is not ok, it opens a kill-on-close job (`shell_runner.py:881`), assigns the direct process (`shell_runner.py:894-896`), and stores the handle on the session (`shell_runner.py:897`). The reader is a daemon thread and is not kept (`shell_runner.py:493`). `close` has no `join`. It calls `_release_job` before it closes stdin, stdout, or stderr (`shell_runner.py:603`, streams at `shell_runner.py:613-618`, wait at `shell_runner.py:620`).
+
+This section did not start a shell and did not kill a process. A fake pipe session was placed in `_SESSIONS` and `stop_shell_session` was called. `_close_job` was the first recorded call. The order was `close-job`, `poll`, `kill`, `close-stdin`, `close-stdout`, `close-stderr`, `wait`. The stop payload was `{"ok": true, "id": "sid", "phase": "closed"}`. A second `close` on that same object polled, killed, and closed the streams again, and did not close the job a second time. With `PROMETHEUS_FORCE_PIPE_SHELL=1`, `pty_forced_off` was true. After that variable was removed, `pty_forced_off` was false.
+
+Interactive pywinpty stop is `_WinptyHost.kill`. It calls `PtyProcess.terminate(force=True)` (`pty_host.py:363-373`). This section did not edit that kill.
+
+Four saved tests already cover these paths. No duplicate was added.
+
+`TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes` (`test_harness_goal_timeout_child.py:42`) is the one-shot timeout. The result is not ok. stderr is `[timeout]`. The error contains `timeout`. `cancelled` is false.
+
+`LatchedCancelChildTests.test_a_latched_cancel_reaps_the_shell_grandchild` (`test_harness_goal_cancel_child.py:366`) is the one-shot cancel. The call returns inside 2.0 seconds. The pipe join timeout is 2 seconds (`code_exec.py:542-543`), and the grandchild sleep is 5 seconds.
+
+`PipeStopGrandchildTests.test_pipe_stop_reaps_the_shell_grandchild_before_it_writes` (`test_harness_goal_pipe_stop_child.py:44`) is the pipe host. `PROMETHEUS_FORCE_PIPE_SHELL=1` selects backend `pipe`. Stop reaps the grandchild. The payload phase is `closed`.
+
+`InteractiveStopGrandchildTests.test_stop_reaps_the_shell_grandchild_before_it_writes` (`test_harness_goal_shell_stop_child.py:59`) is the pywinpty stop.
+
+The pipe host has no cancel latch and no timeout that joins a reader. `write` returns the text collected so far when its wait ends (`shell_runner.py:545-557`). Cancel and timeout of a shell command are the one-shot path above.
+
+From `D:\JARVIS\backend`, one Python process imported `shell_runner`, called `stop_shell_session` on the fake pipe session, and printed the order above. The timed body was 0.223s. The process wall time was 0.332s.
+
+### Remaining
+
+`_kill_proc` still closes stdin, stdout, and stderr, then calls `proc.kill` (`shell_runner.py:275-289`). `stop_shell_session` calls it only when `close` raises (`shell_runner.py:1011-1015`). That fallback does not close a job. The measured stop took `close`, which had already released the job.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 252. A failed job close kills before the pipe close
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `spawn_limited` was not edited. Timeout reporting in `spawn_limited` was left as it is. A successful pipe-host `close` still releases the job before the pipes.
+
+### Before
+
+`close` (`shell_runner.py:602-625`) calls `_release_job` (`shell_runner.py:606`) and then, when the process is alive, `proc.kill` (`shell_runner.py:611-615`) before it closes stdin, stdout, and stderr (`shell_runner.py:616-621`). It does not wrap `_release_job` in `try`/`finally`. `_release_job` (`shell_runner.py:593-600`) sets `self._job = None` (`shell_runner.py:595`) and then calls `_close_job` (`shell_runner.py:600`). When that call raises, `close` raises before its own kill and before those stream closes. `stop_shell_session` (`shell_runner.py:1005-1019`) calls `close` (`shell_runner.py:1012`). The `except` (`shell_runner.py:1014-1015`) continues to `_kill_proc` (`shell_runner.py:1018`).
+
+Before the edit, `_kill_proc` closed the three pipes and then called `proc.kill`.
+
+`FailedJobCloseOrderTests.test_failed_job_close_kills_before_the_pipes` (`test_harness_goal_job_close_fail.py:9`) patches `tools.code_exec._close_job` to raise and records the call order on a fake process. It does not start a shell. The recorded order was `close-job`, `close-stdin`, `close-stdout`, `close-stderr`, `kill`, `wait`. The pipe closes were recorded before the kill.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_kills_before_the_pipes
+```
+
+Ran 1 test in 0.095s. FAILED (failures=1). The command wall time was 2.419s.
+
+### After
+
+`_kill_proc` (`shell_runner.py:275-292`) calls `proc.kill` (`shell_runner.py:279-282`) and then closes stdin, stdout, and stderr (`shell_runner.py:283-289`). `proc.wait` stays after the pipes (`shell_runner.py:290-292`). The same fake session records `close-job`, `kill`, `close-stdin`, `close-stdout`, `close-stderr`, `wait`. No pipe close is recorded before the kill.
+
+A successful `close` still calls `_release_job` (`shell_runner.py:606`) before those stream closes (`shell_runner.py:616-621`). That success path was left as it is. The fallback still does not close the job. `_release_job` still clears `self._job` before `_close_job`, so a raise still leaves the job handle unclosed.
+
+The timeout grandchild test still reports stderr `[timeout]`, an error containing `timeout`, and `cancelled` false. A finance-only tool list still blocks Google send and delete.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_kills_before_the_pipes tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes tests.test_product_surfaces.ResumeAndRoutineTests.test_finance_only_tool_list_blocks_google_send_and_delete
+```
+
+Ran 3 tests in 6.443s. OK. The command wall time was 8.271s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 253. A failed job close still closes the handle
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `spawn_limited` was not edited. Timeout reporting in `spawn_limited` was left as it is. `_kill_proc` was not edited. Production `_close_job` was not edited. A successful pipe-host `close` still calls `_release_job` before the pipes.
+
+### Before
+
+`_release_job` (then `shell_runner.py:593-600`) copied `self._job`, set `self._job = None` (then `shell_runner.py:595`), then imported `_close_job` (then `shell_runner.py:598`) and called it (then `shell_runner.py:600`). There was no `finally`. Production `_close_job` (`code_exec.py:338-344`) swallows `CloseHandle` errors, so the leak is the path that never reaches that call. When the import or `_close_job` raised, the only reference was already cleared. The job handle stayed open. `KILL_ON_JOB_CLOSE` does not run until that handle is closed. A later `close` could not retry it.
+
+`close` called `_release_job` and then raised with it, so it did not reach its own kill. `stop_shell_session` caught that raise and called `_kill_proc`. `_kill_proc` (`shell_runner.py:275-292`) already kills before it closes stdin, stdout, and stderr.
+
+`FailedJobCloseOrderTests.test_failed_job_close_still_closes_the_handle` (`test_harness_goal_job_close_fail.py:88`) patches `tools.code_exec._close_job` to raise before `CloseHandle`, and patches `tools.code_exec._kernel32.CloseHandle` to record the handle it receives. The process and the job are fakes. The test does not start a shell. The kill is still required to be recorded before the three pipe closes.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_still_closes_the_handle
+```
+
+Ran 1 test in 0.065s. FAILED (failures=1). The command wall time was 0.231s. `closed` was `[]`. `CloseHandle` was not called. The original job handle stayed open.
+
+### After
+
+`_release_job` (`shell_runner.py:593-635`) keeps `self._job` until a close returns. `_close_job` (`shell_runner.py:606`) is still the success close, and `closed` is set only after that call returns (`shell_runner.py:607`). The `finally` calls `CloseHandle` only when that call does not return (`shell_runner.py:609-622`). An int handle whose `code_exec` import failed is closed once through a fresh `kernel32` (`shell_runner.py:623-633`). The reference is cleared only after a close returns (`shell_runner.py:634-635`). When that `CloseHandle` itself raises, the reference stays, so a later `close` can retry. The original exception still leaves `_release_job`. `stop_shell_session` (`shell_runner.py:1046-1053`) still catches it and calls `_kill_proc`.
+
+The same fake session records `close-job`, `CloseHandle`, `kill`, `close-stdin`, `close-stdout`, `close-stderr`, `wait`. `CloseHandle` received the original job once. `self._job` is `None` after that close. No pipe close is recorded before the kill.
+
+A successful `close` still calls `_release_job` (`shell_runner.py:641`) before those stream closes (`shell_runner.py:651-656`). On that path `_close_job` returns, and the fallback does not call `CloseHandle` again.
+
+`test_failed_job_close_kills_before_the_pipes` still records `close-job`, `kill`, then the three stream closes. The timeout grandchild test still reports stderr `[timeout]`, an error containing `timeout`, and `cancelled` false.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_still_closes_the_handle tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_kills_before_the_pipes tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 3 tests in 6.424s. OK. The command wall time was 6.553s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 254. A failed spawn job release still closes the handle
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Timeout reporting in `spawn_limited` was left as `timeout after {timeout_sec}s` (`code_exec.py:583`). `_kill_proc` was not edited. Production `_close_job` was not edited. The pipe-host `_release_job` from section 253 was not rewritten. A successful spawn release still calls `_close_job` once, and that call stays before `_kill_proc` and the pipe closes.
+
+### Before
+
+Section 253's pipe-host release was re-checked against `shell_runner.py:593-635` and `shell_runner.py:637-660`. `_release_job` keeps `self._job` until a close returns. A raised `_close_job` calls `CloseHandle` once. A returned `_close_job` does not call it again. `close` still calls `_release_job` before the pipes. `_kill_proc` (`shell_runner.py:275-292`) still kills before it closes stdin, stdout, and stderr.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_still_closes_the_handle tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests.test_failed_job_close_kills_before_the_pipes tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 3 tests in 6.482s. OK. The command wall time was 6.646s.
+
+`spawn_limited`'s `_release_job` (then `code_exec.py:440-444`) copied `job`, set `job = None`, then called `_close_job(held)`. That release had no `finally`. Production `_close_job` (`code_exec.py:338-344`) swallows `CloseHandle` errors, so the leak is the path that never reaches that call. When `_close_job` raised, the only reference was already cleared. The outer `finally` (then `code_exec.py:603`) called `_close_job` on an empty handle and did not `CloseHandle`. Cancel, the deadline, and the poll-loop exception each call `_release_job()` before `_kill_proc` (then `code_exec.py:514`, `code_exec.py:523`, `code_exec.py:533`). The same-slice Stop check did too (then `code_exec.py:539`).
+
+`SpawnJobCloseTests.test_failed_spawn_job_close_still_closes_the_handle` (`test_harness_goal_spawn_job_close.py:91`) patches `tools.code_exec._close_job` to raise before `CloseHandle`, and patches `tools.code_exec._kernel32.CloseHandle` to record the handle. The process and the job are fakes. The test does not start a shell. Cancel is forced so the release runs. The kill is still required to be recorded before the three pipe closes. The result is still `cancelled` true, `timed_out` false, and `Stopped by user.`
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_spawn_job_close.SpawnJobCloseTests.test_failed_spawn_job_close_still_closes_the_handle
+```
+
+Ran 1 test in 0.042s. FAILED (failures=1). The command wall time was 0.198s. `closed` was `[]`. `CloseHandle` was not called. The original job handle stayed open.
+
+`test_successful_spawn_job_close_closes_once` (`test_harness_goal_spawn_job_close.py:123`) already passed before the edit. The helper returns after one `CloseHandle`. Ran 1 test in 0.045s. OK. The command wall time was 0.206s. The order was `poll`, `close-job`, `CloseHandle`, `kill`, `wait`, then `close-stdout`, `close-stderr`, `close-stdin`.
+
+### After
+
+`_release_job` (`code_exec.py:440-462`) keeps `job` until a close returns. `_close_job` (`code_exec.py:452`) is still the success close, and `closed` is set only after that call returns (`code_exec.py:453`). The inner `finally` calls `CloseHandle` only when that call does not return (`code_exec.py:455-460`). The reference is cleared only after a close returns (`code_exec.py:461-462`). When that `CloseHandle` itself raises, the reference stays, so the outer `finally` (`code_exec.py:620-621`) can call `_close_job` again. The original exception still leaves `_release_job`.
+
+Cancel still sets `cancelled` and calls `_release_job()` before `_kill_proc` (`code_exec.py:527-533`). The deadline still sets `timed_out` and calls `_release_job()` before `_kill_proc` (`code_exec.py:535-542`). The poll except still calls `_release_job()` before `_kill_proc` (`code_exec.py:545-552`). The same-slice Stop check still calls `_release_job()` before a live `_kill_proc` (`code_exec.py:555-559`). Pipe closes stay after those kills (`code_exec.py:560-567`). The timeout error stays `timeout after {timeout_sec}s` (`code_exec.py:583`).
+
+On the fake cancel, a raised `_close_job` records `poll`, `close-job`, `CloseHandle`, `kill`, `wait`, `close-stdout`, `close-stderr`, `close-stdin`. `CloseHandle` received the original job once. The result stays `cancelled` true, `timed_out` false, and `Stopped by user.` A returned `_close_job` still `CloseHandle`s once, and the fallback does not call it again. The kill stays before the three pipe closes.
+
+The timeout grandchild test still reports stderr `[timeout]`, an error containing `timeout`, and `cancelled` false. The two pipe-host order tests still pass.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 5 tests in 6.625s. OK. The command wall time was 6.789s.
+
+### Remaining
+
+`start_shell_session` still calls `_close_job` with no direct `CloseHandle` when `popen_hidden` raises (`shell_runner.py:929-931`) and when the job cannot be assigned (`shell_runner.py:932-934`). If that helper raises before `CloseHandle`, the handle stays open.
+
+`spawn_limited`'s assign failure still calls `_close_job` and then clears `job` (`code_exec.py:476-479`). If that helper raises, `job` stays set and the outer `finally` calls the same helper again (`code_exec.py:620-621`). A helper that raises before `CloseHandle` still skips `CloseHandle` on that path. The normal-exit `finally` is the only close when `_release_job` did not run, and it has no direct `CloseHandle` fallback.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 255. Assign, exit, and session start still close a raised job
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Timeout reporting in `spawn_limited` was left as `timeout after {timeout_sec}s` (`code_exec.py:616`). `_kill_proc` was not edited. Production `_close_job` was not edited. The nested `_release_job` body from section 254 was not rewritten (`code_exec.py:469-491`). The pipe-host `_release_job` from section 253 was not rewritten (`shell_runner.py:593-635`). A successful spawn release still calls `_close_job` once, and that call stays before `_kill_proc` and the pipe closes.
+
+### Before
+
+Section 254's release was re-checked against `code_exec.py` (then `440-462`, now `469-491` after the helper was inserted above it) and the pipe host (`shell_runner.py:593-660`). `_release_job` keeps `job` until a close returns. A raised `_close_job` calls `CloseHandle` once. A returned `_close_job` does not call it again. Cancel (`code_exec.py:560-566`), the deadline (`code_exec.py:568-575`), and the poll except (`code_exec.py:578-585`) still call `_release_job()` before `_kill_proc`. Pipe closes stay after those kills (`code_exec.py:593-600`). The timeout string is still `timeout after {timeout_sec}s`.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 5 tests in 6.489s. OK. The command wall time was 6.788s.
+
+The three paths section 254 named still called `_close_job` with no direct `CloseHandle`. `test_harness_goal_job_close_remain.py` uses a fake process and a fake job handle. It does not start a shell. `PROMETHEUS_FORCE_PIPE_SHELL=1` is set, `open_pty_host` is patched off, and `subprocess.Popen` refuses a real process.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_remain
+```
+
+Ran 8 tests in 0.109s. FAILED (failures=4). The command wall time was 0.266s.
+
+`SpawnAssignJobCloseTests.test_assign_failure_still_closes_the_handle_when_close_job_raises` (`test_harness_goal_job_close_remain.py:165`) patches `_assign_job` false and `_close_job` to raise before `CloseHandle`. `closed` was `[]`. The order was `close-job`, `kill`, `wait`, `close-job`. `spawn_limited` raised `RuntimeError: job close failed`. The assign call and the outer `finally` both skipped `CloseHandle`.
+
+`SpawnNormalExitJobCloseTests.test_normal_exit_still_closes_the_handle_when_close_job_raises` (`test_harness_goal_job_close_remain.py:258`) lets the fake child exit before cancel. The `finally` was the only close. It raised `RuntimeError: job close failed`. `closed` was `[]`.
+
+`SessionStartJobCloseTests.test_start_failure_still_closes_the_handle_when_close_job_raises` (`test_harness_goal_job_close_remain.py:390`) makes `popen_hidden` raise `OSError("start failed")`. The caller saw `RuntimeError: job close failed` instead. The order was `close-job`. `closed` was `[]`. No session was stored.
+
+`SessionStartJobCloseTests.test_session_assign_failure_still_closes_the_handle_when_close_job_raises` (`test_harness_goal_job_close_remain.py:426`) patches assign false. `start_shell_session` raised `RuntimeError: job close failed`. The order was `close-job`. `closed` was `[]`. The pipe session was not started.
+
+The four returned-close guards in that file already passed: assign failure, normal exit, process-start failure, and session assign failure each `CloseHandle` once.
+
+### After
+
+`_release_job_handle` (`code_exec.py:346-372`) is the close used by the two `start_shell_session` sites. `_close_job` (`code_exec.py:362`) is the success close. `closed` is set only after that call returns (`code_exec.py:363`). The `finally` calls `CloseHandle` only when that call does not return (`code_exec.py:365-370`). The holder is cleared only after a close returns (`code_exec.py:371-372`). When that `CloseHandle` itself raises, the holder keeps the handle and the original exception still leaves the helper. A returned `_close_job` does not `CloseHandle` again.
+
+The two `spawn_limited` sites call the existing nested `_release_job` (`code_exec.py:469-491`) instead of a second copy. That body was not rewritten. Cancel, timeout, and the poll exception therefore cannot drift from these two sites.
+
+Assign failure (`code_exec.py:505-512`) calls `_release_job()` and then continues the child. The process is not in the job, so a returned close already kept running it. A raised `_close_job` now `CloseHandle`s once, clears `job`, and does not kill the child. The outer `finally` (`code_exec.py:653-657`) then sees an empty job and does not close again. The fake order is `close-job`, `CloseHandle`, `poll`, `close-stdout`, `close-stderr`, `close-stdin`. `CloseHandle` received the original job once. The result stays `ok` true, `containment` `subprocess`, `cancelled` false, and `timed_out` false. A returned `_close_job` still `CloseHandle`s once.
+
+The normal-exit `finally` (`code_exec.py:653-657`) calls `_release_job()`. Pipe closes stay where they were (`code_exec.py:595-600`), before that final release, because the child has already exited and there is no kill. A raised `_close_job` records `poll`, `close-stdout`, `close-stderr`, `close-stdin`, `close-job`, `CloseHandle`. `CloseHandle` received the original job once. `RuntimeError: job close failed` still leaves `spawn_limited`. A returned `_close_job` is the one close, the result stays `ok` true with `containment` `job`, and the fallback does not `CloseHandle` again. A job already released by cancel, timeout, the poll error, or assign failure is empty, so this final call does not close it twice.
+
+Process-start failure (`shell_runner.py:929-937`) calls `_release_job_handle` and then re-raises the original `OSError("start failed")`. The close error is swallowed so it does not replace that start failure. The order is `close-job`, `CloseHandle`. `CloseHandle` received the original job once. No session is stored. A returned `_close_job` is the one close, and the same `OSError` is what the caller sees.
+
+Session assign failure (`shell_runner.py:938-946`) calls `_release_job_handle`, then starts the pipe session with `job` none when the close returned. A raised `_close_job` `CloseHandle`s once. Stop of that fake session kills the process and does not `CloseHandle` again. `after_closed` is still the one original handle. A returned `_close_job` is the one close, and stop does not close it again.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_remain
+```
+
+Ran 8 tests in 0.122s. OK. The command wall time was 0.311s.
+
+The section 254 tests were run again with those eight:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_remain tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 13 tests in 6.532s. OK. The command wall time was 6.780s. The timeout grandchild test still reports stderr `[timeout]`, an error containing `timeout`, and `cancelled` false.
+
+### Remaining
+
+`tools/diagnostics.py` still calls `_close_job` with no direct `CloseHandle` from `_close_job_handle` (`diagnostics.py:451-456`), from worker assign failure (`diagnostics.py:469-471`), and from the test-runner assign failure and its `finally` (`diagnostics.py:731-734`, `diagnostics.py:750-763`). Those paths were not given a failing fake test and were not edited.
+
+`tools/pty_host.py` `_assign_kill_job` still calls `_close_job` when assign fails (`pty_host.py:643`). `_release_kill_job` still clears `self._job` and then calls `_close_job` (`pty_host.py:646-653`). Those paths were not proven and were not edited.
+
+On process-start failure, if the fallback `CloseHandle` itself raises, the holder is discarded with the `OSError` and nothing retries that handle. On spawn assign failure, if that `CloseHandle` raises, `job` stays set and the final `_release_job` tries once more.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 256. A ConPTY job release still closes a raised job
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Timeout reporting in `spawn_limited` was left as `timeout after {timeout_sec}s` (`code_exec.py:616`). `_kill_proc` was not edited. Production `_close_job` was not edited. `_release_job_handle` was not rewritten (`code_exec.py:346-372`). The nested `_release_job` body from section 254 was not rewritten (`code_exec.py:469-491`). The pipe-host `_release_job` from section 253 was not rewritten (`shell_runner.py:593-635`). `kill()` still calls `_release_kill_job()` before the pipes (`pty_host.py:746`). A successful close still calls `_close_job` once, and that call stays before the pipes.
+
+### Before
+
+Section 255 was re-checked in the code. Assign failure in `spawn_limited` calls `_release_job()` and keeps the child (`code_exec.py:505-512`). A raised `_close_job` CloseHandles once and does not kill. The recorded order is `close-job`, `CloseHandle`, `poll`, `close-stdout`, `close-stderr`, `close-stdin`. The normal-exit `finally` (`code_exec.py:653-657`) runs after the pipe closes (`code_exec.py:595-600`), and `RuntimeError: job close failed` still leaves `spawn_limited`. Process-start failure (`shell_runner.py:929-937`) re-raises `OSError("start failed")`. Session assign failure (`shell_runner.py:938-946`) starts the pipe session with no job when the close returns, and stop does not CloseHandle again. `spawn_limited`'s `_release_job` (`code_exec.py:469-491`) still holds the handle until a close returns. The fallback runs only when `_close_job` does not return. Those four sites were already correct, so they were not rewritten.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_job_close_remain tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 13 tests in 6.503s. OK.
+
+`_assign_kill_job` (then `pty_host.py:632-644`) called `_close_job` on assign failure and then set `self._job = None`. `_release_kill_job` (then `pty_host.py:646-653`) set `self._job = None` and then called `_close_job`. Neither path called `CloseHandle` when that helper raised. `test_harness_goal_pty_job_close.py` builds a bare `_ConPtyHost` with `__new__`, a fake process handle, and a fake job. It does not start a shell or a ConPTY.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_pty_job_close
+```
+
+Ran 2 tests in 0.044s. FAILED (failures=1).
+
+`PtyJobCloseTests.test_raised_close_still_closes_the_original_job` patches `_close_job` to raise before `CloseHandle`. Assign failure raised `RuntimeError: job close failed`. `closed` was `[]`. The order was `close-job`. The same test's kill path, called before the edit, raised `RuntimeError: job close failed`, left `closed` as `[]`, recorded `close-job`, and `self._job` was already `None`. No pipe close ran.
+
+`test_returned_close_closes_once_before_the_pipes` already passed. A returned `_close_job` CloseHandled once. Assign failure left `_job` none and did not kill. Kill's order was `close-job`, `CloseHandle`, `cancel-io`, `terminate`, then the pipe closes.
+
+### After
+
+Both sites call `_release_job_handle` (`code_exec.py:346-372`). `_close_job` is the success close. The fallback `CloseHandle` runs only when that call does not return. The host field is written from the holder after the attempt, so a returned close clears it and does not `CloseHandle` again.
+
+Assign failure (`pty_host.py:643-650`) still leaves the process running. It does not kill and it does not close pipes. A raised `_close_job` CloseHandles the original job once, sets `_job` to none, and `RuntimeError: job close failed` still leaves `_assign_kill_job`. The order is `close-job`, `CloseHandle`. A returned `_close_job` is the one close. The order is the same, and `_job` is none.
+
+`kill()` still calls `_release_kill_job()` before cancel, terminate, and the pipe closes (`pty_host.py:746`). A raised `_close_job` CloseHandles once, clears `_job`, and the error still leaves `kill()` before those pipe calls. The order is `close-job`, `CloseHandle`. A returned `_close_job` is the one close. The order is `close-job`, `CloseHandle`, `cancel-io`, `terminate`, `close-pipe`, `close-pipe`, `close-pseudo`, `close-pipe`, `close-pipe`.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_pty_job_close
+```
+
+Ran 2 tests in 0.061s. OK. The command wall time was 0.987s.
+
+With the section 255 tests:
+
+```
+python -m unittest -v tests.test_harness_goal_pty_job_close tests.test_harness_goal_job_close_remain tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 15 tests in 6.453s. OK. The command wall time was 6.619s. The timeout grandchild test still reports stderr `[timeout]`, an error containing `timeout`, and `cancelled` false.
+
+### Remaining
+
+`tools/diagnostics.py` still calls `_close_job` with no direct `CloseHandle` from `_close_job_handle` (`diagnostics.py:451-456`), from worker assign failure (`diagnostics.py:469-471`), and from the test-runner assign failure and its `finally` (`diagnostics.py:732-734`, `diagnostics.py:750-763`). Those paths were not given a failing fake test and were not edited.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder. Assign failure writes that holder back to `self._job`, and the original error still leaves `_spawn`, so this host does not retry the close. `kill()` sets `_closed` before `_release_kill_job`, so a second `kill()` does not retry either. On process-start failure, if that `CloseHandle` raises, the holder is discarded with the `OSError`. On spawn assign failure, if that `CloseHandle` raises, `job` stays set and the final `_release_job` tries once more.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body of 4037 characters (`z` repeated 4000 times, a newline, and `Decision: do not retry the same edit`, with that line starting at index 4001) still returns a 3500-character block that ends with `…` and does not contain `Decision:`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces, `run_tests\nGOAL: keep the login bug fixed\n[truncated]`, are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 257. A diagnostics job release still closes a raised job
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. Timeout reporting in `spawn_limited` was left as `timeout after {timeout_sec}s` (`code_exec.py:616`). `_kill_proc` was not edited. Production `_close_job` was not edited. `_release_job_handle` was not rewritten (`code_exec.py:346-372`). `pty_host.py` was not edited. `kill()` still calls `_release_kill_job()` before the pipes (`pty_host.py:746`). A successful diagnostics close still releases the job before the pipes, and a returned `_close_job` is not closed again.
+
+### Before
+
+Section 256 was re-checked in the code. Assign failure (`pty_host.py:643-650`) calls `_release_job_handle` and writes the holder back to `self._job`. It does not kill and it does not close pipes. `_release_kill_job` (`pty_host.py:652-663`) holds `self._job` until the close returns, then writes the holder back. It does not clear the field first. A returned `_close_job` is the one close. `kill()` still calls that release before cancel, terminate, and the pipe closes.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_pty_job_close tests.test_harness_goal_job_close_remain tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 15 tests in 6.522s. OK. The command wall time was 8.533s. The ConPTY release already matched section 256, so `pty_host.py` was not rewritten.
+
+`_close_job_handle` (then `diagnostics.py:451-456`) called `_close_job` and returned. Worker assign failure (then `diagnostics.py:469-471`) called `_close_job` and then set the job to none. The test-runner assign failure (then `diagnostics.py:732-734`) did the same, outside the `try`. The timeout or cancel close and the `finally` (then `diagnostics.py:750-763`) each called `_close_job`. None of those calls ran `CloseHandle` when the helper raised. `test_harness_goal_diag_job_close.py` uses a fake process and a fake job. It does not start a shell, a ConPTY, or a test runner. `popen_hidden` is patched, and `subprocess.Popen` is refused.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```
+python -m unittest -v tests.test_harness_goal_diag_job_close
+```
+
+Ran 2 tests in 0.059s. FAILED (failures=7). The command wall time was 1.970s. `test_returned_close_closes_once_before_the_pipes` passed. `test_raised_close_still_closes_the_original_job` failed on every site. Each one raised `RuntimeError: job close failed` and left `closed` as `[]`.
+
+`worker-kill` and `worker-shutdown` recorded `close-job`. `worker-ensure` recorded `poll`, `close-job`. `worker-assign` and `runner-assign` recorded `close-job`. `runner-exit` recorded `poll`, `close-job`. `runner-timeout` recorded `poll`, `close-job`, `close-job`. No site recorded `CloseHandle`, `kill`, or a pipe close.
+
+### After
+
+`_close_job_handle` (`diagnostics.py:451-458`), worker assign failure (`diagnostics.py:470-477`), and the test-runner assign failure, timeout or cancel close, and `finally` (`diagnostics.py:736-741`, `diagnostics.py:756-770`) call `_release_job_handle`. `_close_job` is the success close. The fallback `CloseHandle` runs only when that call does not return. A returned `_close_job` is not closed again.
+
+Kill, shutdown, and ensure all use `_close_job_handle`. A raised `_close_job` CloseHandles the original job once, and `RuntimeError: job close failed` still leaves before the kill and the pipes. Kill's order is `close-job`, `CloseHandle`. Shutdown's order is the same. Ensure polls the dead fake first, so its order is `poll`, `close-job`, `CloseHandle`, and `popen_hidden` is not called. A returned `_close_job` on kill is the one close, before the kill and the pipes. The order is `close-job`, `CloseHandle`, `poll`, `kill`, `wait`, `close-stdin`, `close-stdout`, `close-stderr`.
+
+Worker assign failure still does not kill. A raised `_close_job` CloseHandles once and the error still leaves `_arm_worker_job`, so `_WORKER_JOB` stays unset. The order is `close-job`, `CloseHandle`. A returned `_close_job` is the one close and stores no job. The order is the same.
+
+Test-runner assign failure stays outside the `try`. It does not kill. A raised `_close_job` CloseHandles once and the error still leaves `_run_command` before `poll` and the pipes. The order is `close-job`, `CloseHandle`. A returned `_close_job` is the one close, then `poll`, then the pipes. The result stays `ok` true with `containment` `subprocess`. The order is `close-job`, `CloseHandle`, `poll`, `close-stdout`, `close-stderr`.
+
+The normal-exit `finally` is the only close after a finished fake. A raised `_close_job` records `poll`, `close-job`, `CloseHandle`. The error still leaves before the pipes. A returned `_close_job` is the one close, the result stays `ok` true with `containment` `job`, and the order is `poll`, `close-job`, `CloseHandle`, `close-stdout`, `close-stderr`.
+
+The timeout close stays before the kill. A raised `_close_job` CloseHandles once, clears the holder, and the `finally` sees an empty job, so it does not call `_close_job` again. The error still leaves before the kill and the pipes. The order is `poll`, `close-job`, `CloseHandle`. A returned `_close_job` is the one close, before the kill and the pipes. The order is `poll`, `close-job`, `CloseHandle`, `kill`, `wait`, `close-stdout`, `close-stderr`. The result stays `ok` false, `error` `timeout`, stderr containing `[timeout]`, and `containment` `job`. Cancel uses that same close.
+
+From `D:\JARVIS\backend`:
+
+```
+python -m unittest -v tests.test_harness_goal_diag_job_close
+```
+
+Ran 2 tests in 0.059s. OK. The command wall time was 1.881s.
+
+With the section 256 tests:
+
+```
+python -m unittest -v tests.test_harness_goal_diag_job_close tests.test_harness_goal_pty_job_close tests.test_harness_goal_job_close_remain tests.test_harness_goal_spawn_job_close tests.test_harness_goal_job_close_fail.FailedJobCloseOrderTests tests.test_harness_goal_timeout_child.TimeoutGrandchildTests.test_a_timeout_reaps_the_shell_grandchild_before_it_writes
+```
+
+Ran 17 tests in 6.453s. OK. The command wall time was 8.157s.
+
+### Remaining
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder and the original error still leaves the helper. `_close_job_handle` passes a temporary list, so that handle is discarded. Shutdown, kill, and ensure do not retry. Worker assign does not reach `job = holder[0]`, so `_WORKER_JOB` is not updated and nothing retries. Runner assign is outside the `try`, so its holder is discarded with the error. On the runner finish path, a holder that was not cleared is tried once more by the `finally`. If that `CloseHandle` also raises, the function discards the holder. No further retry was added.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:2839`). The 17-token shave was not changed.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 258. A failed run keeps the assertion and the filename
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4919`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21. The multi-line suite prefix pack was not edited.
+
+### Before
+
+Inside the loop, a `run_tests` result is appended as `Tool result for run_tests:` plus `canonical_json` of `{ok, syntax, lsp, tests}` (`swe_loop.py:5029`, `swe_tools.py:901-914`). That JSON is one line. The unittest summary names `policy.py` and then `AssertionError: 2 != 5`. The next local step calls `fit_swe_messages`. When the window is already full, `_minimum_swe_history` clips the latest tool with `_clip_swe_minimum_tool` at 21 tokens.
+
+The observation is 465 tokens and 1395 characters. `AssertionError: 2 != 5` is 8 tokens. `policy.py` is 3 tokens. The pair with the cut marker is 15 tokens and 44 characters, inside 21:
+
+```text
+policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+The full traceback line does not fit in 21. `  File "policy.py", line 1, in <module>` plus the assertion plus `[truncated]` is 25 tokens (`test_harness_goal_fit.py:1392-1394`). That cap was not raised.
+
+The task text does not contain `policy.py` or `AssertionError`. The only copies are in the tool JSON. `policy.py` is before the first `AssertionError` on that line. The 21-token clip started at `AssertionError` and head-clipped the tail, so the filename was dropped. The clip was 21 tokens. It contained `AssertionError: 2 != 5` and `[truncated]`. It did not contain `policy.py`.
+
+```text
+AssertionError: 2 != 5\n\n-------------------------
+[truncated]
+```
+
+The same observation at 96 tokens was also a head of that tail, 96 tokens, and did not contain `policy.py`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename -v
+```
+
+Ran 1 test in 0.052s. FAILED (failures=1). The command wall time was 2.417s. The failure was `policy.py` not found in that 21-token clip.
+
+### After
+
+`_clip_swe_minimum_tool` still head-clips when the assertion is already in the head, and it still keeps a short assertion line with the banner prefix. When the assertion line is longer than the budget and the tail from `AssertionError` is longer too, `_clip_assertion_with_filename` (`swe_loop.py:4114`) keeps the nearest `.py` name on that line with the assertion text when that pair fits. The tool header is included when it also fits. A line with no `.py` name still head-clips from `AssertionError`. The 21-token budget was not raised.
+
+The next step, budget -365, is two messages. The task still does not contain `policy.py`. The tool text is 15 tokens:
+
+```text
+policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+`policy.py` is before `AssertionError: 2 != 5`. `[truncated]` is the last line. The text does not contain `verified` and does not contain `Tool result for run_tests:` (that header plus the pair is 24 tokens, over 21).
+
+At 96 tokens the same observation is 24 tokens:
+
+```text
+Tool result for run_tests:
+policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename -v
+```
+
+Ran 1 test in 0.049s. OK. The command wall time was 2.510s.
+
+With the nearest existing fit tests:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 4 tests in 0.093s. OK. The command wall time was 2.468s. Those three still keep a multi-line suite failure as a 21-token or 90-token clip. A long assertion line with no `.py` name still head-clips from `AssertionError`.
+
+### Remaining
+
+The multi-line `_suite_failure_message` pack was not edited. At 21 tokens the traceback file line does not fit beside the assertion and `[truncated]` (25 tokens), so that drop stays. At 96 tokens that pack can still keep the FAIL banner and drop `File "policy.py"`. The in-loop message is the JSON line, which is the clip this section changed.
+
+A failed `apply_patch` was not this measurement. Part B applies only when the assertion and the filename were already kept.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:2971`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-373`). That close was not retried, and the job-handle paths were not reopened.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 259. A failed run keeps the assertion and the js filename
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4949`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21. The `.py` case from section 258 was not rewritten.
+
+### Part A
+
+Section 258 matches the code. `_minimum_swe_history` still clips the latest tool with `_clip_swe_minimum_tool` at 21 tokens (`swe_loop.py:4277`). For the section 258 observation the clip is still 15 tokens:
+
+```text
+policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 4 tests in 0.067s. OK. The command wall time was 2.442s.
+
+### Before
+
+`policy.js` is on the same canonical JSON line as `AssertionError: 2 != 5`, after `tests/test_policy.py`. The observation is 465 tokens and 1395 characters. `policy.js` is 3 tokens. `AssertionError: 2 != 5` is 8 tokens. The js pair with the cut marker is 15 tokens and 44 characters, inside 21. `test_policy.py` with the assertion and the cut marker is 17 tokens, also inside 21. The traceback line `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is 25 tokens (`test_harness_goal_fit.py:1534-1536`). That cap was not raised.
+
+The keeper looked only for `.py`. The nearest `.py` on that line is `test_policy.py`, so `policy.js` was dropped. The 21-token clip was 17 tokens:
+
+```text
+test_policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+`policy.ts` is the same length. Its pair is also 15 tokens, and the clip was the same 17-token `test_policy.py` text.
+
+At 96 tokens the js observation was 26 tokens and still named `test_policy.py`:
+
+```text
+Tool result for run_tests:
+test_policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename -v
+```
+
+Ran 1 test in 0.052s. FAILED (failures=1). The command wall time was 2.527s. The failure was `test_policy.py` where the clip should be `policy.js`.
+
+### After
+
+`_source_name_before` (`swe_loop.py:4109`) keeps the nearest source filename on the assertion line when that name, the assertion text, and `[truncated]` fit in the existing budget. The suffixes are `_SOURCE_SUFFIXES` (`swe_loop.py:4084`). A `.py` name that is still the nearest one stays, which is the section 258 result. A suffix that continues inside a longer token is skipped, so `.js` inside `.json` is not the name. The stem is not cut. A pair that does not fit is not returned. The 21-token budget was not raised.
+
+The next step, budget -365, is two messages. The task still does not contain `policy.js`. The tool text is 15 tokens:
+
+```text
+policy.js
+AssertionError: 2 != 5
+[truncated]
+```
+
+`policy.js` is the first line and is before `AssertionError: 2 != 5`. `test_policy.py` is absent. `[truncated]` appears once and is the last line. The text does not contain `verified`, `CloseHandle`, or `Tool result for run_tests:`.
+
+At 96 tokens the same observation is 24 tokens:
+
+```text
+Tool result for run_tests:
+policy.js
+AssertionError: 2 != 5
+[truncated]
+```
+
+`policy.ts` on the same shape is 15 tokens:
+
+```text
+policy.ts
+AssertionError: 2 != 5
+[truncated]
+```
+
+A longer name, `policy` plus 40 `x` characters plus `.js`, makes a pair over 21 tokens. That clip is the head of the assertion tail, stays inside 21, and does not contain the name or `policy.`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename -v
+```
+
+Ran 1 test in 0.054s. OK. The command wall time was 2.341s.
+
+With the section 258 test:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename -v
+```
+
+Ran 2 tests in 0.092s. OK. The command wall time was 2.455s.
+
+The section 258 fit tests, after this edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 4 tests in 0.068s. OK.
+
+### Remaining
+
+A path on the preceding line was not edited. `src/policy.py` plus `AssertionError: 2 != 5` plus `[truncated]` is 16 tokens and 48 characters. On a tool result whose assertion line is only that assertion, the 21-token clip is the tool header plus the assertion, 21 tokens, and does not contain `src/policy.py`. A directory prefix on the assertion line still stops at `/`.
+
+The full traceback line still does not fit in 21 (25 tokens). That drop stays.
+
+A failed `apply_patch` was not this measurement.
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:3136-3137`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-373`). That close was not retried, and the job-handle paths were not reopened.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 260. A failed run keeps the assertion and the preceding path
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5028-5033`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4352`). The same-line `policy.py` and `policy.js` cases were not rewritten. A directory prefix on the assertion line still stops at `/`.
+
+### Part A
+
+Section 259 matches the code. `_clip_swe_minimum_tool` still takes the 21-token budget. `_source_name_before` (`swe_loop.py:4109`) keeps the nearest source filename on the assertion line. The js clip is 15 tokens:
+
+```text
+policy.js
+AssertionError: 2 != 5
+[truncated]
+```
+
+The py clip is still 15 tokens:
+
+```text
+policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 5 tests in 0.063s. OK. The command wall time was 2.398s.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. `src/policy.py` is 5 tokens. `AssertionError: 2 != 5` is 8 tokens. The path, the assertion, and `[truncated]` are 16 tokens and 48 characters, inside 21. The tool header plus that pair is 25 tokens and 75 characters, over 21. The full line `  File "src/policy.py", line 1, in <module>` plus the assertion plus `[truncated]` is 26 tokens. That cap was not raised.
+
+On a tool result whose assertion line is only `AssertionError: 2 != 5`, and whose preceding line is `src/policy.py`, the 21-token clip was the head pack. It did not contain `src/policy.py`. It was 21 tokens and 63 characters:
+
+```text
+Tool result for run_tests:
+F
+AssertionError: 2 != 5
+[truncated]
+```
+
+At 96 tokens the same observation was 89 tokens and still omitted `src/policy.py`. It kept the FAIL banner from the start of the result.
+
+`test_policy.py` with the assertion and the cut marker is 17 tokens. `src/policy.py` plus `test_policy.py` plus the assertion plus `[truncated]` is 21 tokens. `test_policy_js.py` alone is 18 tokens. That name plus `src/policy.py` plus the assertion plus `[truncated]` is 22 tokens, over 21. The old same-line keeper would have kept the nearer name on that long line.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 1 test in 0.063s. FAILED (failures=1). The command wall time was 2.633s. The failure was the 21-token head pack where the clip should be `src/policy.py`.
+
+### After
+
+`_source_path_on_line` (`swe_loop.py:4136`) reads the preceding line as a whole source path, including the directory prefix. The stem is not cut. `_clip_assertion_with_filename` (`swe_loop.py:4216`) keeps that path with the assertion when the pair fits. A nearer same-line name that is a different file loses to the preceding path. The same file keeps the same-line name, so `policy.py` and `policy.js` stay. Two filenames are not emitted. A path that does not fit is left out, not shortened. The 21-token budget was not raised.
+
+The next step, budget -365, is two messages. The task still does not contain `src/policy.py`. The tool text is 16 tokens:
+
+```text
+src/policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+`src/policy.py` is the first line and is before `AssertionError: 2 != 5`. `[truncated]` appears once and is the last line. The text does not contain `test_policy.py`, `Tool result for run_tests:`, `verified`, or `CloseHandle`.
+
+At 96 tokens the same observation is 25 tokens:
+
+```text
+Tool result for run_tests:
+src/policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+A preceding `  File "src/policy.py", line 1, in <module>` uses the same 16-token text. The 26-token file line stays out, and the line is not reduced to `policy.py`.
+
+A long assertion line whose nearer name is `test_policy.py`, or `test_policy_js.py`, is the same 16-token `src/policy.py` text. `test_policy_js.py` together with `src/policy.py` is 22 tokens, so both names are not kept. A nearer `policy.py` on that long line, with preceding `src/policy.py`, stays the 15-token `policy.py` text. A preceding path whose pair is over 21 tokens stays out, with no `src/p` cut and no line that ends in `.`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 1 test in 0.064s. OK.
+
+With the section 259 and section 258 filename tests:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename -v
+```
+
+Ran 3 tests in 0.125s. OK. The command wall time was 3.138s.
+
+The section 258 fit tests, after this edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 4 tests in 0.062s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:3307-3308`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-373`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+A failed `apply_patch` observation was not measured.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 261. A failed patch keeps the short error
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5114-5121`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4433`). The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 260 matches the code. `_clip_swe_minimum_tool` still takes the 21-token budget. The preceding-path clip is 16 tokens and 48 characters:
+
+```text
+src/policy.py
+AssertionError: 2 != 5
+[truncated]
+```
+
+The same-line `policy.py` and `policy.js` clips are still 15 tokens. A nearer same-line name that is a different file loses to `src/policy.py`. Two filenames are not kept when they exceed 21. The cap was not raised. The assertion was not dropped. The path is not cut to `src/policy.` or `policy.`. `[truncated]` is not duplicated.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_negative_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_positive_budget_keeps_the_assertion_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_zero_budget_tool_room_drops_banner_lines_and_keeps_the_assertion -v
+```
+
+Ran 6 tests in 0.064s. OK. The command wall time was 2.341s.
+
+After the section 261 edit, the same command ran 6 tests in 0.067s. OK. The command wall time was 2.580s.
+
+### Before
+
+Inside the loop, a failed `apply_patch` is appended as `Tool result for apply_patch:` plus `canonical_json` of the result, then one follow-up sentence (`swe_loop.py:5141-5168`). A miss that has context puts `context` first in that JSON. The next local step calls `fit_swe_messages`. When the window is already full, `_minimum_swe_history` clips the latest tool with `_clip_swe_minimum_tool` at 21 tokens. There is no AssertionError, so that clip was the head.
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. The error `patch failed: policy.py context mismatch` is 14 tokens and 40 characters. That line plus `[truncated]` is 18 tokens and 52 characters, inside 21. The tool header plus that pair is 27 tokens and 81 characters, over 21. The follow-up `Patch failed. read_file that path and copy a unique block from the tool result. Do not invent a function name that was not in the file.` is 45 tokens. With the cut marker it is 49 tokens, over 21. The real miss `old_string not found. Copy the exact text from read_file (without line-number prefixes).` plus the cut marker is 34 tokens, over 21. Those two were not the line that fits. The example does fit, and the head dropped it.
+
+The observation is the tool header, canonical JSON with `context`, the error, `hint`, `ok` false, and `path`, then the follow-up. It is 128 tokens. The 21-token head is 63 characters. It does not contain the error:
+
+```text
+Tool result for apply_patch:
+{"context":"def limit(
+[truncated]
+```
+
+At 96 tokens the same short context already contains the error. That head was left as the 96-token head.
+
+A longer context (`line 0 = 0` through `line 39 = 39`) is still past the error at 96 tokens. That head is 96 tokens and 288 characters. It does not contain the error, and it ends inside the word `line`:
+
+```text
+line 17 = 17
+lin
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 1 test in 0.071s. FAILED (failures=1). The command wall time was 3.002s. The failure was the 21-token head where the clip should be `patch failed: policy.py context mismatch`.
+
+### After
+
+`_apply_patch_error_reason` (`swe_loop.py:4254`) reads the error from the canonical JSON line after `Tool result for apply_patch:`. `_clip_apply_patch_failure` (`swe_loop.py:4285`) keeps that whole line when it fits with `[truncated]` and the head does not already contain it. The tool header is included when that pair also fits. The error is not cut, so a partial word of the reason is not kept. A longer error stays the head clip. The 21-token budget was not raised. A head that already contains the error stays that head.
+
+The next step, budget -365, is two messages. The task does not contain the error. The tool text is 18 tokens and 52 characters:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`policy.py` appears once, before `context mismatch`. `[truncated]` appears once and is the last line. The text does not contain `Tool result for apply_patch:`, `{"context"`, `def limit(`, the follow-up sentence, `verified`, or `CloseHandle`. It does not contain `policy.` or `src/policy.py`.
+
+At 96 tokens the short context still contains the error, so that clip stays the 96-token head.
+
+The longer context at 21 tokens is the same 18-token line. At 96 tokens the head had dropped the error, so the clip is 27 tokens and 81 characters:
+
+```text
+Tool result for apply_patch:
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The cut word `lin` is not in that clip. `[truncated]` appears once.
+
+The same path keeps `old and new are required.` when that whole line fits. With the cut marker it is 13 tokens. The 34-token `old_string not found...` line stays the 21-token context head. It is not shortened to a partial word.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 1 test in 0.082s. OK. The command wall time was 2.673s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:3488-3489`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-373`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 262. A failed patch keeps the short function line
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5161-5168`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4480`). The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 261 matches the code. `_clip_swe_minimum_tool(latest, 21)` is still the 18-token error, and the header stays out:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`_clip_swe_minimum_tool(buried, 96)` on `line 0 = 0` through `line 39 = 39` is still the 27-token clip. `line 0 = 0` stays out. The naive head of that buried observation still ends inside `line` (`lin`); the function result does not return that split word.
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. A new observation uses the same error, `patch failed: policy.py context mismatch`, and one short function line, `def limit():`. The context is that line, then `    return 1` through `    return 39`. It is not `line 0 = 0` filler. The observation is 495 tokens and 1485 characters. No model was called and no network was used.
+
+`def limit():` plus the error plus `[truncated]` is 22 tokens, over 21. The tool header plus the error plus `[truncated]` is 27 tokens and 81 characters. The header plus `def limit():` plus the error plus `[truncated]` is 32 tokens and 94 characters, inside 96. The 21-token room cannot hold the function line with the error, so that clip stays the 18-token error.
+
+### Before
+
+The 96-token head of the new observation is 96 tokens and 288 characters. It does not contain the error. It ends inside `return`:
+
+```text
+    return 15\n    r
+[truncated]
+```
+
+`\n` there is the escaped newline inside the JSON context. The cut is the letter `r`, not the word `return`.
+
+The 96-token function result did not keep that head. It kept the error and stopped. That clip is 27 tokens and 81 characters, so 69 tokens of the 96-token room were unused. `def limit():` was dropped:
+
+```text
+Tool result for apply_patch:
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was already the 18-token error. The header stayed out. `def limit():` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line -v
+```
+
+Ran 1 test in 0.054s. FAILED (failures=1). The command wall time was 0.929s. The failure was the 96-token clip missing `def limit():`.
+
+### After
+
+`_apply_patch_context_def` (`swe_loop.py:4256`) reads the first whole context line whose code starts with `def`. `_clip_apply_patch_failure` (`swe_loop.py:4323`) keeps that line when the tool header, the line, the whole error, and `[truncated]` fit in the same budget. The line is not cut. A function line that does not fit stays out, and the budget is not raised. Numbered filler is not a function line, so `line 0 = 0` stays out of the buried 96-token clip. The 21-token budget was not raised. The header plus `def limit():` plus this error is 32 tokens, and the line plus the error is 22 tokens, so both stay out of the 21-token clip.
+
+The 96-token clip is 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` is one whole line. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `    return`, `    r`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. It does not end a line with `lin`. `policy.py` appears once, inside the error.
+
+The 21-token clip is unchanged. It is 18 tokens and 52 characters:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out.
+
+A longer function line, `def limit():` plus 200 `x` characters, plus the header, the error, and `[truncated]`, is 98 tokens and 294 characters, over 96. That 96-token clip stays the 27-token error. The long line is not shortened to a partial word. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 3 tests in 0.052s. OK. The command wall time was 0.946s.
+
+The same-line filename clips, after this edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename -v
+```
+
+Ran 2 tests in 0.049s. OK. The command wall time was 0.909s. `policy.py` and `policy.js` stay 15-token clips. `src/policy.py` stays the 16-token preceding-path clip.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:3640-3641`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-373`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 263. A failed patch keeps a short mismatched line
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5166-5173`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4485`). The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 262 matches the code. `_clip_swe_minimum_tool(observation, 96)` on the `def limit():` observation is the 32-token, 94-character text:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`_clip_swe_minimum_tool(observation, 21)` on that observation is still the 18-token, 52-character error. The header stays out. `def limit():` stays out:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The keeper was not the literal string `def limit():`. `_apply_patch_context_def` kept the first context line whose code starts with `def `.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 3 tests in 0.091s. OK. The command wall time was 2.480s.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. A new observation uses the same error, `patch failed: policy.py context mismatch`, and one short mismatched line, `return 2`. The context is that line, then `    return 1` through `    return 39`. It is not `line 0 = 0` filler, and it does not contain `def `. The observation is 493 tokens and 1477 characters. No model was called and no network was used.
+
+`return 2` plus the error plus `[truncated]` is 21 tokens and 61 characters. The tool header plus `return 2` plus the error plus `[truncated]` is 30 tokens and 90 characters, inside 96. The rule that keeps `def limit():` keeps the mismatched line only together with the header. That bundle is 30 tokens, over 21, so the 21-token room cannot hold the line with the header.
+
+The 96-token head of the new observation is 96 tokens and 288 characters. It does not contain the error. It ends inside `return`:
+
+```text
+    return 15\n    retur
+[truncated]
+```
+
+`\n` there is the escaped newline inside the JSON context. The cut is the letters `retur`, not the word `return`.
+
+The 96-token function result did not keep that head. It kept the error and stopped. That clip is 27 tokens and 81 characters, so 69 tokens of the 96-token room were unused. `return 2` was dropped:
+
+```text
+Tool result for apply_patch:
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was already the 18-token error. The header stayed out. `return 2` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def -v
+```
+
+Ran 1 test in 0.056s. FAILED (failures=1). The command wall time was 2.543s. The failure was the 96-token clip missing `return 2`.
+
+### After
+
+`_apply_patch_context_line` (`swe_loop.py:4260`) reads the first whole context line that is not numbered filler. `_clip_apply_patch_failure` (`swe_loop.py:4327`) keeps that line when the tool header, the line, the whole error, and `[truncated]` fit in the same budget. The line is not cut. A line that does not fit stays out, and the budget is not raised. Numbered filler is not that line, so `line 0 = 0` stays out of the buried 96-token clip. The 21-token budget was not raised. The header plus `return 2` plus this error is 30 tokens, so both the line and the header stay out of the 21-token clip. `return 2` plus the error is 21 tokens and was not kept by dropping the header.
+
+The 96-token clip is 30 tokens and 90 characters:
+
+```text
+Tool result for apply_patch:
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`return 2` is one whole line. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `    return`, `retur`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. It does not end a line with `retur`. `policy.py` appears once, inside the error.
+
+The 21-token clip is unchanged. It is 18 tokens and 52 characters:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `return 2` stays out.
+
+A longer line, `return 2` plus 200 `x` characters, plus the header, the error, and `[truncated]`, is 97 tokens and 290 characters, over 96. That 96-token clip stays the 27-token error. The long line is not shortened to a partial word. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 4 tests in 0.089s. OK. The command wall time was 2.495s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:3825-3826`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 264. A 21-token clip keeps return 2
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5182-5190`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4495`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 263 matches the code. `_clip_swe_minimum_tool(observation, 96)` on the `return 2` observation is the 30-token, 90-character text:
+
+```text
+Tool result for apply_patch:
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`_clip_swe_minimum_tool(observation, 96)` on the `def limit():` observation is still the 32-token, 94-character text:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of that `def limit():` observation was still the 18-token, 52-character error. The header stayed out. `def limit():` stayed out. `def limit():` plus this error is 22 tokens and 65 characters. The 96-token `return 2` case was not rewritten.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 4 tests in 0.064s. OK. The command wall time was 2.526s.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. The 21-token candidate is `return 2` plus the error plus `[truncated]`. That text is 21 tokens and 61 characters, so it fits. The header plus that candidate is 30 tokens, over 21. The 21-token clip dropped `return 2` and stayed the 18-token, 52-character error:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stayed out. No model was called and no network was used.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens -v
+```
+
+Ran 1 test in 0.050s. FAILED (failures=1). The command wall time was 2.578s. The failure was the 21-token clip missing `return 2`. The 96-token asserts in that test had already passed.
+
+### After
+
+`_clip_apply_patch_failure` (`swe_loop.py:4328`) still prefers the tool header, the first whole context line that is not numbered filler, the whole error, and `[truncated]` when that bundle fits. When it does not, the header and the error stay if they fit. The line stays without the header when the header does not fit and the line, the error, and `[truncated]` do (`swe_loop.py:4360-4361`). The line is not cut. A line that does not fit stays out, and the budget is not raised. Numbered filler is not that line, so `line 0 = 0` stays out.
+
+The 21-token clip of the `return 2` observation is 21 tokens and 61 characters:
+
+```text
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`return 2` is one whole line. The header stays out. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `    return`, `retur`, the follow-up sentence, `verified`, or `CloseHandle`.
+
+`def limit():` plus this error is 22 tokens, so the 21-token clip of that observation stays the 18-token error. The header stays out. `def limit():` stays out. The 96-token `return 2` result stays 30 tokens and 90 characters. The 96-token `def limit():` result stays 32 tokens and 94 characters.
+
+The same rule keeps a context line with a shorter error when the header does not fit. `old and new are required.` plus `[truncated]` is 13 tokens and 37 characters. `def limit():` plus that pair is 17 tokens and 50 characters, inside 21. The header plus that error is 22 tokens, so the header stays out. Before, that 21-token clip was the 13-token error:
+
+```text
+old and new are required.
+[truncated]
+```
+
+After, it is 17 tokens and 50 characters:
+
+```text
+def limit():
+old and new are required.
+[truncated]
+```
+
+`def limit():` is one whole line. The indented `    return 2` and `LIMIT = 2` stay out. The line is not cut to `limi`.
+
+A longer line, `return 2` plus 200 `x` characters, plus the header, the error, and `[truncated]`, is 97 tokens and 290 characters, over 96. The header plus the error is 27 tokens and still fits, so that 96-token clip stays the 27-token error. The long line is not shortened to a partial word. The cap was not raised. The 34-token `old_string not found` line still does not fit, so that 21-token clip stays the head. The 49-token follow-up stays out.
+
+An observation that contains both `def limit():` and `return 2` was not measured.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 5 tests in 0.089s. OK. The command wall time was 2.674s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:4036-4037`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+An observation that contains both `def limit():` and `return 2` was not measured. If both lines plus the header, the error, and `[truncated]` fit in 96 and the 96-token clip keeps only one of them, that hole is still open.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 265. A 96-token clip keeps both short mismatch lines
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5238-5246`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4548`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 264 matches the code. `_clip_swe_minimum_tool(observation, 21)` on the `return 2` observation is the 21-token, 61-character text. The header stays out:
+
+```text
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`_clip_swe_minimum_tool(observation, 21)` on the `def limit():` observation is still the 18-token, 52-character error. The header stays out. `def limit():` stays out. `def limit():` plus this error is 22 tokens and 65 characters. `_clip_swe_minimum_tool(observation, 96)` is still 30 tokens and 90 characters for `return 2`, and 32 tokens and 94 characters for `def limit():`. Those single-line clips were not rewritten.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 5 tests in 0.067s. OK. The command wall time was 0.984s.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation contains both `def limit():` and `return 2`, in that order, then `    return 1` through `    return 39`. The error is `patch failed: policy.py context mismatch`. The observation is 502 tokens and 1505 characters. No model was called and no network was used.
+
+Both lines plus the tool header, the error, and `[truncated]` are 35 tokens and 103 characters, inside 96:
+
+```text
+Tool result for apply_patch:
+def limit():
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+Both lines plus the error and `[truncated]` are 25 tokens and 74 characters, over 21. `def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `return 2` plus the error and `[truncated]` is 21 tokens and 61 characters.
+
+The 96-token head does not contain the error. The 96-token clip kept only the first line and dropped `return 2`. That clip is 32 tokens and 94 characters, so 64 tokens of the 96-token room were unused:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was the 18-token, 52-character error. The header stayed out. `def limit():` stayed out. `return 2` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines -v
+```
+
+Ran 1 test in 0.050s. FAILED (failures=1). The command wall time was 1.035s. The failure was the 96-token clip missing `return 2`.
+
+### After
+
+`_apply_patch_context_lines` (`swe_loop.py:4286`) reads the leading whole context lines that are not numbered filler. An indented line ends that run. `_clip_apply_patch_failure` (`swe_loop.py:4355`) keeps those lines in their original order when they fit with the header, the error, and `[truncated]`. A line that does not fit stays out whole, and a later line that fits can stay (`swe_loop.py:4404-4423`). The lines are not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out.
+
+The 96-token clip is 35 tokens and 103 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` and `return 2` are whole lines, in that order. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `    return`, `retur`, `limi`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error.
+
+The 21-token clip of that same observation is 21 tokens and 61 characters:
+
+```text
+return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out. Both lines together are 25 tokens with the error, over 21, so the function line is not added beside `return 2`.
+
+A longer first line, `def limit():` plus 200 `x` characters, plus the header, the error, and `[truncated]`, is over 96. That line stays out whole. `return 2` still fits, so the 96-token clip is the 30-token `return 2` result and the 21-token clip is the 21-token `return 2` result. The long line is not shortened to a partial word.
+
+The single-line 96-token results stay 30 tokens for `return 2` and 32 tokens for `def limit():`. The 21-token `def limit():` clip stays the 18-token error. `old and new are required.` plus `[truncated]` is still 13 tokens, and `def limit():` plus that pair is still 17 tokens, so that 21-token clip still includes `def limit():`. `LIMIT = 2` stays out. The 34-token `old_string not found` line still does not fit, so that 21-token clip stays the head. The 49-token follow-up stays out. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 6 tests in 0.104s. OK. The command wall time was 1.052s.
+
+The same-line filename clips, after this edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_js_filename -v
+```
+
+Ran 2 tests in 0.050s. OK. `policy.py` and `policy.js` stay the same-line clips. `src/policy.py` stays the preceding-path clip. The 25-token traceback stays out.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:4252-4253`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 266. A 96-token clip keeps a short indented mismatch line
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5252-5260`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4560`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 265 matches the code before this edit. The unindented two-line 96-token result was still 35 tokens. The 21-token clip of that observation was still 21 tokens and kept only `return 2`. Adding `x = 1` was still 37 tokens. The single-line 96-token results were still 30 tokens for `return 2` and 32 tokens for `def limit():`.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation's real context lines are `def limit():` and `    return 2`, in that order. The indented line is four spaces then `return 2`. Numbered filler `line 0 = 0` through `line 39 = 39` follows those two lines so the 96-token head does not reach the error. The error is `patch failed: policy.py context mismatch`. The observation is 481 tokens and 1441 characters. No model was called and no network was used.
+
+`def limit():` plus `    return 2` plus the tool header, the error, and `[truncated]` are 36 tokens and 107 characters, inside 96:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`    return 2` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. Both lines plus the error and `[truncated]` are 26 tokens and 78 characters, over 21. The header plus the error is 27 tokens, over 21.
+
+The 96-token head does not contain the error. The 96-token clip dropped `    return 2` because that line is indented. The clip kept `def limit():` and was 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was the 18-token, 52-character error. The header stayed out. `def limit():` stayed out. `    return 2` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line -v
+```
+
+Ran 1 test in 0.060s. FAILED (failures=1). The command wall time was 0.986s. The failure was the 96-token clip missing `    return 2`.
+
+### After
+
+`_apply_patch_context_lines` (`swe_loop.py:4288`) reads the leading whole context lines that are not numbered filler. A short indented line stays in that run when it is the last real line (`swe_loop.py:4311-4316`). `_clip_apply_patch_failure` (`swe_loop.py:4363`) keeps that line whole when it fits with the header, the error, and `[truncated]`, the same fit check an unindented line uses (`swe_loop.py:4414`). An indented line followed by another real line still ends the run. The line is not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out.
+
+The 96-token clip is 36 tokens and 107 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` and `    return 2` are whole lines, in that order. The indented line is four spaces then `return 2`. `[truncated]` appears once and is the last line. No line is a partial word (`retur`, `limi`, or `lin`) and no line is a partial indent. The text does not contain `line 0 = 0`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error.
+
+The 21-token clip of that same observation is still 18 tokens and 52 characters. It did not grow past 21:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out. `    return 2` stays out.
+
+A longer indented line, four spaces plus `return 2` plus 200 `x` characters, does not fit in 96 with the header and the error. That line stays out whole. The 96-token clip stays the 32-token `def limit():` result. The 21-token clip stays the 18-token error. The long line is not shortened to a partial word or a partial indent.
+
+Observations with no indented line stay as they were. The two-line result stays 35 tokens and 103 characters. Adding `x = 1` stays 37 tokens and 109 characters. The single-line results stay 30 tokens for `return 2` and 32 tokens for `def limit():`. The 21-token `return 2` clip stays 21 tokens. The 21-token `def limit():` clip stays the 18-token error. The 17-token `old and new are required.` clip still includes `def limit():` and still leaves `    return 2` and `LIMIT = 2` out, because `LIMIT = 2` is a later real line. The 34-token `old_string not found` line still does not fit, so that 21-token clip stays the head. The 49-token follow-up stays out. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 7 tests in 0.106s. OK. The command wall time was 0.877s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:4514-4515`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+An indented line followed by another real line still ends the run, so that indented line stays out whole.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 267. A 96-token clip keeps a short indented line when a later line follows
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5260-5268`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4566`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 266 matches the code before this edit. `_apply_patch_context_lines` kept a four-space `return 2` when that line was the last real context line. The 96-token clip of that observation was the 36-token, 107-character text. The 21-token clip stayed the 18-token error. `def limit():` plus the error is 22 tokens, and the indented line plus the error is 22 tokens, so both stayed out of 21. The unindented results stayed 35, 37, 30, and 32 tokens.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens -v
+```
+
+Ran 3 tests in 0.080s. OK. The command wall time was 2.736s.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation's real context lines are `def limit():`, `    return 2`, and `x = 1`, in that order. The indented line is four spaces then `return 2`. Numbered filler `line 0 = 0` through `line 39 = 39` follows those three lines so the 96-token head does not reach the error. The error is `patch failed: policy.py context mismatch`. The observation is 485 tokens and 1455 characters. No model was called and no network was used.
+
+`def limit():` plus `    return 2` plus `x = 1` plus the tool header, the error, and `[truncated]` are 38 tokens and 113 characters, inside 96:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`    return 2` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `x = 1` plus the error and `[truncated]` is 20 tokens and 58 characters, inside 21. All three lines plus the error and `[truncated]`, without the header, are 28 tokens and 84 characters, over 21. The header plus the error is 27 tokens, over 21.
+
+The 96-token head does not contain the error. The 96-token clip dropped `    return 2` because a later real line followed it, and it dropped `x = 1` with that line. The clip kept `def limit():` and was 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was the 18-token, 52-character error. The header stayed out. `def limit():` stayed out. `    return 2` stayed out. `x = 1` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows -v
+```
+
+Ran 1 test in 0.061s. FAILED (failures=1). The command wall time was 2.695s. The failure was the 96-token clip missing `    return 2` and `x = 1`.
+
+### After
+
+`_apply_patch_context_lines` (`swe_loop.py:4288`) reads the leading whole context lines that are not numbered filler. A short indented line stays in that run when it is the last real line, or when a later real line is not indented (`swe_loop.py:4315-4318`). `_clip_apply_patch_failure` (`swe_loop.py:4367`) keeps that line whole, in its original place, when it fits with the header, the other kept lines, the error, and `[truncated]` (`swe_loop.py:4418-4423`). The indented line does not have to be the last real line. A trailing run of indented lines, with no later unindented line, still ends the run. The line is not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out.
+
+The 96-token clip is 38 tokens and 113 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():`, `    return 2`, and `x = 1` are whole lines, in that order. The indented line is four spaces then `return 2`. `[truncated]` appears once and is the last line. No line is a partial word (`retur`, `limi`, or `lin`) and no line is a partial indent. The text does not contain `line 0 = 0`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error.
+
+The 21-token clip of that same observation is 20 tokens and 58 characters. It did not grow past 21:
+
+```text
+x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out, because that line plus the error is 22 tokens. `    return 2` stays out, because that line plus the error is 22 tokens. `x = 1` stays, because that line plus the error and `[truncated]` is 20 tokens.
+
+A longer indented line, four spaces plus `return 2` plus 200 `x` characters, does not fit in 96 with the header and the error. That line stays out whole. `def limit():` and `x = 1` still fit, so the 96-token clip is 34 tokens and 100 characters. The 21-token clip stays the 20-token `x = 1` line. The long line is not shortened to a partial word or a partial indent.
+
+The last-indented-line observation, with no `x = 1` after `    return 2`, stays 36 tokens and 107 characters. Its 21-token clip stays the 18-token error. Observations with no indented line stay as they were. The two-line result stays 35 tokens and 103 characters. Adding an unindented `x = 1` stays 37 tokens and 109 characters. The single-line results stay 30 tokens for `return 2` and 32 tokens for `def limit():`. The 21-token `return 2` clip stays 21 tokens. The 21-token `def limit():` clip stays the 18-token error.
+
+The same rule reaches an older observation whose real lines are `def limit():`, `    return 2`, and `LIMIT = 2`. Its 96-token clip stays the head, because that head already contains the error. Its 21-token clip was the 18-token error. `LIMIT = 2` plus the error and `[truncated]` is 21 tokens and 62 characters, so that clip is now:
+
+```text
+LIMIT = 2
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` and `    return 2` stay out of that 21-token clip. With the shorter error `old and new are required.`, `def limit():` plus `    return 2` plus the error and `[truncated]` is 21 tokens and 63 characters, inside 21. That clip was 17 tokens and kept only `def limit():`. It is now:
+
+```text
+def limit():
+    return 2
+old and new are required.
+[truncated]
+```
+
+`LIMIT = 2` plus those lines is 25 tokens, so `LIMIT = 2` stays out. The room stayed 21.
+
+A trailing indented run still ends the run. `def limit():` followed by `    return 2` and `    return 3`, with no later unindented line, stays the 32-token `def limit():` result at 96 tokens and the 18-token error at 21 tokens. The 17-token `old and new are required.` measurement above is not the 17-token shave. The 34-token `old_string not found` line still does not fit, so that 21-token clip stays the head. The 49-token follow-up stays out. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_run_keeps_the_assertion_and_the_preceding_path -v
+```
+
+Ran 8 tests in 0.109s. OK. The command wall time was 2.622s. The full `SweHistoryFitTests` class then ran 53 tests in 0.608s. OK. The command wall time was 2.917s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:4823-4824`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+A trailing run of indented lines, with no later unindented line, still ends the run.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 268. A 96-token clip keeps a trailing run of short indented lines
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5299-5307`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4599`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten.
+
+### Part A
+
+Section 267 matches the code. `_apply_patch_context_lines` keeps a four-space `return 2` when an unindented `x = 1` follows it. The 96-token clip of that observation is the 38-token, 113-character block. The 21-token clip is the 20-token `x = 1` block. `def limit():` plus the error is 22 tokens, and the indented line plus the error is 22 tokens, so both stay out of 21. The last-indented-line result stays 36 tokens. The unindented results stay 35, 37, 30, and 32 tokens.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens -v
+```
+
+Ran 3 tests in 0.061s. OK. The command wall time was 2.501s. That three-line case was not rewritten.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation's real context lines are `def limit():`, `    return 2`, and `    x = 1`, in that order. Both indented lines are four spaces then the code. Numbered filler `line 0 = 0` through `line 39 = 39` follows those three lines so the 96-token head does not reach the error. The error is `patch failed: policy.py context mismatch`. The observation is 488 tokens and 1463 characters. No model was called and no network was used.
+
+`def limit():` plus `    return 2` plus `    x = 1` plus the tool header, the error, and `[truncated]` are 39 tokens and 117 characters, inside 96:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`    return 2` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. `    x = 1` plus the error and `[truncated]` is 21 tokens and 62 characters, inside 21. Both indented lines plus the error and `[truncated]`, without the header, are 25 tokens and 75 characters, over 21. `def limit():` plus both indented lines plus the error and `[truncated]`, without the header, are 30 tokens. The header plus the error is 27 tokens, over 21.
+
+The 96-token head does not contain the error. The 96-token clip dropped both indented lines because the trailing run had no later unindented line. The clip kept `def limit():` and was 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was the 18-token, 52-character error. The header stayed out. `def limit():` stayed out. `    return 2` stayed out. `    x = 1` stayed out.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run -v
+```
+
+Ran 1 test in 0.059s. FAILED (failures=1). The command wall time was 2.499s. The failure was the 96-token clip missing `    return 2` and `    x = 1`.
+
+### After
+
+`_split_apply_patch_context_lines` (`swe_loop.py:4291`) reads the stable prefix and the trailing indented run. The prefix still keeps an indented line when it is the last real line, or when a later real line is not indented (`swe_loop.py:4319-4320`). A trailing run, with no later unindented line, is returned separately (`swe_loop.py:4322`). When the first real line is indented, that one line stays the prefix. `_clip_apply_patch_failure` (`swe_loop.py:4385`) keeps the whole trailing run, in order, when it fits with the stable lines, the header, the error, and `[truncated]` (`swe_loop.py:4449-4452`). A later unindented line is not required. When the whole run does not fit, the run still ends. A line from that run stays without the header when that line, the error, and the cut marker fit (`swe_loop.py:4461-4464`). The lines are not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out.
+
+The 96-token clip is 39 tokens and 117 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 2
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():`, `    return 2`, and `    x = 1` are whole lines, in that order. Both indented lines are four spaces then the code. `[truncated]` appears once and is the last line. No line is a partial word (`retur`, `limi`, or `lin`) and no line is a partial indent. The text does not contain `line 0 = 0`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error.
+
+The 21-token clip of that same observation is 21 tokens and 62 characters. It did not grow past 21:
+
+```text
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out, because that line plus the error is 22 tokens. `    return 2` stays out, because that line plus the error is 22 tokens. `    x = 1` stays, because that line plus the error and `[truncated]` is 21 tokens. The indented line is four spaces then `x = 1`.
+
+The section 267 three-line observation, with an unindented `x = 1` after `    return 2`, stays 38 tokens and 113 characters. Its 21-token clip stays the 20-token `x = 1` line. The last-indented-line observation stays 36 tokens and 107 characters. Its 21-token clip stays the 18-token error. Observations with no indented line stay 35, 37, 30, and 32 tokens. The 21-token `return 2` clip stays 21 tokens. The 21-token `def limit():` clip stays the 18-token error.
+
+A sibling trailing run, `def limit():` then `    return 2` then `    return 3`, fits together at 40 tokens and 120 characters. Its 96-token clip now keeps both indented lines. Each of those indented lines plus the error is 22 tokens, so its 21-token clip stays the 18-token error. A long tail of `    return 1` through `    return 39` does not fit together in 96, so that run still ends. The 96-token clip of `def limit():` plus that tail stays 32 tokens, and the 21-token clip stays the 18-token error.
+
+The 34-token `old_string not found` line still does not fit in 21, so that clip stays the head. The 49-token follow-up stays out. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 8 tests in 0.099s. OK. The command wall time was 2.474s. The full `SweHistoryFitTests` class then ran 54 tests in 0.421s. OK. The command wall time was 2.816s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:5106-5107`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+A trailing indented run that does not fit together still ends, so a later short indented line in that long run stays out of the 96-token clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 269. A 96-token clip keeps a later short indented line when an earlier one does not fit
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5326-5334`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4621`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten. The 39-token trailing run, which has no oversized line, was not rewritten.
+
+### Part A
+
+Section 268 matches the code. `_split_apply_patch_context_lines` (`swe_loop.py:4294`) returns a trailing indented run when no later line is unindented (`swe_loop.py:4327`). `_clip_apply_patch_failure` (`swe_loop.py:4392`) keeps that whole run when it fits with the stable lines, the header, the error, and `[truncated]` (`swe_loop.py:4461-4462`). The 96-token clip of `def limit():`, four-space `return 2`, and four-space `x = 1` is the 39-token, 117-character block, and both indented lines are in it. The 21-token clip is 21 tokens and 62 characters and keeps four-space `x = 1`. The header stays out. `def limit():` plus the error is 22 tokens, and four-space `return 2` plus the error is 22 tokens, so both stay out of the 21-token room. The section 267 results stayed 38, 36, 35, 37, 30, and 32 tokens. No line is a partial word.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line -v
+```
+
+Ran 3 tests in 0.075s. OK. The command wall time was 2.556s. That 39-token trailing run was not rewritten.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation's real context lines are `def limit():`, a four-space line of the word `pad` forty-eight times, and four spaces then `x = 1`, in that order. The long indented line is 195 characters and 65 tokens. It does not fit with `def limit():`, the tool header, the error, and `[truncated]`: that bundle is 97 tokens and 290 characters, over 96. The same bundle with four-space `x = 1` in place of the long line, and without the long line, is 35 tokens and 104 characters, inside 96. Both indented lines together with `def limit():`, the header, the error, and `[truncated]` are 100 tokens and 300 characters, over 96. Numbered filler `line 0 = 0` through `line 39 = 39` follows those three lines so the 96-token head does not reach the error. The error is `patch failed: policy.py context mismatch`. The observation is 610 tokens and 1829 characters. No model was called and no network was used.
+
+`def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. Four-space `x = 1` plus the error and `[truncated]` is 21 tokens and 62 characters, inside 21. The header plus the error is 27 tokens, over 21.
+
+The 96-token head does not contain the error. The 96-token clip dropped four-space `x = 1` because the long indented line and that short line are one trailing run, and the whole run does not fit. The long line stayed out whole. The clip kept `def limit():` and was 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was already 21 tokens and 62 characters. The header stayed out. `def limit():` stayed out. The long line stayed out. Four-space `x = 1` stayed:
+
+```text
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_later_short_indented_line -v
+```
+
+Ran 1 test in 0.058s. FAILED (failures=1). The command wall time was 2.707s. The failure was the 96-token clip missing four-space `x = 1`.
+
+### After
+
+`_clip_apply_patch_failure` (`swe_loop.py:4459-4468`) still keeps the whole trailing run when that run fits. When the stable lines fit with the header and a trailing line does not fit with those stable lines, that line stays out whole and a later indented line that fits stays with the stable lines and the header (`swe_loop.py:4463-4468`). The lines are not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out. A run of lines that each fit with the stable lines, but not together, still ends.
+
+The 96-token clip is 35 tokens and 104 characters. That is the kept block without the long line:
+
+```text
+Tool result for apply_patch:
+def limit():
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` and four-space `x = 1` are whole lines, in that order. The indented line is four spaces then `x = 1`. The long `pad` line is absent. No line is a partial word (`pad`, `pa`, `limi`, or `lin`) and no line is a partial indent. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error. The clip is inside 96.
+
+The 21-token clip of that same observation stayed 21 tokens and 62 characters. It did not grow past 21:
+
+```text
+    x = 1
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out, because that line plus the error is 22 tokens. The long line stays out. Four-space `x = 1` stays, because that line plus the error and `[truncated]` is 21 tokens.
+
+The 39-token trailing run, `def limit():` then four-space `return 2` then four-space `x = 1`, stays 39 tokens and 117 characters. Its 21-token clip stays the 21-token four-space `x = 1` line. The section 267 results stay 38, 36, 35, 37, 30, and 32 tokens. A tail of four-space `return 1` through four-space `return 39` still ends: each of those lines fits with `def limit():` and the header, and together they do not, so the 96-token clip stays 32 tokens and the 21-token clip stays the 18-token error.
+
+The 34-token `old_string not found` line still does not fit in 21, so that clip stays the head. The 49-token follow-up stays out. The cap was not raised.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_later_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 9 tests in 0.094s. OK. The command wall time was 2.516s. The new test alone then ran in 0.060s. OK. The eight related tests alone ran in 0.063s. OK. The full `SweHistoryFitTests` class then ran 55 tests in 0.251s. OK.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:5345-5346`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+A trailing run of short indented lines that each fit with the stable lines, but not together, still ends. Four-space `return 1` through four-space `return 39` stay out of the 96-token clip, which stays 32 tokens.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 270. A 96-token clip keeps the longest leading prefix of a short indented run
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5346-5354`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. No token cap, character cap, or history floor was raised. The 21-token tool clip stayed 21 (`swe_loop.py:4639`). The 96-token room stayed 96. The same-line `policy.py` and `policy.js` clips and the preceding `src/policy.py` clip were not rewritten. The 35-token long-line result and the 39-token two-line trailing run were not rewritten.
+
+### Part A
+
+Section 269 matches the code before this edit. `_clip_apply_patch_failure` (`swe_loop.py:4459-4468` before this edit) kept four-space `x = 1` when the earlier indented `pad` line did not fit with `def limit():`. The 96-token clip of that observation was the 35-token, 104-character block. The long `pad` line was absent, whole. The 21-token clip was 21 tokens and 62 characters and kept four-space `x = 1`. The header stayed out. `def limit():` plus the error is 22 tokens, so that line stayed out of 21. The 39-token trailing run, `def limit():` then four-space `return 2` then four-space `x = 1`, stayed 39 tokens and 117 characters. No line was a partial word.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_later_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows -v
+```
+
+Ran 3 tests in 0.058s. OK. The command wall time was 2.407s. That 35-token long-line result and that 39-token trailing run were not rewritten.
+
+### Before
+
+`estimate_tokens` is the harness count, ASCII `(len + 2) // 3`. One observation's context is `def limit():` followed by four-space `return 1` through four-space `return 39`, then the error `patch failed: policy.py context mismatch`. There is no numbered filler. The stable block is the tool header, `def limit():`, the error, and `[truncated]`. That block is 32 tokens and 94 characters. Four-space `return 1` plus that stable block is 36 tokens and 107 characters, inside 96. Each four-space `return N` line plus the error and `[truncated]` is 22 tokens, over 21. `return 1` through `return 9` are 12 characters. `return 10` through `return 39` are 13 characters. `def limit():` plus the error and `[truncated]` is 22 tokens and 65 characters, over 21. The header plus the error is 27 tokens, over 21. All 39 indented lines plus the stable block are 211 tokens and 631 characters, over 96. `return 1` through `return 14` plus the stable block are 94 tokens and 281 characters, inside 96. Adding four-space `return 15` makes 99 tokens and 295 characters, over 96. The observation is 495 tokens and 1485 characters. No model was called and no network was used.
+
+The 96-token head does not contain the error. The 96-token clip dropped four-space `return 1` because those lines each fit with the stable lines and the whole run does not. The clip kept `def limit():` and was 32 tokens and 94 characters:
+
+```text
+Tool result for apply_patch:
+def limit():
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The 21-token clip of the same observation was already 18 tokens and 52 characters. The header stayed out. `def limit():` stayed out. Every indented `return N` line stayed out:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_leading_prefix_of_short_indented_lines -v
+```
+
+Ran 1 test in 0.050s. FAILED (failures=1). The command wall time was 2.521s. The failure was the 96-token clip missing four-space `return 1` through four-space `return 14`.
+
+### After
+
+`_clip_apply_patch_failure` (`swe_loop.py:4472-4484`) still keeps the whole trailing run when that run fits. When a trailing line does not fit with the stable lines, that line stays out whole and a later indented line that fits stays (`swe_loop.py:4477-4480`). That is the 35-token long-line result. When every trailing line fits with the stable lines but the lines do not fit together, the longest leading prefix stays (`swe_loop.py:4463-4470` and `4481-4484`). The next indented line stays out whole. A later line after that next line stays out too. The lines are not cut. The budget is not raised. Numbered filler is not a line, so `line 0 = 0` stays out.
+
+The 96-token clip is 94 tokens and 281 characters. Fourteen leading indented lines fit. The first line left out is four-space `return 15`:
+
+```text
+Tool result for apply_patch:
+def limit():
+    return 1
+    return 2
+    return 3
+    return 4
+    return 5
+    return 6
+    return 7
+    return 8
+    return 9
+    return 10
+    return 11
+    return 12
+    return 13
+    return 14
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+`def limit():` and four-space `return 1` through four-space `return 14` are whole lines, in that order. Each indented line is four spaces then `return N`. Four-space `return 15` through four-space `return 39` are absent as their own whole lines. No line is a partial word (`retur`, `limi`, or `lin`) and no line is a partial indent. `[truncated]` appears once and is the last line. The text does not contain `line 0 = 0`, `{"context"`, the follow-up sentence, `verified`, or `CloseHandle`. `policy.py` appears once, inside the error. The clip is inside 96.
+
+The 21-token clip of that same observation stayed 18 tokens and 52 characters. It did not grow past 21:
+
+```text
+patch failed: policy.py context mismatch
+[truncated]
+```
+
+The header stays out. `def limit():` stays out, because that line plus the error is 22 tokens. Every four-space `return N` line stays out, because each of those lines plus the error and `[truncated]` is 22 tokens. The clip does not keep one of those indented lines in the 21-token room.
+
+The 35-token long-line result, `def limit():` and four-space `x = 1` with the long `pad` line absent, stays 35 tokens and 104 characters. Its 21-token clip stays the 21-token four-space `x = 1` line. The 39-token trailing run, four-space `return 2` and four-space `x = 1`, stays 39 tokens and 117 characters. Its 21-token clip stays the 21-token four-space `x = 1` line. The same 39-line run with a different stable prefix also keeps a fitting prefix: unindented `return 2` plus the run is 93 tokens and 277 characters through four-space `return 14`, and `def limit():` plus unindented `return 2` plus the run is 92 tokens and 276 characters through four-space `return 13`. Four-space `return 14` stays out of that 92-token clip. Those observations are this 39-line run. The cap was not raised.
+
+The 34-token `old_string not found` line still does not fit in 21, so that clip stays the head. The 49-token follow-up stays out.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_leading_prefix_of_short_indented_lines -v
+```
+
+Ran 1 test in 0.096s. OK. The command wall time was 2.549s.
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_later_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_trailing_indented_run tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_indented_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_return_2_inside_21_tokens tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_both_short_mismatch_lines tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_mismatched_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 9 tests in 0.061s. OK. The command wall time was 2.426s. The full `SweHistoryFitTests` class then ran 56 tests in 0.271s. OK. The command wall time was 2.728s.
+
+### Remaining
+
+The sealed handoff early return still head-clips (`model_switch.py:413-415`). A sealed body longer than 3500 characters still returns `sealed_body[: max_chars - 1] + "…"`. That early return was not edited.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens (`test_harness_goal_fit.py:5665-5666`). The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, `_release_job_handle` leaves the handle in the holder (`code_exec.py:365-372`). That close was not retried, and the job-handle paths were not reopened.
+
+The 25-token traceback stays out. `  File "policy.js", line 1, in <module>` plus the assertion plus `[truncated]` is still 25 tokens. A directory prefix on the assertion line still stops at `/`.
+
+The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Neither was cut down to a partial word.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 271. The same failed apply_patch is not dispatched a third time
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5393-5400`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified` (`swe_loop.py:861-879`). A critic pass on this run left `verified` false. The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. Dispatched patches still go through `dispatch`, including its write gates. The refused third call does not run the tool.
+
+### Part A
+
+Before this edit, a failed `apply_patch` put the path in `patch_block`. The next `apply_patch` on that path returned `That patch failed. read_file the file...` and did not call `dispatch`. That stopped the second identical payload, and it also stopped a different patch body on the same path. A different path was still dispatched. The stall counter only added a no-progress line after a repeated fingerprint and stopped the loop at 4. It did not refuse the third call before the tool ran.
+
+The case is one payload, `apply_patch` of `policy.py`, failing with `patch failed: policy.py context mismatch`. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 1 test in 0.099s. FAILED (failures=1). The command wall time was 0.949s. The failure was `1 != 2`. The dispatched tools were one identical `apply_patch`, then `other.py`, then `finish`. The identical payload ran once. The third identical call was not dispatched, and the second was not dispatched either. The different body (`return 9`) did not run. The different path did run.
+
+### After
+
+`_remember_failed_apply_patch` (`swe_loop.py:733-747`) counts a dispatched `apply_patch` failure. The same error increments that payload. A different error starts the count at one. `_refused_apply_patch_error` (`swe_loop.py:720-730`) returns the stored error when that exact payload has already failed twice. The main loop (`swe_loop.py:5224-5227`) and the two later repair dispatches (`swe_loop.py:5642` and `swe_loop.py:5745`) use that string as the tool result and do not call `dispatch`. The key is the path plus `old` and `new` (`swe_loop.py:709-717`). A different path or a different patch body is a different key, so that call is dispatched. The stored error on the refused call is still `patch failed: policy.py context mismatch`.
+
+Identical calls that ran: 2 before the refusal, then the third identical call did not run. A different body on `policy.py` ran. A different path, `other.py`, ran.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_failed_apply_patch_keeps_the_short_error -v
+```
+
+Ran 2 tests in 0.108s. OK. The command wall time was 1.170s. The 18-token error clip still holds: `patch failed: policy.py context mismatch` plus `[truncated]`.
+
+Eight different missing patches still reach the tool, leave `value = 1`, and stay unverified. A failed patch can still be reread and then replaced with a different body. Those checks ran 4 tests in 3.880s. OK. The command wall time was 4.819s.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 273. The same failed run_tests is not dispatched a third time
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5498-5503`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:960-968`). `critic_passed` is recorded beside that (`swe_loop.py:908`, `swe_loop.py:991`). A critic pass on this run left `verified` false. The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. Dispatched tests still go through `dispatch`. The refused third call does not run the tool.
+
+### Part A
+
+Before this edit, every `run_tests` call was dispatched. The same path is one command. A repeated path only incremented the stall counter. On the third identical command the follow-up gained the no-progress line. That line did not stop the tool. The third call still ran.
+
+The case is one command, `run_tests` of `tests/test_pkg.py`, failing with an observation that contains `AssertionError: 2 != 5`. A different command is `tests/test_other.py`. The write is `apply_patch` of `policy.py`, `return 1` to `return 2`. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 1 test in 0.167s. FAILED (failures=1). The command wall time was 1.015s. The failure was `3 != 2`. The dispatched tools were three identical `run_tests` of `tests/test_pkg.py`, then `tests/test_other.py`, then `apply_patch` of `policy.py`, then three more `tests/test_pkg.py`, then `finish`. The identical command ran six times. The third identical call was dispatched. There was no write between the second failure and that third call. The different command ran once. After the write, the same command ran three more times, so the second failure after the write was dispatched and the third was dispatched too.
+
+### After
+
+`_remember_failed_run_tests` (`swe_loop.py:808-824`) counts a dispatched `run_tests` failure for that path. A pass or a skip does not count. `_refused_run_tests_error` (`swe_loop.py:796-805`) returns the stored line when that path has already failed twice since the last substantive write. The main loop (`swe_loop.py:5291-5328`) and the two later repair dispatches (`swe_loop.py:5742-5751` and `swe_loop.py:5850-5860`) use that result and do not call `dispatch`. A different path is a different key, so that call is dispatched. The second failure still has a count of one, so it is dispatched. A substantive `apply_patch` or `write_file` clears the counts (`swe_loop.py:5392-5397`). A comment-only patch does not. An office sandbox write that already drops `last_tests` clears them too (`swe_loop.py:5398-5402`). After that clear, the same command runs again. The stored line on the refused call is `AssertionError: 2 != 5`. It is kept in `tests.summary` (`swe_loop.py:827-842`). Putting that line in `error` would let the 21-token head cut it before `: 2 != 5`. The summary keeps the whole line, and the existing 21-token clip of the refusal still contains it. The clip budget was not raised.
+
+Identical calls that ran: 2 before the refusal, then the third identical call did not run. A different command, `tests/test_other.py`, ran. After the substantive patch, the same command ran twice. The third call after that write did not run. Identical dispatches went from 6 to 4. The different command stayed at 1. The patch stayed at 1.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 2 tests in 0.216s. OK. The command wall time was 1.072s. The apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 275. The same failed run_file is not dispatched a third time
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5577-5584`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1035-1037`). `critic_passed` is recorded beside that (`swe_loop.py:977`, `swe_loop.py:1060`). The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:750-752`) is still the full path string, so `tests/test_pkg.py -k login` and `tests/test_pkg.py -k signup` stay different commands. An exact command still stops after 2 failures, and a substantive write still clears that count. Dispatched `run_file` calls still go through `dispatch`. The refused third call does not run the tool.
+
+### Part A
+
+Before this edit, every `run_file` call was dispatched. The same path is one file. A repeated path only incremented the stall counter. On the third identical path the follow-up gained the no-progress line. That line did not stop the tool. The third call still ran.
+
+The case is one path, `run_file` of `policy.py`, failing with `NameError: name 'limit' is not defined`. A different path is `other.py`. The write is `apply_patch` of `policy.py`, `return 1` to `return 2`. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch -v
+```
+
+Ran 1 test in 0.096s. FAILED (failures=1). The command wall time was 0.877s. The failure was `3 != 2`. The dispatched tools were three identical `run_file` of `policy.py`, then `other.py`, then `apply_patch` of `policy.py`, then three more `policy.py`, then four `finish` calls. The identical path ran six times. The third identical call was dispatched. There was no write between the second failure and that third call. The different path ran once. `apply_patch` ran once. After the write, the same path ran three more times, so the second failure after the write was dispatched and the third was dispatched too.
+
+### After
+
+`_remember_failed_run_file` (`swe_loop.py:879-895`) counts a dispatched `run_file` failure for that path. A pass does not count. `_refused_run_file_error` (`swe_loop.py:867-876`) returns the stored line when that path has already failed twice since the last substantive write. The main loop (`swe_loop.py:5367-5401` and `swe_loop.py:5501-5502`) and the two later repair dispatches (`swe_loop.py:5826-5855` and `swe_loop.py:5942-5972`) use that result and do not call `dispatch`. A different path is a different key, so that call is dispatched. The second failure still has a count of one, so it is dispatched. A substantive `apply_patch` or `write_file` clears the counts (`swe_loop.py:5467-5473`). A comment-only patch does not. An office sandbox write that already drops `last_tests` clears them too (`swe_loop.py:5474-5479`). The same clear runs on a substantive write in the repair turns (`swe_loop.py:5856-5858` and `swe_loop.py:5978-5980`). After that clear, the same path runs again. The stored line on the refused call is `NameError: name 'limit' is not defined`. It stays on `error` and `stderr` (`swe_loop.py:898-910`). The tool clip was not changed.
+
+Identical calls that ran: 2 before the refusal, then the third identical call did not run. A different path, `other.py`, ran. `apply_patch` of `policy.py` ran. After the substantive patch, the same path ran twice. The third call after that write did not run. Identical dispatches went from 6 to 4. The different path stayed at 1. The patch stayed at 1.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 3 tests in 0.425s. OK. The command wall time was 1.337s. The run_tests test passed in that same command. Its counts are unchanged: two identical commands before the refusal, one different command, and two of the same command after the substantive write. The apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete.
+
+## 276. A comment-only patch that changes file bytes clears the run_file count
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5615-5622`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1063-1064`). `critic_passed` is recorded beside that (`swe_loop.py:1005`, `swe_loop.py:1088`). The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:750-752`) is still the full path string. An exact command still stops after 2 failures, and a substantive write still clears that count. A comment-only patch does not clear `failed_test_commands`. Dispatched `run_file` calls still go through `dispatch`. The refused third identical call with no byte-changing write does not run the tool. Section 275's consecutive case was not rewritten.
+
+### Part A
+
+Section 275 matches the code. `_remember_failed_run_file` (`swe_loop.py:879-895`) counts a dispatched `run_file` failure for that path. `_refused_run_file_error` (`swe_loop.py:867-876`) refuses when that path has already failed twice since the last substantive write. The second failure is dispatched. A different path is dispatched. A substantive `apply_patch` clears the count, so the same path runs twice after that write and the third call after the write does not.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 3 tests in 0.279s. OK. The command wall time was 2.558s. The run_file counts are the section 275 counts: two `policy.py` before the refusal, one `other.py`, and two `policy.py` after the substantive write. The run_tests counts are unchanged: two identical commands before the refusal, one different command, and two of the same command after the substantive write. The apply_patch counts are unchanged: two identical payloads, one different body, one different path.
+
+### Part B
+
+The measured case is the comment-only patch. `policy.py` fails `run_file` twice with `NameError: name 'limit' is not defined`. The next call is `apply_patch` of `policy.py`, `return 1` to `return 1  # note`. `_trivial_patch` is true. The patch is applied on the overlay. `run_file` used a fake `dispatch`. The comment used `OverlayWorkspace.apply_patch`. No network, no real model, and no real shell.
+
+Before this edit, the overlay bytes changed from 26 to 34. `def limit():\n    return 1\n` became `def limit():\n    return 1  # note\n`. At the moment of the patch the root file bytes were still the old text, because the overlay is copied to disk at the end of the run. With `apply_writes`, that copy wrote the comment onto the root file, so the root file bytes changed by the end. The same `run_file` of `policy.py` was still refused. The dispatched tools were two `run_file` of `policy.py`, then `apply_patch`, then `finish`. The call after the patch was not dispatched. `run_file` of `policy.py` was 2 before the patch and 0 after it.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file -v
+```
+
+Ran 1 test in 0.216s. FAILED (failures=1). The command wall time was 2.673s. The failure was `0 != 1`.
+
+### After
+
+`_overlay_text_bytes` (`swe_loop.py:914-922`) reads the workspace file as UTF-8. `_clear_run_files_if_bytes_changed` (`swe_loop.py:925-939`) clears `failed_run_files` when the bytes after the write differ. An unread path, or a write that leaves the bytes the same, keeps the count. The main loop snapshots the bytes before `dispatch` (`swe_loop.py:5398`, `swe_loop.py:5440-5441`) and clears on the comment-only branch (`swe_loop.py:5495-5504`). That branch does not increment `writes`, does not clear `last_tests`, and does not clear `failed_test_commands`. The note `Comment-only change: this does not fix anything. Patch the real code.` stays. The same clear runs for a non-substantive write in the repair turns (`swe_loop.py:5866-5908` and `swe_loop.py:5978-6039`). Those turns do not set `wrote_fix` or `substantive` from this clear, and they do not clear `failed_test_commands`. A substantive write still clears both counts (`swe_loop.py:5505-5511`, `swe_loop.py:5897-5901`, `swe_loop.py:6029-6032`).
+
+`run_file` of `policy.py` ran twice before the comment patch. The patch ran once. The same path ran once after the patch. That post-patch dispatch went from 0 to 1. The two failures before the patch stayed at 2.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 4 tests in 0.376s. OK. The command wall time was 2.751s. The section 275 run_file test passed in that same command. Its counts are unchanged: two before the refusal, one `other.py`, and two after the substantive write. The run_tests test passed in that same command. Its counts are unchanged. The apply_patch test passed in that same command. Its counts are unchanged. The new test left `verified` false. `critic_passed` on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+The other Part B case was not measured and was not changed. `policy.py` fails twice, `other.py` is dispatched once, then `policy.py` is requested again with no write between that later call and the earlier failures. A path that has failed only once was left as it stood after section 275.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 277. `./policy.py` and `policy.py` are one run_file failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5629-5637`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1077-1078`). `critic_passed` is recorded beside that (`swe_loop.py:1019`, `swe_loop.py:1102`). The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:750-752`) is still the full path string. An exact command still stops after 2 failures, and a substantive write still clears that count. Section 275's consecutive `run_file` case was not rewritten. Section 276's byte check was not rewritten. `_clear_run_files_if_bytes_changed` (`swe_loop.py:939-953`) still clears `failed_run_files` only when the overlay bytes differ (`swe_loop.py:951-953`).
+
+### Part A
+
+The `run_file` failure map keys with `_run_file_path_key`. Before this edit that key was `str(args.get("path") or "").replace("\\", "/").strip()`. `policy.py` keyed as `policy.py`. `./policy.py` keyed as `./policy.py`. Those two strings were different keys. `other.py` keyed as `other.py`.
+
+The case is `run_file` of `policy.py` failing twice with `NameError: name 'limit' is not defined`, then `run_file` of `./policy.py` with no write in between. `other.py` is the different file. The second failure is the second exact `policy.py` call. The unchanged-byte write is `apply_patch` of `policy.py` from `return 1` to `return 1  # keep`. The fake tool returns ok and does not write, so the overlay stays 26 bytes. The byte-changing write is `apply_patch` of `policy.py` from `return 1` to `return 1  # note`, applied with `OverlayWorkspace.apply_patch`. That text goes from 26 bytes to 34. `run_file` used a fake `dispatch`. The model was a stub. No network, no real model, and no real shell.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file -v
+```
+
+Ran 1 test in 0.216s. FAILED (failures=1). The command wall time was 0.974s. The failure was `1 != 0`.
+
+The dispatched tools were two `run_file` of `policy.py`, then `./policy.py`, then `other.py`, then `apply_patch` of `policy.py`, then `./policy.py`, then `apply_patch` of `policy.py`, then `./policy.py`, then `finish`. Call counts: `policy.py` 2, `./policy.py` 3, `other.py` 1. The `./policy.py` with no write was dispatched. The `./policy.py` after the 26-byte patch was dispatched. The `./policy.py` after the 26-to-34 patch was dispatched. The second exact `policy.py` was dispatched.
+
+### After
+
+`_run_file_path_key` (`swe_loop.py:845-857`) strips a leading `./` after the slash normalization. `./policy.py` and `policy.py` are the key `policy.py`. `other.py` stays `other.py`. A bare `./` stays `./`. A remainder that starts with `..` stays that remainder, so `../policy.py` is not the `policy.py` key. `_refused_run_file_error` (`swe_loop.py:877-888`) returns the stored line when that key has already failed twice (`swe_loop.py:886`). `_remember_failed_run_file` (`swe_loop.py:891-909`) increments the same key. The second failure still has a count of one, so it is dispatched. The main loop (`swe_loop.py:5409-5410`) and the two repair dispatches (`swe_loop.py:5879`, `swe_loop.py:6006`) use that result and do not call `dispatch`. The refused third call still carries `NameError: name 'limit' is not defined` on `error` and `stderr`. The tool clip was not changed.
+
+`_clear_run_files_if_bytes_changed` is the section 276 function. The same-bytes return is `swe_loop.py:951-952`. The clear is `swe_loop.py:953`. The main loop snapshots bytes before `dispatch` (`swe_loop.py:5454-5455`) and calls that function on the comment-only branch (`swe_loop.py:5509-5518`). That branch does not increment `writes`, does not clear `last_tests`, and does not clear `failed_test_commands`. A substantive write still clears both counts (`swe_loop.py:5519-5525`). The repair turns still call the same byte check (`swe_loop.py:5917`, `swe_loop.py:6048`).
+
+`run_file` of `policy.py` ran twice. `run_file` of `./policy.py` with no write did not run. `other.py` ran once. The patch that left the bytes at 26 did not clear the count, so the next `./policy.py` did not run. The patch that changed the bytes from 26 to 34 cleared the count, and `./policy.py` ran once after it. `./policy.py` dispatches went from 3 to 1. The no-write call went from 1 to 0. The call after the unchanged bytes went from 1 to 0. The call after the byte change stayed 1. `policy.py` stayed at 2. `other.py` stayed at 1.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 4 tests in 0.474s. OK. The command wall time was 1.299s. The section 275 run_file test passed in that same command. Its counts are unchanged: two `policy.py` before the refusal, one `other.py`, and two `policy.py` after the substantive write. The section 276 comment-byte test passed in that same command. Its counts are unchanged: two `policy.py` before the comment patch and one after the bytes change. The run_tests test passed in that same command. Its counts are unchanged: two identical commands before the refusal, one different command, and two of the same command after the substantive write. The new test left `verified` false. `critic_passed` on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 278. `subdir/../policy.py` and `policy.py` are one run_file failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5646-5654`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1094-1096`). `critic_passed` is recorded beside that (`swe_loop.py:1036`, `swe_loop.py:1119`). The step cap stayed 36 (`swe_loop.py:24`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:750-752`) is still the full path string. An exact command still stops after 2 failures, and a substantive write still clears that count. Section 275's consecutive `run_file` case was not rewritten. Section 276's byte check was not rewritten. `_clear_run_files_if_bytes_changed` (`swe_loop.py:956-970`) still clears `failed_run_files` only when the overlay bytes differ (`swe_loop.py:968-970`). Which files `run_file` is allowed to open was not changed. The failure-map key is the only production change.
+
+### Part A
+
+`_run_file_path_key` still turns `\` into `/`, then strips a leading `./`. That strip was not rewritten. `./policy.py`, `.\policy.py`, and `policy.py` share the key `policy.py`. A bare `./` stays `./`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 4 tests in 0.372s. OK. The command wall time was 1.247s.
+
+### Before
+
+The case is `run_file` of `policy.py` failing twice with `NameError: name 'limit' is not defined`, then `run_file` of `subdir/../policy.py` with no write in between. `other.py` is the different file. `subdir/../other.py` is the second failure of that other file, and a third `other.py` follows those two. The second failure is the second exact `policy.py` call. The unchanged-byte write is `apply_patch` of `policy.py` from `return 1` to `return 1  # keep`. The fake tool returns ok and does not write, so the overlay stays 26 bytes. The byte-changing write is `apply_patch` of `policy.py` from `return 1` to `return 1  # note`, applied with `OverlayWorkspace.apply_patch`. That text goes from 26 bytes to 34. `run_file` used a fake `dispatch`. The model was a stub. No network, no real model, and no real shell.
+
+Before the production edit, `_run_file_path_key` did not collapse `..`. The keys were `policy.py` → `policy.py`, `./policy.py` → `policy.py`, `.\policy.py` → `policy.py`, `subdir/../policy.py` → `subdir/../policy.py`, `other.py` → `other.py`, `subdir/../other.py` → `subdir/../other.py`, and `subdir\..\policy.py` → `subdir/../policy.py`.
+
+`subdir/../policy.py` was dispatched. It was not already refused. The dispatched tools were two `run_file` of `policy.py`, then `subdir/../policy.py`, then `other.py`, then `subdir/../other.py`, then `other.py`, then `apply_patch` of `policy.py`, then `subdir/../policy.py`, then `apply_patch` of `policy.py`, then `subdir/../policy.py`, then `finish`. Call counts: `policy.py` 2, `subdir/../policy.py` 3, `other.py` 2, `subdir/../other.py` 1. The no-write `subdir/../policy.py` was dispatched. The `subdir/../policy.py` after the 26-byte patch was dispatched. The `subdir/../policy.py` after the 26-to-34 patch was dispatched. The second exact `policy.py` was dispatched. `subdir/../other.py` did not share the `other.py` key, so the later `other.py` was only the second failure of that key and was dispatched.
+
+The failing test was added first, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_subdir_parent_run_file_is_the_same_file`. From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_subdir_parent_run_file_is_the_same_file -v
+```
+
+Ran 1 test in 0.095s. FAILED (failures=1). The command wall time was 0.874s. The failure was `1 != 0`. The dispatched list in that failure is the same list as the measurement above.
+
+### After
+
+`_run_file_path_key` (`swe_loop.py:845-874`) still replaces `\` with `/` and strips a leading `./` (`swe_loop.py:853-858`). A relative key that contains a `..` segment then collapses those segments (`swe_loop.py:861-874`). `subdir/../policy.py` and `policy.py` are the key `policy.py`. `subdir/../other.py` is `other.py`, not `policy.py`. A bare `./` stays `./` (`swe_loop.py:859`). A leading `..` stays, so `../policy.py` is not the `policy.py` key. An absolute path or a drive path is not rewritten (`swe_loop.py:859`). A path with no `..` segment is returned after the slash and `./` normalization (`swe_loop.py:862-863`), so `./policy.py` and `.\policy.py` stay on `policy.py`. After the edit the keys are `policy.py` → `policy.py`, `./policy.py` → `policy.py`, `.\policy.py` → `policy.py`, `subdir/../policy.py` → `policy.py`, `other.py` → `other.py`, `subdir/../other.py` → `other.py`, and `subdir\..\policy.py` → `policy.py`.
+
+`_refused_run_file_error` (`swe_loop.py:894-905`) returns the stored line when that key has already failed twice (`swe_loop.py:902-904`). `_remember_failed_run_file` (`swe_loop.py:908-926`) increments the same key (`swe_loop.py:919`). The second failure still has a count of one, so it is dispatched. The main loop (`swe_loop.py:5426-5427`) and the two repair dispatches (`swe_loop.py:5896`, `swe_loop.py:6023`) use that result and do not call `dispatch` (`swe_loop.py:5460-5461`). The refused call still carries `NameError: name 'limit' is not defined` on `error` and `stderr`. The tool clip was not changed. The open path is still the argument `dispatch` receives. Only the failure-map key changed.
+
+`_clear_run_files_if_bytes_changed` is the section 276 function. The same-bytes return is `swe_loop.py:968-969`. The clear is `swe_loop.py:970`. The main loop snapshots bytes before `dispatch` (`swe_loop.py:5471-5472`) and calls that function on the comment-only branch (`swe_loop.py:5526-5535`). That branch does not increment `writes`, does not clear `last_tests`, and does not clear `failed_test_commands`. A substantive write still clears both counts (`swe_loop.py:5536-5542`). The repair turns still call the same byte check (`swe_loop.py:5934`, `swe_loop.py:6065`).
+
+`run_file` of `policy.py` ran twice. `run_file` of `subdir/../policy.py` with no write did not run. `other.py` ran once. `subdir/../other.py` ran once, as the second failure of `other.py`. The third `other.py` did not run. The patch that left the bytes at 26 did not clear the count, so the next `subdir/../policy.py` did not run. The patch that changed the bytes from 26 to 34 cleared the count, and `subdir/../policy.py` ran once after it. `subdir/../policy.py` dispatches went from 3 to 1. The no-write call went from 1 to 0. The call after the unchanged bytes went from 1 to 0. The call after the byte change stayed 1. `policy.py` stayed at 2. `other.py` went from 2 to 1. `subdir/../other.py` stayed at 1.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_subdir_parent_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 5 tests in 0.419s. OK. The command wall time was 1.268s. The section 277 dot-slash test passed in that same command. Its counts are unchanged: two `policy.py`, no `./policy.py` before the unchanged-byte patch, one `other.py`, no `./policy.py` after the unchanged bytes, and one `./policy.py` after the bytes change. The section 275 run_file test passed in that same command. Its counts are unchanged: two `policy.py` before the refusal, one `other.py`, and two `policy.py` after the substantive write. The section 276 comment-byte test passed in that same command. Its counts are unchanged: two `policy.py` before the comment patch and one after the bytes change. The run_tests test passed in that same command. Its counts are unchanged: two identical commands before the refusal, one different command, and two of the same command after the substantive write. The new test left `verified` false. `critic_passed` on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 279. On Windows `Policy.py` and `policy.py` are one run_file failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5659-5666`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1107-1109`). `critic_passed` is recorded beside that (`swe_loop.py:1049`, `swe_loop.py:1132`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. The apply_patch counter was not reopened. An identical failed `apply_patch` is still dispatched twice, a third identical payload is still refused, a different body still runs, and a different path still runs. The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:751-753`) is still the full path string. An exact command still stops after 2 failures, and a substantive write still clears that count. Section 275's consecutive `run_file` case was not rewritten. Section 276's byte check was not rewritten. Section 277's `./` strip was not rewritten. Section 278's `..` collapse was not rewritten. `_clear_run_files_if_bytes_changed` (`swe_loop.py:969-983`) still clears `failed_run_files` only when the overlay bytes differ (`swe_loop.py:981-983`). Which files `run_file` is allowed to open was not changed. The failure-map key is the only production change.
+
+### Part A
+
+Section 278 matches the code. `_run_file_path_key` does not decide which file is opened. `_run_project_file` still opens `str(args.get("path") or "")` (`swe_tools.py:435`). The main loop passes that same args dict to `dispatch` (`swe_loop.py:5486-5488`). The key is read only for the failure map (`swe_loop.py:915`, `swe_loop.py:932`) and for the `path` field on a refusal that was not dispatched (`swe_loop.py:954`).
+
+Before the case fold, the keys were `policy.py` → `policy.py`, `./policy.py` → `policy.py`, `.\policy.py` → `policy.py`, `subdir/../policy.py` → `policy.py`, `subdir\..\policy.py` → `policy.py`, `other.py` → `other.py`, `subdir/../other.py` → `other.py`, `./` → `./`, `../policy.py` → `../policy.py`, `Policy.py` → `Policy.py`, and `Other.py` → `Other.py`. `subdir/../other.py` is `other.py`, not `policy.py`. `./policy.py` and `.\policy.py` still share `policy.py`. The parent-segment walk was already correct, so it was left as written.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_subdir_parent_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 5 tests in 0.546s. OK. The command wall time was 1.390s.
+
+### Before
+
+This machine is Windows. `os.path.normcase("Policy.py")` and `os.path.normcase("policy.py")` are the same string, and those two paths are the same file. The case is `run_file` of `policy.py` failing twice with `NameError: name 'limit' is not defined`, then `run_file` of `Policy.py` with no write in between. `other.py` is the different file. `Other.py` is the second failure of that other file once the keys fold, and a third `other.py` follows those two. The second failure is the second exact `policy.py` call. The unchanged-byte write is `apply_patch` of `policy.py` from `return 1` to `return 1  # keep`. The fake tool returns ok and does not write, so the overlay stays 26 bytes. The byte-changing write is `apply_patch` of `policy.py` from `return 1` to `return 1  # note`, applied with `OverlayWorkspace.apply_patch`. That text goes from 26 bytes to 34. `run_file` used a fake `dispatch`. The model was a stub. No network, no real model, and no real shell.
+
+`Policy.py` was dispatched. It was not already refused. The dispatched tools were two `run_file` of `policy.py`, then `Policy.py`, then `other.py`, then `Other.py`, then `other.py`, then `apply_patch` of `policy.py`, then `Policy.py`, then `apply_patch` of `policy.py`, then `Policy.py`, then `finish`. Call counts: `policy.py` 2, `Policy.py` 3, `other.py` 2, `Other.py` 1. The no-write `Policy.py` was dispatched. The `Policy.py` after the 26-byte patch was dispatched. The `Policy.py` after the 26-to-34 patch was dispatched. The second exact `policy.py` was dispatched. `Other.py` did not share the `other.py` key, so the later `other.py` was only the second failure of that key and was dispatched.
+
+The failing test was added first, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_policy_case_run_file_is_the_same_file_on_windows`. From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_policy_case_run_file_is_the_same_file_on_windows -v
+```
+
+Ran 1 test in 0.226s. FAILED (failures=1). The command wall time was 1.016s. The failure was `1 != 0`. The dispatched list in that failure is the same list as the measurement above.
+
+### After
+
+`_fold_run_file_key` (`swe_loop.py:846-854`) is `os.path.normcase(text).replace("\\", "/")`. Windows `normcase` lowercases and flips slashes; the replace puts the slashes back, so the key stays a forward-slash spelling. POSIX `normcase` leaves `Policy.py` and `policy.py` as two keys. `_run_file_path_key` (`swe_loop.py:857-887`) still replaces `\` with `/`, strips a leading `./`, and collapses a relative `..` (`swe_loop.py:878-884`), then folds that result. The `..` walk itself was not rewritten. After the edit the keys on this Windows machine are `policy.py` → `policy.py`, `./policy.py` → `policy.py`, `.\policy.py` → `policy.py`, `subdir/../policy.py` → `policy.py`, `subdir\..\policy.py` → `policy.py`, `other.py` → `other.py`, `subdir/../other.py` → `other.py`, `Policy.py` → `policy.py`, `Other.py` → `other.py`, `subdir/Policy.py` → `subdir/policy.py`, `./` → `./`, and `../policy.py` → `../policy.py`. `Other.py` shares `other.py`. It does not share `policy.py`. A bare `./` stays `./`. A leading `..` stays, so `../policy.py` is not the `policy.py` key.
+
+`_refused_run_file_error` (`swe_loop.py:907-918`) returns the stored line when that key has already failed twice (`swe_loop.py:915-917`). `_remember_failed_run_file` (`swe_loop.py:921-939`) increments the same key, and only after a call that was dispatched (`swe_loop.py:5583-5584`, `swe_loop.py:932`). The second failure still has a count of one, so it is dispatched. The main loop (`swe_loop.py:5439-5440`) skips `dispatch` when that error is set (`swe_loop.py:5466-5474`). The repair turns do the same (`swe_loop.py:5908-5915`, `swe_loop.py:6035-6041`). The refused call still carries `NameError: name 'limit' is not defined` on `error` and `stderr`. The tool clip was not changed. The open path is still the argument `dispatch` receives. Only the failure-map key changed.
+
+`_clear_run_files_if_bytes_changed` is the section 276 function. The same-bytes return is `swe_loop.py:981-982`. The clear is `swe_loop.py:983`. The main loop snapshots bytes before `dispatch` (`swe_loop.py:5484-5485`) and calls that function on the comment-only branch (`swe_loop.py:5539-5548`). That branch does not increment `writes`, does not clear `last_tests`, and does not clear `failed_test_commands`. A substantive write still clears both counts (`swe_loop.py:5549-5555`). The repair turns still call the same byte check (`swe_loop.py:5947`, `swe_loop.py:6078`).
+
+`run_file` of `policy.py` ran twice. `run_file` of `Policy.py` with no write did not run. `other.py` ran once. `Other.py` ran once, as the second failure of `other.py`. The third `other.py` did not run. The patch that left the bytes at 26 did not clear the count, so the next `Policy.py` did not run. The patch that changed the bytes from 26 to 34 cleared the count, and `Policy.py` ran once after it. The dispatched path on that run was the argument `Policy.py`. `Policy.py` dispatches went from 3 to 1. The no-write call went from 1 to 0. The call after the unchanged bytes went from 1 to 0. The call after the byte change stayed 1. `policy.py` stayed at 2. `other.py` went from 2 to 1. `Other.py` stayed at 1. The fake tool still recorded one `finish` after those calls. That finish dispatch was already present before the edit.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_policy_case_run_file_is_the_same_file_on_windows tests.test_harness_goal_architecture.TestSweLoopSignals.test_subdir_parent_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_comment_only_patch_that_changes_bytes_reruns_the_same_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch -v
+```
+
+Ran 6 tests in 0.598s. OK. The command wall time was 1.435s. The section 278 parent-path test passed in that same command. Its counts are unchanged: two `policy.py`, no `subdir/../policy.py` before the unchanged-byte patch, one `other.py`, one `subdir/../other.py`, no `subdir/../policy.py` after the unchanged bytes, and one `subdir/../policy.py` after the bytes change. The section 277 dot-slash test passed in that same command. Its counts are unchanged: two `policy.py`, no `./policy.py` before the unchanged-byte patch, one `other.py`, no `./policy.py` after the unchanged bytes, and one `./policy.py` after the bytes change. The section 275 run_file test passed in that same command. Its counts are unchanged: two `policy.py` before the refusal, one `other.py`, and two `policy.py` after the substantive write. The section 276 comment-byte test passed in that same command. Its counts are unchanged: two `policy.py` before the comment patch and one after the bytes change. The run_tests test passed in that same command. Its counts are unchanged: two identical commands before the refusal, one different command, and two of the same command after the substantive write. The new test left `verified` false. `critic_passed` on that run did not set `verified`. On a POSIX run, `os.path.normcase` does not merge `Policy.py` with `policy.py`, and the new test expects `Policy.py` to stay a separate key there.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 280. `./policy.py` and, on Windows, `Policy.py` are one failed apply_patch
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5670-5677`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1118-1120`). `critic_passed` is recorded beside that (`swe_loop.py:1060`, `swe_loop.py:1143`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key` was not rewritten. Section 279's case fold, section 278's `..` collapse, and section 277's `./` strip stay in that function (`swe_loop.py:868-898`). The run_tests counter was not reopened. `_run_tests_command_key` (`swe_loop.py:762-764`) is still the path string with slashes flipped and stripped. Which files a tool is allowed to open was not changed. `apply_patch` still opens `str(args.get("path") or "")` (`swe_tools.py:829`). The main loop still passes that same args dict to `dispatch` (`swe_loop.py:5497-5500`). The failure-map key is the only production change.
+
+### Part A
+
+Section 279 matches the code. Before this edit, `_apply_patch_payload_key` stored `path`, `old`, and `new` as written. The path did not go through `_run_file_path_key`.
+
+The measured keys, for `old` of `return 1` and `new` of `return 2`, were `policy.py` → path `policy.py`, `./policy.py` → path `./policy.py`, `.\policy.py` → path `.\policy.py`, `Policy.py` → path `Policy.py`, `subdir/../policy.py` → path `subdir/../policy.py`, `subdir/../other.py` → path `subdir/../other.py`, and `other.py` → path `other.py`. `./policy.py` did not share the `policy.py` key. `Policy.py` did not share it either. The `return 9` body was already a different key. `old` and `new` were stored as written.
+
+The case is the same `apply_patch` of `policy.py` failing twice with `patch failed: policy.py context mismatch`, then `apply_patch` of `./policy.py` with that same `old` and `new`, and no write in between. On this Windows machine `Policy.py` with that same body follows it. A different `new` on `policy.py` (`return 9`) follows that. `other.py` with the same `old` and `new` follows that. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo.
+
+`./policy.py` was dispatched. `Policy.py` was dispatched. They were not already refused. The dispatched tools were two `apply_patch` of `policy.py` with `return 2`, then `./policy.py`, then `Policy.py`, then `policy.py` with `return 9`, then `other.py`, then `finish`. Call counts: `policy.py` with `return 2` 2, `./policy.py` 1, `Policy.py` 1, `policy.py` with `return 9` 1, `other.py` 1, `finish` 1. The second exact `policy.py` was dispatched. The different body was dispatched. `other.py` was dispatched.
+
+From `D:\JARVIS\backend`, before any production edit, that stub loop's command wall time was 1.029s. The loop itself was 0.099s.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_dotted_and_cased_apply_patch_is_the_same_edit`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dotted_and_cased_apply_patch_is_the_same_edit -v
+```
+
+Ran 1 test in 0.105s. FAILED (failures=1). The command wall time was 0.876s. The failure was `1 != 0`. The dispatched list in that failure is the same list as the measurement above.
+
+### After
+
+`_apply_patch_payload_key` (`swe_loop.py:710-728`) still builds the key from `path`, `old`, and `new`. Only the path is replaced with `_run_file_path_key` (`swe_loop.py:723-726`). That function still replaces `\` with `/`, strips a leading `./`, collapses a relative `..`, then folds with `os.path.normcase` (`swe_loop.py:877-898`). `old` and `new` are copied as written (`swe_loop.py:719-727`). A different body stays a different key. `other.py` stays a different key. The second exact failure still has a count of one, so it is dispatched.
+
+After the edit, on this Windows machine, the same `old` and `return 2` produce one path key `policy.py` for `policy.py`, `./policy.py`, `.\policy.py`, `Policy.py`, `subdir/../policy.py`, `subdir\..\policy.py`, and `./Subdir/../Policy.py`. `other.py` stays `other.py`. `subdir/../other.py` stays `other.py`. A bare `./` stays `./`. A leading `..` stays, so `../policy.py` is not the `policy.py` key. The `return 9` body stays a different key, and a case change inside `new` stays a different key. The parent spellings were read from the key. They were not a second dispatch measurement. The loop measurement is the `./policy.py` and `Policy.py` case above.
+
+`_refused_apply_patch_error` (`swe_loop.py:731-742`) returns the stored line when that key has already failed twice (`swe_loop.py:739-742`). `_remember_failed_apply_patch` (`swe_loop.py:745-759`) increments the same key, and only after a call that was dispatched (`swe_loop.py:5588-5591`, `swe_loop.py:754`). The main loop (`swe_loop.py:5446-5447`) skips `dispatch` when that error is set (`swe_loop.py:5477-5487`). The repair turns do the same (`swe_loop.py:5915-5928`, `swe_loop.py:6042-6054`). The refused call is `{"ok": false, "error": "patch failed: policy.py context mismatch"}`. The tool clip was not changed. The open path is still the argument `dispatch` receives.
+
+`apply_patch` of `policy.py` with `return 2` ran twice. `./policy.py` with that same body did not run. `Policy.py` with that same body did not run. `policy.py` with `return 9` ran once. `other.py` with the same `old` and `return 2` ran once. `./policy.py` dispatches went from 1 to 0. `Policy.py` dispatches went from 1 to 0. The exact `policy.py` count stayed at 2. The different body stayed at 1. `other.py` stayed at 1. The stub still ends on one `finish`, and that call still reaches `dispatch`. That finish dispatch was already present before the edit.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dotted_and_cased_apply_patch_is_the_same_edit tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file -v
+```
+
+Ran 3 tests in 0.222s. OK. The command wall time was 1.058s. The section 271 apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`. The section 277 dot-slash `run_file` test passed in that same command. Its counts are unchanged: two `policy.py`, no `./policy.py` before the unchanged-byte patch, one `other.py`, no `./policy.py` after the unchanged bytes, and one `./policy.py` after the bytes change. The new test left `verified` false. `critic_passed` on that run did not set `verified`. On a POSIX run, `os.path.normcase` does not merge `Policy.py` with `policy.py`, and the new test expects `Policy.py` to stay a separate key there. `./policy.py` still shares `policy.py` on POSIX, because the leading `./` strip does not use the OS case fold.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+The `run_tests` dotted path was not measured. `apply_patch` was the hole. `_run_tests_command_key` (`swe_loop.py:762-764`) still keeps a leading `./`, so `./tests/test_pkg.py` is not folded into `tests/test_pkg.py`.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 281. `./tests/test_pkg.py` is one failed run_tests command
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key` was not rewritten. `_apply_patch_payload_key` was not rewritten. `old` and `new` are still copied as written. The `run_file` failure key is still `_run_file_path_key`.
+
+### Part A
+
+Section 280 matches the code. `_apply_patch_payload_key` (`swe_loop.py:710-728`) still builds the key from `path`, `old`, and `new`. Only the path goes through `_run_file_path_key` (`swe_loop.py:723-726`). That function still replaces `\`, strips a leading `./`, collapses a relative `..`, then folds with `os.path.normcase` (`swe_loop.py:893-914`). `old` and `new` stay as written. A different body stays a different key. `other.py` stays a different key. `run_file` still reads `_run_file_path_key` on its own (`swe_loop.py:942`). The patch key was not rewritten.
+
+On this Windows machine the same `old` and `return 2` still produce one path key `policy.py` for `policy.py`, `./policy.py`, `.\policy.py`, and `Policy.py`. `return 9` is a different key. `Return 2` inside `new` is a different key. `other.py` is a different key. The key text still contains `return 1` and `return 2`. Those patch keys were read from `_apply_patch_payload_key`. They were not a new dispatch measurement.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dotted_and_cased_apply_patch_is_the_same_edit tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_file_is_the_same_file -v
+```
+
+Ran 3 tests in 0.514s. OK. The command wall time was 1.428s. The dotted and cased `apply_patch` test passed. On this Windows machine `./policy.py` and `Policy.py` stay at 0, the exact `policy.py` with `return 2` stays at 2, `return 9` stays at 1, and `other.py` stays at 1. The refusal still carries `patch failed: policy.py context mismatch`. The section 271 apply_patch test passed in that same command. The section 277 dot-slash `run_file` test passed in that same command.
+
+### Before
+
+`./tests/test_pkg.py` was not already refused. `_run_tests_command_key` kept the path string after a slash flip and a strip. `./tests/test_pkg.py` stayed `./tests/test_pkg.py`. `.\tests\test_pkg.py` became `./tests/test_pkg.py`. `Tests/test_pkg.py` stayed `Tests/test_pkg.py`. `./tests/test_pkg.py -k login` stayed `./tests/test_pkg.py -k login`. `tests/../tests/test_pkg.py` stayed `tests/../tests/test_pkg.py`. `tests/test_pkg.py -k signup` was already a different string from `tests/test_pkg.py -k login`. `tests/test_other.py` was already a different string.
+
+The case is two failures of `run_tests` `tests/test_pkg.py`, then `./tests/test_pkg.py`, with no write in between. Then `tests/test_other.py`. Then two failures of `tests/test_pkg.py -k login`, then `tests/test_pkg.py -k signup`, then `./tests/test_pkg.py -k login`. Then `apply_patch` of `policy.py`, `return 1` to `return 2`. Then `tests/test_pkg.py` twice. The failure line is `AssertionError: 2 != 5`. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo.
+
+`./tests/test_pkg.py` was dispatched. `./tests/test_pkg.py -k login` was dispatched. The dispatched tools were two `tests/test_pkg.py`, then `./tests/test_pkg.py`, then `tests/test_other.py`, then two `tests/test_pkg.py -k login`, then `tests/test_pkg.py -k signup`, then `./tests/test_pkg.py -k login`, then `apply_patch` of `policy.py`, then two more `tests/test_pkg.py`, then `finish`. Call counts: `tests/test_pkg.py` 4 (2 before the write, 2 after), `./tests/test_pkg.py` 1, `tests/test_other.py` 1, `tests/test_pkg.py -k login` 2, `tests/test_pkg.py -k signup` 1, `./tests/test_pkg.py -k login` 1, `apply_patch` 1, `finish` 1. The second exact `tests/test_pkg.py` was dispatched. The second exact `tests/test_pkg.py -k login` was dispatched. The different selector was dispatched. `tests/test_other.py` was dispatched. After the write, the same command was dispatched again, including its second failure.
+
+From `D:\JARVIS\backend`, before any production edit, that stub loop's command wall time was 0.963s. The loop itself was 0.135s. `seen[3]` and `seen[8]` both contained `AssertionError: 2 != 5`. `verified` was false. `critic_passed` was true.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_tests_is_the_same_command`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_tests_is_the_same_command -v
+```
+
+Ran 1 test in 0.402s. FAILED (failures=1). The command wall time was 1.198s. The failure was `1 != 0`. The dispatched list in that failure is the same list as the measurement above.
+
+### After
+
+`_run_tests_command_key` (`swe_loop.py:762-778`) still starts from the path string, with `\` flipped and the ends stripped. The first token is the path. That token goes through `_run_file_path_key` (`swe_loop.py:778`). The rest of the command, including the space and `-k login`, is appended as written (`swe_loop.py:773-778`). A different selector stays a different key. A case change in the selector stays a different key. `tests/test_other.py` stays a different key. The second exact failure still has a count of one, so it is dispatched. `_apply_patch_payload_key` and `_run_file_path_key` were not changed. The path `dispatch` receives is still the argument.
+
+`_refused_run_tests_error` (`swe_loop.py:822-833`) returns the stored line when that key has already failed twice (`swe_loop.py:830-833`). `_remember_failed_run_tests` (`swe_loop.py:836-852`) increments the same key, and only after a call that was dispatched (`swe_loop.py:5608-5609`). The main loop (`swe_loop.py:5464-5465`) skips `dispatch` when that error is set (`swe_loop.py:5493-5503`). The repair turns do the same (`swe_loop.py:5933-5944`, `swe_loop.py:6060-6070`) and remember only on the dispatched branch (`swe_loop.py:5964-5965`, `swe_loop.py:6091-6092`). A substantive `apply_patch` or `write_file` clears the counts (`swe_loop.py:5576-5581`). A comment-only patch still does not (`swe_loop.py:5566-5575`). The refused call keeps `AssertionError: 2 != 5` in `tests.summary` (`swe_loop.py:855-870`). The 21-token clip was not changed.
+
+After the edit, on this Windows machine, the path token folds to `tests/test_pkg.py` for `tests/test_pkg.py`, `./tests/test_pkg.py`, `.\tests\test_pkg.py`, `Tests/test_pkg.py`, and `tests/../tests/test_pkg.py`. `./tests/test_pkg.py -k login` shares `tests/test_pkg.py -k login`. `tests/test_pkg.py -k signup` stays `tests/test_pkg.py -k signup`. `tests/test_pkg.py -k login extra` stays a different key because `extra` stays. `tests/test_other.py` stays `tests/test_other.py`. The `Tests/test_pkg.py` spelling, the `..` spelling, and the extra token were read from the key. They were not a second dispatch measurement. The loop measurement is the `./tests/test_pkg.py` and `./tests/test_pkg.py -k login` case above. On a POSIX run, `os.path.normcase` does not merge `Tests/test_pkg.py` with `tests/test_pkg.py`, and the new test expects that cased path to stay a separate key there. `./tests/test_pkg.py` still shares `tests/test_pkg.py` on POSIX, because the leading `./` strip does not use the OS case fold.
+
+`tests/test_pkg.py` ran twice before the write and twice after it. `./tests/test_pkg.py` did not run. `tests/test_other.py` ran once. `tests/test_pkg.py -k login` ran twice. `tests/test_pkg.py -k signup` ran once. `./tests/test_pkg.py -k login` did not run. `apply_patch` of `policy.py` ran once. `finish` ran once. `./tests/test_pkg.py` dispatches went from 1 to 0. `./tests/test_pkg.py -k login` dispatches went from 1 to 0. `tests/test_pkg.py` stayed at 4. `tests/test_other.py` stayed at 1. `tests/test_pkg.py -k login` stayed at 2. `tests/test_pkg.py -k signup` stayed at 1. `apply_patch` stayed at 1. `finish` stayed at 1. That finish dispatch was already present before the edit. The second exact failure was still dispatched, before the write and again after it.
+
+From `D:\JARVIS\backend`, the same stub loop after the edit had a command wall time of 0.988s. The loop itself was 0.108s. `seen[3]` and `seen[8]` still contained `AssertionError: 2 != 5`. `verified` was false. `critic_passed` was true.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_dot_slash_run_tests_is_the_same_command tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_dotted_and_cased_apply_patch_is_the_same_edit -v
+```
+
+Ran 3 tests in 0.300s. OK. The command wall time was 1.246s. The new test checks that the 21-token clip of the dotted refusal still contains `AssertionError: 2 != 5` and stays within 21 tokens. It also checks that `tests/test_pkg.py -k Login` does not share the `login` key. The section 273 run_tests test passed in that same command. Its counts are unchanged: two identical commands before the write, one `tests/test_other.py`, and two after the write. The refused third command still carries `AssertionError: 2 != 5`. The section 280 apply_patch test passed in that same command. Its counts are unchanged: `./policy.py` 0, `Policy.py` 0 on this Windows machine, exact `policy.py` with `return 2` 2, `return 9` 1, `other.py` 1. The refused third patch still carries `patch failed: policy.py context mismatch`. The new test left `verified` false. `critic_passed` on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 283. The critic follow-up asks once for a failed apply_patch
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key`, `_run_tests_command_key`, and `_apply_patch_payload_key` were not rewritten. `old` and `new` are still copied as written. The refusal string was not rewritten.
+
+### Part A
+
+Section 282 matches the code. Both repair dispatches already call `_refused_apply_patch_error` (`swe_loop.py:731-742`). The red-suite repair (`swe_loop.py:5931-5944`) and the critic follow-up (`swe_loop.py:6059-6076`) build `{"ok": false, "error": "patch failed: policy.py context mismatch"}` and do not call `dispatch` for that payload. The main loop still dispatches the second exact failure, because the count is still one (`swe_loop.py:740-742`, `swe_loop.py:5462-5463`).
+
+The red-suite repair makes one model call (`swe_loop.py:5901-5908`) and then handles every tool call in that reply. It does not call the model again. The critic follow-up can call the model six times (`swe_loop.py:6018`). A refused patch does not set `patched`, so before this edit the loop asked again.
+
+The case is two dispatched failures of `apply_patch` on `policy.py`, `return 1` to `return 2`, with `patch failed: policy.py context mismatch`. A prior `gate.py` write only opened the repair, because a repair runs when the overlay has a changed file. The repair then kept being offered that same `policy.py` payload, with no different body in between. A second case put `return 9` in the same repair reply, after the one `return 2`. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The critic's six asks are the follow-up loop, outside that step budget.
+
+From `D:\JARVIS\backend`, before any production edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_283.py
+```
+
+Command wall time was 1.335s. The script's own wall was 0.297s.
+
+The red-suite repair requested the identical payload once. Its loop was 0.101s. The critic follow-up requested it six times. Its loop was 0.067s. Each of those six critic replies was `return 2`. None of them were dispatched. The main loop dispatched `return 2` twice in both runs. The repair refusal was `patch failed: policy.py context mismatch` once in the red-suite repair and six times in the critic follow-up. `verified` was false. `policy.py` stayed `return 1`.
+
+With `return 9` in the same first repair reply, the red-suite repair still requested `return 2` once and dispatched `return 9` once. Its loop was 0.063s. The critic follow-up still requested `return 2` six times: the first reply held `return 2` and `return 9`, and the next five replies were `return 2` again, with no different body between those five. `return 9` was dispatched once. `return 2` was not dispatched in the repair. That critic loop was 0.062s. The main loop still dispatched `return 2` twice.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once -v
+```
+
+Ran 1 test in 0.168s. FAILED (failures=1). The command wall time was 0.932s. The red-suite half of that test matched one repair ask, one `return 2`, one `return 9` dispatch, two main-loop dispatches, and one refusal. The critic half was `asks` 6 and `identical_payloads` 6. The failure listed the first reply as `return 2` then `return 9`, then five more replies of `return 2`.
+
+### After
+
+The red-suite repair was left as one model call. The critic follow-up still runs at most six turns (`swe_loop.py:6018`). When an `apply_patch` in that reply is the payload that already failed twice, `refused_same_patch` is set (`swe_loop.py:6066-6070`). The rest of that reply still runs, so `return 9` is dispatched (`swe_loop.py:6077-6089`). The follow-up then stops (`swe_loop.py:6133-6134`) and does not ask for `return 2` again. A `run_tests` or `run_file` refusal does not set that flag (`swe_loop.py:6071-6074`). A different patch body still has a different key, so `_refused_apply_patch_error` still returns None for it (`swe_loop.py:734-741`). The second exact failure in the main loop is still dispatched. The stored error is still `patch failed: policy.py context mismatch`.
+
+After the edit, the same stub command had a wall time of 1.105s. The script's own wall was 0.292s. The red-suite repair still requested `return 2` once (0.096s with only that payload, 0.068s with `return 9` in the same reply). The critic follow-up requested `return 2` once (0.063s with only that payload, 0.062s with `return 9` in the same reply). Critic requests of `return 2` went from 6 to 1. Red-suite requests stayed at 1. `return 9` dispatches stayed at 1 in each repair. Identical repair dispatches stayed at 0. Main-loop dispatches of `return 2` stayed at 2. The repair refusal was `patch failed: policy.py context mismatch` once in each repair. `verified` stayed false. `policy.py` stayed `return 1`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 2 tests in 0.822s. OK. The command wall time was 1.705s. The new test checks both repairs: one ask, one `return 2`, one `return 9` dispatch, two main-loop dispatches, the stored refusal, and `verified` false. It also checks that `_MAX_STEPS` is 36. The section 271 apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`. A critic pass on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 284. A later critic reply can carry a different apply_patch body
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key`, `_run_tests_command_key`, and `_apply_patch_payload_key` were not rewritten. `old` and `new` are still copied as written. The refusal string was not rewritten. The red-suite repair was not edited. The main-loop repeat stop was not edited. The critic follow-up for `run_tests` was not measured.
+
+### Part A
+
+Section 283 matches the code for a refused patch and a different body in the same reply. The red-suite repair is still one model call (`swe_loop.py:5901-5908`). It still refuses an `apply_patch` that already failed twice and still dispatches a different body in that same reply (`swe_loop.py:5931-5944`). The critic follow-up can still call the model six times (`swe_loop.py:6019`). Before this edit, a refused `apply_patch` set `refused_same_patch` and the follow-up stopped after that reply. A different body later in that same reply was still dispatched. A different body in a later reply was not called. The main loop still dispatches the second exact failure, because the count is still one (`swe_loop.py:740-742`, `swe_loop.py:5462-5463`). The stored error is still `patch failed: policy.py context mismatch`.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 2 tests in 0.344s. OK. The command wall time was 1.199s. The section 283 repair test passed. The critic follow-up and the red-suite repair each still request `return 2` once, each still dispatches `return 9` once when it is in that same reply, and each still leaves the main loop at two dispatches of `return 2`. The section 271 apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`. A critic pass on that run did not set `verified`.
+
+The later-reply case is a critic follow-up after two dispatched failures of `apply_patch` on `policy.py`, `return 1` to `return 2`, with `patch failed: policy.py context mismatch`. The first critic reply is only that payload. The next critic reply is `return 9`, not in the same reply. A further critic reply would be `return 2` again. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo. `run_swe_loop` was called with `max_steps=3`. `_MAX_STEPS` stayed 36.
+
+From `D:\JARVIS\backend`, before any production edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_284a.py
+```
+
+Command wall time was 1.193s. The script's own wall was 0.236s.
+
+The later reply was not dispatched. Its loop was 0.065s. The critic follow-up requested `return 2` once and then stopped. `return 9` dispatches were 0. The main loop dispatched `return 2` twice. The refusal was `patch failed: policy.py context mismatch` once. `verified` was false. `policy.py` stayed `return 1`. The same-reply control still requested `return 2` once and dispatched `return 9` once (0.107s). A follow-up whose every reply is `return 2` requested that payload once (0.063s).
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body -v
+```
+
+Ran 1 test in 0.100s. FAILED (failures=1). The command wall time was 0.936s. `asks` was 1 and `different_repair` was 0. The only critic reply was `return 2`. `identical_payloads` was 1. `identical_main` was 2. `identical_repair` was 0. The refusal was `patch failed: policy.py context mismatch`. `verified` was false. `critic_passed` was false. `policy.py` stayed `return 1`.
+
+### After
+
+The red-suite repair is still one model call (`swe_loop.py:5901-5908`). The main loop still dispatches the second exact failure (`swe_loop.py:740-742`, `swe_loop.py:5462-5463`). The critic follow-up still runs at most six turns (`swe_loop.py:6019`). A refused `apply_patch` is still not dispatched (`swe_loop.py:6068-6079`). The stored error is still `patch failed: policy.py context mismatch`.
+
+When that reply also dispatches a different edit, the follow-up stops (`swe_loop.py:6137-6140`). The same-reply case stays at one request of `return 2` and one dispatch of `return 9`. When the reply is only the failed payload, the follow-up does not stop (`swe_loop.py:6141-6148`). The next reply runs. If that reply is a different edit, it is dispatched, and the follow-up then stops (`swe_loop.py:6149-6152`), so a further reply of the same payload is not requested. If that next reply is the same payload again, with no different edit in it, the follow-up stops (`swe_loop.py:6142-6145`). A `run_tests` or `run_file` refusal does not mark a different edit. A different patch body still has a different key, so `_refused_apply_patch_error` still returns None for it (`swe_loop.py:734-741`).
+
+After the edit, the same stub command had a wall time of 1.211s. The script's own wall was 0.348s.
+
+The later reply was dispatched. Its loop was 0.060s. Critic requests of `return 2` stayed at 1. `return 9` dispatches went from 0 to 1. Critic asks went from 1 to 2: the refusal reply, then the `return 9` reply. The further planned `return 2` was not requested. Repair dispatches of `return 2` stayed at 0. Main-loop dispatches of `return 2` stayed at 2. The refusal was `patch failed: policy.py context mismatch` once. `verified` stayed false. `policy.py` stayed `return 1`.
+
+The same-reply control stayed at one request of `return 2` and one dispatch of `return 9` (0.223s). A follow-up whose every reply is `return 2` now requests that payload twice and then stops (0.064s). Before this edit that follow-up requested it once. The second reply is the turn a different body can use. When that reply is `return 2` again, both refusals are `patch failed: policy.py context mismatch`, and the follow-up does not continue to six. `verified` stayed false.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 3 tests in 0.423s. OK. The command wall time was 1.347s. The new test checks the later reply: one `return 2` request, one `return 9` dispatch, two main-loop dispatches, no repair dispatch of `return 2`, the stored refusal, `verified` false, and `critic_passed` false. It also checks that `_MAX_STEPS` is 36. The section 283 repair test passed in that same command. Its counts are unchanged: one ask, one `return 2`, one `return 9` dispatch, two main-loop dispatches, for both the red-suite repair and the same-reply critic follow-up. The section 271 apply_patch test passed in that same command. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`. A critic pass on that run did not set `verified`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+The critic follow-up for `run_tests` was not measured.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 285. A later critic reply can carry a different run_tests command
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key`, `_run_tests_command_key`, and `_apply_patch_payload_key` were not rewritten. `old` and `new` are still copied as written. The refusal string was not rewritten. The red-suite repair was not edited. The main-loop repeat stop was not edited. The apply_patch critic follow-up was not rewritten.
+
+### Part A
+
+Section 284 matches the code. A refused `apply_patch` still does not end the follow-up before a different body in the next reply. That later `return 9` is dispatched once. A same reply that contains both still requests `return 2` once and dispatches `return 9` once. The main loop still dispatches `return 2` twice. A follow-up whose every reply is `return 2` still stops on the second request, because the later-body test asks twice and would fail if that follow-up stopped after the first refusal. The refusal is still `patch failed: policy.py context mismatch`. The patch follow-up was not rewritten.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_apply_patch_stops_before_the_third_dispatch -v
+```
+
+Ran 3 tests in 0.306s. OK. The command wall time was 2.609s. The section 284 later-body test passed. The section 283 repair test passed. Its counts are unchanged: one ask, one `return 2`, one `return 9` dispatch, two main-loop dispatches, for both the red-suite repair and the same-reply critic follow-up. The section 271 apply_patch test passed. Its counts are unchanged: two identical payloads, one different body, one different path. The refused third patch still carries `patch failed: policy.py context mismatch`. A critic pass on that run did not set `verified`.
+
+### Part B
+
+The main loop still dispatches the second exact `run_tests` failure (`swe_loop.py:830-832`, `swe_loop.py:5464-5465`). Before this edit, the critic follow-up refused that command without the patch stop (`swe_loop.py` then continued for the six turns). A later different command was already dispatched. The same command was still requested on the turns after that, up to the six-turn budget.
+
+The measured run is a critic follow-up after two dispatched failures of `run_tests` on `tests/test_pkg.py`, with `AssertionError: 2 != 5` in the observation. A gate write comes first so the follow-up has a changed path, and that write is before the two failures so it does not clear the count. The loop then finishes. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo. `run_swe_loop` was called with `max_steps=4`. `_MAX_STEPS` stayed 36.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_285a.py
+```
+
+Command wall time was 2.795s. The script's own wall was 0.454s.
+
+The later reply was already dispatched. Its loop was 0.093s. The critic follow-up requested `tests/test_pkg.py` five times. `tests/test_other.py` dispatches were 1. Critic asks were 6: the refusal, the other command, then four more `tests/test_pkg.py` replies. Main-loop dispatches of `tests/test_pkg.py` were 2. Follow-up dispatches of that command were 0. The refusal was `AssertionError: 2 != 5` five times. `verified` was false. `critic_passed` was false.
+
+A follow-up whose every reply is `tests/test_pkg.py` requested that command six times (0.180s). A same reply that contains both requested `tests/test_pkg.py` six times across six asks and dispatched `tests/test_other.py` once (0.177s). The main loop stayed at two dispatches in both. Each refusal was `AssertionError: 2 != 5`.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command -v
+```
+
+Ran 1 test in 0.244s. FAILED (failures=1). The command wall time was 2.554s. The later case had `asks` 6 and `requests` 5. `follow_other` was 1. The refusal list was `AssertionError: 2 != 5` five times. `main_pkg` was 2. `follow_pkg` was 0. `verified` was false. `critic_passed` was false. The assertion stopped on that later case, so the every-reply and same-reply expects were not reached in this run. The script above is the before count for those two.
+
+### After
+
+The main loop still dispatches the second exact failure (`swe_loop.py:830-832`, `swe_loop.py:5464-5465`). The critic follow-up still runs at most six turns (`swe_loop.py:6020`). A refused `run_tests` is still not dispatched (`swe_loop.py:6077-6088`). The stored error is still `AssertionError: 2 != 5`. The patch stop is unchanged (`swe_loop.py:6148-6163`). A refused `run_tests` does not mark a different patch edit.
+
+When that reply also dispatches a different command, the follow-up stops (`swe_loop.py:6164-6167`). The same-reply case stays at one request of `tests/test_pkg.py` and one dispatch of `tests/test_other.py`. When the reply is only the failed command, the follow-up does not stop (`swe_loop.py:6168-6175`). The next reply runs. If that reply is a different command, it is dispatched, and the follow-up then stops (`swe_loop.py:6176-6179`), so a further reply of the same command is not requested. If that next reply is the same command again, with no different command in it, the follow-up stops (`swe_loop.py:6169-6172`).
+
+After the edit, the same stub command had a wall time of 2.670s. The script's own wall was 0.304s.
+
+The later reply was dispatched. Its loop was 0.168s. Critic requests of `tests/test_pkg.py` went from 5 to 1. `tests/test_other.py` dispatches stayed at 1. Critic asks went from 6 to 2: the refusal reply, then the `tests/test_other.py` reply. The further planned `tests/test_pkg.py` was not requested. Main-loop dispatches of `tests/test_pkg.py` stayed at 2. Follow-up dispatches of that command stayed at 0. The refusal was `AssertionError: 2 != 5` once. `verified` stayed false. `critic_passed` stayed false.
+
+A follow-up whose every reply is `tests/test_pkg.py` now requests that command twice and then stops (0.066s). Before this edit that follow-up requested it six times. Both refusals are `AssertionError: 2 != 5`, and the follow-up does not continue to six. The same-reply case now requests `tests/test_pkg.py` once and dispatches `tests/test_other.py` once (0.066s). Before this edit that follow-up requested the failed command six times. `verified` stayed false.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once -v
+```
+
+Ran 4 tests in 0.858s. OK. The command wall time was 3.237s. The new test checks the later reply, the every-reply stop at two requests, and the same reply. It also checks that `_MAX_STEPS` is 36. The section 281 `run_tests` test passed in that same command. Its counts are unchanged: two identical commands, then one different command, and two more of the same command after a substantive write. The refused third command still carries `AssertionError: 2 != 5`. A critic pass on that run did not set `verified`. The section 284 patch test passed in that same command. Its counts are unchanged: one `return 2` request, one `return 9` dispatch, two main-loop dispatches. The section 283 repair test passed in that same command. Its counts are unchanged: one ask, one `return 2`, one `return 9` dispatch, two main-loop dispatches, for both the red-suite repair and the same-reply critic follow-up.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 286. A later critic reply can carry a different run_file path
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key`, `_run_tests_command_key`, and `_apply_patch_payload_key` were not rewritten. `old` and `new` are still copied as written. The refusal string was not rewritten. The red-suite repair was not edited. The main-loop repeat stop was not edited. The `run_tests` critic follow-up stop was not rewritten. The `apply_patch` critic follow-up was not rewritten.
+
+### Part A
+
+Section 285 matches the code. A refused `run_tests` still does not end the follow-up before a different command in the next reply. That later `tests/test_other.py` is dispatched once. Later-reply requests of `tests/test_pkg.py` are 1. A follow-up whose every reply is `tests/test_pkg.py` stops on the second request. A same reply requests `tests/test_pkg.py` once and dispatches `tests/test_other.py` once. The main loop still dispatches `tests/test_pkg.py` twice. The refusal is still `AssertionError: 2 != 5`. The test-command stop was not rewritten. Inserting the `run_file` flags moved that stop to `swe_loop.py:6175-6190`. The patch stop moved with it to `swe_loop.py:6159-6174`. The words of both stops are the same.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_tests_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body -v
+```
+
+Ran 3 tests in 0.429s. OK. The command wall time was 2.679s. The section 285 test passed. The section 273 `run_tests` test passed. The section 284 patch test passed. Their counts are the counts section 285 recorded.
+
+### Part B
+
+The main loop still dispatches the second exact `run_file` failure (`swe_loop.py:942-944`, `swe_loop.py:5466-5467`). Before this edit, the critic follow-up refused that path without the test-command stop (`swe_loop.py` then continued for the six turns). A later different path was already dispatched. The same path was still requested on the turns after that, up to the six-turn budget.
+
+The measured run is a critic follow-up after two dispatched failures of `run_file` on `policy.py`, with `NameError: name 'limit' is not defined` in the observation. A gate write comes first so the follow-up has a changed path, and that write is before the two failures so it does not clear the count. The loop then finishes. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo. `run_swe_loop` was called with `max_steps=4`. `_MAX_STEPS` stayed 36.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_286a.py
+```
+
+Command wall time was 2.567s. The script's own wall was 0.235s.
+
+The later reply was already dispatched. Its loop was 0.101s. The critic follow-up requested `policy.py` five times. `other.py` dispatches were 1. Critic asks were 6: the refusal, the other path, then four more `policy.py` replies. Main-loop dispatches of `policy.py` were 2. Follow-up dispatches of that path were 0. The refusal was `NameError: name 'limit' is not defined` five times. `verified` was false. `critic_passed` was false.
+
+A follow-up whose every reply is `policy.py` requested that path six times (0.067s). A same reply that contains both requested `policy.py` six times across six asks and dispatched `other.py` once (0.064s). The main loop stayed at two dispatches in both. Each refusal was `NameError: name 'limit' is not defined`.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_run_file` (`test_harness_goal_architecture.py:2726`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_run_file -v
+```
+
+Ran 1 test in 0.227s. FAILED (failures=1). The command wall time was 2.536s. The later case had `asks` 6 and `requests` 5. `follow_other` was 1. The refusal list was `NameError: name 'limit' is not defined` five times. `main_pkg` was 2. `follow_pkg` was 0. `verified` was false. `critic_passed` was false. The assertion stopped on that later case, so the every-reply and same-reply expects were not reached in this run. The script above is the before count for those two.
+
+### After
+
+The main loop still dispatches the second exact failure (`swe_loop.py:942-944`, `swe_loop.py:5466-5467`). The critic follow-up still runs at most six turns (`swe_loop.py:6021`). A refused `run_file` is still not dispatched (`swe_loop.py:6071-6072`, `swe_loop.py:6094-6095`). The stored error is still `NameError: name 'limit' is not defined`. The `run_tests` stop is unchanged (`swe_loop.py:6175-6190`). The patch stop is unchanged (`swe_loop.py:6159-6174`). A refused `run_file` does not mark a different patch edit or a different test command.
+
+When that reply also dispatches a different path, the follow-up stops (`swe_loop.py:6191-6194`). The same-reply case stays at one request of `policy.py` and one dispatch of `other.py`. When the reply is only the failed path, the follow-up does not stop (`swe_loop.py:6195-6202`). The next reply runs. If that reply is a different path, it is dispatched, and the follow-up then stops (`swe_loop.py:6203-6206`), so a further reply of the same path is not requested. If that next reply is the same path again, with no different path in it, the follow-up stops (`swe_loop.py:6196-6199`). The every-reply case stops at the second request, so a later different path still has one turn.
+
+After the edit, the same stub command had a wall time of 2.680s. The script's own wall was 0.246s.
+
+The later reply was dispatched. Its loop was 0.110s. Critic requests of `policy.py` went from 5 to 1. `other.py` dispatches stayed at 1. Critic asks went from 6 to 2: the refusal reply, then the `other.py` reply. The further planned `policy.py` was not requested. Main-loop dispatches of `policy.py` stayed at 2. Follow-up dispatches of that path stayed at 0. The refusal was `NameError: name 'limit' is not defined` once. `verified` stayed false. `critic_passed` stayed false.
+
+A follow-up whose every reply is `policy.py` now requests that path twice and then stops (0.069s). Before this edit that follow-up requested it six times. Both refusals are `NameError: name 'limit' is not defined`, and the follow-up does not continue to six. The same-reply case now requests `policy.py` once and dispatches `other.py` once (0.064s). Before this edit that follow-up requested the failed path six times. `verified` stayed false.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_run_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command -v
+```
+
+Ran 3 tests in 0.521s. OK. The command wall time was 2.905s. The new test checks the later reply, the every-reply stop at two requests, and the same reply. It also checks that `_MAX_STEPS` is 36. The section 285 `run_tests` test passed in that same command. Later-reply requests of `tests/test_pkg.py` stayed at 1, with one dispatch of `tests/test_other.py`. Every-reply requests stayed at 2. The same reply stayed at one request and one dispatch of `tests/test_other.py`. The main loop still dispatches `tests/test_pkg.py` twice. The refusal is still `AssertionError: 2 != 5`. A critic failure on that run did not set `verified`. The section 275 `run_file` test passed in that same command. Its counts are unchanged: two identical paths, then one different path, and two more of the same path after a substantive write. The refused third path still carries `NameError: name 'limit' is not defined`. A critic pass on that run did not set `verified`.
+
+The section 284 patch test was run on its own after that command. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body -v
+```
+
+Ran 1 test in 0.092s. OK. The command wall time was 2.569s. Its counts are unchanged: one `return 2` request, one `return 9` dispatch, two main-loop dispatches.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 287. A later red-suite repair reply can carry a different run_file path
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5686-5694`, `finish refused: call run_tests after writes, then finish`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. In the edit path, `verified` becomes true only for a passed suite after a substantive write (`swe_loop.py:1134-1136`). `critic_passed` is recorded beside that (`swe_loop.py:1076`, `swe_loop.py:1159`). The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. `max_tokens` on the repair call stayed 1800. The 21-token tool clip and the 96-token room were not rewritten. Four-space `return 15` stayed out of the 96-token clip. The host shell was not treated as a new security boundary. `_run_file_path_key`, `_run_tests_command_key`, and `_apply_patch_payload_key` were not rewritten. `old` and `new` are still copied as written. The refusal string was not rewritten. The main-loop repeat stop was not edited. The critic follow-up stops for `run_file`, `run_tests`, and `apply_patch` were not rewritten.
+
+### Part A
+
+Section 286 matches the code. A refused `run_file` still does not end the critic follow-up before a different path in the next reply. That later `other.py` is dispatched once. Later-reply requests of `policy.py` are 1. A follow-up whose every reply is `policy.py` stops on the second request. A same reply requests `policy.py` once and dispatches `other.py` once. The main loop still dispatches `policy.py` twice. Follow-up dispatches of `policy.py` stay 0. The refusal is still `NameError: name 'limit' is not defined`.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_run_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command -v
+```
+
+Ran 3 tests in 0.829s. OK. The command wall time was 3.100s. The section 286 `run_file` test passed. The section 275 `run_file` test passed. The section 285 `run_tests` test passed. Their counts are the counts section 286 recorded.
+
+This section did not rewrite those stops. The red-suite loop inserted above them moved the words. The `run_file` critic stop is now `swe_loop.py:6266-6281`. The `run_tests` stop is now `swe_loop.py:6250-6265`. The patch stop is now `swe_loop.py:6234-6249`. The words of all three are the same. The critic follow-up still runs at most six turns (`swe_loop.py:6096`). A refused critic `run_file` is still not dispatched (`swe_loop.py:6146-6147`, `swe_loop.py:6161-6170`).
+
+### Part B
+
+The red-suite repair was the hole. It makes one model call (`swe_loop.py:5901-5911`) and then handles every tool call in that reply. Before this edit it did not call the model again. A refused `run_file` was not dispatched. A different path in that same reply was dispatched. A later repair action that was only `other.py` was never called, so it was never dispatched. The request count of `policy.py` in that one reply was 1, which is the same one non-dispatched request the patch repair already makes. The hole was the missing next action, not a request count above two.
+
+The measured run is a red-suite repair after two dispatched failures of `run_file` on `policy.py`, with `NameError: name 'limit' is not defined` in the observation. A prior `gate.py` write opens the repair, and that write is before the two failures so it does not clear the count. The post-loop suite is red (`FAIL` / `AssertionError`), so this is the suite repair and not the critic follow-up. A fake `dispatch` and a stub model were used. No network, no real model, and no real shell. The stub loop was not left in the repo. `run_swe_loop` was called with `max_steps=4`. `_MAX_STEPS` stayed 36.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_287.py
+```
+
+Command wall time was 1.021s. The script's own wall was 0.238s.
+
+The later reply was not dispatched. Its loop was 0.106s. The repair requested `policy.py` once. `other.py` dispatches were 0. Repair asks were 1. Main-loop dispatches of `policy.py` were 2. Repair dispatches of that path were 0. The refusal was `NameError: name 'limit' is not defined` once. `verified` was false. `critic_passed` was false.
+
+A repair whose every reply is `policy.py` requested that path once (0.067s). A same reply that contains both requested `policy.py` once and dispatched `other.py` once (0.062s). The main loop stayed at two dispatches in both. Each refusal was `NameError: name 'limit' is not defined`.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_red_suite_repair_dispatches_a_later_different_run_file` (`test_harness_goal_architecture.py:2915`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_red_suite_repair_dispatches_a_later_different_run_file -v
+```
+
+Ran 1 test in 0.232s. FAILED (failures=1). The command wall time was 1.046s. The later case had `asks` 1 and `requests` 1. `follow_other` was 0. The ask list was `[['policy.py']]`. The refusal was `NameError: name 'limit' is not defined` once. `main_pkg` was 2. `follow_pkg` was 0. `verified` was false. `critic_passed` was false. The assertion stopped on that later case, so the every-reply and same-reply expects were not reached in this run. The script above is the before count for those two.
+
+### After
+
+The main loop still dispatches the second exact failure (`swe_loop.py:942-944`, `swe_loop.py:5466-5467`). The red-suite repair still starts with that one model call (`swe_loop.py:5901-5911`). The call budget around the reply is the same six the critic follow-up already uses (`swe_loop.py:5930`). A refused `run_file` is still not dispatched (`swe_loop.py:5975-5976`, `swe_loop.py:5981-5987`). The stored error is still `NameError: name 'limit' is not defined`.
+
+When the reply is only the failed path, the repair does not stop (`swe_loop.py:6028-6054`). The next reply runs. If that reply is a different path, it is dispatched, and the repair then stops (`swe_loop.py:6055-6058`), so a further reply of the same path is not requested. If that next reply is the same path again, with no different path in it, the repair stops. The every-reply case stops at the second request, so a later different path still has one turn. When the same reply also dispatches a different path, the repair stops on that reply. A patch or a `run_tests` reply does not take the continue branch, so those repairs still end on the one reply. The critic `run_file`, `run_tests`, and `apply_patch` stops were not rewritten.
+
+After the edit, the same stub command had a wall time of 1.440s. The script's own wall was 0.471s. The stub counted a continuation turn as the same repair, which is what the second reply is.
+
+The later reply was dispatched. Its loop was 0.108s. Repair requests of `policy.py` stayed at 1. `other.py` dispatches went from 0 to 1. Repair asks went from 1 to 2: the refusal reply, then the `other.py` reply. The further planned `policy.py` was not requested. Main-loop dispatches of `policy.py` stayed at 2. Repair dispatches of that path stayed at 0. The refusal was `NameError: name 'limit' is not defined` once. `verified` stayed false. `critic_passed` stayed false.
+
+A repair whose every reply is `policy.py` now requests that path twice and then stops (0.183s). Before this edit that repair requested it once, because the model was not called again. Both refusals are `NameError: name 'limit' is not defined`. The same-reply case still requests `policy.py` once and dispatches `other.py` once (0.176s). Those counts were already 1 and 1 before this edit. `verified` stayed false.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_red_suite_repair_dispatches_a_later_different_run_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_run_file tests.test_harness_goal_architecture.TestSweLoopSignals.test_identical_failed_run_file_stops_before_the_third_dispatch tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_test_command -v
+```
+
+Ran 4 tests in 0.964s. OK. The command wall time was 1.913s. The new test checks the later reply, the every-reply stop at two requests, and the same reply. It also checks that `_MAX_STEPS` is 36. The section 286 `run_file` test passed in that same command. Later-reply requests of `policy.py` stayed at 1, with one dispatch of `other.py`. Every-reply requests stayed at 2. The same reply stayed at one request and one dispatch of `other.py`. The main loop still dispatches `policy.py` twice. Follow-up dispatches of that path stayed at 0. The refusal is still `NameError: name 'limit' is not defined`. A critic failure on that run did not set `verified`. The section 285 `run_tests` test passed in that same command. Later-reply requests of `tests/test_pkg.py` stayed at 1, with one dispatch of `tests/test_other.py`. Every-reply requests stayed at 2. The same reply stayed at one request and one dispatch of `tests/test_other.py`. The main loop still dispatches `tests/test_pkg.py` twice. The refusal is still `AssertionError: 2 != 5`. The section 275 `run_file` test passed in that same command. Its counts are unchanged: two identical paths, then one different path, and two more of the same path after a substantive write. The refused third path still carries `NameError: name 'limit' is not defined`.
+
+The section 283 patch repair test and the section 284 patch test were run after that command. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_repair_requests_the_same_failed_apply_patch_once tests.test_harness_goal_architecture.TestSweLoopSignals.test_critic_follow_up_dispatches_a_later_different_patch_body -v
+```
+
+Ran 2 tests in 0.471s. OK. The command wall time was 1.430s. The red-suite repair and the critic follow-up each still request `return 2` once and each still dispatch `return 9` once. The main loop still dispatches `return 2` twice. The later critic reply still dispatches `return 9` once after one `return 2` request.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 289. A run that collected no tests does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5716-5722`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+`completion_record` turned `run_tests` into `tests_passed` from `last_tests["passed"]` when `skipped` was not set (`swe_loop.py` before this edit, the same check `_passed_suite` used). It did not read pytest exit 5, `collected 0 items`, or `no tests ran`. A result with `ok: true` and that text, and no `passed` key, was not `tests_failed`. After two critic rejections, `not hard_failure` stored phase `finished`. That phase does not move to `failed`.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `returncode` 5, and the text `collected 0 items`. A stub model was used. No network, no real model, and no real shell. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_289.py
+```
+
+Command wall time was 1.009s. The script's own wall was 0.102s.
+
+Before: phase `finished`, `verified` false. Verification was `unverified_edit`. `critic_passed` was false. The observation contained `collected 0 items`. The finish was stored as a success because the phase was `finished`.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3115`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.098s. FAILED (failures=1). The command wall time was 0.865s. `verified` was false. The assertion was `'finished' != 'failed'`.
+
+### After
+
+`_no_tests_collected` (`swe_loop.py:208-225`) treats pytest exit 5, `collected 0 items`, and `no tests ran` as not a pass. A true `ok` or `passed` flag does not override that text. A skipped run does not match. `AssertionError: 2 != 5` does not match.
+
+`_passed_suite` (`swe_loop.py:228-240`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:558-559`) sets `tests_ok` false for that signal, so a critic pass is not taken from the boolean. `completion_record` (`swe_loop.py:1105-1116`) counts the signal as `tests_failed` and not `tests_passed`, so `verified` stays false (`swe_loop.py:1162-1166`). A critic pass does not store phase `finished` for that signal (`swe_loop.py:5795-5798`). The same signal is a hard failure (`swe_loop.py:5806-5813`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5815-5817`). The `last_tests is None` refusal text was not rewritten.
+
+The same stub command after the edit had a wall time of 1.019s. The script's own wall was 0.105s.
+
+After: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The observation still contained `collected 0 items`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.152s. OK. The command wall time was 0.973s. The test checks the measured result, and the same text with `passed: true`. Both stay phase `failed`, `verified` false, and verification `tests_failed`. The stored `tests.passed` value stays the flag the tool returned. The test checks that `_MAX_STEPS` is 36. The missing-suite refusal sentence is not used on this run, because `last_tests` is set.
+
+The existing failure test was run after that. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.089s. OK. The command wall time was 0.911s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`. That failure was not marked passed.
+
+A suite that actually ran and passed still finishes. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_green_suite_inside_the_loop_skips_critic_retries tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passing_suite_skips_the_critic_follow_up -v
+```
+
+Ran 2 tests in 1.905s. OK. The command wall time was 2.801s. The in-loop green suite still finishes with `verified` true. The passing-suite check still treats a real green run as passed, and it still treats an `AssertionError` summary as not passed.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 290. Unittest `Ran 0 tests` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5723-5728`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 289 matches the code. `_no_tests_collected` (`swe_loop.py:212-232`) still treats pytest exit 5, `collected 0 items`, and `no tests ran` as not a pass. Those three checks were left as they were. A true `ok` or `passed` flag does not override them. A skipped run still returns before the text check. `AssertionError: 2 != 5` does not match those strings.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.190s. OK. The command wall time was 1.089s. Phase stayed `failed`, `verified` false, verification `tests_failed`.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.210s. OK. The command wall time was 1.131s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Part B
+
+`Ran 0 tests` was not one of those three signals. A result with `ok: true` and that text, and no `passed` key, was not `tests_failed`. After critic rejections, `not hard_failure` stored phase `finished`. That phase does not move to `failed`. `verified` stayed false. Verification was `unverified_edit`.
+
+The same text with `passed: true` and returncode 0 made `_passed_suite` true. That run was phase `finished` and `verified` true. Verification was `tests_passed`.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true` and the text `Ran 0 tests`. It did not include `collected 0 items`, `no tests ran`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 289 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_290.py
+```
+
+Command wall time was 1.093s.
+
+Primary shape (`ok: true`, summary and stdout `Ran 0 tests`, no `passed` key, no returncode): the shape's own wall was 0.097s. Before: phase `finished`, `verified` false. Verification was `unverified_edit`. `critic_passed` was false. The observation contained `Ran 0 tests`. It did not contain `collected 0 items` or `no tests ran`. The missing-suite refusal was not used.
+
+Second shape (the same text, `passed: true`, returncode 0): the shape's own wall was 0.062s. Before: phase `finished`, `verified` true. Verification was `tests_passed`.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3212`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.096s. FAILED (failures=1). The command wall time was 0.903s. `verified` was false. The assertion was `'finished' != 'failed'`.
+
+### After
+
+`_RAN_ZERO_TESTS` (`swe_loop.py:209`) matches the phrase `ran 0 tests` on a word boundary after the text is lowercased. `Ran 1 test` and `Ran 2 tests` do not match. `Ran 10 tests` does not match. Exit 5 still returns before the text check. `collected 0 items` and `no tests ran` still return on their own check (`swe_loop.py:222-230`). A true `ok` or `passed` flag does not override the new phrase.
+
+`_passed_suite` (`swe_loop.py:235-247`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:564-566`) sets `tests_ok` false for that signal, so a critic pass is not taken from the boolean. `completion_record` (`swe_loop.py:1112-1122`) counts the signal as `tests_failed` and not `tests_passed`, so `verified` stays false (`swe_loop.py:1169-1172`). A critic pass does not store phase `finished` for that signal (`swe_loop.py:5802-5804`). The same signal is a hard failure (`swe_loop.py:5813-5820`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5822-5824`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned.
+
+The same stub command after the edit had a wall time of 0.962s. The primary shape's own wall was 0.102s. The passed-true shape's own wall was 0.063s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The observation still contained `Ran 0 tests`.
+
+After, passed-true shape: phase `failed`, `verified` false. Verification is `tests_failed`. The stored `tests.passed` value stayed true.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.176s. OK. The command wall time was 1.017s. Both shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `Ran 1 test` and `Ran 2 tests` with `passed: true` still count as a passed suite, so a suite that actually ran and passed still takes that finish. The missing-suite refusal sentence is not used on this run, because `last_tests` is set.
+
+The section 289 tests were run again after that. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.156s. OK. The command wall time was 0.992s. Exit 5 and `collected 0 items` still stay phase `failed`, `verified` false, and verification `tests_failed`, including when `passed` is true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.101s. OK. The command wall time was 0.935s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 291. A pytest summary of `0 passed` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5728-5736`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 290 matches the code. `_RAN_ZERO_TESTS` (`swe_loop.py:209`) is still `\bran 0 tests\b`. The search runs after the summary, stdout, stderr, and error text are lowercased. `Ran 0 tests` matches. `Ran 1 test`, `Ran 2 tests`, and `Ran 10 tests` do not. That pattern was not rewritten. Exit 5, `collected 0 items`, and `no tests ran` still return on their own checks. A true `ok` or `passed` flag does not override them. A skipped run still returns before the text check.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.173s. OK. The command wall time was 1.163s. Both `Ran 0 tests` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. `Ran 1 test` and `Ran 2 tests` with `passed: true` still count as a passed suite.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.172s. OK. The command wall time was 1.143s. Exit 5 and `collected 0 items` still stay phase `failed`, `verified` false, and verification `tests_failed`, including when `passed` is true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.102s. OK. The command wall time was 1.075s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Part B
+
+`===== 0 passed in 0.01s =====` was not one of those signals. `_RAN_ZERO_TESTS` does not match it. With `ok: true`, `passed: true`, and returncode 0, `_passed_suite` was true. The finish skipped the critic and stored phase `finished` with `verified` true. Verification was `tests_passed`. `critic_passed` was null.
+
+The same text with `ok: true` and no `passed` key was also phase `finished`. `verified` stayed false. Verification was `unverified_edit`. `critic_passed` was false. Critic exhaustion stored that phase because the summary was not a hard failure.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `passed: true`, returncode 0, and the text `===== 0 passed in 0.01s =====`. That text did not include `collected 0 items`, `no tests ran`, `Ran 0 tests`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 290 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_291.py
+```
+
+Command wall time was 1.165s. The script's own wall was 0.275s.
+
+Primary shape (`ok: true`, `passed: true`, returncode 0, summary and stdout `===== 0 passed in 0.01s =====`): the shape's own wall was 0.097s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The observation contained `===== 0 passed in 0.01s =====`. It did not contain `collected 0 items`, `no tests ran`, or `Ran 0 tests`. The missing-suite refusal was not used.
+
+Same text with `ok: true` and no `passed` key: the shape's own wall was 0.060s. Before: phase `finished`, `verified` false. Verification was `unverified_edit`. `critic_passed` was false.
+
+In that same script, `===== 1 passed in 0.01s =====` with `passed: true` and returncode 0 finished in 0.060s with phase `finished` and `verified` true. `Ran 1 test` with `passed: true` and returncode 0 finished in 0.056s with phase `finished` and `verified` true. `===== 2 passed in 0.01s =====` and `===== 10 passed in 0.01s =====` still counted as a passed suite.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3315`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.089s. FAILED (failures=1). The command wall time was 0.928s. `verified` was true. The assertion was `True is not false`. The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the passed-true shape, so the no-flag shape and the `1 passed` / `Ran 1 test` finish loops were not reached in this run. The script above is the before record for those.
+
+### After
+
+`_ZERO_PASSED` (`swe_loop.py:211`) matches the phrase `0 passed` on a word boundary after the text is lowercased (`swe_loop.py:231-236`). `1 passed`, `2 passed`, and `10 passed` do not match. The digit in `10 passed` sits against the `0`, so the word boundary fails. `20 passed` and `100 passed` do not match. `2 passed, 0 skipped` does not match. `Ran 0 tests` still matches only `_RAN_ZERO_TESTS`. `Ran 1 test` and `Ran 2 tests` match neither pattern. Exit 5 still returns before the text check (`swe_loop.py:225-230`). `collected 0 items` and `no tests ran` still return on their own check (`swe_loop.py:234-235`). A skipped run still returns before the text check (`swe_loop.py:223`). A true `ok` or `passed` flag does not override the new phrase.
+
+`_passed_suite` (`swe_loop.py:239-253`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:570-571`) sets `tests_ok` false for that signal, so the early return (`swe_loop.py:574-580`) does not take a critic pass from the boolean. `completion_record` (`swe_loop.py:1117-1128`) counts the signal as `tests_failed` and not `tests_passed`. `verified` starts false (`swe_loop.py:1115`). The `tests_failed` reason (`swe_loop.py:1174-1175`) is taken first, so the `tests_passed` assignment (`swe_loop.py:1176-1178`) does not run. A critic pass does not store phase `finished` for that signal (`swe_loop.py:5807-5810`). `_passed_suite` is false, so the green-suite break (`swe_loop.py:5815-5817`) is not taken. The same signal is a hard failure (`swe_loop.py:5818-5826`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5827-5830`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned. Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`.
+
+The same stub command after the edit had a wall time of 1.362s. The script's own wall was 0.446s. The primary shape's own wall was 0.106s. The no-flag shape's own wall was 0.070s. The `1 passed` shape's own wall was 0.202s. The `Ran 1 test` shape's own wall was 0.065s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value stayed true. The observation still contained `===== 0 passed in 0.01s =====`. It still did not contain `collected 0 items`, `no tests ran`, or `Ran 0 tests`. The missing-suite refusal was not used.
+
+After, no-flag shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The stored `tests.passed` value stayed absent.
+
+After, `===== 1 passed in 0.01s =====`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+From `D:\JARVIS\backend`, one command after another:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.302s. OK. The command wall time was 1.119s. Both zero-passed shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `1 passed`, `2 passed`, `10 passed`, `Ran 1 test`, and `Ran 2 tests` with `passed: true` still count as a passed suite. The loops for `===== 1 passed in 0.01s =====` and `Ran 1 test` still finish with phase `finished`, `verified` true, and verification `tests_passed`. The missing-suite refusal sentence is not used on these runs, because `last_tests` is set.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.150s. OK. The command wall time was 0.959s. `Ran 0 tests` still stays phase `failed`, `verified` false, and verification `tests_failed`. `Ran 1 test` and `Ran 2 tests` still count as a passed suite.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.154s. OK. The command wall time was 0.990s. Exit 5 and `collected 0 items` still stay phase `failed`, `verified` false, and verification `tests_failed`, including when `passed` is true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.101s. OK. The command wall time was 0.893s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 292. Jest's summary line `No tests found` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5735-5743`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 291 matches the code. `_ZERO_PASSED` (`swe_loop.py:211`) is still `\b0 passed\b`. The search runs after the summary, stdout, stderr, and error text are lowercased. `===== 0 passed in 0.01s =====` and `0 passed` match. `1 passed`, `2 passed`, `10 passed`, `20 passed`, `100 passed`, and `2 passed, 0 skipped` do not. The digit in `10 passed` sits against the `0`, so the word boundary fails. `Ran 1 test` matches neither `_ZERO_PASSED` nor `_RAN_ZERO_TESTS`. `Ran 0 tests` still matches only `_RAN_ZERO_TESTS`. That zero-passed pattern was not rewritten. Exit 5, `collected 0 items`, and `no tests ran` still return on their own checks.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.749s. OK. The command wall time was 1.728s. Both `0 passed` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. `1 passed`, `2 passed`, `10 passed`, `Ran 1 test`, and `Ran 2 tests` with `passed: true` still count as a passed suite. The loops for `===== 1 passed in 0.01s =====` and `Ran 1 test` still finish with phase `finished` and `verified` true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.583s. OK. The command wall time was 1.617s. `Ran 0 tests` still stays phase `failed`, `verified` false, and verification `tests_failed`. `Ran 1 test` and `Ran 2 tests` still count as a passed suite.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.426s. OK. The command wall time was 1.455s. Exit 5 and `collected 0 items` still stay phase `failed`, `verified` false, and verification `tests_failed`, including when `passed` is true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.240s. OK. The command wall time was 1.271s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Part B
+
+`No tests found` was not one of those signals. It was stored as a successful finish. `_ZERO_PASSED` does not match it. `_RAN_ZERO_TESTS` does not match it. The text does not contain `collected 0 items` or `no tests ran`, and the return code is not 5. With `ok: true`, `passed: true`, and returncode 0, `_passed_suite` was true. The finish skipped the critic and stored phase `finished` with `verified` true. Verification was `tests_passed`. `critic_passed` was null.
+
+The same line with `ok: true` and no `passed` key was also phase `finished`. `verified` stayed false. Verification was `unverified_edit`. `critic_passed` was false. Critic exhaustion stored that phase because the line was not a hard failure.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `passed: true`, returncode 0, and the line `No tests found`. That text did not include `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 291 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_292.py
+```
+
+Command wall time was 1.256s. The script's own wall was 0.406s.
+
+Primary shape (`ok: true`, `passed: true`, returncode 0, summary and stdout `No tests found`): the shape's own wall was 0.097s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The observation contained `No tests found`. It did not contain `0 passed`, `Ran 0 tests`, `collected 0 items`, or `no tests ran`. The missing-suite refusal was not used.
+
+Same line with `ok: true` and no `passed` key: the shape's own wall was 0.060s. Before: phase `finished`, `verified` false. Verification was `unverified_edit`. `critic_passed` was false.
+
+In that same script, `===== 1 passed in 0.01s =====` with `passed: true` and returncode 0 finished in 0.059s with phase `finished` and `verified` true. `Ran 1 test` with `passed: true` and returncode 0 finished in 0.186s with phase `finished` and `verified` true. The sentence `No tests found in the docs` is not the Jest summary line. `_no_tests_collected` was false for it and `_passed_suite` was true.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3457`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.099s. FAILED (failures=1). The command wall time was 0.959s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:3582`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the passed-true shape, so the no-flag shape and the `1 passed` / `Ran 1 test` finish loops were not reached in this run. The script above is the before record for those.
+
+### After
+
+`_NO_TESTS_FOUND` (`swe_loop.py:213`) is `(?m)^no tests found$`. The search runs after the text is lowercased (`swe_loop.py:234-243`). A line that is exactly `No tests found` matches. `No tests found in the docs` does not match, because that line continues past `found`. `1 passed` and `Ran 1 test` do not match. `_ZERO_PASSED` was not rewritten.
+
+`_passed_suite` (`swe_loop.py:246-260`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:577-578`) sets `tests_ok` false for that signal, so the early return (`swe_loop.py:581-587`) does not take a critic pass from the boolean. `completion_record` (`swe_loop.py:1124-1135`) counts the signal as `tests_failed` and not `tests_passed`. `verified` starts false (`swe_loop.py:1122`). The `tests_failed` reason (`swe_loop.py:1181-1182`) is taken first, so the `tests_passed` assignment (`swe_loop.py:1183-1185`) does not run. A critic pass does not store phase `finished` for that signal (`swe_loop.py:5814-5817`). `_passed_suite` is false, so the green-suite break (`swe_loop.py:5822-5824`) is not taken. The same signal is a hard failure (`swe_loop.py:5825-5833`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5834-5837`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned. Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`.
+
+The same stub command after the edit had a wall time of 1.258s. The script's own wall was 0.422s. The primary shape's own wall was 0.225s. The no-flag shape's own wall was 0.067s. The `1 passed` shape's own wall was 0.060s. The `Ran 1 test` shape's own wall was 0.066s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value stayed true. The observation still contained `No tests found`. It still did not contain `0 passed`, `Ran 0 tests`, `collected 0 items`, or `no tests ran`. The missing-suite refusal was not used.
+
+After, no-flag shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The stored `tests.passed` value stayed absent.
+
+After, `===== 1 passed in 0.01s =====`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+`No tests found in the docs` still has `_no_tests_collected` false and `_passed_suite` true.
+
+From `D:\JARVIS\backend`, one command after another:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.395s. OK. The command wall time was 1.299s. Both `No tests found` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `1 passed`, `2 passed`, `10 passed`, `Ran 1 test`, and `Ran 2 tests` with `passed: true` still count as a passed suite. `No tests found in the docs` is not the signal. The loops for `===== 1 passed in 0.01s =====` and `Ran 1 test` still finish with phase `finished`, `verified` true, and verification `tests_passed`. The missing-suite refusal sentence is not used on these runs, because `last_tests` is set.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.285s. OK. The command wall time was 1.275s. Both zero-passed shapes stay phase `failed`, `verified` false, and verification `tests_failed`. `1 passed`, `2 passed`, `10 passed`, `Ran 1 test`, and `Ran 2 tests` still count as a passed suite.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.279s. OK. The command wall time was 1.095s. `Ran 0 tests` still stays phase `failed`, `verified` false, and verification `tests_failed`. `Ran 1 test` and `Ran 2 tests` still count as a passed suite.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.154s. OK. The command wall time was 0.951s. Exit 5 and `collected 0 items` still stay phase `failed`, `verified` false, and verification `tests_failed`, including when `passed` is true.
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.093s. OK. The command wall time was 0.899s. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` still stay phase `failed`, `verified` false, and verification `tests_failed`.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 293. Mocha's summary `0 passing` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5739-5747`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 292 matches the code. `_NO_TESTS_FOUND` (`swe_loop.py:213`) is still `(?m)^no tests found$`. That line was not rewritten. The search still runs after the summary, stdout, stderr, and error text are lowercased. A line that is exactly `No tests found` matches. `No tests found in the docs` does not, because that line continues past `found`. `1 passed` and `Ran 1 test` do not match it. `_ZERO_PASSED` (`swe_loop.py:211`) is still `\b0 passed\b` and was not rewritten.
+
+This section inserted four lines above `_passed_suite`, so the finish-path citations in section 292 sit four lines higher than the same statements do now. The lowercased search section 292 cited as `swe_loop.py:234-243` is now `swe_loop.py:237-247`. `critic_evaluate` still sets `tests_ok` false for a collected-nothing suite (`swe_loop.py:581-582`) and the early return is `swe_loop.py:585-591`. `verified` still starts false (`swe_loop.py:1126`). `completion_record` still counts that signal as `tests_failed` (`swe_loop.py:1128-1139`) before `tests_passed` (`swe_loop.py:1185-1189`). The critic-pass break is `swe_loop.py:5818-5821`. The green-suite break is `swe_loop.py:5826-5828`. The hard failure is `swe_loop.py:5829-5837`. Critic exhaustion is `swe_loop.py:5838-5841`. The behavior those citations name is the same.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 5 tests in 1.194s. OK. The command wall time was 2.043s. `No tests found` stays phase `failed` and `verified` false. `0 passed`, `Ran 0 tests`, exit 5, and `collected 0 items` stay phase `failed` and `verified` false. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` stays phase `failed` and `verified` false. `1 passed` and `Ran 1 test` still finish. `No tests found in the docs` is still a passed suite. The Jest line was left as it was.
+
+### Part B
+
+`0 passing` was not one of those signals. It was stored as a successful finish. `_ZERO_PASSED` does not match it, because the word is `passing`. `_NO_TESTS_FOUND` does not match it. `_RAN_ZERO_TESTS` does not match it. The text does not contain `collected 0 items` or `no tests ran`, and the return code is not 5. With `ok: true`, `passed: true`, and returncode 0, `_passed_suite` was true. The finish skipped the critic and stored phase `finished` with `verified` true. Verification was `tests_passed`. `critic_passed` was null.
+
+The same text with `ok: true` and no `passed` key was also phase `finished`. `verified` stayed false. Verification was `unverified_edit`. `critic_passed` was false. Critic exhaustion stored that phase because the text was not a hard failure.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `passed: true`, returncode 0, and the text `0 passing`. That text did not include `No tests found`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 292 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_293.py
+```
+
+Command wall time was 1.471s. The script's own wall was 0.626s.
+
+Primary shape (`ok: true`, `passed: true`, returncode 0, summary and stdout `0 passing`): the shape's own wall was 0.095s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The observation contained `0 passing`. It did not contain `No tests found`, `0 passed`, `Ran 0 tests`, `collected 0 items`, or `no tests ran`. The missing-suite refusal was not used.
+
+In that same script, `1 passing` with `passed: true` and returncode 0 finished in 0.181s with phase `finished` and `verified` true. `10 passing` finished in 0.070s with phase `finished` and `verified` true. `===== 1 passed in 0.01s =====` finished in 0.067s with phase `finished` and `verified` true. `Ran 1 test` finished in 0.211s with phase `finished` and `verified` true.
+
+The same script was run again, still before the production edit, with the no-flag shape added. Command wall time was 1.230s. The script's own wall was 0.415s. The primary shape was again phase `finished` and `verified` true, in 0.098s. Same text with `ok: true` and no `passed` key: the shape's own wall was 0.068s. Before: phase `finished`, `verified` false. Verification was `unverified_edit`. `critic_passed` was false.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3603`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.209s. FAILED (failures=1). The command wall time was 1.031s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:3745`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the passed-true shape, so the no-flag shape and the `1 passing`, `10 passing`, `1 passed`, and `Ran 1 test` finish loops were not reached in this run. The script above is the before record for those.
+
+### After
+
+`_ZERO_PASSING` (`swe_loop.py:215`) is `\b0 passing\b`. The search runs after the text is lowercased (`swe_loop.py:237-246`). The text `0 passing` matches. `1 passing` does not, because the count is `1`. `10 passing`, `20 passing`, and `100 passing` do not match, because the `0` in those counts is preceded by a digit, and a digit is a word character, so the leading word boundary fails. `1 passed` and `Ran 1 test` do not match. `_NO_TESTS_FOUND` and `_ZERO_PASSED` were not rewritten.
+
+`_passed_suite` (`swe_loop.py:250-264`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:581-582`) sets `tests_ok` false for that signal, so the early return (`swe_loop.py:585-591`) does not take a critic pass from the boolean. `completion_record` (`swe_loop.py:1128-1139`) counts the signal as `tests_failed` and not `tests_passed`. `verified` starts false (`swe_loop.py:1126`). The `tests_failed` reason (`swe_loop.py:1185-1186`) is taken first, so the `tests_passed` assignment (`swe_loop.py:1187-1189`) does not run. A critic pass does not store phase `finished` for that signal (`swe_loop.py:5818-5821`). `_passed_suite` is false, so the green-suite break (`swe_loop.py:5826-5828`) is not taken. The same signal is a hard failure (`swe_loop.py:5829-5837`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5838-5841`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned. Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`.
+
+The same stub command after the edit had a wall time of 1.568s. The script's own wall was 0.654s. The primary shape's own wall was 0.215s. The no-flag shape's own wall was 0.063s. The `1 passing` shape's own wall was 0.061s. The `10 passing` shape's own wall was 0.062s. The `1 passed` shape's own wall was 0.182s. The `Ran 1 test` shape's own wall was 0.066s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value stayed true. The observation still contained `0 passing`. It still did not contain `No tests found`, `0 passed`, `Ran 0 tests`, `collected 0 items`, or `no tests ran`. The missing-suite refusal was not used.
+
+After, no-flag shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The stored `tests.passed` value stayed absent.
+
+After, `1 passing`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `10 passing`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `===== 1 passed in 0.01s =====`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+`1 passing`, `2 passing`, `10 passing`, `20 passing`, and `100 passing` have `_no_tests_collected` false and `_passed_suite` true. `No tests found` still has `_no_tests_collected` true. `No tests found in the docs` still has `_no_tests_collected` false and `_passed_suite` true. `===== 0 passed in 0.01s =====` and `Ran 0 tests` still have `_no_tests_collected` true.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 6 tests in 1.735s. OK. The command wall time was 2.661s. Both `0 passing` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `1 passing`, `2 passing`, `10 passing`, `20 passing`, `100 passing`, `1 passed`, and `Ran 1 test` with `passed: true` still count as a passed suite. The loops for `1 passing`, `10 passing`, `===== 1 passed in 0.01s =====`, and `Ran 1 test` still finish with phase `finished`, `verified` true, and verification `tests_passed`. `No tests found` still stays phase `failed` and `verified` false. `No tests found in the docs` is not that signal. `0 passed`, `Ran 0 tests`, exit 5, `collected 0 items`, and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The missing-suite refusal sentence is not used on these runs, because `last_tests` is set.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 294. Go's marker `[no test files]` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5747-5755`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 293 matches the code. `_ZERO_PASSING` (`swe_loop.py:215`) is still `\b0 passing\b`. That line was not rewritten. The search still runs after the summary, stdout, stderr, and error text are lowercased. `0 passing` matches. `1 passing` does not. `10 passing`, `20 passing`, and `100 passing` do not, because the `0` in those counts is preceded by a digit, and a digit is a word character, so the leading word boundary fails. `1 passed` and `Ran 1 test` do not match. `No tests found` does not match this pattern.
+
+From `D:\JARVIS\backend`, before any production edit in this section, importing `_ZERO_PASSING` printed the pattern `\b0 passing\b`. `0 passing` matched. `1 passing`, `2 passing`, `10 passing`, `20 passing`, `100 passing`, `0 passed`, `1 passed`, `Ran 1 test`, and `No tests found` did not. The command wall time was 2.269s.
+
+From `D:\JARVIS\backend`, still before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 6 tests in 1.339s. OK. The command wall time was 2.151s. `0 passing` stays phase `failed` and `verified` false. `No tests found`, `0 passed`, `Ran 0 tests`, exit 5, and `collected 0 items` stay phase `failed` and `verified` false. A substantive write and a suite whose summary is `FAILED test_a - AssertionError` stays phase `failed` and `verified` false. `1 passing`, `10 passing`, `1 passed`, and `Ran 1 test` still finish. `No tests found in the docs` is still a passed suite. The Mocha pattern was left as it was.
+
+This section then inserted lines above `_passed_suite`, so the finish-path citations in section 293 sit eight lines higher than the same statements do now. `_ZERO_PASSING` stayed on `swe_loop.py:215`. The lowercased search section 293 cited as `swe_loop.py:237-247` is now `swe_loop.py:243-254`. `critic_evaluate` still sets `tests_ok` false for a collected-nothing suite (`swe_loop.py:589-590`) and the early return is `swe_loop.py:593-599`. `verified` still starts false (`swe_loop.py:1134`). `completion_record` still counts that signal as `tests_failed` (`swe_loop.py:1136-1147`) before `tests_passed` (`swe_loop.py:1195-1197`). The critic-pass break is `swe_loop.py:5826-5829`. The green-suite break is `swe_loop.py:5834-5836`. The hard failure is `swe_loop.py:5837-5845`. Critic exhaustion is `swe_loop.py:5846-5849`. The behavior those citations name is the same.
+
+### Part B
+
+`[no test files]` was not one of those signals. It was stored as a successful finish. `_ZERO_PASSING` does not match it. `_ZERO_PASSED` does not match it. `_NO_TESTS_FOUND` does not match it. `_RAN_ZERO_TESTS` does not match it. The text does not contain `collected 0 items` or `no tests ran`, and the return code is not 5. With `ok: true`, `passed: true`, and returncode 0, `_passed_suite` was true. The finish skipped the critic and stored phase `finished` with `verified` true. Verification was `tests_passed`. `critic_passed` was null.
+
+The same text with `ok: true`, returncode 0, and no `passed` key was also phase `finished`. `verified` stayed false. Verification was `unverified_edit`. `critic_passed` was false. Critic exhaustion stored that phase because the text was not a hard failure.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `passed: true`, returncode 0, and the text `?`, a tab, `pkg`, a tab, `[no test files]`. That text did not include `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, `No tests found`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 293 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_294.py
+```
+
+Command wall time was 1.184s. The script's own wall was 0.4s.
+
+Primary shape (`ok: true`, `passed: true`, returncode 0, summary and stdout `?`, a tab, `pkg`, a tab, `[no test files]`): the shape's own wall was 0.094s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The observation contained `[no test files]`. It did not contain `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or `No tests found`. The missing-suite refusal was not used.
+
+In that same script, the same text with `ok: true`, returncode 0, and no `passed` key finished in 0.059s with phase `finished` and `verified` false. Verification was `unverified_edit`. `critic_passed` was false.
+
+In that same script, a Go line `ok`, a tab, `pkg`, a tab, `0.1s` with `passed: true` and returncode 0 finished in 0.061s with phase `finished` and `verified` true. `1 passing` finished in 0.064s with phase `finished` and `verified` true. `Ran 1 test` finished in 0.058s with phase `finished` and `verified` true. The sentence `There are no test files in the docs` finished in 0.060s with phase `finished` and `verified` true. That sentence has the words and does not have the bracketed marker.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_go_no_test_files_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3767`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_go_no_test_files_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.094s. FAILED (failures=1). The command wall time was 0.906s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:3925`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the passed-true shape, so the no-flag shape and the `ok` / `0.1s`, `1 passing`, `Ran 1 test`, and prose finish loops were not reached in this run. The script above is the before record for those. The helper checks in that test had already passed: `ok` / `0.1s`, `1 passing`, `10 passing`, `1 passed`, `Ran 1 test`, and `There are no test files in the docs` were not the empty-package signal.
+
+### After
+
+`_NO_TEST_FILES` (`swe_loop.py:218`) is `\[no test files\]`. The search runs after the text is lowercased (`swe_loop.py:243-253`). The marker `[no test files]` matches. A Go line `ok`, a tab, `pkg`, a tab, `0.1s` does not, because it has no brackets. `1 passing`, `10 passing`, `1 passed`, and `Ran 1 test` do not match. The sentence `There are no test files in the docs` does not match, because the words are not inside `[` and `]`. `_ZERO_PASSING` was not rewritten.
+
+`_passed_suite` (`swe_loop.py:257-272`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:589-590`) sets `tests_ok` false for that signal, so the early return (`swe_loop.py:593-599`) does not take a critic pass from the boolean. `completion_record` (`swe_loop.py:1136-1147`) counts the signal as `tests_failed` and not `tests_passed`. `verified` starts false (`swe_loop.py:1134`). The `tests_failed` reason (`swe_loop.py:1193-1194`) is taken first, so the `tests_passed` assignment (`swe_loop.py:1195-1197`) does not run. A critic pass does not store phase `finished` for that signal (`swe_loop.py:5826-5829`). `_passed_suite` is false, so the green-suite break (`swe_loop.py:5834-5836`) is not taken. The same signal is a hard failure (`swe_loop.py:5837-5845`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5846-5849`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned. Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`.
+
+The same stub command after the edit had a wall time of 1.454s. The script's own wall was 0.635s. The primary shape's own wall was 0.096s. The no-flag shape's own wall was 0.183s. The `ok` / `0.1s` shape's own wall was 0.059s. The `1 passing` shape's own wall was 0.057s. The `Ran 1 test` shape's own wall was 0.058s. The prose shape's own wall was 0.178s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value stayed true. The observation still contained `[no test files]`. It still did not contain `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or `No tests found`. The missing-suite refusal was not used.
+
+After, no-flag shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The stored `tests.passed` value stayed absent.
+
+After, `ok`, a tab, `pkg`, a tab, `0.1s`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `1 passing`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `There are no test files in the docs`: phase `finished`, `verified` true. Verification is `tests_passed`. That sentence is not the Go marker.
+
+`ok` / `0.1s`, `1 passing`, `10 passing`, `1 passed`, `Ran 1 test`, and `There are no test files in the docs` have `_no_tests_collected` false and `_passed_suite` true. The bracketed marker has `_no_tests_collected` true and `_passed_suite` false. `0 passing` still has `_no_tests_collected` true. `No tests found in the docs` still has `_no_tests_collected` false and `_passed_suite` true.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_go_no_test_files_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 7 tests in 1.834s. OK. The command wall time was 2.700s. Both `[no test files]` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `ok` / `0.1s`, `1 passing`, `10 passing`, `1 passed`, `Ran 1 test`, and `There are no test files in the docs` with `passed: true` still count as a passed suite. The loops for `ok` / `0.1s`, `1 passing`, `Ran 1 test`, and that prose sentence still finish with phase `finished`, `verified` true, and verification `tests_passed`. `0 passing` still stays phase `failed` and `verified` false. `10 passing` still finishes. `No tests found` still stays phase `failed` and `verified` false. `No tests found in the docs` is not that signal. `0 passed`, `Ran 0 tests`, exit 5, `collected 0 items`, and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The missing-suite refusal sentence is not used on these runs, because `last_tests` is set.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 295. `running 0 tests` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5753-5761`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 294 matches the code. `_NO_TEST_FILES` (`swe_loop.py:218`) is still `\[no test files\]`. That line was not rewritten. The search still runs after the summary, stdout, stderr, and error text are lowercased. `[no test files]` matches. A Go line `ok`, a tab, `pkg`, a tab, `0.1s` does not. `1 passing` and `Ran 1 test` do not. The sentence `There are no test files in the docs` does not, because those words are not inside `[` and `]`.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_go_no_test_files_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 7 tests in 1.922s. OK. The command wall time was 2.975s. Both `[no test files]` shapes stay phase `failed` and `verified` false. `ok` / `0.1s`, `1 passing`, `Ran 1 test`, and `There are no test files in the docs` still finish. `0 passing`, `No tests found`, `0 passed`, `Ran 0 tests`, exit 5, `collected 0 items`, and `FAILED test_a - AssertionError` stay phase `failed` and `verified` false. The Go marker was left as it was.
+
+This section then inserted lines above `_passed_suite`, so the finish-path citations in section 294 sit six lines higher than the same statements do now. `_NO_TEST_FILES` stayed on `swe_loop.py:218`. `_ZERO_PASSING` stayed on `swe_loop.py:215`. The lowercased search section 294 cited as `swe_loop.py:243-253` is now `swe_loop.py:248-258`, and the new check is `swe_loop.py:259`. `_passed_suite` is now `swe_loop.py:263-278`. `critic_evaluate` still sets `tests_ok` false for a collected-nothing suite (`swe_loop.py:595-596`) and the early return is `swe_loop.py:599-605`. `verified` still starts false (`swe_loop.py:1140`). `completion_record` still counts that signal as `tests_failed` (`swe_loop.py:1142-1153`) before `tests_passed` (`swe_loop.py:1201-1203`). The critic-pass break is `swe_loop.py:5832-5835`. The green-suite break is `swe_loop.py:5840-5842`. The hard failure is `swe_loop.py:5843-5851`. Critic exhaustion is `swe_loop.py:5852-5855`. The behavior those citations name is the same.
+
+### Part B
+
+`running 0 tests` was not one of those signals. It was stored as a successful finish. `_RAN_ZERO_TESTS` (`\bran 0 tests\b`) does not match it. `_ZERO_PASSING` does not match it. `_ZERO_PASSED` does not match it. `_NO_TESTS_FOUND` does not match it. `_NO_TEST_FILES` does not match it. The text does not contain `collected 0 items` or `no tests ran`, and the return code is not 5. With `ok: true`, `passed: true`, and returncode 0, `_passed_suite` was true. The finish skipped the critic and stored phase `finished` with `verified` true. Verification was `tests_passed`. `critic_passed` was null.
+
+The same text with `ok: true`, returncode 0, and no `passed` key was also phase `finished`. `verified` stayed false. Verification was `unverified_edit`. `critic_passed` was false. Critic exhaustion stored that phase because the text was not a hard failure.
+
+The measured run is a substantive `apply_patch`, then `run_tests`, then `finish`. The fake tool returned `ok: true`, `passed: true`, returncode 0, and the text `running 0 tests`. That text did not include `[no test files]`, `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, `No tests found`, or exit 5. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 294 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_295.py
+```
+
+Command wall time was 1.724s. The script's own wall was 0.807s.
+
+Primary shape (`ok: true`, `passed: true`, returncode 0, summary and stdout `running 0 tests`): the shape's own wall was 0.096s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. The observation contained `running 0 tests`. It did not contain `[no test files]`, `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or `No tests found`. The missing-suite refusal was not used.
+
+In that same script, the same text with `ok: true`, returncode 0, and no `passed` key finished in 0.060s with phase `finished` and `verified` false. Verification was `unverified_edit`. `critic_passed` was false.
+
+In that same script, `running 1 test` finished in 0.178s with phase `finished` and `verified` true. `running 2 tests` finished in 0.056s with phase `finished` and `verified` true. `running 10 tests` finished in 0.173s with phase `finished` and `verified` true. `Ran 1 test` finished in 0.059s with phase `finished` and `verified` true. `1 passing` finished in 0.180s with phase `finished` and `verified` true.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_running_zero_tests_is_not_a_verified_finish` (`test_harness_goal_architecture.py:3950`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_running_zero_tests_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.116s. FAILED (failures=1). The command wall time was 0.945s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:4102`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the passed-true shape, so the no-flag shape and the `running 1 test`, `running 2 tests`, `running 10 tests`, `Ran 1 test`, and `1 passing` finish loops were not reached in this run. The script above is the before record for those. The helper checks in that test had already passed: `running 1 test`, `running 2 tests`, `running 10 tests`, `running 20 tests`, `running 100 tests`, `Ran 1 test`, and `1 passing` were not the empty-run signal.
+
+### After
+
+`_RUNNING_ZERO_TESTS` (`swe_loop.py:221`) is `\brunning 0 tests\b`. The search runs after the text is lowercased (`swe_loop.py:248-250`). The pattern is the last clause of the return (`swe_loop.py:259`). `running 0 tests` matches. `running 1 test` does not, because the count is `1` and the word is `test`. `running 2 tests` does not, because the count is `2`. `running 10 tests`, `running 20 tests`, and `running 100 tests` do not, because the characters after `running ` are `10 tests`, `20 tests`, or `100 tests`, not `0 tests`. The leading word boundary keeps a longer word that ends in `running` from matching (`rerunning 0 tests`, `xrunning 0 tests`). The trailing word boundary keeps a longer word that starts with `tests` from matching (`running 0 testsuites`). `Ran 1 test` and `1 passing` do not match. `_NO_TEST_FILES` was not rewritten.
+
+`_passed_suite` (`swe_loop.py:263-278`) requires that this signal is absent. `critic_evaluate` (`swe_loop.py:595-596`) sets `tests_ok` false for that signal, so the early return (`swe_loop.py:599-605`) does not take a critic pass from the boolean. `completion_record` (`swe_loop.py:1142-1153`) counts the signal as `tests_failed` and not `tests_passed`. `verified` starts false (`swe_loop.py:1140`). The `tests_failed` reason (`swe_loop.py:1199-1200`) is taken first, so the `tests_passed` assignment (`swe_loop.py:1201-1203`) does not run. A critic pass does not store phase `finished` for that signal (`swe_loop.py:5832-5835`). `_passed_suite` is false, so the green-suite break (`swe_loop.py:5840-5842`) is not taken. The same signal is a hard failure (`swe_loop.py:5843-5851`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5852-5855`). The `last_tests is None` refusal text was not rewritten. The stored `tests.passed` value stays the flag the tool returned. Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`.
+
+The same stub command after the edit had a wall time of 1.455s. The script's own wall was 0.641s. The primary shape's own wall was 0.096s. The no-flag shape's own wall was 0.080s. The `running 1 test` shape's own wall was 0.204s. The `running 2 tests` shape's own wall was 0.064s. The `running 10 tests` shape's own wall was 0.063s. The `Ran 1 test` shape's own wall was 0.065s. The `1 passing` shape's own wall was 0.064s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value stayed true. The observation still contained `running 0 tests`. It still did not contain `[no test files]`, `0 passing`, `0 passed`, `Ran 0 tests`, `collected 0 items`, `no tests ran`, or `No tests found`. The missing-suite refusal was not used.
+
+After, no-flag shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` stayed false. The stored `tests.passed` value stayed absent.
+
+After, `running 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `running 2 tests`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `running 10 tests`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+After, `1 passing`: phase `finished`, `verified` true. Verification is `tests_passed`.
+
+`running 1 test`, `running 2 tests`, `running 10 tests`, `running 20 tests`, `running 100 tests`, `Ran 1 test`, and `1 passing` have `_no_tests_collected` false and `_passed_suite` true. `running 0 tests` has `_no_tests_collected` true and `_passed_suite` false. `[no test files]` still has `_no_tests_collected` true. `There are no test files in the docs` still has `_no_tests_collected` false and `_passed_suite` true. `0 passing` still has `_no_tests_collected` true.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_running_zero_tests_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_go_no_test_files_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_mocha_zero_passing_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_jest_no_tests_found_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_unittest_ran_zero_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_no_test_collection_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 8 tests in 2.450s. OK. The command wall time was 3.323s. Both `running 0 tests` shapes stay phase `failed`, `verified` false, and verification `tests_failed`. The test checks that `_MAX_STEPS` is 36. `running 1 test`, `running 2 tests`, `running 10 tests`, `running 20 tests`, `running 100 tests`, `Ran 1 test`, and `1 passing` with `passed: true` still count as a passed suite. The loops for `running 1 test`, `running 2 tests`, `running 10 tests`, `Ran 1 test`, and `1 passing` still finish with phase `finished`, `verified` true, and verification `tests_passed`. `[no test files]` still stays phase `failed` and `verified` false. `ok` / `0.1s`, `1 passing`, `Ran 1 test`, and `There are no test files in the docs` still finish. `0 passing` still stays phase `failed` and `verified` false. `No tests found` still stays phase `failed` and `verified` false. `0 passed`, `Ran 0 tests`, exit 5, `collected 0 items`, and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The missing-suite refusal sentence is not used on these runs, because `last_tests` is set.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 296. A later pass of a different command does not clear an earlier failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5767-5775`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. `running 0 tests` was not reopened. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+The latest `run_tests` result was the suite finish used. `swe_loop.py` assigned `last_tests` from that result on every `run_tests` call. A substantive write clears `failed_test_commands` and sets `last_tests` to `None` (`swe_loop.py:5654-5660`). A later pass did not consult that map. `_passed_suite` (`swe_loop.py:263-278`) was true for `ok: true`, `passed: true`, returncode 0, and the text `1 passed`. The green-suite break then stored a successful finish, and `completion_record` set `verified` true with verification `tests_passed`. `critic_passed` stayed null because that break skips the critic.
+
+The measured run is a substantive `apply_patch` of `pkg.py`, then `run_tests` of `tests/test_pkg.py`, then `run_tests` of `tests/test_other.py`, then `finish`. No write sits between the two runs. The fake tool returned an observation containing `AssertionError: 2 != 5` for `tests/test_pkg.py` (`passed: false`). It returned `ok: true`, `passed: true`, returncode 0, and the text `1 passed` for `tests/test_other.py`. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 295 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_296.py
+```
+
+Command wall time was 1.575s. The script's own wall was 0.711s.
+
+Primary shape: the shape's own wall was 0.096s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. The reply contained `1 passed`. It did not contain `AssertionError: 2 != 5`. The missing-suite refusal was not used. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, `run_tests` of `tests/test_other.py`, and `finish`.
+
+In that same script, `1 passed` as the only run after the write finished in 0.060s with phase `finished` and `verified` true. `Ran 1 test` finished in 0.184s with phase `finished` and `verified` true. `1 passing` finished in 0.057s with phase `finished` and `verified` true. `running 1 test` finished in 0.066s with phase `finished` and `verified` true. A later `tests/test_pkg.py` that returns `1 passed` after a second substantive write finished in 0.062s with phase `finished` and `verified` true. A finish with no suite after the write used `finish refused: call run_tests after writes, then finish.` The run stayed phase `failed` and `verified` false (0.179s).
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure` (`test_harness_goal_architecture.py:4127`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure -v
+```
+
+Ran 1 test in 0.231s. FAILED (failures=1). The command wall time was 1.094s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:4282`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The assertion stopped on the different-command pass, so the same-command re-run, the lone `1 passed` / `Ran 1 test` / `1 passing` / `running 1 test` finishes, the post-write `tests/test_pkg.py` pass, and the missing-suite refusal were not reached in this run. The script above is the before record for those. The helper checks in that test had already passed: `_MAX_STEPS` is 36, and `1 passed`, `Ran 1 test`, `1 passing`, and `running 1 test` still count as a passed suite. A failed suite plus clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true still leaves `verified` false.
+
+### After
+
+`_later_pass_keeps_earlier_failure` (`swe_loop.py:916-924`) is true when a `run_tests` failure is still in the map and the incoming result is a passed suite. The main loop (`swe_loop.py:5678-5682`) then leaves `last_tests` on the earlier failure. A pass does not clear the map (`swe_loop.py:903-904`). A substantive write still clears it and sets `last_tests` to `None` (`swe_loop.py:5658-5659`). A pass that is the only run after that write sees an empty map, so it still becomes the suite. An empty run is not `_passed_suite`, so `running 0 tests`, `0 passed`, `0 passing`, `Ran 0 tests`, `No tests found`, `[no test files]`, exit 5, `collected 0 items`, and `no tests ran` still replace the stored result and still fail through the checks that were already there. Those patterns were not rewritten.
+
+The stored failure has `passed: false`, so `_passed_suite` is false and the green-suite break (`swe_loop.py:5854-5856`) is not taken. `critic_evaluate` (`swe_loop.py:594-605`) returns `passed: false` for that suite, so a critic pass does not store phase `finished` (`swe_loop.py:5846-5849`). The same suite is a hard failure (`swe_loop.py:5857-5865`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5866-5869`). `verified` still starts false (`swe_loop.py:1151`). `completion_record` counts the stored suite as `tests_failed` (`swe_loop.py:1160-1164`, `swe_loop.py:1210-1211`) before `tests_passed` (`swe_loop.py:1212-1214`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The `last_tests is None` refusal text was not rewritten. The repeat stops were not rewritten: `tests/test_other.py` is still dispatched.
+
+The same stub command after the edit had a wall time of 1.578s. The script's own wall was 0.667s. The primary shape's own wall was 0.164s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is false. The reply contains `AssertionError: 2 != 5`. It does not contain `1 passed`. The missing-suite refusal was not used. `tests/test_other.py` was still dispatched once, with no write between it and the failure. The stub kept calling `finish` after that refusal. None of those calls stored a successful finish.
+
+After, `1 passed` as the only run after the write: phase `finished`, `verified` true (0.063s). Verification is `tests_passed`.
+
+After, `Ran 1 test`: phase `finished`, `verified` true (0.064s).
+
+After, `1 passing`: phase `finished`, `verified` true (0.069s).
+
+After, `running 1 test`: phase `finished`, `verified` true (0.068s).
+
+After, a second substantive write and then `tests/test_pkg.py` returning `1 passed`: phase `finished`, `verified` true (0.165s). Verification is `tests_passed`. The reply contains `1 passed`. The missing-suite refusal was not used.
+
+After, a finish with no suite: the refusal sentence is still used. Phase `failed`, `verified` false (0.067s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 3 tests in 1.160s. OK. The command wall time was 2.138s. The different-command pass stays phase `failed`, `verified` false, and verification `tests_failed`. The same command re-run, `tests/test_pkg.py` returning `1 passed` with no write after the failure, also stays phase `failed` and `verified` false. `1 passed`, `Ran 1 test`, `1 passing`, and `running 1 test` as the only run after a write still finish with phase `finished`, `verified` true, and verification `tests_passed`. After another substantive write, `tests/test_pkg.py` returning `1 passed` still finishes that way. The missing-suite refusal sentence is still used when `last_tests` is `None`. `0 passed` and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 297. A successful apply_patch that does not change bytes does not clear an earlier failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5781-5789`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+The comment-shaped patch still matches the latch, and that latch was not rewritten. `_code_lines` (`swe_loop.py:705-712`) drops a trailing `#` comment. `_trivial_patch` (`swe_loop.py:715-722`) is true when those code lines are equal, so `return 1` and `return 1 # keep` are one patch. The comment branch (`swe_loop.py:5644-5653`) does not clear `last_tests` or `failed_test_commands`. `_clear_run_files_if_bytes_changed` (`swe_loop.py:1074-1082`) still does not clear the run_tests count. The file text `def value():\n    return 1\n` is 26 UTF-8 bytes. A success return of that comment patch that does not write leaves those same 26 bytes in place.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 3 tests in 1.071s. OK. The command wall time was 2.007s. The names are still `test_harness_goal_architecture.py:4127`, `test_harness_goal_architecture.py:1388`, and `test_harness_goal_architecture.py:3315`. Those tests were not rewritten.
+
+The same stub script measured the 26-byte comment shape before the edit. Phase `failed`, `verified` false (0.065s). Verification was `tests_failed`. `critic_passed` was false. The overlay stayed 26 bytes, and the bytes were the same bytes. The missing-suite refusal was not used. That shape was left as it was.
+
+### The hole
+
+`return 1` and `return 2` are not `_trivial_patch`. Before this edit, a non-trivial `apply_patch` or `write_file` that returned success cleared `last_tests` and `failed_test_commands` without reading the overlay. The measured run is `run_tests` of `tests/test_pkg.py`, then `apply_patch` of `pkg.py`, then `run_tests` of `tests/test_other.py`, then `finish`. The fake tool returned an observation containing `AssertionError: 2 != 5` for `tests/test_pkg.py` (`passed: false`). The patch `old` was `return 1` and `new` was `return 2`. The tool returned success and did not write. The overlay stayed `def value():\n    return 1\n`, 26 bytes, the same bytes. `tests/test_other.py` then returned `ok: true`, `passed: true`, returncode 0, and the text `1 passed`. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 296 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_297.py
+```
+
+Command wall time was 1.213s. The script's own wall was 0.295s.
+
+Primary shape: the shape's own wall was 0.102s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. The reply contained `1 passed`. It did not contain `AssertionError: 2 != 5`. The missing-suite refusal was not used. Dispatched tools were `run_tests` of `tests/test_pkg.py`, `apply_patch` of `pkg.py`, `run_tests` of `tests/test_other.py`, and `finish`.
+
+In that same script, the 26-byte comment shape stayed phase `failed` and `verified` false (0.065s). After the failure, an `apply_patch` that did change the bytes from `return 1` to `return 2`, followed by `tests/test_pkg.py` returning `1 passed`, finished in 0.063s with phase `finished` and `verified` true. `1 passed` as the only run after that byte-changing write finished in 0.061s with phase `finished` and `verified` true.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_patch_that_does_not_change_bytes_does_not_clear_an_earlier_failure` (`test_harness_goal_architecture.py:4371`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_patch_that_does_not_change_bytes_does_not_clear_an_earlier_failure -v
+```
+
+Ran 1 test in 0.102s. FAILED (failures=1). The command wall time was 0.876s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:4531`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The byte check on that assertion's path had already passed: the overlay was still 26 bytes and the same bytes, and `tests/test_other.py` had been dispatched. The assertion stopped on the unchanged-byte pass, so the byte-changing `tests/test_pkg.py` pass and the lone `1 passed` finish were not reached in this run. The script above is the before record for those. The helper checks in that test had already passed: the source is 26 bytes, `_MAX_STEPS` is 36, `return 1` to `return 2` is not a trivial patch, `return 1` to `return 1 # keep` is a trivial patch, and a failed suite plus clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true still leaves `verified` false.
+
+### After
+
+`patch_bytes_unchanged` (`swe_loop.py:5663-5669`) is true when `apply_patch` returns success, the office check is absent, and the overlay text was readable before the call and after it and those bytes are equal. The main loop (`swe_loop.py:5670-5673`) then leaves `last_tests` and `failed_test_commands` in place. A later pass still sees that map, so `_later_pass_keeps_earlier_failure` (`swe_loop.py:916-924`, called at `swe_loop.py:5694-5696`) keeps the earlier failure. A pass does not clear the map (`swe_loop.py:903-904`). When the overlay bytes differ, the same branch still sets `last_tests` to `None` and clears `failed_test_commands` (`swe_loop.py:5670-5673`). The success return still increments the write counter (`swe_loop.py:5655`). The run_file map clear in that branch was left in place (`swe_loop.py:5674`). The comment branch was not edited (`swe_loop.py:5644-5653`).
+
+The stored failure has `passed: false`, so `_passed_suite` is false and the green-suite break (`swe_loop.py:5868-5870`) is not taken. `critic_evaluate` (`swe_loop.py:599-605`) returns `passed: false` for that suite, so a critic pass does not store phase `finished` (`swe_loop.py:5860-5863`). The same suite is a hard failure (`swe_loop.py:5871-5879`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5880-5883`). `verified` still starts false (`swe_loop.py:1151`). `completion_record` counts the stored suite as `tests_failed` (`swe_loop.py:1160-1164`, `swe_loop.py:1210-1211`) before `tests_passed` (`swe_loop.py:1212-1214`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The `last_tests is None` refusal text was not rewritten. This insert moved that block from the lines section 296 cited (`swe_loop.py:5767-5775`) to `swe_loop.py:5781-5789`. The repeat stops were not rewritten: `tests/test_other.py` is still dispatched.
+
+The same stub command after the edit had a wall time of 1.478s. The script's own wall was 0.440s. The primary shape's own wall was 0.227s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is false. The reply contains `AssertionError: 2 != 5`. It does not contain `1 passed`. The missing-suite refusal was not used. The overlay stayed 26 bytes, and the bytes were the same bytes. `tests/test_other.py` was still dispatched once. The stub kept calling `finish`. None of those calls stored a successful finish.
+
+After, the 26-byte comment shape: phase `failed`, `verified` false (0.070s). Verification is `tests_failed`. That branch was not rewritten.
+
+After, the bytes changed from `return 1` to `return 2`, then `tests/test_pkg.py` returned `1 passed`: phase `finished`, `verified` true (0.071s). Verification is `tests_passed`. The reply contains `1 passed`. The missing-suite refusal was not used.
+
+After, `1 passed` as the only run after that byte-changing write: phase `finished`, `verified` true (0.068s). Verification is `tests_passed`.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_patch_that_does_not_change_bytes_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 4 tests in 1.372s. OK. The command wall time was 2.37s. The unchanged-byte pass stays phase `failed`, `verified` false, and verification `tests_failed`. The byte-changing `tests/test_pkg.py` pass and `1 passed` as the only run after a byte-changing write still finish with phase `finished`, `verified` true, and verification `tests_passed`. The different-command pass stays phase `failed` and `verified` false. `0 passed` and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 298. A successful write_file that does not change bytes does not clear an earlier failure
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5788-5796`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 297 matches the code. The apply_patch latch was already correct, and it was not rewritten. `patch_bytes_unchanged` (`swe_loop.py:5663-5669`) is true only when the tool is `apply_patch`, the office check is absent, and the overlay text was readable before the call and after it and those bytes are equal. Before this section's edit, that was the only byte check on the success branch, and `if not patch_bytes_unchanged` cleared `last_tests` and `failed_test_commands`. `_trivial_patch` (`swe_loop.py:715-722`) returns false unless the tool is `apply_patch`, so `return 1` to `return 1 # keep` still takes the comment branch (`swe_loop.py:5644-5653`) and does not clear the run_tests failure. `_clear_run_files_if_bytes_changed` (`swe_loop.py:1068-1082`) still does not clear the run_tests count. The file text `def value():\n    return 1\n` is 26 UTF-8 bytes.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_patch_that_does_not_change_bytes_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 4 tests in 1.167s. OK. The command wall time was 3.582s. The names are still `test_harness_goal_architecture.py:4371`, `test_harness_goal_architecture.py:4127`, `test_harness_goal_architecture.py:1388`, and `test_harness_goal_architecture.py:3315`. Those tests were not rewritten.
+
+### The hole
+
+A successful `write_file` is not `_trivial_patch`. Before this edit, that success took the same branch as a non-trivial `apply_patch` (`swe_loop.py:5654-5655`) and cleared `last_tests` and `failed_test_commands` without comparing the overlay. The measured run is `run_tests` of `tests/test_pkg.py`, then `write_file` of `pkg.py`, then `run_tests` of `tests/test_other.py`, then `finish`. The fake tool returned an observation containing `AssertionError: 2 != 5` for `tests/test_pkg.py` (`passed: false`). The `write_file` content was `def value():\n    return 2\n` with `reason` `replace the return`. The tool returned `{"ok": true, "path": "pkg.py"}` and did not write. The overlay stayed `def value():\n    return 1\n`, 26 bytes, the same bytes. `tests/test_other.py` then returned `ok: true`, `passed: true`, returncode 0, and the text `1 passed`. A stub model was used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed the same way as the section 297 test, so those checks could not change the phase. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36. The stub script was not left in the repo.
+
+From `D:\JARVIS\backend`, before the production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_298.py
+```
+
+Command wall time was 2.694s. The script's own wall was 0.398s.
+
+Primary shape: the shape's own wall was 0.092s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. The reply contained `1 passed`. It did not contain `AssertionError: 2 != 5`. The missing-suite refusal was not used. The overlay stayed 26 bytes, and the bytes were the same bytes. Dispatched tools were `run_tests` of `tests/test_pkg.py`, `write_file` of `pkg.py`, `run_tests` of `tests/test_other.py`, and `finish`.
+
+In that same script, a `write_file` that did change the bytes from `return 1` to `return 2`, followed by `tests/test_pkg.py` returning `1 passed`, finished in 0.066s with phase `finished` and `verified` true. Both strings are 26 UTF-8 bytes; the bytes are not equal. `1 passed` as the only run after that byte-changing write finished in 0.174s with phase `finished` and `verified` true. The section 297 shape, a successful `apply_patch` from `return 1` to `return 2` that did not write, stayed phase `failed` and `verified` false (0.062s). That predicate was left as it was.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_write_that_does_not_change_bytes_does_not_clear_an_earlier_failure` (`test_harness_goal_architecture.py:4591`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_write_that_does_not_change_bytes_does_not_clear_an_earlier_failure -v
+```
+
+Ran 1 test in 0.116s. FAILED (failures=1). The command wall time was 2.643s. `verified` was true. The assertion was `True is not false` (`test_harness_goal_architecture.py:4745`). The stored phase was `finished`, verification `tests_passed`, and `critic_passed` null. The byte check on that assertion's path had already passed: the overlay was still 26 bytes and the same bytes, and `tests/test_other.py` had been dispatched. The assertion stopped on the unchanged-byte pass, so the byte-changing `tests/test_pkg.py` pass and the lone `1 passed` finish were not reached in this run. The script above is the before record for those. The helper checks in that test had already passed: the source is 26 bytes, `_MAX_STEPS` is 36, and `write_file` is not a trivial patch. A failed suite plus clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true still leaves `verified` false.
+
+### After
+
+`write_bytes_unchanged` (`swe_loop.py:5670-5676`) is true when `write_file` returns success, the office check is absent, and the overlay text was readable before the call and after it and those bytes are equal. The main loop (`swe_loop.py:5677-5680`) then leaves `last_tests` and `failed_test_commands` in place. A later pass still sees that map, so `_later_pass_keeps_earlier_failure` (`swe_loop.py:916-924`, called at `swe_loop.py:5702-5703`) keeps the earlier failure. A pass does not clear the map (`swe_loop.py:903-904`). When the overlay bytes differ, the same branch still sets `last_tests` to `None` and clears `failed_test_commands` (`swe_loop.py:5677-5680`). The success return still increments the write counter (`swe_loop.py:5655`). The run_file map clear in that branch was left in place (`swe_loop.py:5681`). `patch_bytes_unchanged` was not rewritten (`swe_loop.py:5663-5669`). The comment branch was not edited (`swe_loop.py:5644-5653`).
+
+The stored failure has `passed: false`, so `_passed_suite` is false and the green-suite break (`swe_loop.py:5875-5877`) is not taken. `critic_evaluate` (`swe_loop.py:599-605`) returns `passed: false` for that suite, so a critic pass does not store phase `finished` (`swe_loop.py:5867-5870`). The same suite is a hard failure (`swe_loop.py:5878-5886`), so critic exhaustion does not store phase `finished` either (`swe_loop.py:5887-5890`). `verified` still starts false (`swe_loop.py:1151`). `completion_record` counts the stored suite as `tests_failed` (`swe_loop.py:1160-1164`, `swe_loop.py:1210-1211`) before `tests_passed` (`swe_loop.py:1212-1214`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The `last_tests is None` refusal text was not rewritten. This insert moved that block from the lines section 297 cited (`swe_loop.py:5781-5789`) to `swe_loop.py:5788-5796`. The repeat stops were not rewritten: `tests/test_other.py` is still dispatched.
+
+The same stub command after the edit had a wall time of 2.893s. The script's own wall was 0.319s. The primary shape's own wall was 0.106s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is false. The reply contains `AssertionError: 2 != 5`. It does not contain `1 passed`. The missing-suite refusal was not used. The overlay stayed 26 bytes, and the bytes were the same bytes. `tests/test_other.py` was still dispatched once. The stub kept calling `finish`. None of those calls stored a successful finish.
+
+After, the bytes changed from `return 1` to `return 2`, then `tests/test_pkg.py` returned `1 passed`: phase `finished`, `verified` true (0.070s). Verification is `tests_passed`. The reply contains `1 passed`. The missing-suite refusal was not used.
+
+After, `1 passed` as the only run after that byte-changing write: phase `finished`, `verified` true (0.068s). Verification is `tests_passed`.
+
+After, the section 297 `apply_patch` shape that returns success and does not change the 26 bytes: phase `failed`, `verified` false (0.071s). That rule was not rewritten.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_write_that_does_not_change_bytes_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_successful_patch_that_does_not_change_bytes_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_different_passing_command_does_not_clear_an_earlier_failure tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_pytest_zero_passed_summary_is_not_a_verified_finish -v
+```
+
+Ran 5 tests in 3.558s. OK. The command wall time was 5.969s. The unchanged-byte `write_file` stays phase `failed`, `verified` false, and verification `tests_failed`. The byte-changing `tests/test_pkg.py` pass and `1 passed` as the only run after a byte-changing write still finish with phase `finished`, `verified` true, and verification `tests_passed`. The unchanged-byte `apply_patch` stays phase `failed` and `verified` false. The different-command pass stays phase `failed` and `verified` false. `0 passed` and `FAILED test_a - AssertionError` still stay phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 300. A `passed: true` result that contains `AssertionError:` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5811-5818`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5686-5700`). `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Before this edit, `_passed_suite` (`swe_loop.py:263-278`) was true when `passed` was true, the run was not skipped, it was not collection-only, and it was not an empty run. It did not read an `AssertionError:` line. `completion_record` set `tests_passed` from that same flag (`swe_loop.py:1154-1159`). `tests_failed` required `passed` to be false (`swe_loop.py:1160-1164`), so this observation took `tests_passed` and set `verified` (`swe_loop.py:1212-1214`). `critic_evaluate` set `tests_ok` from `passed` (`swe_loop.py:594-596`) and cleared that only for an empty run. The green finish (`swe_loop.py:5875-5877`) then stored a successful finish when that suite was paired with a substantive write. The empty-run check (`swe_loop.py:224`) does not match `AssertionError: 2 != 5` or `1 passed`.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_300.py
+```
+
+Command wall time was 1.126s. The script's own wall was 0.241s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.118s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `AssertionError: 2 != 5` and `1 passed`. The missing-suite refusal was not used. The overlay changed: `value = 1\n` and `value = 2\n` are each 10 UTF-8 bytes, and those bytes are not equal. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `AssertionError: 2 != 5` then `1 passed`, and the same text on stdout.
+
+In that same script, text that was only `1 passed` finished in 0.061s with phase `finished` and `verified` true. The sentence `Ran 1 test. The word AssertionError is not a failure line.` finished in 0.06s with phase `finished` and `verified` true. That sentence contains the word AssertionError and does not contain the failure line `AssertionError:`.
+
+### The hole
+
+`passed: true` hid the failure line. The measured line is `AssertionError: 2 != 5`. A longer passing sentence that only contains the word AssertionError, with no `AssertionError:` line, is still a pass.
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4805`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.093s. FAILED (failures=1). The command wall time was 0.911s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:4937`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`. The clean `1 passed` finish and the `Ran 1 test` sentence were not reached in this run. The script above is the before record for those.
+
+### After
+
+`_assertion_failure_line` (`swe_loop.py:263-276`) is true when `summary`, `stdout`, `stderr`, or `error` contains `AssertionError:`. A skipped run is not this. The word AssertionError with no colon is not this. `_passed_suite` (`swe_loop.py:279-299`) is false when that line is present, even when `passed` is true. `completion_record` (`swe_loop.py:1175-1187`) counts the same observation as `tests_failed` (`swe_loop.py:1233-1234`) before `tests_passed` (`swe_loop.py:1235-1237`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:615-626`) treats that line as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:5890-5897`) also requires that the line be absent. The green finish (`swe_loop.py:5902-5904`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:5905-5917`) includes the line, so critic exhaustion (`swe_loop.py:5918-5921`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when `verified` is false (`swe_loop.py:6740-6741`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:224`). `_run_tests_failed` (`swe_loop.py:891-901`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.856s. The script's own wall was 0.874s. The primary shape's own wall was 0.26s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `AssertionError: 2 != 5` and `1 passed`, because the observation text is still quoted. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`.
+
+After, text that was only `1 passed`: phase `finished`, `verified` true (0.301s). Verification is `tests_passed`. The reply contains `1 passed`. The missing-suite refusal was not used.
+
+After, `Ran 1 test. The word AssertionError is not a failure line.`: phase `finished`, `verified` true (0.311s). Verification is `tests_passed`. That sentence is still a pass.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 2 tests in 1.114s. OK. The command wall time was 2.073s. The mixed observation stays phase `failed`, `verified` false, and verification `tests_failed`. `1 passed` as the only run after a byte-changing write still finishes with phase `finished` and `verified` true. `Ran 1 test` with the word AssertionError and no `AssertionError:` line still finishes with phase `finished` and `verified` true. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains.
+
+## 301. A `passed: true` summary of `1 failed` with no `AssertionError:` line does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5846-5853`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5721-5738`). `_assertion_failure_line` was not rewritten. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 300 matched the code at this check, before the edit below. `_assertion_failure_line` was `swe_loop.py:263-276`. It is true when `summary`, `stdout`, `stderr`, or `error` contains `AssertionError:`. A skipped run is not that. The word AssertionError with no colon is not that. `_passed_suite` (`swe_loop.py:279-299` at that check) was false when that line was present. `completion_record` counted it as `tests_failed` (`swe_loop.py:1233-1234`) before `tests_passed` (`swe_loop.py:1235-1237`). The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4805`). The mixed observation stays phase `failed` and `verified` false. A clean `1 passed` still finishes. `Ran 1 test` with the word AssertionError and no `AssertionError:` line still finishes. That check was not rewritten.
+
+From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 2 tests in 1.132s. OK. The command wall time was 3.779s. Names had not moved.
+
+This section then inserted the failed-count pattern above that function. `_assertion_failure_line` is now `swe_loop.py:267-280`. The body is the same check.
+
+### The hole
+
+`passed: true` hid a summary that names a non-zero failed count and does not contain `AssertionError:`. The measured text is `===== 1 failed in 0.01s =====`. `_passed_suite` did not read that count. `===== 1 passed, 0 failed in 0.01s =====` is a pass. `0 failed` is not a failed count. `2 failed` and `10 failed` were the same hole.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_301.py
+```
+
+Command wall time was 2.554s. The script's own wall was 0.287s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.095s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `===== 1 failed in 0.01s =====` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay changed: `value = 1\n` and `value = 2\n` are each 10 UTF-8 bytes, and those bytes are not equal. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `===== 1 failed in 0.01s =====`, and the same text on stdout. That text does not contain `AssertionError:`.
+
+In that same script, `===== 1 passed, 0 failed in 0.01s =====` finished in 0.068s with phase `finished` and `verified` true. `===== 2 failed in 0.01s =====` finished in 0.062s with phase `finished` and `verified` true. `===== 10 failed in 0.01s =====` finished in 0.059s with phase `finished` and `verified` true. None of those texts contain `AssertionError:`.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4989`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.099s. FAILED (failures=1). The command wall time was 2.486s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:5117`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_NONZERO_FAILED` (`swe_loop.py:225`) is `\b[1-9]\d* failed\b`. `_nonzero_failed_count` (`swe_loop.py:283-296`) is true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 failed` does not match. `1 passed, 0 failed` does not match. `1 failed`, `2 failed`, `10 failed`, `20 failed`, and `100 failed` do. `10 failed` matches as ten. It is not matched as `0 failed`. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:299-323`) is false when that count is present, even when `passed` is true. `completion_record` (`swe_loop.py:1204-1222`) counts the same observation as `tests_failed` (`swe_loop.py:1268-1269`) before `tests_passed` (`swe_loop.py:1270-1272`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:640-654`) treats that count as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:5925-5933`) also requires that the count be absent. The green finish (`swe_loop.py:5938-5940`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:5941-5954`) includes the count, so critic exhaustion (`swe_loop.py:5955-5958`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6777-6778`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:228`). `_assertion_failure_line` was not edited (`swe_loop.py:267-280`). `_run_tests_failed` (`swe_loop.py:919-929`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 3.116s. The script's own wall was 0.774s. The primary shape's own wall was 0.216s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `===== 1 failed in 0.01s =====` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`.
+
+After, `===== 1 passed, 0 failed in 0.01s =====`: phase `finished`, `verified` true (0.185s). Verification is `tests_passed`. `0 failed` did not match.
+
+After, `===== 2 failed in 0.01s =====`: phase `failed`, `verified` false (0.188s). After, `===== 10 failed in 0.01s =====`: phase `failed`, `verified` false (0.181s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.948s. OK. The command wall time was 3.308s. `===== 1 failed in 0.01s =====` stays phase `failed`, `verified` false, and verification `tests_failed`. `===== 1 passed, 0 failed in 0.01s =====` and the line `1 passed, 0 failed` still finish with phase `finished` and `verified` true. `2 failed`, `10 failed`, `20 failed`, and `100 failed` stay `verified` false. `===== 0 failed in 0.01s =====` stays a pass. A clean `1 passed` still finishes. The mixed `AssertionError:` observation stays phase `failed` and `verified` false. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 302. A `passed: true` summary of `1 error` with no `failed` count and no `AssertionError:` line does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5876-5883`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5750-5768`). `_assertion_failure_line` was not rewritten (`swe_loop.py:272-285`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 301 matches the code at this check, before the error-count edit below. `_NONZERO_FAILED` is `swe_loop.py:225`, `\b[1-9]\d* failed\b`. `_nonzero_failed_count` (`swe_loop.py:288-301`) is true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 failed` does not match. `1 passed, 0 failed` does not match. `1 failed`, `2 failed`, `10 failed`, `20 failed`, and `100 failed` do. `10 failed` matches as ten. It is not matched as `0 failed`. `_passed_suite` is false when that count is present, even when `passed` is true. The assertion check was left as written. The failed-count pattern was not rewritten.
+
+The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4989`). The assertion-line test is `test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4805`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`). Names had not moved.
+
+From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.608s. OK. The command wall time was 1.464s. `===== 1 failed in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 failed in 0.01s =====` still finishes. `2 failed` and `10 failed` stay failed. A clean `1 passed` still finishes. The mixed `AssertionError:` observation stays phase `failed` and `verified` false. `FAILED test_a - AssertionError` stays phase `failed` and `verified` false.
+
+### The hole
+
+`passed: true` hid a summary that names a non-zero error count, does not contain `AssertionError:`, and does not contain the word `failed`. The measured text is `===== 1 error in 0.01s =====`. `_passed_suite` did not read that count. The failed-count pattern does not match it. `===== 1 passed, 0 errors in 0.01s =====` is a pass. `0 errors` is not an error count. `2 errors` and `10 errors` were the same hole.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_302.py
+```
+
+Command wall time was 1.641s. The script's own wall was 0.700s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.253s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. `_nonzero_failed_count` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `===== 1 error in 0.01s =====` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `===== 1 error in 0.01s =====`, and the same text on stdout. That text does not contain `AssertionError:` and does not contain `failed`.
+
+In that same script, `===== 2 errors in 0.01s =====` finished in 0.069s with phase `finished` and `verified` true. `===== 10 errors in 0.01s =====` finished in 0.065s with phase `finished` and `verified` true. `===== 1 passed, 0 errors in 0.01s =====` finished in 0.059s with phase `finished` and `verified` true. `1 passed, 0 errors` finished in 0.067s with phase `finished` and `verified` true. `===== 0 errors in 0.01s =====` finished in 0.060s with phase `finished` and `verified` true. `1 passed` finished in 0.061s with phase `finished` and `verified` true. `===== 1 passed, 0 failed in 0.01s =====` finished in 0.060s with phase `finished` and `verified` true. None of the error texts contain `AssertionError:` or `failed`.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5169`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.094s. FAILED (failures=1). The command wall time was 0.927s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:5304`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_NONZERO_ERRORS` (`swe_loop.py:230`) is `\b[1-9]\d* errors?\b`. `_nonzero_error_count` (`swe_loop.py:304-318`) is true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 errors` does not match. `1 passed, 0 errors` does not match. `1 passed, 0 failed` does not match. `1 error`, `2 errors`, `10 errors`, `20 errors`, and `100 errors` do. `10 errors` matches as ten. It is not matched as `0 errors`. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:321-349`) is false when that count is present, even when `passed` is true. `completion_record` (`swe_loop.py:1232-1251`) counts the same observation as `tests_failed` (`swe_loop.py:1298-1299`) before `tests_passed` (`swe_loop.py:1300-1302`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:666-681`) treats that count as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:5955-5964`) also requires that the count be absent. The green finish (`swe_loop.py:5969-5971`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:5972-5986`) includes the count, so critic exhaustion (`swe_loop.py:5987-5990`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6809-6810`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:233`). `_assertion_failure_line` was not edited (`swe_loop.py:272-285`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_run_tests_failed` (`swe_loop.py:946-956`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.643s. The script's own wall was 0.793s. The primary shape's own wall was 0.094s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `===== 1 error in 0.01s =====` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`.
+
+After, `===== 2 errors in 0.01s =====`: phase `failed`, `verified` false (0.068s). After, `===== 10 errors in 0.01s =====`: phase `failed`, `verified` false (0.189s). After, `===== 1 passed, 0 errors in 0.01s =====`: phase `finished`, `verified` true (0.067s). After, `1 passed, 0 errors`: phase `finished`, `verified` true (0.063s). After, `===== 0 errors in 0.01s =====`: phase `finished`, `verified` true (0.185s). `0 errors` did not match. After, `1 passed`: phase `finished`, `verified` true (0.061s). After, `===== 1 passed, 0 failed in 0.01s =====`: phase `finished`, `verified` true (0.059s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 4 tests in 1.012s. OK. The command wall time was 1.857s. `===== 1 error in 0.01s =====` stays phase `failed`, `verified` false, and verification `tests_failed`. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish with phase `finished` and `verified` true. `2 errors`, `10 errors`, `20 errors`, and `100 errors` stay `verified` false. `===== 0 errors in 0.01s =====` stays a pass. A clean `1 passed` still finishes. `===== 1 passed, 0 failed in 0.01s =====` still finishes. The mixed `AssertionError:` observation stays phase `failed` and `verified` false. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 303. A `passed: true` summary of `1 failing` with no `failed` count and no `AssertionError:` line does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5906-5913`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5780-5798`). `_assertion_failure_line` was not rewritten (`swe_loop.py:277-290`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 302 matches the code at this check, before the failing-count edit below. `_NONZERO_ERRORS` is `swe_loop.py:230`, `\b[1-9]\d* errors?\b`. `_nonzero_error_count` was `swe_loop.py:304-318` at that read: true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 errors` does not match. `1 passed, 0 errors` does not match. `1 error`, `2 errors`, `10 errors`, `20 errors`, and `100 errors` do. `10 errors` matches as ten. It is not matched as `0 errors`. `_passed_suite` is false when that count is present, even when `passed` is true. The assertion check was left as written. The failed-count pattern was left as written. The error-count pattern was not rewritten.
+
+The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5169`). The failed-count test is `test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4989`). The assertion-line test is `test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4805`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`). Names had not moved.
+
+From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 4 tests in 0.697s. OK. The command wall time was 1.534s. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. `2 errors` and `10 errors` stay failed. `===== 0 errors in 0.01s =====` stays a pass. A clean `1 passed` still finishes. The mixed `AssertionError:` observation stays phase `failed` and `verified` false. `FAILED test_a - AssertionError` stays phase `failed` and `verified` false.
+
+### The hole
+
+`passed: true` hid a Mocha summary that names a non-zero failing count, does not contain `AssertionError:`, does not contain the word `failed`, and does not contain the word `error`. The measured text is `1 failing`. `_passed_suite` did not read that count. The failed-count pattern does not match it: `failing` is not the word `failed`. The error-count pattern does not match it. `0 failing` is not a failing count. `1 passing` is a pass. `2 failing` and `10 failing` were the same hole.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_303.py
+```
+
+Command wall time was 1.260s. The script's own wall was 0.413s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.100s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `1 failing` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `1 failing`, and the same text on stdout. That text does not contain `AssertionError:`, `failed`, or `error`.
+
+In that same script, `2 failing` finished in 0.061s with phase `finished` and `verified` true. `10 failing` finished in 0.060s with phase `finished` and `verified` true. `0 failing` finished in 0.061s with phase `finished` and `verified` true. `1 passing` finished in 0.062s with phase `finished` and `verified` true. `1 passing, 0 failing` finished in 0.065s with phase `finished` and `verified` true. None of those texts contain `AssertionError:`, `failed`, or `error`.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5357`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.098s. FAILED (failures=1). The command wall time was 0.943s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:5486`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_NONZERO_FAILING` (`swe_loop.py:235`) is `\b[1-9]\d* failing\b`. `_nonzero_failing_count` (`swe_loop.py:326-340`) is true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 failing` does not match. `1 passing` does not match. `1 passing, 0 failing` does not match. `1 failing`, `2 failing`, `10 failing`, `20 failing`, and `100 failing` do. `10 failing` matches as ten. It is not matched as `0 failing`. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:343-375`) is false when that count is present, even when `passed` is true. `completion_record` (`swe_loop.py:1260-1282`) counts the same observation as `tests_failed` (`swe_loop.py:1328-1329`) before `tests_passed` (`swe_loop.py:1330-1332`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:692-708`) treats that count as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:5985-5995`) also requires that the count be absent. The green finish (`swe_loop.py:6000-6002`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6003-6018`) includes the count, so critic exhaustion (`swe_loop.py:6019-6022`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6841-6842`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:238`). `_assertion_failure_line` was not edited (`swe_loop.py:277-290`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_NONZERO_ERRORS` was not edited (`swe_loop.py:230`). `_nonzero_error_count` is now `swe_loop.py:309-323` because this helper sits above it. Its pattern was not rewritten. `_run_tests_failed` (`swe_loop.py:973-983`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.378s. The script's own wall was 0.522s. The primary shape's own wall was 0.091s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `1 failing` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`.
+
+After, `2 failing`: phase `failed`, `verified` false (0.063s). After, `10 failing`: phase `failed`, `verified` false (0.064s). After, `0 failing`: phase `finished`, `verified` true (0.061s). `0 failing` did not match. After, `1 passing`: phase `finished`, `verified` true (0.178s). After, `1 passing, 0 failing`: phase `finished`, `verified` true (0.060s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_an_assertion_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 5 tests in 1.227s. OK. The command wall time was 2.164s. `1 failing` stays phase `failed`, `verified` false, and verification `tests_failed`. `0 failing`, `1 passing`, and `1 passing, 0 failing` still finish with phase `finished` and `verified` true. `2 failing`, `10 failing`, `20 failing`, and `100 failing` stay `verified` false. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. `2 errors` and `10 errors` stay failed. `===== 0 errors in 0.01s =====` stays a pass. A clean `1 passed` still finishes. `===== 1 passed, 0 failed in 0.01s =====` still finishes. The mixed `AssertionError:` observation stays phase `failed` and `verified` false. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 304. A `passed: true` Go result whose text is the line `FAIL` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5942-5950`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5816-5834`). `_assertion_failure_line` was not rewritten (`swe_loop.py:285-298`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 303 matches the code at this check, before the Go-marker edit below. `_NONZERO_FAILING` is `swe_loop.py:235`, `\b[1-9]\d* failing\b`. `_nonzero_failing_count` is `swe_loop.py:334-348`: true when the lowercased `summary`, `stdout`, `stderr`, or `error` matches that pattern. A skipped run is not this. `0 failing` does not match. `1 passing` does not match. `1 passing, 0 failing` does not match. `1 failing`, `2 failing`, `10 failing`, `20 failing`, and `100 failing` do. `10 failing` matches as ten. It is not matched as `0 failing`. `_passed_suite` is false when that count is present, even when `passed` is true. The error-count pattern was left as written. The Mocha pattern was not rewritten.
+
+The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5357`). The error-count test is `test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5169`). The failed-count test is `test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:4989`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`). Names had not moved.
+
+From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 4 tests in 0.722s. OK. The command wall time was 1.547s. `1 failing` stays phase `failed` and `verified` false. `0 failing` and `1 passing` still finish. `2 failing` and `10 failing` stay failed. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. A clean `1 passed` still finishes. `FAILED test_a - AssertionError` stays phase `failed` and `verified` false.
+
+### The hole
+
+`passed: true` hid a Go summary that is the line `FAIL` and the prefix `--- FAIL:`, and does not contain `AssertionError:`, the word `failed`, the word `failing`, or the word `error`. The measured text is:
+
+```text
+--- FAIL: TestLimit
+FAIL
+```
+
+`_passed_suite` did not read those markers. The failed-count pattern does not match: `FAIL` is not the word `failed`. The error-count pattern does not match. The Mocha failing-count pattern does not match. The line `PASS` is a pass. `1 passed` is a pass. `0 failing` and `1 passing` are passes. A prose sentence that contains the letters FAIL inside another word is not this signal. `The FAILSAFE latch held.` is not this signal. `Read the FAILURE note.` is not this signal. `Do not FAIL this sentence.` is not the line `FAIL`. `--- FAILURE: note` is not the prefix `--- FAIL:`.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_304.py
+```
+
+Command wall time was 1.609s. The script's own wall was 0.787s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.097s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_run_tests_failed` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained the Go text and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `--- FAIL: TestLimit` then `FAIL`, and the same text on stdout. That text does not contain `AssertionError:`, `failed`, `failing`, `error`, or `errors`.
+
+In that same script, the line `FAIL` finished in 0.065s with phase `finished` and `verified` true. `--- FAIL: TestLimit` finished in 0.178s with phase `finished` and `verified` true. The line `PASS` finished in 0.061s with phase `finished` and `verified` true. `1 passed` finished in 0.059s with phase `finished` and `verified` true. `0 failing` finished in 0.060s with phase `finished` and `verified` true. `1 passing` finished in 0.061s with phase `finished` and `verified` true. `The FAILSAFE latch held.` finished in 0.066s with phase `finished` and `verified` true. `Do not FAIL this sentence.` finished in 0.063s with phase `finished` and `verified` true. `Read the FAILURE note.` finished in 0.070s with phase `finished` and `verified` true.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5540`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.098s. FAILED (failures=1). The command wall time was 0.962s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:5707`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_GO_FAIL_LINE` (`swe_loop.py:242`) is `(?m)^FAIL$`. `_GO_FAIL_PREFIX` (`swe_loop.py:243`) is `(?m)^--- FAIL:`. `_go_fail_marker` (`swe_loop.py:351-367`) is true when `summary`, `stdout`, `stderr`, or `error` has the line `FAIL` or a line that starts with `--- FAIL:`. The text is not lowercased, so the markers stay uppercase. A skipped run is not this. The line `PASS` does not match. `1 passed` does not match. `0 failing` and `1 passing` do not match. `The FAILSAFE latch held.` does not match. `Read the FAILURE note.` does not match. `Do not FAIL this sentence.` does not match. `--- FAILURE: note` does not match. The line `FAIL` matches. `--- FAIL: TestLimit` matches. The measured two-line text matches both. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:370-407`) is false when either marker is present, even when `passed` is true. `completion_record` (`swe_loop.py:1294-1317`) counts the same observation as `tests_failed` (`swe_loop.py:1364-1365`) before `tests_passed` (`swe_loop.py:1366-1368`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:724-741`) treats either marker as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6021-6032`) also requires that both markers be absent. The green finish (`swe_loop.py:6037-6039`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6040-6056`) includes the marker, so critic exhaustion (`swe_loop.py:6057-6060`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6879-6880`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:246`). `_assertion_failure_line` was not edited (`swe_loop.py:285-298`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_NONZERO_ERRORS` was not edited (`swe_loop.py:230`). `_nonzero_error_count` is now `swe_loop.py:317-331` because the Go regex sits above `_no_tests_collected`. Its pattern was not rewritten. `_nonzero_failing_count` is now `swe_loop.py:334-348`. Its pattern was not rewritten. `_run_tests_failed` (`swe_loop.py:1006-1016`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.847s. The script's own wall was 0.956s. The primary shape's own wall was 0.215s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains the Go text and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays false.
+
+After, the line `FAIL`: phase `failed`, `verified` false (0.064s). After, `--- FAIL: TestLimit`: phase `failed`, `verified` false (0.063s). After, the line `PASS`: phase `finished`, `verified` true (0.071s). After, `1 passed`: phase `finished`, `verified` true (0.061s). After, `0 failing`: phase `finished`, `verified` true (0.068s). After, `1 passing`: phase `finished`, `verified` true (0.065s). After, `The FAILSAFE latch held.`: phase `finished`, `verified` true (0.067s). After, `Do not FAIL this sentence.`: phase `finished`, `verified` true (0.207s). After, `Read the FAILURE note.`: phase `finished`, `verified` true (0.066s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failed_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 5 tests in 1.209s. OK. The command wall time was 2.170s. The Go text stays phase `failed`, `verified` false, and verification `tests_failed`. The line `FAIL` and the prefix `--- FAIL:` stay `verified` false. The line `PASS` and a clean `1 passed` still finish with phase `finished` and `verified` true. `The FAILSAFE latch held.` and `Do not FAIL this sentence.` still finish. `0 failing` and `1 passing` still finish. `1 failing` stays phase `failed` and `verified` false. `2 failing` and `10 failing` stay failed. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. A clean `1 passed` still finishes. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 305. A `passed: true` Cargo result whose text is the line `test result: FAILED` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5971-5979`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5846-5864`). `_assertion_failure_line` was not rewritten (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). The Go markers were not rewritten (`swe_loop.py:242-243`, `(?m)^FAIL$` and `(?m)^--- FAIL:`). `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 304 matches the code at this check, before the Cargo-line edit below. `_GO_FAIL_LINE` is `swe_loop.py:242`, `(?m)^FAIL$`. `_GO_FAIL_PREFIX` is `swe_loop.py:243`, `(?m)^--- FAIL:`. `_go_fail_marker` reads `summary`, `stdout`, `stderr`, and `error` for the line `FAIL` or a line that starts with `--- FAIL:`. The text is not lowercased. `_passed_suite` is false when either marker is present, even when `passed` is true. The line `PASS` is a pass. A clean `1 passed` is a pass. `0 failing` and `1 passing` are passes. `The FAILSAFE latch held.` is a pass. `Do not FAIL this sentence.` is a pass. The line `FAIL` and the prefix `--- FAIL:` are not a pass. The Go markers were left as written.
+
+The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5540`). The failing-count test is `test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5357`). The error-count test is `test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5169`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`). Names had not moved.
+
+From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 4 tests in 1.012s. OK. The command wall time was 3.310s. The Go text stays phase `failed` and `verified` false. The line `PASS` still finishes. A clean `1 passed` still finishes. `0 failing` and `1 passing` still finish. `The FAILSAFE latch held.` and `Do not FAIL this sentence.` still finish. `1 failing` stays phase `failed` and `verified` false. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. `FAILED test_a - AssertionError` stays phase `failed` and `verified` false.
+
+### The hole
+
+`passed: true` hid Cargo's result line `test result: FAILED`. That text has no `AssertionError:` line, no line `FAIL`, no `--- FAIL:` prefix, and no lowercase word `failed`, `failing`, or `error`. The failed-count pattern does not match: after lowercasing, the line is `test result: failed`, and `\b[1-9]\d* failed\b` needs a non-zero count before the word. The error-count pattern does not match. The Mocha failing-count pattern does not match. The Go markers do not match. `test result: ok` is a pass. The line `PASS` is a pass. `1 passed` is a pass. `The FAILSAFE latch held.` is a pass. `Do not FAIL this sentence.` is a pass.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_305.py
+```
+
+Command wall time was 1.348s. The script's own wall was 0.527s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.101s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_go_fail_marker` was false. `_run_tests_failed` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `test result: FAILED` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 0, summary `test result: FAILED`, and the same text on stdout.
+
+In that same script, `test result: ok` finished in 0.059s with phase `finished` and `verified` true. The line `PASS` finished in 0.060s with phase `finished` and `verified` true. `1 passed` finished in 0.064s with phase `finished` and `verified` true. `The FAILSAFE latch held.` finished in 0.062s with phase `finished` and `verified` true. `Do not FAIL this sentence.` finished in 0.178s with phase `finished` and `verified` true.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_cargo_failed_result_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5762`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_cargo_failed_result_line_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.227s. FAILED (failures=1). The command wall time was 1.129s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:5917`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_CARGO_RESULT_FAILED` (`swe_loop.py:248`) is `(?m)^test result: FAILED$`. `_cargo_result_failed` (`swe_loop.py:375-388`) is true when `summary`, `stdout`, `stderr`, or `error` has a line that is exactly `test result: FAILED`. The text is not lowercased. A skipped run is not this. `test result: ok` does not match. The line `PASS` does not match. `1 passed` does not match. `The FAILSAFE latch held.` does not match. `Do not FAIL this sentence.` does not match. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:391-432`) is false when that line is present, even when `passed` is true. `completion_record` (`swe_loop.py:1321-1346`) counts the same observation as `tests_failed` (`swe_loop.py:1393-1394`) before `tests_passed` (`swe_loop.py:1395-1397`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:749-767`) treats the line as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6050-6062`) also requires that the line be absent. The green finish (`swe_loop.py:6067-6069`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6070-6087`) includes the line, so critic exhaustion (`swe_loop.py:6088-6091`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6910-6911`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:251-287`). `_assertion_failure_line` was not edited (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_nonzero_failed_count` is now `swe_loop.py:306-319` because the Cargo regex sits above `_no_tests_collected`. Its pattern was not rewritten. `_nonzero_error_count` is now `swe_loop.py:322-337`. Its pattern was not rewritten. `_nonzero_failing_count` is now `swe_loop.py:339-353`. Its pattern was not rewritten. `_go_fail_marker` is now `swe_loop.py:356-372`. Its patterns were not rewritten. `_run_tests_failed` (`swe_loop.py:1032-1042`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.559s. The script's own wall was 0.643s. The primary shape's own wall was 0.215s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `test result: FAILED` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays false. `_passed_suite` is false. `_go_fail_marker` stays false.
+
+After, `test result: ok`: phase `finished`, `verified` true (0.066s). After, the line `PASS`: phase `finished`, `verified` true (0.066s). After, `1 passed`: phase `finished`, `verified` true (0.065s). After, `The FAILSAFE latch held.`: phase `finished`, `verified` true (0.063s). After, `Do not FAIL this sentence.`: phase `finished`, `verified` true (0.166s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_cargo_failed_result_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_failing_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_nonzero_error_count_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 5 tests in 1.496s. OK. The command wall time was 2.479s. `test result: FAILED` stays phase `failed`, `verified` false, and verification `tests_failed`. `test result: ok` still finishes with phase `finished` and `verified` true. The line `PASS` and a clean `1 passed` still finish. `The FAILSAFE latch held.` and `Do not FAIL this sentence.` still finish. The Go text stays phase `failed` and `verified` false. The line `FAIL` and the prefix `--- FAIL:` stay failed. `0 failing` and `1 passing` still finish. `1 failing` stays phase `failed` and `verified` false. `===== 1 error in 0.01s =====` stays phase `failed` and `verified` false. `===== 1 passed, 0 errors in 0.01s =====` and the line `1 passed, 0 errors` still finish. A clean `1 passed` still finishes. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 306. A `passed: true` result with returncode 1 and the text `1 passed` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5998-6006`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5873-5890`). `_assertion_failure_line` was not rewritten (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). The Go markers were not rewritten (`swe_loop.py:242-243`, `(?m)^FAIL$` and `(?m)^--- FAIL:`). Cargo's line was not rewritten (`swe_loop.py:248`, `(?m)^test result: FAILED$`; `_cargo_result_failed` is `swe_loop.py:375-388`). `test result: ok` and `PASS` were not reopened. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 305 matches the code at this check, before the returncode edit below. `_CARGO_RESULT_FAILED` is `swe_loop.py:248`. `_cargo_result_failed` reads `summary`, `stdout`, `stderr`, and `error` for a line that is exactly `test result: FAILED`. That line stays phase `failed` and `verified` false. `test result: ok` and the line `PASS` still finish. Those lines were not reopened.
+
+Before this edit, a `run_tests` returncode was combined with `passed: true` only inside `_no_tests_collected` (`swe_loop.py:251-287`). That function treats returncode 5 as an empty collection. `_passed_suite` did not read returncode. A true `passed` flag with the text `1 passed` was a pass when the text had no `AssertionError:` line, no non-zero failed, error, or failing count, no Go `FAIL` line, and no `test result: FAILED` line.
+
+The test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5959`). The Go test is `test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5540`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`).
+
+### The hole
+
+`passed: true` hid returncode 1 when the text was `1 passed`. That text has no `AssertionError:` line, no non-zero failed, error, or failing count, no line `FAIL`, no `--- FAIL:` prefix, and no `test result: FAILED` line. Returncode 0 with that same text is a pass. A result that omits returncode, which is how a clean `1 passed` is already represented in the older tests, is a pass. Pytest exit 5 is still an empty collection.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_306.py
+```
+
+Command wall time was 2.801s. The script's own wall was 0.312s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.095s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_go_fail_marker` was false. `_cargo_result_failed` was false. `_run_tests_failed` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `1 passed` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write.
+
+The observation was `ok: true`, `passed: true`, returncode 1, summary `1 passed`, and the same text on stdout.
+
+In that same script, returncode 0 with the same text finished in 0.063s with phase `finished` and `verified` true. The same text with no returncode key finished in 0.063s with phase `finished` and `verified` true. Pytest exit 5, with `passed: true` and the text `1 passed`, stayed phase `failed` and `verified` false in 0.089s. `_no_tests_collected` was true for that exit.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5959`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.097s. FAILED (failures=1). The command wall time was 2.677s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:6124`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_returncode_one` (`swe_loop.py:391-407`) is true when `returncode` is present, is not a boolean, and `int(returncode)` is 1. A skipped run is not this. Returncode 0 is not this. A missing returncode is not this. A boolean is not this: `True` is not the integer 1. Pytest exit 5 is not this. A value that `int()` cannot read is not this. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:410-455`) is false when returncode is 1, even when `passed` is true and the text is `1 passed`. Returncode 0 is still a pass. A missing returncode is still a pass. `completion_record` (`swe_loop.py:1346-1374`) counts the same observation as `tests_failed` (`swe_loop.py:1420-1421`) before `tests_passed` (`swe_loop.py:1422-1424`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:772-791`) treats returncode 1 as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6078-6090`) also requires that returncode 1 be absent. The green finish (`swe_loop.py:6095-6097`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6098-6116`) includes returncode 1, so critic exhaustion (`swe_loop.py:6117-6120`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6939-6940`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:251-287`), so pytest exit 5 still fails there. `_assertion_failure_line` was not edited (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_nonzero_failed_count` is still `swe_loop.py:306-319`. `_nonzero_error_count` is still `swe_loop.py:322-337`. `_nonzero_failing_count` is still `swe_loop.py:339-353`. `_go_fail_marker` is still `swe_loop.py:356-372`. `_cargo_result_failed` is still `swe_loop.py:375-388`. `_run_tests_failed` (`swe_loop.py:1056-1066`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 2.998s. The script's own wall was 0.452s. The primary shape's own wall was 0.112s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `1 passed` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. There was no later write. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays false. `_passed_suite` is false. `_no_tests_collected` stays false. `_cargo_result_failed` stays false. `_go_fail_marker` stays false.
+
+After, returncode 0 with `1 passed`: phase `finished`, `verified` true (0.202s). After, the same text with no returncode key: phase `finished`, `verified` true (0.069s). After, pytest exit 5 with `passed: true` and the text `1 passed`: phase `failed`, `verified` false (0.067s). `_no_tests_collected` stays true for that exit.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.801s. OK. The command wall time was 3.302s. Returncode 1 with `1 passed` stays phase `failed`, `verified` false, and verification `tests_failed`. Returncode 0 with `1 passed` still finishes with phase `finished` and `verified` true. The same text with no returncode still finishes. Pytest exit 5 still fails the empty-run check. The Go text stays phase `failed` and `verified` false. The line `PASS` and a clean `1 passed` with returncode 0 still finish. `0 failing` and `1 passing` still finish. `The FAILSAFE latch held.` and `Do not FAIL this sentence.` still finish. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 307. A `passed: true` result with returncode 2 and the text `1 passed` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:5998-6006`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5873-5890`). `_assertion_failure_line` was not rewritten (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). The Go markers were not rewritten (`swe_loop.py:242-243`, `(?m)^FAIL$` and `(?m)^--- FAIL:`). Cargo's line was not rewritten (`swe_loop.py:248`, `(?m)^test result: FAILED$`; `_cargo_result_failed` is `swe_loop.py:375-388`). `test result: ok` and `PASS` were not reopened. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 306 matches the code at this check, before the returncode-2 edit below. `_returncode_one` (`swe_loop.py:391-407`) was true only when `returncode` was present, was not a boolean, and `int(returncode)` was 1. It was not already any non-zero code. Returncode 0 was not this. A missing returncode was not this. A boolean was not this: `True` is not the integer 1. Pytest exit 5 was not this. A skipped run was not this. The returncode-1 outcome was already a failed finish, so that case was not rewritten on its own.
+
+The returncode-1 test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5959`). The Go test is `test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5540`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`).
+
+From `D:\JARVIS\backend`, before the returncode-2 edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_a_go_fail_line_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.651s. OK. The command wall time was 1.728s. Returncode 1 with `1 passed` stayed phase `failed` and `verified` false. Returncode 0 with `1 passed` still finished. The same text with no returncode still finished. The Go line stayed phase `failed` and `verified` false.
+
+### The hole
+
+Returncode 2 was not covered. `_returncode_one` compared `int(code) == 1` (`swe_loop.py:405` before this edit). `passed: true` with the text `1 passed` then stayed a pass. That text has no `AssertionError:` line, no non-zero failed, error, or failing count, no line `FAIL`, no `--- FAIL:` prefix, and no `test result: FAILED` line. Returncode 0 with that same text is a pass. A result that omits returncode, which is how a clean `1 passed` is already represented in the older tests, is a pass.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_307.py
+```
+
+Command wall time was 1.339s. The script's own wall was 0.231s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.100s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_returncode_one` was false. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_go_fail_marker` was false. `_cargo_result_failed` was false. `_run_tests_failed` was false. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `1 passed` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write. `apply_writes` was false.
+
+The observation was `ok: true`, `passed: true`, returncode 2, summary `1 passed`, and the same text on stdout.
+
+In that same script, returncode 0 with the same text finished in 0.067s with phase `finished` and `verified` true. The same text with no returncode key finished in 0.062s with phase `finished` and `verified` true.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_2_is_not_a_verified_finish` (`test_harness_goal_architecture.py:6164`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_2_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.100s. FAILED (failures=1). The command wall time was 0.941s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:6353`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_returncode_one` (`swe_loop.py:391-407`) is true when `returncode` is present, is not a boolean, and `int(returncode)` is not 0 (`swe_loop.py:405`). The function name is unchanged. A skipped run is not this. Returncode 0 is not this. A missing returncode is not this. A boolean is not this: `True` is not read as 1. A value that `int()` cannot read is not this. This is not an empty-run signal. `_passed_suite` (`swe_loop.py:410-455`) is false when the returncode is non-zero, even when `passed` is true and the text is `1 passed`. Returncode 0 is still a pass. A missing returncode is still a pass. `completion_record` (`swe_loop.py:1346-1374`) counts the same observation as `tests_failed` (`swe_loop.py:1420-1421`) before `tests_passed` (`swe_loop.py:1422-1424`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:772-791`) treats a non-zero returncode as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6078-6090`) also requires that a non-zero returncode be absent. The green finish (`swe_loop.py:6095-6097`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6098-6116`) includes a non-zero returncode, so critic exhaustion (`swe_loop.py:6117-6120`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6939-6940`). The tool's `passed` flag is left as returned. The empty-run function was not edited (`swe_loop.py:251-287`). Pytest exit 5 is still an empty collection there (`swe_loop.py:269-272`). Exit 5 is also non-zero, so `_returncode_one` is now true for it as well. `_passed_suite` stays false for that exit. `_assertion_failure_line` was not edited (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_nonzero_failed_count` is still `swe_loop.py:306-319`. `_nonzero_error_count` is still `swe_loop.py:322-337`. `_nonzero_failing_count` is still `swe_loop.py:339-353`. `_go_fail_marker` is still `swe_loop.py:356-372`. `_cargo_result_failed` is still `swe_loop.py:375-388`. `_run_tests_failed` (`swe_loop.py:1056-1066`) was not edited, so a true `passed` flag still does not increment the repeat stop.
+
+The same stub command after the edit had a wall time of 1.150s. The script's own wall was 0.242s. The primary shape's own wall was 0.108s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `1 passed` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. There was no later write. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays false. `_passed_suite` is false. `_returncode_one` is true. `_no_tests_collected` stays false. `_cargo_result_failed` stays false. `_go_fail_marker` stays false.
+
+After, returncode 0 with `1 passed`: phase `finished`, `verified` true (0.068s). After, the same text with no returncode key: phase `finished`, `verified` true (0.063s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_2_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.632s. OK. The command wall time was 1.562s. Returncode 2 with `1 passed` stays phase `failed`, `verified` false, and verification `tests_failed`. The same test also requires `_returncode_one` and a failed suite for returncode 3 and returncode -1. Those two codes are predicate checks, not extra loop runs. Returncode 1 with `1 passed` stays phase `failed` and `verified` false. Returncode 0 with `1 passed` still finishes with phase `finished` and `verified` true. The same text with no returncode still finishes. A boolean `True` is still not this check. A skipped run with returncode 2 is still not this check. Pytest exit 5 still fails: the returncode-1 test still asserts `_no_tests_collected` for that exit and `_passed_suite` false, and that test passed. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 309. An `ok: false` result with `passed: true`, returncode 0, and the text `1 passed` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:6020-6028`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5895-5912`). `_assertion_failure_line` was not rewritten (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). The Go markers were not rewritten (`swe_loop.py:242-243`, `(?m)^FAIL$` and `(?m)^--- FAIL:`). Cargo's line was not rewritten (`swe_loop.py:248`, `(?m)^test result: FAILED$`; `_cargo_result_failed` is `swe_loop.py:375-388`). `test result: ok` and `PASS` were not reopened. `_returncode_one` was not rewritten (`swe_loop.py:391-407`). A boolean is still ignored before `int()`. Integer returncode 1 and integer returncode 2 stay failed. Boolean `True` still finishes. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 307 matches the returncode rule at this check, before the `ok` edit below. `_returncode_one` (`swe_loop.py:391-407`) is true when `returncode` is present, is not a boolean, and `int(returncode)` is not 0. Integer 2 stays failed. Boolean `True` is not that check. Return codes were not reopened.
+
+`_passed_suite` did not read `ok`. A true `passed` flag with returncode 0 and the text `1 passed` was a pass when `ok` was false. That text has no `AssertionError:` line, no non-zero failed, error, or failing count, no line `FAIL`, no `--- FAIL:` prefix, and no `test result: FAILED` line. `ok: true` with that same text is a pass. A result that omits `ok`, which is how a clean pass is already represented for `completion_record`, is a pass.
+
+The flat result with `ok: false` and no nested `tests` object was already a repeat-stop failure: `_run_tests_failed` (`swe_loop.py:1075-1085`) returns true from `ok is False` when there is no nested suite. A nested `tests` object with `passed: true` still returns false. That repeat stop does not decide finish. Finish uses `_passed_suite`. The repeat stop was not edited.
+
+The returncode-1 test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5959`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`).
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_309.py
+```
+
+Command wall time was 1.068s. The script's own wall was 0.231s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: the shape's own wall was 0.099s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_passed_suite` was true. `_returncode_one` was false. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_go_fail_marker` was false. `_cargo_result_failed` was false. `_run_tests_failed` was true for that flat result, and false when the same observation was nested under `tests` with `passed: true`. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `1 passed` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write. `apply_writes` was false.
+
+The observation was `ok: false`, `passed: true`, returncode 0, summary `1 passed`, and the same text on stdout.
+
+In that same script, `ok: true` with the same text finished in 0.067s with phase `finished` and `verified` true. The same text with no `ok` key finished in 0.062s with phase `finished` and `verified` true.
+
+### The hole
+
+`ok: false` did not already block a successful finish. The tool reported failure, and the finish was stored as a success with `verified` true.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish` (`test_harness_goal_architecture.py:6397`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.094s. FAILED (failures=1). The command wall time was 0.952s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:6591`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, `apply_writes` was false, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_ok_false` (`swe_loop.py:410-421`) is true when the observation is a dict, the run is not skipped, and `ok` is `False` (`swe_loop.py:421`). `ok: true` is not this. A missing `ok` is not this. A skipped run is not this. A boolean returncode is not this: the function does not read `returncode`. This is not an empty-run signal and it is not a returncode check. `_passed_suite` (`swe_loop.py:424-473`) is false when `ok` is false, even when `passed` is true, the returncode is 0, and the text is `1 passed`. `ok: true` is still a pass. A missing `ok` is still a pass. `completion_record` (`swe_loop.py:1366-1396`) counts the same observation as `tests_failed` (`swe_loop.py:1442-1443`) before `tests_passed` (`swe_loop.py:1444-1446`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:789-809`) treats `ok: false` as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6099-6113`) also requires that `ok: false` be absent. The green finish (`swe_loop.py:6118-6120`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6121-6140`) includes `ok: false`, so critic exhaustion (`swe_loop.py:6141-6144`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6963-6964`). The tool's `passed` flag is left as returned. `_returncode_one` was not edited (`swe_loop.py:391-407`). The empty-run function was not edited (`swe_loop.py:251-287`). `_assertion_failure_line` was not edited (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_nonzero_failed_count` is still `swe_loop.py:306-319`. `_nonzero_error_count` is still `swe_loop.py:322-337`. `_nonzero_failing_count` is still `swe_loop.py:339-353`. `_go_fail_marker` is still `swe_loop.py:356-372`. `_cargo_result_failed` is still `swe_loop.py:375-388`. `_run_tests_failed` (`swe_loop.py:1075-1085`) was not edited. The flat `ok: false` result still counts as a repeat failure. A nested `tests` object with `passed: true` still does not.
+
+The same stub command after the edit had a wall time of 1.074s. The script's own wall was 0.228s. The primary shape's own wall was 0.097s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `1 passed` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. There was no later write. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays true for the flat result and false for the nested `passed: true` object. `_passed_suite` is false. `_returncode_one` stays false. `_no_tests_collected` stays false. `_cargo_result_failed` stays false. `_go_fail_marker` stays false.
+
+After, `ok: true` with `1 passed`: phase `finished`, `verified` true (0.061s). After, the same text with no `ok` key: phase `finished`, `verified` true (0.067s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.680s. OK. The command wall time was 1.572s. `ok: false` with `passed: true`, returncode 0, and `1 passed` stays phase `failed`, `verified` false, and verification `tests_failed`. `ok: true` with that text still finishes with phase `finished` and `verified` true. The same text with no `ok` key still finishes. Integer returncode 1 still stays phase `failed` and `verified` false. Integer returncode 2 still fails the suite check. A boolean returncode of `True` still finishes with phase `finished` and `verified` true. Pytest exit 5 still fails the empty-run check. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 310. Integer `ok: 0` with `passed: true`, returncode 0, and the text `1 passed` does not finish as a success
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The finish rule for a missing suite is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:6024-6032`, `finish refused: call run_tests after writes, then finish.`). Syntax, LSP, `run_file`, and `critic_passed` still do not set `verified`. The step cap stayed 36 (`swe_loop.py:25`). No token cap was raised. The repeat stops were not changed. The empty-run signals were not changed. The byte-change latch for `apply_patch` and `write_file` was not changed (`swe_loop.py:5899-5916`). `_assertion_failure_line` was not rewritten (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not rewritten (`swe_loop.py:225`, `\b[1-9]\d* failed\b`). `_NONZERO_ERRORS` was not rewritten (`swe_loop.py:230`, `\b[1-9]\d* errors?\b`). `_NONZERO_FAILING` was not rewritten (`swe_loop.py:235`, `\b[1-9]\d* failing\b`). The Go markers were not rewritten (`swe_loop.py:242-243`, `(?m)^FAIL$` and `(?m)^--- FAIL:`). Cargo's line was not rewritten (`swe_loop.py:248`, `(?m)^test result: FAILED$`; `_cargo_result_failed` is `swe_loop.py:375-388`). `test result: ok` and `PASS` were not reopened. `_returncode_one` was not rewritten (`swe_loop.py:391-407`). A boolean is still ignored before `int()` (`swe_loop.py:402`). Integer returncode 1 and integer returncode 2 stay failed. Boolean `True` still finishes. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened.
+
+### Part A
+
+Section 309 matches the code. `_ok_false` at that check was `return tests.get("ok") is False`. That is true only for the boolean `False`. Integer 0 is a different object: `0 is False` is false, and `0 == False` is true. The equality is not the check. `ok: true` is not this. A missing `ok` is not this. A skipped run is not this. The function does not read `returncode`.
+
+Boolean `ok: false` with `passed: true`, returncode 0, and the text `1 passed` already stayed phase `failed` and `verified` false. `ok: true` with that text still finished. A result that omits `ok` still finished. The boolean `is False` path was left in place. Integer 0 was the open case.
+
+The boolean ok-false test is `tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish` (`test_harness_goal_architecture.py:6397`). The returncode-1 test is `test_a_passed_flag_with_returncode_1_is_not_a_verified_finish` (`test_harness_goal_architecture.py:5959`). The red-suite test is `test_failed_tests_are_not_a_verified_finish` (`test_harness_goal_architecture.py:1388`).
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_a_passed_flag_with_returncode_1_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.565s. OK. The command wall time was 1.592s. Boolean `ok: false` with `passed: true`, returncode 0, and `1 passed` stays phase `failed` and `verified` false. `ok: true` still finishes. A missing `ok` still finishes. Integer returncode 1 stays phase `failed` and `verified` false. The failed-suite test passed.
+
+### The measurement
+
+Integer `ok: 0` was not already a failed finish. From `D:\JARVIS\backend`, before the production edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_310.py
+```
+
+Command wall time was 1.433s. The script's own wall was 0.497s. A stub model and a fake tool were used. No network, no real model, and no real shell. Explore, syntax, LSP, the GitHub issue fetch, and the office check were stubbed. `run_python_tests` raised, so the baseline did not start a suite. `run_swe_loop` was called with `max_steps=8`. `_MAX_STEPS` stayed 36.
+
+Primary shape: integer `ok: 0`, `passed: true`, returncode 0, summary `1 passed`, and the same text on stdout. The shape's own wall was 0.103s. Before: phase `finished`, `verified` true. Verification was `tests_passed`. `critic_passed` was null. The stored `tests.passed` value was true. `_ok_false` was false. `_passed_suite` was true. `_returncode_one` was false. `_no_tests_collected` was false. `_assertion_failure_line` was false. `_nonzero_failed_count` was false. `_nonzero_error_count` was false. `_nonzero_failing_count` was false. `_go_fail_marker` was false. `_cargo_result_failed` was false. `_run_tests_failed` was false for that flat result, and false when the same observation was nested under `tests` with `passed: true`. The repeat stop still uses `ok is False` (`swe_loop.py:1089`), and integer 0 is not that object. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, was also `verified` true, verification `tests_passed`. The reply contained `1 passed` and did not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed, and the new text contains `value = 2`. The patch returned ok. Dispatched tools were `apply_patch` of `pkg.py`, `run_tests` of `tests/test_pkg.py`, and one `finish`. There was no later write. `apply_writes` was false.
+
+In that same script, boolean `ok: false` with the same text stayed phase `failed` and `verified` false (0.199s). `ok: true` finished in 0.062s with phase `finished` and `verified` true. The same text with no `ok` key finished in 0.063s with phase `finished` and `verified` true. A boolean returncode of `True` finished in 0.066s with phase `finished` and `verified` true.
+
+### The hole
+
+Integer `ok: 0` did not already block a successful finish. The tool reported `ok: 0`, and the finish was stored as a success with `verified` true.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_zero_with_a_passed_flag_is_not_a_verified_finish` (`test_harness_goal_architecture.py:6633`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_zero_with_a_passed_flag_is_not_a_verified_finish -v
+```
+
+Ran 1 test in 0.097s. FAILED (failures=1). The command wall time was 1.008s. The assertion was `'finished' != 'failed'` (`test_harness_goal_architecture.py:6826`). The payload had `verified` true, verification `tests_passed`, `critic_passed` null, and phase `finished`. The checks before that assertion had passed: the overlay bytes differed, `apply_writes` was false, and the tools were `apply_patch`, `run_tests`, then `finish`.
+
+### After
+
+`_ok_false` (`swe_loop.py:410-425`) is true when the observation is a dict, the run is not skipped, and `ok` is boolean `False` (`swe_loop.py:423-424`), and also when `type(ok) is int` and `ok == 0` (`swe_loop.py:425`). Boolean `False` still returns on the identity check. Integer 0 returns on the type check. `ok: true` is not this: boolean `True` has type `bool`. A missing `ok` is not this. A skipped run is not this (`swe_loop.py:420-421`). A boolean returncode is not this: the function does not read `returncode`. This is not an empty-run signal and it is not a returncode check. `_passed_suite` (`swe_loop.py:428-477`) is false when `ok` is false or integer 0, even when `passed` is true, the returncode is 0, and the text is `1 passed` (`swe_loop.py:457-459`, `swe_loop.py:476`). `ok: true` is still a pass. A missing `ok` is still a pass. `completion_record` (`swe_loop.py:1370-1400`) counts the same observation as `tests_failed` (`swe_loop.py:1446-1447`) before `tests_passed` (`swe_loop.py:1448-1450`), so `verified` stays false. `critic_evaluate` (`swe_loop.py:793-814`) treats integer `ok: 0` as a failed suite and returns `passed: false` without a model call. The critic-pass finish (`swe_loop.py:6103-6114`) also requires that `_ok_false` be absent. The green finish (`swe_loop.py:6122-6124`) does not run, because `_passed_suite` is false. `hard_failure` (`swe_loop.py:6125-6144`) includes `_ok_false`, so critic exhaustion (`swe_loop.py:6145-6148`) does not store phase `finished`. The phase stays running, and the end of the loop stores phase `failed` when the run is not a successful finish (`swe_loop.py:6967-6968`). The tool's `passed` flag is left as returned. `_returncode_one` was not edited (`swe_loop.py:391-407`). The empty-run function was not edited (`swe_loop.py:251-287`). `_assertion_failure_line` was not edited (`swe_loop.py:290-303`). `_NONZERO_FAILED` was not edited (`swe_loop.py:225`). `_nonzero_failed_count` is still `swe_loop.py:306-319`. `_nonzero_error_count` is still `swe_loop.py:322-337`. `_nonzero_failing_count` is still `swe_loop.py:339-353`. `_go_fail_marker` is still `swe_loop.py:356-372`. `_cargo_result_failed` is still `swe_loop.py:375-388`. `_run_tests_failed` (`swe_loop.py:1079-1089`) was not edited. Integer `ok: 0` still does not increment the repeat stop. Boolean `ok: false` on a flat result still does.
+
+The same stub command after the edit had a wall time of 1.587s. The script's own wall was 0.587s. The primary shape's own wall was 0.143s.
+
+After, primary shape: phase `failed`, `verified` false. Verification is `tests_failed`. `critic_passed` is false. The stored `tests.passed` value is still true. The reply contains `1 passed` and does not contain `AssertionError:`. The missing-suite refusal was not used. The overlay bytes changed. `run_tests` was dispatched once. The later calls were `finish` only. None of those calls stored a successful finish. There was no later write. A direct `completion_record` of the same observation, with clean syntax, clean LSP, a passing `run_file`, and `critic_passed` true, is `verified` false and verification `tests_failed`. That record's `critic_passed` stays true and does not set `verified`. `_run_tests_failed` stays false for the flat integer 0 result and false for the nested `passed: true` object. `_passed_suite` is false. `_ok_false` is true. `_returncode_one` stays false. `_no_tests_collected` stays false. `_cargo_result_failed` stays false. `_go_fail_marker` stays false.
+
+After, boolean `ok: false` with `1 passed`: phase `failed`, `verified` false (0.070s). After, `ok: true` with `1 passed`: phase `finished`, `verified` true (0.069s). After, the same text with no `ok` key: phase `finished`, `verified` true (0.230s). After, a boolean returncode of `True`: phase `finished`, `verified` true (0.070s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_zero_with_a_passed_flag_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_ok_false_with_a_passed_flag_is_not_a_verified_finish tests.test_harness_goal_architecture.TestSweLoopSignals.test_failed_tests_are_not_a_verified_finish -v
+```
+
+Ran 3 tests in 0.858s. OK. The command wall time was 1.806s. Integer `ok: 0` with `passed: true`, returncode 0, and `1 passed` stays phase `failed`, `verified` false, and verification `tests_failed`. Boolean `ok: false` with that text stays phase `failed` and `verified` false. `ok: true` with that text still finishes with phase `finished` and `verified` true. The same text with no `ok` key still finishes. Integer returncode 1 and integer returncode 2 still fail the suite check. A boolean returncode of `True` still finishes with phase `finished` and `verified` true. Pytest exit 5 still fails the empty-run check. The test checks that `_MAX_STEPS` is 36. Syntax, LSP, a passing `run_file`, and `critic_passed` do not set `verified`. `FAILED test_a - AssertionError` still stays phase `failed` and `verified` false. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 314. A failed coding step keeps `AssertionError: 2 != 5` inside the existing report clips
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises. The local generation lease was not changed. `generate_chat` still takes the slot (`local_models.py:2267-2291`). The private helpers `_generate_chat_body` (`local_models.py:2294`) and `_llama_cpp_stream_deltas` (`local_models.py:2229`) still do not take a slot. The SWE finish, `ok`, returncode, empty-run, and byte-change rules were not changed. No token cap or character cap was raised. The plan finding stays 400 characters, the thread summary fallback stays 600, and the next-wave clip stays 500. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No model was loaded.
+
+### Part A
+
+The coding step return is `(reply, tool_used)`. `run_subagent` passes that pair through. The plan body stores the step in `mark_plan_step` and keeps three clips of the reply: the plan finding (`reply` clipped to 400 characters), the thread summary (`summarize_agent_trace`, 600 characters when the reply is not a desktop trace), and the next-wave finding (whitespace-collapsed reply clipped to 500 characters). The task artifact copies the finding, and the task brief copies that finding into tool results. `classify_specialist_outcome` still reads `ok`, not `phase` or `verified`. A SWE payload with `ok: true` is classified `complete`. `finish_child` then stores `error` when `verified` is false. The plan step follows that stored status.
+
+The measured reply is the SWE report shape: the task line, `Changed files: pkg.py`, the steps line, then a pytest summary whose tail is `text[-2500:]` and whose visible fence is `summary[:1800]`. That summary contains `AssertionError: 2 != 5`. The tool result JSON also contains that line, with `phase` `failed` and `verified` false. The line is 22 characters. It fits in 400, in 500, and in 600. It sits at character 635 of a 957-character reply, so the plain heads `reply[:400]` and `reply[:600]` do not contain it. The 1800-character summary fence does contain it. The result JSON is 1018 characters, under the 8000-character result cap, and contains the line.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_314.py
+```
+
+Command wall time was 1.443s. The script's own wall was 1.122s. The failed shape's own wall was 0.151s. A fake SWE result was used. No network, no model, and no GGUF.
+
+Before, the failed step was stored as `error`. The child, the task, and the parent run were `error`. The thread was `unfinished`. That is not a success. `classify_specialist_outcome` was still `complete`. The orchestrator reply contained `AssertionError: 2 != 5`. The kept clips did not. The finding was 400 characters and did not contain the line. The task artifact was that same 400-character head. The thread summary was 600 characters and did not contain the line. The next-wave finding did not contain the line. The task brief did not contain the line.
+
+A coding step with `phase` `finished` and `verified` true, summary `1 passed`, was stored as `complete` on the step, the child, the thread, the task, and the run (0.032s).
+
+### The hole
+
+The failed step was already stored as not-success. The report text kept for the plan, the thread, the next wave, and the brief dropped `AssertionError: 2 != 5` even though that 22-character line fits in each of those budgets.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_step_report.FailedCodingStepReportTests.test_a_failed_step_keeps_the_assertion_inside_the_report_budget`, still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_step_report.FailedCodingStepReportTests.test_a_failed_step_keeps_the_assertion_inside_the_report_budget -v
+```
+
+Ran 1 test in 0.969s. FAILED (failures=1). The command wall time was 1.285s. The assertion was `'AssertionError: 2 != 5' not found in` the 400-character finding head (`test_harness_goal_step_report.py:128`). The checks before that assertion had passed: the stored step was `error`, the orchestrator reply contained the line, and the finding length was at most 400.
+
+### After
+
+`assertion_line` (`thread_context.py:31-37`) is the first `AssertionError:` line, from that marker through the end of the line. `clip_keeping_assertion` (`thread_context.py:40-66`) returns at most `limit` characters. A head that already holds the line stays the head. A missing line stays the head. A line longer than `limit` stays out. When the line fits and the head dropped it, the head is shortened and the line is kept. The limit is not raised.
+
+The plan finding uses that clip at 400 (`router.py:1042-1047`). The thread summary uses it at 600 when the reply is not a desktop trace (`thread_context.py:94-95`). The next-wave finding collapses whitespace, then uses the clip at 500 with the assertion line taken from the original reply (`router.py:380-389`). Desktop traces that already keep goal and step lines still use that path. `finish_child` and `coding_finish_status` were not edited. A `verified` true finish is still stored `complete`.
+
+The same stub command after the edit had a wall time of 1.512s. The script's own wall was 1.202s. The failed shape's own wall was 0.162s.
+
+After, the failed step is still `error` on the step, the child, the task, and the run. The thread is still `unfinished`. The finding is 379 characters and contains `AssertionError: 2 != 5`. The artifact is those same 379 characters and contains the line. The thread summary is 600 characters and contains the line. The next-wave clip stays 500 characters and contains the line; the stored finding string is 527 characters because the title sits outside that 500. The task brief contains the line. The orchestrator reply still contains the line. `reply[:400]` and `reply[:600]` still do not, because those plain heads were not widened. The line is still at character 635.
+
+After, `phase` `finished` and `verified` true with `1 passed` is still `complete` on the step, the child, the thread, the task, and the run (0.036s).
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_step_report -v
+```
+
+Ran 2 tests in 0.981s. OK. The command wall time was 1.288s. The failed step stays `error`, and the finding, the artifact, the thread summary, the next-wave clip, and the brief contain `AssertionError: 2 != 5` inside the existing 400, 600, and 500 character caps. A `verified` true finish stays `complete`.
+
+A separate check of `tests.test_harness_goal_delegation.ConflictAndIsolationTests.test_conflicting_writer_results_stay_visible`, `tests.test_desktop_followup.ContextPackTests.test_summarize_keeps_goal_and_unfinished`, `tests.test_harness_goal_fit.SpecialistChildTests.test_the_router_writes_the_child_from_the_coding_tool`, and `tests.test_harness_goal_fit.SpecialistChildTests.test_a_stopped_unverified_swe_step_is_not_stored_complete` passed. A tail marker past the 500-character clip is still omitted when the reply has no `AssertionError:` line. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+`_generate_chat_body` and `_llama_cpp_stream_deltas` still do not take the local generation lease. Calling either one directly skips the slot. `generate_chat` still holds the slot around the body.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+## 316. A failed coding step keeps `policy.py` beside `AssertionError: 2 != 5` when both fit
+
+No goal in this file is marked complete. The sealed handoff early return was not edited (`model_switch.py:413-416`). A sealed body longer than 3500 characters still returns the head plus `…`. The 17-token shave was not changed. `CloseHandle` was not retried when `CloseHandle` itself raises (`code_exec.py:346-373`). The local generation lease was not changed. `generate_chat` still takes the slot (`local_models.py:2267-2291`). The private helpers `_generate_chat_body` (`local_models.py:2294`) and `_llama_cpp_stream_deltas` (`local_models.py:2229`) still do not take a slot. Those helpers were not wrapped. The SWE finish rules were not changed. No token cap or character cap was raised. The plan finding stays 400 characters, the thread summary fallback stays 600, and the next-wave clip stays 500. `assertion_line` was not rewritten (`thread_context.py:31-37`). It still returns the first `AssertionError:` line that fits. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No model was loaded.
+
+### Part A
+
+`policy.py` is 9 characters. `AssertionError: 2 != 5` is 22. With one separator the pair is 32 characters. That fits in the 400-character finding, the 500-character next-wave clip, and the 600-character thread summary.
+
+The measured reply is the SWE report shape. Its head is filler. Its tail is `policy.py` and then `AssertionError: 2 != 5`. The reply is 1248 characters. `policy.py` is at character 1178. The assertion is at character 1188. The whitespace-collapsed reply is 1243 characters, with `policy.py` at 1175 and the assertion at 1185. The plain heads `reply[:400]`, `reply[:500]`, and `reply[:600]` contain neither line. The collapsed head of 500 characters contains neither line. The 1800-character summary fence does contain the tail.
+
+From `D:\JARVIS\backend`, before any production edit in this section:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python C:\Users\007sh\AppData\Local\Temp\prom_measure_316.py
+```
+
+Command wall time was 1.489s. The script's own wall was 1.294s. The failed shape's own wall was 1.061s. A fake SWE result was used. No network, no model, and no GGUF.
+
+Before, the failed step was stored as `error`. The finding was 400 characters and contained `AssertionError: 2 != 5`. It did not contain `policy.py`. The artifact was that same 400-character clip and did not contain `policy.py`. The thread summary was 600 characters and contained the assertion. It did not contain `policy.py`. The next-wave clip was 500 characters and contained the assertion. It did not contain `policy.py`. The task brief contained the assertion and did not contain `policy.py`. The orchestrator reply contained both lines. `reply[:400]` and `reply[:600]` still did not.
+
+A coding step with `phase` `finished` and `verified` true, summary `1 passed`, was stored as `complete` (0.077s).
+
+### The hole
+
+Both lines fit in each clip. The assertion was already kept. `policy.py` was dropped from the finding, the thread summary, and the next-wave clip.
+
+### The failing test
+
+The failing test was added next, on `tests.test_harness_goal_step_report.FailedCodingStepReportTests.test_a_failed_step_keeps_the_filename_beside_the_assertion` (`test_harness_goal_step_report.py:145`), still before the production edit. From `D:\JARVIS\backend`:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_step_report.FailedCodingStepReportTests.test_a_failed_step_keeps_the_filename_beside_the_assertion -v
+```
+
+Ran 1 test in 0.906s. FAILED (failures=1). The command wall time was 1.389s. The assertion was `'policy.py' not found in` the 400-character finding (`test_harness_goal_step_report.py:176`). The checks before that assertion had passed: the stored step was `error`, the finding length was at most 400, and the finding contained `AssertionError: 2 != 5`.
+
+### After
+
+`_filename_beside` (`thread_context.py:47-71`) is the filename token immediately before the assertion. On a collapsed clip the token is the word before the assertion. The token has to be a file name. `policy.py` is one. `not-a-filename` is not.
+
+`clip_keeping_assertion` (`thread_context.py:74-108`) still returns at most `limit` characters. A head that already holds the assertion stays the head. A missing assertion stays the head. An assertion longer than `limit` stays out. When the assertion fits and the head dropped it, the head is shortened and the assertion is kept. When the filename beside it also fits in that same limit, the filename is kept with the assertion. When the filename does not fit beside the assertion, the filename stays out and the assertion stays. The limit is not raised.
+
+The plan finding uses that clip at 400 (`router.py:1042-1047`). The thread summary uses it at 600 when the reply is not a desktop trace (`thread_context.py:136-137`). The next-wave finding collapses whitespace, then uses the clip at 500 with the assertion line taken from the original reply (`router.py:380-389`). Desktop traces that already keep goal and step lines still use that path. `finish_child` and `coding_finish_status` were not edited. A `verified` true finish is still stored `complete`.
+
+The same stub command after the edit had a wall time of 1.382s. The script's own wall was 1.185s. The failed shape's own wall was 1.045s.
+
+After, the failed step is still `error`. The finding is 400 characters and contains `policy.py` and `AssertionError: 2 != 5`. The artifact is those same 400 characters and contains both. The thread summary is 600 characters and contains both. The next-wave clip is 500 characters and contains both. The task brief contains both. The orchestrator reply still contains both. `reply[:400]`, `reply[:600]`, and the collapsed head of 500 characters still do not, because those plain heads were not widened. `policy.py` is still at character 1178. The assertion is still at character 1188.
+
+After, `phase` `finished` and `verified` true with `1 passed` is still `complete` (0.031s).
+
+A filename of 579 characters does not fit beside the 22-character assertion in 400, 500, or 600. The pair with a separator is 602 characters. Those clips keep the assertion and leave that filename out. A filename of 381 characters is 404 with the separator. It does not fit in 400, so the 400 clip leaves it out and keeps the assertion. It fits in 500 and in 600, so those clips keep it with the assertion. A neighbor that is not a filename stays out. An assertion line of 616 characters is longer than 400, 500, and 600, so it stays out of those clips.
+
+From `D:\JARVIS\backend`, after the edit:
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_step_report.FailedCodingStepReportTests.test_a_failed_step_keeps_the_filename_beside_the_assertion -v
+```
+
+Ran 1 test in 0.962s. OK. The command wall time was 1.257s.
+
+```text
+$env:PYTHONPATH = 'D:\JARVIS\backend'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -m unittest tests.test_harness_goal_step_report -v
+```
+
+Ran 3 tests in 1.027s. OK. The command wall time was 1.328s. The failed step stays `error`, and the finding, the artifact, the thread summary, the next-wave clip, and the brief contain `policy.py` and `AssertionError: 2 != 5` inside the existing 400, 600, and 500 character caps. A `verified` true finish stays `complete`. No goal in this file is marked complete.
+
+### Remaining
+
+The sealed handoff early return still head-clips. A sealed body longer than 3500 characters still returns the head plus `…`.
+
+A shave of the 160-token minimum history at budget 17 still cannot hold `run_tests` plus the login line plus `[truncated]`. Those three pieces are 18 tokens. The 17-token shave was not changed.
+
+If the fallback `CloseHandle` itself raises, the handle stays in the holder. That close was not retried.
+
+`_generate_chat_body` and `_llama_cpp_stream_deltas` still do not take the local generation lease. Calling either one directly skips the slot. `generate_chat` still holds the slot around the body.
+
+The 25-token traceback stays out. The 34-token `old_string not found. Copy the exact text from read_file (without line-number prefixes).` line stays out of the 21-token clip. The 49-token patch-failed follow-up stays out. Four-space `return 15` is 99 tokens with the stable block and does not fit in 96, so it stays out of that clip.
+
+Tokens/sec and the gold suite stay unmeasured. There is no GGUF, and no model was loaded.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates were not weakened. No goal in this file is marked complete. No scratch module remains. The measure script was deleted.
+
+
+

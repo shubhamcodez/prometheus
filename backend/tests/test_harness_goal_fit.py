@@ -1328,6 +1328,2832 @@ class SweHistoryFitTests(unittest.TestCase):
         self.assertEqual(estimate_tokens(buried_tool), 21)
         self.assertTrue(buried_tool.rstrip().endswith("[truncated]"))
 
+    def test_a_failed_run_keeps_the_assertion_and_the_filename(self):
+        """The next step keeps AssertionError: 2 != 5 and policy.py when both fit.
+
+        The in-loop run_tests message is canonical JSON. The assertion and the
+        filename sit on that one line, and the filename is before the
+        assertion. The window-full tool budget is 21 tokens. The pair with
+        the cut marker is 15 tokens, so both fit. A long line with no .py
+        name still head-clips from AssertionError.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        summary = "\n".join(
+            [
+                "F",
+                "=" * 70,
+                "FAIL: test_limit (tests.test_policy.PolicyTests.test_limit)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_policy.py", line 6, in test_limit',
+                "    self.assertEqual(LIMIT, 5)",
+                '  File "policy.py", line 1, in <module>',
+                "    LIMIT = 2",
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "",
+                "FAILED (failures=1)",
+                "Ran 1 tests; failures=1 errors=0",
+            ]
+        )
+        result = {
+            "ok": False,
+            "syntax": {"ok": True, "checked": 1, "errors": []},
+            "lsp": {"ok": True, "engine": "off", "diagnostics": [], "checked": 1},
+            "tests": {
+                "ok": False,
+                "passed": False,
+                "returncode": 1,
+                "command": "python -m unittest",
+                "stdout": summary,
+                "stderr": "",
+                "summary": summary,
+            },
+        }
+        observation = "Tool result for run_tests:\n" + canonical_json(result)
+        pair = "policy.py\nAssertionError: 2 != 5\n[truncated]"
+        self.assertIn("AssertionError: 2 != 5", observation)
+        self.assertIn("policy.py", observation)
+        self.assertLess(observation.find("policy.py"), observation.find("AssertionError: 2 != 5"))
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertEqual(estimate_tokens("AssertionError: 2 != 5"), 8)
+        self.assertEqual(estimate_tokens("policy.py"), 3)
+        self.assertEqual(estimate_tokens(pair), 15)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        file_line = '  File "policy.py", line 1, in <module>\nAssertionError: 2 != 5\n[truncated]'
+        self.assertEqual(estimate_tokens(file_line), 25)
+        self.assertGreater(estimate_tokens(file_line), 21)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn("policy.py", first)
+        self.assertNotIn("AssertionError", first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"run_tests","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn("policy.py", fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 15)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertIn("AssertionError: 2 != 5", tool)
+        self.assertIn("policy.py", tool)
+        self.assertLess(tool.find("policy.py"), tool.find("AssertionError: 2 != 5"))
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("Tool result for run_tests:", tool)
+        joined = "\n".join(item["content"] for item in fitted)
+        self.assertIn("AssertionError: 2 != 5", joined)
+        self.assertIn("policy.py", joined)
+
+        wide_text = (
+            "Tool result for run_tests:\npolicy.py\nAssertionError: 2 != 5\n[truncated]"
+        )
+        self.assertEqual(estimate_tokens(wide_text), 24)
+        self.assertLessEqual(estimate_tokens(wide_text), 96)
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, wide_text)
+        self.assertEqual(estimate_tokens(wide), 24)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertIn("AssertionError: 2 != 5", wide)
+        self.assertIn("policy.py", wide)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+
+        long = "Tool result for run_tests:\n" + ("pad " * 30) + "AssertionError: 2 != 5" + (" tail" * 40)
+        self.assertNotIn(".py", long)
+        self.assertNotIn("AssertionError", _clip_swe_head(long, 21))
+        tail = long[long.find("AssertionError") :]
+        self.assertGreater(estimate_tokens(tail + "\n[truncated]"), 21)
+        kept = _clip_swe_minimum_tool(long, 21)
+        self.assertEqual(kept, _clip_swe_head(tail, 21))
+        self.assertIn("AssertionError: 2 != 5", kept)
+        self.assertNotIn(".py", kept)
+        self.assertLessEqual(estimate_tokens(kept), 21)
+
+    def test_a_failed_run_keeps_the_assertion_and_the_js_filename(self):
+        """The next step keeps AssertionError: 2 != 5 and policy.js when both fit.
+
+        The in-loop run_tests message is canonical JSON. policy.js and the
+        assertion sit on that one line. tests/test_policy.py is earlier on
+        the same line. The window-full tool budget is 21 tokens. policy.js
+        with the assertion and the cut marker is 15 tokens, so that pair
+        fits. A longer source name that does not fit stays out, including
+        a cut stem.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        def observation_for(impl: str) -> str:
+            summary = "\n".join(
+                [
+                    "F",
+                    "=" * 70,
+                    "FAIL: test_limit (tests.test_policy.PolicyTests.test_limit)",
+                    "-" * 70,
+                    "Traceback (most recent call last):",
+                    '  File "tests/test_policy.py", line 6, in test_limit',
+                    "    self.assertEqual(LIMIT, 5)",
+                    f'  File "{impl}", line 1, in <module>',
+                    "    LIMIT = 2",
+                    "AssertionError: 2 != 5",
+                    "",
+                    "-" * 70,
+                    "Ran 1 test in 0.000s",
+                    "",
+                    "FAILED (failures=1)",
+                    "Ran 1 tests; failures=1 errors=0",
+                ]
+            )
+            result = {
+                "ok": False,
+                "syntax": {"ok": True, "checked": 1, "errors": []},
+                "lsp": {"ok": True, "engine": "off", "diagnostics": [], "checked": 1},
+                "tests": {
+                    "ok": False,
+                    "passed": False,
+                    "returncode": 1,
+                    "command": "python -m unittest",
+                    "stdout": summary,
+                    "stderr": "",
+                    "summary": summary,
+                },
+            }
+            return "Tool result for run_tests:\n" + canonical_json(result)
+
+        observation = observation_for("policy.js")
+        pair = "policy.js\nAssertionError: 2 != 5\n[truncated]"
+        self.assertIn("AssertionError: 2 != 5", observation)
+        self.assertIn("policy.js", observation)
+        self.assertIn("test_policy.py", observation)
+        self.assertLess(observation.find("test_policy.py"), observation.find("policy.js"))
+        self.assertLess(observation.find("policy.js"), observation.find("AssertionError: 2 != 5"))
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertEqual(estimate_tokens("AssertionError: 2 != 5"), 8)
+        self.assertEqual(estimate_tokens("policy.js"), 3)
+        self.assertEqual(estimate_tokens("test_policy.py"), 5)
+        self.assertEqual(estimate_tokens(pair), 15)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        earlier = "test_policy.py\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens(earlier), 17)
+        self.assertLessEqual(estimate_tokens(earlier), 21)
+        file_line = '  File "policy.js", line 1, in <module>\nAssertionError: 2 != 5\n[truncated]'
+        self.assertEqual(estimate_tokens(file_line), 25)
+        self.assertGreater(estimate_tokens(file_line), 21)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn("policy.js", first)
+        self.assertNotIn("AssertionError", first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"run_tests","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn("policy.js", fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 15)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines()[0], "policy.js")
+        self.assertIn("AssertionError: 2 != 5", tool)
+        self.assertLess(tool.find("policy.js"), tool.find("AssertionError: 2 != 5"))
+        self.assertNotIn("test_policy.py", tool)
+        self.assertNotIn("line 1", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertNotIn("Tool result for run_tests:", tool)
+        joined = "\n".join(item["content"] for item in fitted)
+        self.assertIn("AssertionError: 2 != 5", joined)
+        self.assertIn("policy.js", joined)
+
+        wide_text = "Tool result for run_tests:\npolicy.js\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens(wide_text), 24)
+        self.assertLessEqual(estimate_tokens(wide_text), 96)
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, wide_text)
+        self.assertEqual(estimate_tokens(wide), 24)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.count("[truncated]"), 1)
+
+        ts_observation = observation_for("policy.ts")
+        ts_pair = "policy.ts\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens("policy.ts"), 3)
+        self.assertEqual(estimate_tokens(ts_pair), 15)
+        self.assertLessEqual(estimate_tokens(ts_pair), 21)
+        self.assertLess(ts_observation.find("policy.ts"), ts_observation.find("AssertionError: 2 != 5"))
+        ts_tool = _clip_swe_minimum_tool(ts_observation, 21)
+        self.assertEqual(ts_tool, ts_pair)
+        self.assertEqual(estimate_tokens(ts_tool), 15)
+        self.assertNotIn("test_policy.py", ts_tool)
+        self.assertEqual(ts_tool.count("[truncated]"), 1)
+
+        long_name = "policy" + ("x" * 40) + ".js"
+        long_pair = long_name + "\nAssertionError: 2 != 5\n[truncated]"
+        self.assertGreater(estimate_tokens(long_pair), 21)
+        long = (
+            "Tool result for run_tests:\n"
+            + ("pad " * 30)
+            + long_name
+            + " AssertionError: 2 != 5"
+            + (" tail" * 40)
+        )
+        self.assertNotIn("AssertionError", _clip_swe_head(long, 21))
+        tail = long[long.find("AssertionError") :]
+        self.assertGreater(estimate_tokens(tail + "\n[truncated]"), 21)
+        overflow = _clip_swe_minimum_tool(long, 21)
+        self.assertEqual(overflow, _clip_swe_head(tail, 21))
+        self.assertIn("AssertionError: 2 != 5", overflow)
+        self.assertNotIn(long_name, overflow)
+        self.assertNotIn("policy.", overflow)
+        self.assertNotIn("policyx", overflow)
+        self.assertLessEqual(estimate_tokens(overflow), 21)
+        self.assertEqual(overflow.count("[truncated]"), 1)
+
+    def test_a_failed_run_keeps_the_assertion_and_the_preceding_path(self):
+        """The next step keeps src/policy.py when that path is the preceding line.
+
+        The assertion line is only AssertionError: 2 != 5. src/policy.py plus
+        that assertion plus the cut marker is 16 tokens, inside 21. The tool
+        header plus the path is 25 tokens, so the header stays out. A nearer
+        same-line name that is a different file does not replace the path, and
+        two filenames are not kept when together they exceed 21. A same-line
+        policy.py stays. A path that does not fit is not cut down.
+        """
+        from agents.swe_loop import (
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+
+        pair = "src/policy.py\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens("src/policy.py"), 5)
+        self.assertEqual(estimate_tokens("AssertionError: 2 != 5"), 8)
+        self.assertEqual(estimate_tokens(pair), 16)
+        self.assertEqual(len(pair), 48)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        header_pair = "Tool result for run_tests:\n" + pair
+        self.assertEqual(estimate_tokens(header_pair), 25)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        file_line = '  File "src/policy.py", line 1, in <module>\nAssertionError: 2 != 5\n[truncated]'
+        self.assertEqual(estimate_tokens(file_line), 26)
+        self.assertGreater(estimate_tokens(file_line), 21)
+        both = "src/policy.py\ntest_policy.py\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens(both), 21)
+        longer_both = "src/policy.py\ntest_policy_js.py\nAssertionError: 2 != 5\n[truncated]"
+        self.assertEqual(estimate_tokens("test_policy_js.py\nAssertionError: 2 != 5\n[truncated]"), 18)
+        self.assertEqual(estimate_tokens(longer_both), 22)
+        self.assertGreater(estimate_tokens(longer_both), 21)
+
+        observation = "\n".join(
+            [
+                "Tool result for run_tests:",
+                "F",
+                "=" * 70,
+                "FAIL: test_limit (tests.test_policy.PolicyTests.test_limit)",
+                "-" * 70,
+                "Traceback (most recent call last):",
+                '  File "tests/test_policy.py", line 6, in test_limit',
+                "    self.assertEqual(LIMIT, 5)",
+                "src/policy.py",
+                "AssertionError: 2 != 5",
+                "",
+                "-" * 70,
+                "Ran 1 test in 0.000s",
+                "FAILED (failures=1)",
+            ]
+        )
+        self.assertEqual(observation.splitlines()[observation.splitlines().index("AssertionError: 2 != 5") - 1], "src/policy.py")
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertNotIn("AssertionError", observation.splitlines()[0])
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn("src/policy.py", first)
+        self.assertNotIn("AssertionError", first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"run_tests","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn("src/policy.py", fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 16)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), ["src/policy.py", "AssertionError: 2 != 5", "[truncated]"])
+        self.assertLess(tool.find("src/policy.py"), tool.find("AssertionError: 2 != 5"))
+        self.assertNotIn("test_policy.py", tool)
+        self.assertNotIn("Tool result for run_tests:", tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, header_pair)
+        self.assertEqual(estimate_tokens(wide), 25)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertIn("src/policy.py", wide.splitlines())
+
+        file_observation = "\n".join(
+            [
+                "Tool result for run_tests:",
+                "F",
+                "=" * 70,
+                '  File "src/policy.py", line 1, in <module>',
+                "AssertionError: 2 != 5",
+                "FAILED (failures=1)",
+            ]
+        )
+        file_tool = _clip_swe_minimum_tool(file_observation, 21)
+        self.assertEqual(file_tool, pair)
+        self.assertNotIn("line 1", file_tool)
+        self.assertNotEqual(file_tool.splitlines()[0], "policy.py")
+        self.assertEqual(file_tool.count("[truncated]"), 1)
+
+        def long_line(name: str) -> str:
+            return (
+                "Tool result for run_tests:\n"
+                "src/policy.py\n"
+                + ("pad " * 30)
+                + name
+                + " AssertionError: 2 != 5\\n"
+                + ("x" * 80)
+            )
+
+        different = _clip_swe_minimum_tool(long_line("test_policy.py"), 21)
+        self.assertEqual(different, pair)
+        self.assertNotIn("test_policy.py", different)
+        self.assertEqual(different.count("[truncated]"), 1)
+        self.assertLessEqual(estimate_tokens(different), 21)
+
+        longer = _clip_swe_minimum_tool(long_line("test_policy_js.py"), 21)
+        self.assertEqual(longer, pair)
+        self.assertNotIn("test_policy_js.py", longer)
+        self.assertEqual(longer.splitlines().count("src/policy.py"), 1)
+        self.assertLessEqual(estimate_tokens(longer), 21)
+
+        same = _clip_swe_minimum_tool(long_line("policy.py"), 21)
+        self.assertEqual(same, "policy.py\nAssertionError: 2 != 5\n[truncated]")
+        self.assertNotIn("src/policy.py", same)
+        self.assertEqual(estimate_tokens(same), 15)
+        self.assertEqual(same.count("[truncated]"), 1)
+
+        overflow_path = "src/" + ("p" * 40) + ".py"
+        overflow_pair = overflow_path + "\nAssertionError: 2 != 5\n[truncated]"
+        self.assertGreater(estimate_tokens(overflow_pair), 21)
+        overflow_text = "\n".join(
+            [
+                "Tool result for run_tests:",
+                "F",
+                overflow_path,
+                "AssertionError: 2 != 5",
+                "FAILED (failures=1)",
+            ]
+        )
+        overflow = _clip_swe_minimum_tool(overflow_text, 21)
+        self.assertNotIn(overflow_path, overflow)
+        self.assertNotIn("src/p", overflow)
+        self.assertNotIn("src/policy.", overflow)
+        self.assertIn("AssertionError: 2 != 5", overflow)
+        self.assertLessEqual(estimate_tokens(overflow), 21)
+        self.assertEqual(overflow.count("[truncated]"), 1)
+        self.assertTrue(all(not line.endswith(".") for line in overflow.splitlines()))
+
+    def test_a_failed_apply_patch_keeps_the_short_error(self):
+        """The next step keeps a short apply_patch error when that whole line fits.
+
+        The in-loop message is ``Tool result for apply_patch:`` plus canonical
+        JSON plus the patch-failed follow-up. The error is
+        ``patch failed: policy.py context mismatch``. That line plus the cut
+        marker is 18 tokens and 52 characters, inside 21. The tool header plus
+        that pair is 27 tokens, so the header stays out. The 21-token head is
+        the context prefix and drops the error. A real error that does not fit
+        stays that head. A 96-token head that already contains the error stays
+        the head.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        pair = reason + "\n[truncated]"
+        self.assertEqual(estimate_tokens(reason), 14)
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        header_pair = "Tool result for apply_patch:\n" + pair
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow), 45)
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+        context = "\n".join(["def limit():", "    return 2", "LIMIT = 2"])
+        result = {
+            "ok": False,
+            "error": reason,
+            "path": "policy.py",
+            "context": context,
+            "hint": "copy this block without line numbers:\n" + context,
+        }
+        observation = "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+        before = 'Tool result for apply_patch:\n{"context":"def limit(\n[truncated]'
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertIn(reason, observation)
+        self.assertLess(observation.find("context"), observation.find(reason))
+        self.assertEqual(_clip_swe_head(observation, 21), before)
+        self.assertEqual(estimate_tokens(before), 21)
+        self.assertNotIn(reason, before)
+        self.assertNotIn("context mismatch", before)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn("AssertionError", first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        limit_line = "LIMIT = 2"
+        limit_pair = limit_line + "\n" + pair
+        self.assertEqual(estimate_tokens(limit_pair), 21)
+        self.assertEqual(len(limit_pair), 62)
+        self.assertLessEqual(estimate_tokens(limit_pair), 21)
+        self.assertGreater(estimate_tokens("def limit():\n" + pair), 21)
+        self.assertGreater(estimate_tokens("    return 2\n" + pair), 21)
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, limit_pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 62)
+        self.assertEqual(tool.splitlines(), [limit_line, reason, "[truncated]"])
+        self.assertEqual(tool.splitlines()[1].split(" "), ["patch", "failed:", "policy.py", "context", "mismatch"])
+        self.assertNotIn("    return ", tool)
+        self.assertEqual(tool.count("policy.py"), 1)
+        self.assertNotIn("policy.", tool.replace("policy.py", ""))
+        self.assertNotIn("src/policy.py", tool)
+        self.assertNotIn("Tool result for apply_patch:", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn('{"context"', tool)
+        self.assertNotIn("def limit(", tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, _clip_swe_head(observation, 96))
+        self.assertIn(reason, wide)
+        self.assertEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.count("[truncated]"), 1)
+
+        buried_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        buried = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": buried_context,
+                    "hint": "copy this block without line numbers:\n" + buried_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertGreater(estimate_tokens(buried), 96)
+        self.assertNotIn(reason, _clip_swe_head(buried, 21))
+        self.assertNotIn(reason, _clip_swe_head(buried, 96))
+        self.assertEqual(_clip_swe_minimum_tool(buried, 21), pair)
+        buried_wide = _clip_swe_minimum_tool(buried, 96)
+        self.assertEqual(buried_wide, header_pair)
+        self.assertEqual(estimate_tokens(buried_wide), 27)
+        self.assertLessEqual(estimate_tokens(buried_wide), 96)
+        self.assertEqual(
+            buried_wide.splitlines(),
+            ["Tool result for apply_patch:", reason, "[truncated]"],
+        )
+        self.assertEqual(buried_wide.count("[truncated]"), 1)
+        self.assertEqual(buried_wide.count("policy.py"), 1)
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        long_pair = long_reason + "\n[truncated]"
+        self.assertEqual(estimate_tokens(long_pair), 34)
+        self.assertGreater(estimate_tokens(long_pair), 21)
+        long_obs = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": long_reason,
+                    "path": "policy.py",
+                    "context": context,
+                    "hint": "copy this block without line numbers:\n" + context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        long_head = _clip_swe_head(long_obs, 21)
+        long_tool = _clip_swe_minimum_tool(long_obs, 21)
+        self.assertEqual(long_tool, long_head)
+        self.assertEqual(long_tool, before)
+        self.assertNotIn(long_reason, long_tool)
+        self.assertLessEqual(estimate_tokens(long_tool), 21)
+        self.assertTrue(all(not long_reason.startswith(line) for line in long_tool.splitlines()))
+
+        short_real = "old and new are required."
+        short_pair = short_real + "\n[truncated]"
+        short_line = "def limit():\n" + short_pair
+        indented_short = "def limit():\n    return 2\n" + short_pair
+        self.assertEqual(estimate_tokens(short_pair), 13)
+        self.assertLessEqual(estimate_tokens(short_pair), 21)
+        self.assertEqual(estimate_tokens(short_line), 17)
+        self.assertLessEqual(estimate_tokens(short_line), 21)
+        self.assertEqual(estimate_tokens(indented_short), 21)
+        self.assertEqual(len(indented_short), 63)
+        self.assertLessEqual(estimate_tokens(indented_short), 21)
+        self.assertEqual(estimate_tokens("def limit():\n    return 2\nLIMIT = 2\n" + short_pair), 25)
+        self.assertGreater(estimate_tokens("def limit():\n    return 2\nLIMIT = 2\n" + short_pair), 21)
+        self.assertEqual(estimate_tokens("Tool result for apply_patch:\n" + short_pair), 22)
+        self.assertGreater(estimate_tokens("Tool result for apply_patch:\n" + short_pair), 21)
+        self.assertEqual(estimate_tokens("Tool result for apply_patch:\n" + short_line), 27)
+        self.assertGreater(estimate_tokens("Tool result for apply_patch:\n" + short_line), 21)
+        short_obs = (
+            "Tool result for apply_patch:\n"
+            + canonical_json({"ok": False, "error": short_real, "path": "policy.py", "context": context})
+            + "\n"
+            + follow
+        )
+        self.assertNotIn(short_real, _clip_swe_head(short_obs, 21))
+        short_tool = _clip_swe_minimum_tool(short_obs, 21)
+        self.assertEqual(short_tool, indented_short)
+        self.assertEqual(estimate_tokens(short_tool), 21)
+        self.assertEqual(len(short_tool), 63)
+        self.assertEqual(short_tool.splitlines(), ["def limit():", "    return 2", short_real, "[truncated]"])
+        self.assertEqual(len(short_tool.splitlines()[1]) - len(short_tool.splitlines()[1].lstrip(" ")), 4)
+        self.assertNotIn("Tool result for apply_patch:", short_tool)
+        self.assertNotIn("LIMIT = 2", short_tool)
+        self.assertLessEqual(estimate_tokens(short_tool), 21)
+        self.assertEqual(short_tool.count("[truncated]"), 1)
+        self.assertFalse(any(row == "def" or row.endswith("limi") for row in short_tool.splitlines()))
+
+    def test_a_failed_apply_patch_keeps_the_short_mismatched_line(self):
+        """A 96-token clip keeps one short function line with the apply_patch error.
+
+        ``def limit():`` plus the tool header, the error, and ``[truncated]``
+        is 32 tokens, inside 96. That line plus the error and the marker is
+        22 tokens, over 21, so the 21-token clip stays the 18-token error and
+        the header stays out. The trailing four-space ``return 1`` through
+        ``return 39`` keep ``return 1`` through ``return 14`` (94 tokens).
+        ``return 15`` stays out whole. The line is not cut. A function line
+        that does not fit stays out whole. Numbered filler lines are not the line.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        mismatched = "def limit():"
+        pair = reason + "\n[truncated]"
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + mismatched + "\n" + pair
+        line_pair = mismatched + "\n" + pair
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertEqual(estimate_tokens(line_pair), 22)
+        self.assertGreater(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(kept), 32)
+        self.assertEqual(len(kept), 94)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 27)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(first: str) -> str:
+            context = "\n".join([first, *[f"    return {i}" for i in range(1, 40)]])
+            result = {
+                "ok": False,
+                "error": reason,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for(mismatched)
+        self.assertNotIn("line 0 = 0", observation)
+        self.assertNotIn("line 0 = 0", kept)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertIn(mismatched, observation)
+        self.assertIn(reason, observation)
+        self.assertLess(observation.find(mismatched), observation.find(reason))
+        head96 = _clip_swe_head(observation, 96)
+        self.assertNotIn(reason, head96)
+        self.assertEqual(estimate_tokens(head96), 96)
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(mismatched, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(mismatched, fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 18)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertNotIn(mismatched, tool)
+        self.assertNotIn("def limit(", tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in tool.splitlines()))
+
+        prefix = [f"    return {i}" for i in range(1, 15)]
+        prefix_kept = "\n".join([header, mismatched, *prefix, reason, "[truncated]"])
+        omitted = "    return 15"
+        self.assertEqual(estimate_tokens(prefix_kept), 94)
+        self.assertEqual(len(prefix_kept), 281)
+        self.assertLessEqual(estimate_tokens(prefix_kept), 96)
+        self.assertEqual(
+            estimate_tokens("\n".join([header, mismatched, *prefix, omitted, reason, "[truncated]"])),
+            99,
+        )
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, prefix_kept)
+        self.assertEqual(estimate_tokens(wide), 94)
+        self.assertEqual(len(wide), 281)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertNotEqual(wide, head96)
+        self.assertNotEqual(wide, header_pair)
+        self.assertNotEqual(wide, kept)
+        self.assertEqual(wide.splitlines(), [header, mismatched, *prefix, reason, "[truncated]"])
+        self.assertEqual(wide.count(mismatched), 1)
+        self.assertEqual(wide.splitlines().count("    return 1"), 1)
+        self.assertNotIn(omitted, wide.splitlines())
+        self.assertNotIn("    return 39", wide.splitlines())
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("def limit(", wide.replace(mismatched, ""))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+
+        long_line = mismatched + ("x" * 200)
+        long_kept = header + "\n" + long_line + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        long_observation = observation_for(long_line)
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 96))
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertFalse(any(row.startswith("def ") for row in long_tool.splitlines()))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, header_pair)
+        self.assertEqual(estimate_tokens(long_wide), 27)
+        self.assertLessEqual(estimate_tokens(long_wide), 96)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn("xxxx", long_wide)
+        self.assertFalse(any(row.startswith("def ") for row in long_wide.splitlines()))
+        self.assertEqual(long_wide.count("[truncated]"), 1)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in long_wide.splitlines()))
+
+    def test_a_failed_apply_patch_keeps_a_short_line_that_is_not_a_def(self):
+        """A 96-token clip keeps a short mismatched line that does not start with def.
+
+        ``return 2`` plus the tool header, the error, and ``[truncated]`` is
+        30 tokens, inside 96. That line plus the error and the marker is 21
+        tokens, so the 21-token clip keeps that whole line and leaves the
+        header out. The trailing four-space ``return 1`` through ``return 39``
+        keep ``return 1`` through ``return 14`` (93 tokens). ``return 15``
+        stays out whole. The line is not cut. Numbered filler such as
+        ``line 0 = 0`` is not the line. A line that does not fit stays out
+        whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        mismatched = "return 2"
+        pair = reason + "\n[truncated]"
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + mismatched + "\n" + pair
+        line_pair = mismatched + "\n" + pair
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertLessEqual(estimate_tokens(pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertLessEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(kept), 30)
+        self.assertEqual(len(kept), 90)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 21)
+        self.assertNotEqual(mismatched, "def limit():")
+        self.assertFalse(mismatched.startswith("def "))
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(first: str) -> str:
+            context = "\n".join([first, *[f"    return {i}" for i in range(1, 40)]])
+            result = {
+                "ok": False,
+                "error": reason,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for(mismatched)
+        self.assertNotIn("def ", observation)
+        self.assertNotIn("line 0 = 0", observation)
+        self.assertNotIn("line 0 = 0", kept)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertIn(mismatched, observation)
+        self.assertIn(reason, observation)
+        self.assertLess(observation.find(mismatched), observation.find(reason))
+        head96 = _clip_swe_head(observation, 96)
+        self.assertNotIn(reason, head96)
+        self.assertEqual(estimate_tokens(head96), 96)
+        self.assertTrue(head96.rstrip().endswith("[truncated]"))
+        self.assertTrue(any(row.endswith("retur") for row in head96.splitlines()))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(mismatched, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(mismatched, fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, line_pair)
+        self.assertNotEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 61)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [mismatched, reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertEqual(tool.count(mismatched), 1)
+        self.assertNotIn("    return ", tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in tool.splitlines()))
+
+        prefix = [f"    return {i}" for i in range(1, 15)]
+        prefix_kept = "\n".join([header, mismatched, *prefix, reason, "[truncated]"])
+        omitted = "    return 15"
+        self.assertEqual(estimate_tokens(prefix_kept), 93)
+        self.assertEqual(len(prefix_kept), 277)
+        self.assertLessEqual(estimate_tokens(prefix_kept), 96)
+        self.assertEqual(
+            estimate_tokens("\n".join([header, mismatched, *prefix, omitted, reason, "[truncated]"])),
+            97,
+        )
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, prefix_kept)
+        self.assertEqual(estimate_tokens(wide), 93)
+        self.assertEqual(len(wide), 277)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertNotEqual(wide, head96)
+        self.assertNotEqual(wide, header_pair)
+        self.assertNotEqual(wide, kept)
+        self.assertEqual(wide.splitlines(), [header, mismatched, *prefix, reason, "[truncated]"])
+        self.assertEqual(wide.splitlines().count(mismatched), 1)
+        self.assertEqual(wide.splitlines().count("    return 2"), 1)
+        self.assertEqual(wide.splitlines().count("    return 1"), 1)
+        self.assertNotIn(omitted, wide.splitlines())
+        self.assertNotIn("    return 39", wide.splitlines())
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertNotIn("retur\n", wide)
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+
+        long_line = mismatched + ("x" * 200)
+        long_kept = header + "\n" + long_line + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        long_observation = observation_for(long_line)
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 96))
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertNotIn("xxxx", long_tool)
+        self.assertFalse(any(row.startswith("return") for row in long_tool.splitlines()))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, header_pair)
+        self.assertEqual(estimate_tokens(long_wide), 27)
+        self.assertLessEqual(estimate_tokens(long_wide), 96)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn("xxxx", long_wide)
+        self.assertNotIn(mismatched, long_wide)
+        self.assertFalse(any(row.startswith("return") for row in long_wide.splitlines()))
+        self.assertEqual(long_wide.count("[truncated]"), 1)
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in long_wide.splitlines()))
+
+        filler_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        filler = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": filler_context,
+                    "hint": "copy this block without line numbers:\n" + filler_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertGreater(estimate_tokens(filler), 96)
+        filler_wide = _clip_swe_minimum_tool(filler, 96)
+        self.assertEqual(filler_wide, header_pair)
+        self.assertNotIn("line 0 = 0", filler_wide)
+        self.assertNotIn("lin", filler_wide)
+        self.assertEqual(estimate_tokens(filler_wide), 27)
+        self.assertEqual(_clip_swe_minimum_tool(filler, 21), pair)
+
+    def test_a_failed_apply_patch_keeps_return_2_inside_21_tokens(self):
+        """A 21-token clip keeps ``return 2`` when that whole line fits.
+
+        ``return 2`` plus the error plus ``[truncated]`` is 21 tokens. The
+        header stays out of that clip. ``def limit():`` plus the same error
+        is 22 tokens, so that line stays out of the 21-token clip and the
+        header stays out there too. With the trailing four-space ``return``
+        run, the 96-token clips are 93 tokens for ``return 2`` and 94 tokens
+        for ``def limit():``, through ``return 14``. ``return 15`` stays out
+        whole. The line is not cut. Numbered filler is not the line. A line
+        that does not fit stays out whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        mismatched = "return 2"
+        defined = "def limit():"
+        pair = reason + "\n[truncated]"
+        line_pair = mismatched + "\n" + pair
+        defined_pair = defined + "\n" + pair
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + mismatched + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(len(line_pair), 61)
+        self.assertLessEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        self.assertEqual(estimate_tokens(kept), 30)
+        self.assertEqual(len(kept), 90)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(len(defined_kept), 94)
+        self.assertLessEqual(estimate_tokens(defined_kept), 96)
+        self.assertNotEqual(mismatched, defined)
+        self.assertFalse(mismatched.startswith("def "))
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(first: str) -> str:
+            context = "\n".join([first, *[f"    return {i}" for i in range(1, 40)]])
+            result = {
+                "ok": False,
+                "error": reason,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for(mismatched)
+        defined_observation = observation_for(defined)
+        self.assertNotIn("line 0 = 0", observation)
+        self.assertNotIn("def ", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertGreater(estimate_tokens(defined_observation), 96)
+        self.assertIn(mismatched, observation)
+        self.assertIn(defined, defined_observation)
+        self.assertLess(observation.find(mismatched), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertNotIn(reason, _clip_swe_head(defined_observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(defined_observation, 21))
+
+        prefix = [f"    return {i}" for i in range(1, 15)]
+        prefix_kept = "\n".join([header, mismatched, *prefix, reason, "[truncated]"])
+        defined_prefix_kept = "\n".join([header, defined, *prefix, reason, "[truncated]"])
+        omitted = "    return 15"
+        self.assertEqual(estimate_tokens(prefix_kept), 93)
+        self.assertEqual(len(prefix_kept), 277)
+        self.assertEqual(estimate_tokens(defined_prefix_kept), 94)
+        self.assertEqual(len(defined_prefix_kept), 281)
+        self.assertLessEqual(estimate_tokens(defined_prefix_kept), 96)
+        self.assertGreater(
+            estimate_tokens("\n".join([header, defined, *prefix, omitted, reason, "[truncated]"])),
+            96,
+        )
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, prefix_kept)
+        self.assertEqual(estimate_tokens(wide), 93)
+        self.assertEqual(len(wide), 277)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.splitlines(), [header, mismatched, *prefix, reason, "[truncated]"])
+        self.assertEqual(wide.splitlines().count(mismatched), 1)
+        self.assertEqual(wide.splitlines().count("    return 1"), 1)
+        self.assertNotIn(omitted, wide.splitlines())
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertNotIn(follow, wide)
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+
+        defined_wide = _clip_swe_minimum_tool(defined_observation, 96)
+        self.assertEqual(defined_wide, defined_prefix_kept)
+        self.assertEqual(estimate_tokens(defined_wide), 94)
+        self.assertEqual(len(defined_wide), 281)
+        self.assertLessEqual(estimate_tokens(defined_wide), 96)
+        self.assertEqual(defined_wide.splitlines(), [header, defined, *prefix, reason, "[truncated]"])
+        self.assertEqual(defined_wide.count(defined), 1)
+        self.assertEqual(defined_wide.splitlines().count("    return 1"), 1)
+        self.assertNotIn(omitted, defined_wide.splitlines())
+        self.assertEqual(defined_wide.count("[truncated]"), 1)
+        self.assertNotIn("line 0 = 0", defined_wide)
+        self.assertNotIn(follow, defined_wide)
+
+        defined_tool = _clip_swe_minimum_tool(defined_observation, 21)
+        self.assertEqual(defined_tool, pair)
+        self.assertEqual(estimate_tokens(defined_tool), 18)
+        self.assertLessEqual(estimate_tokens(defined_tool), 21)
+        self.assertEqual(defined_tool.splitlines(), [reason, "[truncated]"])
+        self.assertNotIn(header, defined_tool)
+        self.assertNotIn(defined, defined_tool)
+        self.assertNotIn("def limit(", defined_tool)
+        self.assertNotIn("return", defined_tool)
+        self.assertNotIn("line 0 = 0", defined_tool)
+        self.assertNotIn(follow, defined_tool)
+        self.assertEqual(defined_tool.count("[truncated]"), 1)
+
+        filler_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        filler = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": filler_context,
+                    "hint": "copy this block without line numbers:\n" + filler_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertEqual(_clip_swe_minimum_tool(filler, 21), pair)
+        self.assertEqual(_clip_swe_minimum_tool(filler, 96), header_pair)
+        self.assertNotIn("line 0 = 0", _clip_swe_minimum_tool(filler, 96))
+
+        long_line = mismatched + ("x" * 200)
+        long_kept = header + "\n" + long_line + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        self.assertGreater(estimate_tokens(long_line + "\n" + pair), 21)
+        long_observation = observation_for(long_line)
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertNotIn("xxxx", long_tool)
+        self.assertFalse(any(row.startswith("return") for row in long_tool.splitlines()))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, header_pair)
+        self.assertEqual(estimate_tokens(long_wide), 27)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn(mismatched, long_wide)
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in long_wide.splitlines()))
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(mismatched, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(mismatched, fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, line_pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 61)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [mismatched, reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertEqual(tool.count(mismatched), 1)
+        self.assertNotIn("    return ", tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in tool.splitlines()))
+
+    def test_a_failed_apply_patch_keeps_both_short_mismatch_lines(self):
+        """A 96-token clip keeps both short mismatch lines with the apply_patch error.
+
+        ``def limit():`` and ``return 2`` plus the tool header, the error, and
+        ``[truncated]`` are 35 tokens, inside 96. Both lines plus the error
+        and the marker are 25 tokens, over 21. ``def limit():`` plus the
+        error is 22 tokens, so the 21-token clip keeps ``return 2`` and leaves
+        that function line and the header out. The lines stay whole and in
+        their original order. Numbered filler is not a line. With the trailing
+        four-space ``return`` run, ``def limit():`` alone is 94 tokens through
+        ``return 14``, ``return 2`` alone is 93 tokens through ``return 14``,
+        and both stable lines are 92 tokens through ``return 13``. The next
+        indented line stays out whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        returned = "return 2"
+        pair = reason + "\n[truncated]"
+        defined_pair = defined + "\n" + pair
+        line_pair = returned + "\n" + pair
+        both_pair = defined + "\n" + returned + "\n" + pair
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + defined + "\n" + returned + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        returned_kept = header + "\n" + returned + "\n" + pair
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertEqual(len(defined_pair), 65)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(len(line_pair), 61)
+        self.assertLessEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(both_pair), 25)
+        self.assertEqual(len(both_pair), 74)
+        self.assertGreater(estimate_tokens(both_pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(len(defined_kept), 94)
+        self.assertEqual(estimate_tokens(returned_kept), 30)
+        self.assertEqual(len(returned_kept), 90)
+        self.assertEqual(estimate_tokens(kept), 35)
+        self.assertEqual(len(kept), 103)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 32)
+        self.assertLess(kept.find(defined), kept.find(returned))
+        self.assertNotIn("line 0 = 0", kept)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(lines: list[str]) -> str:
+            context = "\n".join([*lines, *[f"    return {i}" for i in range(1, 40)]])
+            result = {
+                "ok": False,
+                "error": reason,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, returned])
+        self.assertNotIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertLess(observation.find(defined), observation.find(returned))
+        self.assertLess(observation.find(returned), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        defined_only = observation_for([defined])
+        returned_only = observation_for([returned])
+        defined_prefix = [f"    return {i}" for i in range(1, 15)]
+        both_prefix = [f"    return {i}" for i in range(1, 14)]
+        defined_prefix_kept = "\n".join([header, defined, *defined_prefix, reason, "[truncated]"])
+        returned_prefix_kept = "\n".join([header, returned, *defined_prefix, reason, "[truncated]"])
+        both_prefix_kept = "\n".join([header, defined, returned, *both_prefix, reason, "[truncated]"])
+        self.assertEqual(estimate_tokens(defined_prefix_kept), 94)
+        self.assertEqual(len(defined_prefix_kept), 281)
+        self.assertEqual(estimate_tokens(returned_prefix_kept), 93)
+        self.assertEqual(len(returned_prefix_kept), 277)
+        self.assertEqual(estimate_tokens(both_prefix_kept), 92)
+        self.assertEqual(len(both_prefix_kept), 276)
+        self.assertLessEqual(estimate_tokens(both_prefix_kept), 96)
+        self.assertGreater(
+            estimate_tokens(
+                "\n".join([header, defined, returned, *both_prefix, "    return 14", reason, "[truncated]"])
+            ),
+            96,
+        )
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 96), defined_prefix_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 96)), 94)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 96), returned_prefix_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 96)), 93)
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 21)), 18)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 21)), 21)
+        self.assertIn("    return 1", _clip_swe_minimum_tool(defined_only, 96).splitlines())
+        self.assertNotIn("    return 15", _clip_swe_minimum_tool(defined_only, 96).splitlines())
+        self.assertIn("    return 1", _clip_swe_minimum_tool(returned_only, 96).splitlines())
+        self.assertNotIn("    return 15", _clip_swe_minimum_tool(returned_only, 96).splitlines())
+        self.assertNotIn("    return ", _clip_swe_minimum_tool(defined_only, 21))
+        self.assertNotIn("    return ", _clip_swe_minimum_tool(returned_only, 21))
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, both_prefix_kept)
+        self.assertEqual(estimate_tokens(wide), 92)
+        self.assertEqual(len(wide), 276)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(
+            wide.splitlines(),
+            [header, defined, returned, *both_prefix, reason, "[truncated]"],
+        )
+        self.assertLess(wide.find(defined), wide.find("\n" + returned + "\n"))
+        self.assertLess(wide.find("\n" + returned + "\n"), wide.find("    return 1"))
+        self.assertEqual(wide.splitlines().count(defined), 1)
+        self.assertEqual(wide.splitlines().count(returned), 1)
+        self.assertEqual(wide.splitlines().count("    return 1"), 1)
+        self.assertEqual(wide.splitlines().count("    return 13"), 1)
+        self.assertNotIn("    return 14", wide.splitlines())
+        self.assertNotIn("    return 39", wide.splitlines())
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertNotIn("def limit(", wide.replace(defined, ""))
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in wide.splitlines()))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn(returned, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn(returned, fitted[0]["content"])
+        tool = fitted[1]["content"]
+        self.assertEqual(tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(tool, line_pair)
+        self.assertNotEqual(tool, pair)
+        self.assertNotEqual(tool, both_pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 61)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [returned, reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn("def limit(", tool)
+        self.assertEqual(tool.count(returned), 1)
+        self.assertNotIn("    return ", tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in tool.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in tool.splitlines()))
+
+        long_line = defined + ("x" * 200)
+        long_kept = header + "\n" + long_line + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        self.assertGreater(estimate_tokens(long_line + "\n" + pair), 21)
+        long_observation = observation_for([long_line, returned])
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 21))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, returned_kept)
+        self.assertEqual(estimate_tokens(long_wide), 30)
+        self.assertLessEqual(estimate_tokens(long_wide), 96)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn("xxxx", long_wide)
+        self.assertNotIn(defined, long_wide)
+        self.assertEqual(long_wide.count(returned), 1)
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in long_wide.splitlines()))
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, line_pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertNotIn("xxxx", long_tool)
+        self.assertNotIn(defined, long_tool)
+        self.assertFalse(any(row.startswith("def ") for row in long_tool.splitlines()))
+
+        filler_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        filler = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": filler_context,
+                    "hint": "copy this block without line numbers:\n" + filler_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertEqual(_clip_swe_minimum_tool(filler, 96), header_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(filler, 96)), 27)
+        self.assertEqual(_clip_swe_minimum_tool(filler, 21), pair)
+        self.assertNotIn("line 0 = 0", _clip_swe_minimum_tool(filler, 96))
+        self.assertNotIn("lin", _clip_swe_minimum_tool(filler, 96))
+
+    def test_a_failed_apply_patch_keeps_a_short_indented_line(self):
+        """A 96-token clip keeps one short indented mismatch line with the error.
+
+        ``def limit():`` and four spaces plus ``return 2``, with the tool
+        header, the error, and ``[truncated]``, are 36 tokens, inside 96.
+        The indented line plus the error and the marker is 22 tokens, and
+        ``def limit():`` plus the error is 22 tokens, so both stay out of
+        the 21-token clip. The line stays whole. Numbered filler is not a
+        line. An observation with no indented line stays 35, 37, 30, or 32
+        tokens.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        indented = "    return 2"
+        returned = "return 2"
+        added = "x = 1"
+        pair = reason + "\n[truncated]"
+        defined_pair = defined + "\n" + pair
+        indented_pair = indented + "\n" + pair
+        both_pair = defined + "\n" + indented + "\n" + pair
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + defined + "\n" + indented + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        returned_kept = header + "\n" + returned + "\n" + pair
+        line_pair = returned + "\n" + pair
+        added_kept = header + "\n" + defined + "\n" + returned + "\n" + added + "\n" + pair
+        plain_kept = header + "\n" + defined + "\n" + returned + "\n" + pair
+        self.assertEqual(indented, "    " + returned)
+        self.assertEqual(len(indented) - len(indented.lstrip(" ")), 4)
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertEqual(len(defined_pair), 65)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(indented_pair), 22)
+        self.assertEqual(len(indented_pair), 65)
+        self.assertGreater(estimate_tokens(indented_pair), 21)
+        self.assertEqual(estimate_tokens(both_pair), 26)
+        self.assertEqual(len(both_pair), 78)
+        self.assertGreater(estimate_tokens(both_pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        self.assertEqual(estimate_tokens(kept), 36)
+        self.assertEqual(len(kept), 107)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 32)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(len(defined_kept), 94)
+        self.assertEqual(estimate_tokens(returned_kept), 30)
+        self.assertEqual(len(returned_kept), 90)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(len(line_pair), 61)
+        self.assertEqual(estimate_tokens(plain_kept), 35)
+        self.assertEqual(len(plain_kept), 103)
+        self.assertEqual(estimate_tokens(added_kept), 37)
+        self.assertEqual(len(added_kept), 109)
+        self.assertLess(kept.find(defined), kept.find(indented))
+        self.assertNotIn("line 0 = 0", kept)
+        self.assertNotIn(returned, kept.replace(indented, ""))
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(lines: list[str], error: str = reason) -> str:
+            context = "\n".join([*lines, *[f"line {i} = {i}" for i in range(40)]])
+            result = {
+                "ok": False,
+                "error": error,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, indented])
+        self.assertIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertLess(observation.find(defined), observation.find(indented))
+        self.assertLess(observation.find(indented), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, kept)
+        self.assertEqual(estimate_tokens(wide), 36)
+        self.assertEqual(len(wide), 107)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.splitlines(), [header, defined, indented, reason, "[truncated]"])
+        self.assertEqual([row for row in wide.splitlines() if row[:1].isspace()], [indented])
+        self.assertLess(wide.find(defined), wide.find(indented))
+        self.assertEqual(wide.count(defined), 1)
+        self.assertEqual(wide.count(indented), 1)
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertNotIn(returned, wide.replace(indented, ""))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in wide.splitlines()))
+
+        tool = _clip_swe_minimum_tool(observation, 21)
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 18)
+        self.assertEqual(len(tool), 52)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn(indented, tool)
+        self.assertNotIn(returned, tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+
+        plain = observation_for([defined, returned])
+        self.assertNotIn("\n    ", "\n".join([defined, returned]))
+        self.assertEqual(_clip_swe_minimum_tool(plain, 96), plain_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 96)), 35)
+        self.assertEqual(_clip_swe_minimum_tool(plain, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 21)), 21)
+        self.assertNotIn(indented, _clip_swe_minimum_tool(plain, 96))
+
+        with_added = observation_for([defined, returned, added])
+        self.assertEqual(_clip_swe_minimum_tool(with_added, 96), added_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(with_added, 96)), 37)
+        self.assertEqual(len(_clip_swe_minimum_tool(with_added, 96)), 109)
+        self.assertEqual(_clip_swe_minimum_tool(with_added, 21), line_pair)
+        self.assertNotIn(added, _clip_swe_minimum_tool(with_added, 21))
+        self.assertNotIn(defined, _clip_swe_minimum_tool(with_added, 21))
+
+        defined_only = observation_for([defined])
+        returned_only = observation_for([returned])
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 96), defined_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 96)), 32)
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 21)), 18)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 96), returned_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 96)), 30)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 21)), 21)
+        self.assertNotIn(indented, _clip_swe_minimum_tool(defined_only, 96))
+        self.assertNotIn(indented, _clip_swe_minimum_tool(returned_only, 96))
+
+        long_line = indented + ("x" * 200)
+        long_kept = header + "\n" + defined + "\n" + long_line + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        self.assertGreater(estimate_tokens(long_line + "\n" + pair), 21)
+        long_observation = observation_for([defined, long_line])
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 96))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, defined_kept)
+        self.assertEqual(estimate_tokens(long_wide), 32)
+        self.assertLessEqual(estimate_tokens(long_wide), 96)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn("xxxx", long_wide)
+        self.assertNotIn(indented, long_wide)
+        self.assertFalse(any(row[:1].isspace() for row in long_wide.splitlines()))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in long_wide.splitlines()))
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertNotIn(defined, long_tool)
+
+        filler_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        filler = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": filler_context,
+                    "hint": "copy this block without line numbers:\n" + filler_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertEqual(_clip_swe_minimum_tool(filler, 96), header_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(filler, 96)), 27)
+        self.assertEqual(_clip_swe_minimum_tool(filler, 21), pair)
+        self.assertNotIn("line 0 = 0", _clip_swe_minimum_tool(filler, 96))
+        self.assertNotIn("lin", _clip_swe_minimum_tool(filler, 96))
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        self.assertEqual(estimate_tokens(long_reason + "\n[truncated]"), 34)
+        self.assertGreater(estimate_tokens(long_reason + "\n[truncated]"), 21)
+        long_error = observation_for([defined, indented], long_reason)
+        long_head = _clip_swe_head(long_error, 21)
+        long_error_tool = _clip_swe_minimum_tool(long_error, 21)
+        self.assertEqual(long_error_tool, long_head)
+        self.assertNotIn(long_reason, long_error_tool)
+        self.assertLessEqual(estimate_tokens(long_error_tool), 21)
+        self.assertNotIn(indented, long_error_tool)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn(indented, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn(indented, fitted[0]["content"])
+        fitted_tool = fitted[1]["content"]
+        self.assertEqual(fitted_tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(fitted_tool, pair)
+        self.assertEqual(estimate_tokens(fitted_tool), 18)
+        self.assertLessEqual(estimate_tokens(fitted_tool), 21)
+        self.assertNotIn(header, fitted_tool)
+        self.assertNotIn(defined, fitted_tool)
+        self.assertNotIn(indented, fitted_tool)
+        self.assertNotIn("line 0 = 0", fitted_tool)
+        self.assertNotIn(follow, fitted_tool)
+        self.assertEqual(fitted_tool.count("[truncated]"), 1)
+        self.assertTrue(fitted_tool.rstrip().endswith("[truncated]"))
+
+    def test_a_failed_apply_patch_keeps_an_indented_line_when_a_later_line_follows(self):
+        """A 96-token clip keeps a short indented line when a later real line follows.
+
+        ``def limit():``, four spaces plus ``return 2``, and ``x = 1``, with
+        the tool header, the error, and ``[truncated]``, are 38 tokens, inside
+        96. The indented line does not have to be the last real line. That
+        indented line plus the error is 22 tokens, and ``def limit():`` plus
+        the error is 22 tokens, so both stay out of the 21-token clip.
+        ``x = 1`` plus the error and the marker is 20 tokens, so that whole
+        line stays. The last-indented-line clip stays 36 tokens. Observations
+        with no indented line stay 35, 37, 30, or 32 tokens.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        indented = "    return 2"
+        returned = "return 2"
+        added = "x = 1"
+        pair = reason + "\n[truncated]"
+        defined_pair = defined + "\n" + pair
+        indented_pair = indented + "\n" + pair
+        added_pair = added + "\n" + pair
+        three_pair = defined + "\n" + indented + "\n" + added + "\n" + pair
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + defined + "\n" + indented + "\n" + added + "\n" + pair
+        last_kept = header + "\n" + defined + "\n" + indented + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        returned_kept = header + "\n" + returned + "\n" + pair
+        line_pair = returned + "\n" + pair
+        plain_kept = header + "\n" + defined + "\n" + returned + "\n" + pair
+        added_kept = header + "\n" + defined + "\n" + returned + "\n" + added + "\n" + pair
+        bridged = header + "\n" + defined + "\n" + added + "\n" + pair
+        self.assertEqual(indented, "    " + returned)
+        self.assertEqual(len(indented) - len(indented.lstrip(" ")), 4)
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertEqual(len(defined_pair), 65)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(indented_pair), 22)
+        self.assertEqual(len(indented_pair), 65)
+        self.assertGreater(estimate_tokens(indented_pair), 21)
+        self.assertEqual(estimate_tokens(added_pair), 20)
+        self.assertEqual(len(added_pair), 58)
+        self.assertLessEqual(estimate_tokens(added_pair), 21)
+        self.assertEqual(estimate_tokens(three_pair), 28)
+        self.assertEqual(len(three_pair), 84)
+        self.assertGreater(estimate_tokens(three_pair), 21)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        self.assertEqual(estimate_tokens(kept), 38)
+        self.assertEqual(len(kept), 113)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 32)
+        self.assertEqual(estimate_tokens(last_kept), 36)
+        self.assertEqual(len(last_kept), 107)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(estimate_tokens(returned_kept), 30)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(plain_kept), 35)
+        self.assertEqual(estimate_tokens(added_kept), 37)
+        self.assertEqual(estimate_tokens(bridged), 34)
+        self.assertEqual(len(bridged), 100)
+        self.assertLessEqual(estimate_tokens(bridged), 96)
+        self.assertLess(kept.find(defined), kept.find(indented))
+        self.assertLess(kept.find(indented), kept.find(added))
+        self.assertNotIn(returned, kept.replace(indented, ""))
+        self.assertNotIn("line 0 = 0", kept)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(lines: list[str], error: str = reason) -> str:
+            context = "\n".join([*lines, *[f"line {i} = {i}" for i in range(40)]])
+            result = {
+                "ok": False,
+                "error": error,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, indented, added])
+        self.assertIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertLess(observation.find(defined), observation.find(indented))
+        self.assertLess(observation.find(indented), observation.find(added))
+        self.assertLess(observation.find(added), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, kept)
+        self.assertEqual(estimate_tokens(wide), 38)
+        self.assertEqual(len(wide), 113)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(wide.splitlines(), [header, defined, indented, added, reason, "[truncated]"])
+        self.assertEqual([row for row in wide.splitlines() if row[:1].isspace()], [indented])
+        self.assertLess(wide.find(defined), wide.find(indented))
+        self.assertLess(wide.find(indented), wide.find(added))
+        self.assertEqual(wide.count(defined), 1)
+        self.assertEqual(wide.count(indented), 1)
+        self.assertEqual(wide.count(added), 1)
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertNotIn(returned, wide.replace(indented, ""))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in wide.splitlines()))
+
+        tool = _clip_swe_minimum_tool(observation, 21)
+        self.assertEqual(tool, added_pair)
+        self.assertEqual(estimate_tokens(tool), 20)
+        self.assertEqual(len(tool), 58)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [added, reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn(indented, tool)
+        self.assertNotIn(returned, tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count(added), 1)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in tool.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in tool.splitlines()))
+
+        last_only = observation_for([defined, indented])
+        self.assertEqual(_clip_swe_minimum_tool(last_only, 96), last_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(last_only, 96)), 36)
+        self.assertEqual(len(_clip_swe_minimum_tool(last_only, 96)), 107)
+        self.assertEqual(_clip_swe_minimum_tool(last_only, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(last_only, 21)), 18)
+
+        plain = observation_for([defined, returned])
+        self.assertNotIn("\n    ", "\n".join([defined, returned]))
+        self.assertEqual(_clip_swe_minimum_tool(plain, 96), plain_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 96)), 35)
+        self.assertEqual(_clip_swe_minimum_tool(plain, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 21)), 21)
+
+        with_added = observation_for([defined, returned, added])
+        self.assertEqual(_clip_swe_minimum_tool(with_added, 96), added_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(with_added, 96)), 37)
+        self.assertEqual(len(_clip_swe_minimum_tool(with_added, 96)), 109)
+        self.assertEqual(_clip_swe_minimum_tool(with_added, 21), line_pair)
+        self.assertNotIn(added, _clip_swe_minimum_tool(with_added, 21))
+        self.assertNotIn(defined, _clip_swe_minimum_tool(with_added, 21))
+
+        defined_only = observation_for([defined])
+        returned_only = observation_for([returned])
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 96), defined_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 96)), 32)
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 21)), 18)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 96), returned_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 96)), 30)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 21)), 21)
+
+        trail_line = "    return 3"
+        trail_kept = header + "\n" + defined + "\n" + indented + "\n" + trail_line + "\n" + pair
+        self.assertEqual(len(trail_line) - len(trail_line.lstrip(" ")), 4)
+        self.assertEqual(estimate_tokens(trail_line + "\n" + pair), 22)
+        self.assertGreater(estimate_tokens(trail_line + "\n" + pair), 21)
+        self.assertEqual(estimate_tokens(trail_kept), 40)
+        self.assertEqual(len(trail_kept), 120)
+        self.assertLessEqual(estimate_tokens(trail_kept), 96)
+        trail = observation_for([defined, indented, trail_line])
+        self.assertEqual(_clip_swe_minimum_tool(trail, 96), trail_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(trail, 96)), 40)
+        self.assertEqual(len(_clip_swe_minimum_tool(trail, 96)), 120)
+        self.assertEqual(
+            [row for row in _clip_swe_minimum_tool(trail, 96).splitlines() if row[:1].isspace()],
+            [indented, trail_line],
+        )
+        self.assertEqual(_clip_swe_minimum_tool(trail, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(trail, 21)), 18)
+
+        long_line = indented + ("x" * 200)
+        long_kept = header + "\n" + defined + "\n" + long_line + "\n" + added + "\n" + pair
+        self.assertGreater(estimate_tokens(long_kept), 96)
+        self.assertGreater(estimate_tokens(long_line + "\n" + pair), 21)
+        long_observation = observation_for([defined, long_line, added])
+        self.assertNotIn(reason, _clip_swe_head(long_observation, 96))
+        long_wide = _clip_swe_minimum_tool(long_observation, 96)
+        self.assertEqual(long_wide, bridged)
+        self.assertEqual(estimate_tokens(long_wide), 34)
+        self.assertEqual(len(long_wide), 100)
+        self.assertLessEqual(estimate_tokens(long_wide), 96)
+        self.assertNotIn(long_line, long_wide)
+        self.assertNotIn("xxxx", long_wide)
+        self.assertNotIn(indented, long_wide)
+        self.assertEqual(long_wide.count(added), 1)
+        self.assertFalse(any(row[:1].isspace() for row in long_wide.splitlines()))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in long_wide.splitlines()))
+        long_tool = _clip_swe_minimum_tool(long_observation, 21)
+        self.assertEqual(long_tool, added_pair)
+        self.assertNotIn(long_line, long_tool)
+        self.assertNotIn(defined, long_tool)
+        self.assertNotIn(indented, long_tool)
+
+        filler_context = "\n".join(f"line {i} = {i}" for i in range(40))
+        filler = (
+            "Tool result for apply_patch:\n"
+            + canonical_json(
+                {
+                    "ok": False,
+                    "error": reason,
+                    "path": "policy.py",
+                    "context": filler_context,
+                    "hint": "copy this block without line numbers:\n" + filler_context,
+                }
+            )
+            + "\n"
+            + follow
+        )
+        self.assertEqual(_clip_swe_minimum_tool(filler, 96), header_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(filler, 96)), 27)
+        self.assertEqual(_clip_swe_minimum_tool(filler, 21), pair)
+        self.assertNotIn("line 0 = 0", _clip_swe_minimum_tool(filler, 96))
+        self.assertNotIn("lin", _clip_swe_minimum_tool(filler, 96))
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        self.assertEqual(estimate_tokens(long_reason + "\n[truncated]"), 34)
+        self.assertGreater(estimate_tokens(long_reason + "\n[truncated]"), 21)
+        long_error = observation_for([defined, indented, added], long_reason)
+        long_head = _clip_swe_head(long_error, 21)
+        long_error_tool = _clip_swe_minimum_tool(long_error, 21)
+        self.assertEqual(long_error_tool, long_head)
+        self.assertNotIn(long_reason, long_error_tool)
+        self.assertLessEqual(estimate_tokens(long_error_tool), 21)
+        self.assertNotIn(indented, long_error_tool)
+        self.assertNotIn(added, long_error_tool)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn(indented, first)
+        self.assertNotIn(added, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn(indented, fitted[0]["content"])
+        self.assertNotIn(added, fitted[0]["content"])
+        fitted_tool = fitted[1]["content"]
+        self.assertEqual(fitted_tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(fitted_tool, added_pair)
+        self.assertEqual(estimate_tokens(fitted_tool), 20)
+        self.assertLessEqual(estimate_tokens(fitted_tool), 21)
+        self.assertNotIn(header, fitted_tool)
+        self.assertNotIn(defined, fitted_tool)
+        self.assertNotIn(indented, fitted_tool)
+        self.assertEqual(fitted_tool.count(added), 1)
+        self.assertNotIn("line 0 = 0", fitted_tool)
+        self.assertNotIn(follow, fitted_tool)
+        self.assertEqual(fitted_tool.count("[truncated]"), 1)
+        self.assertTrue(fitted_tool.rstrip().endswith("[truncated]"))
+
+    def test_a_failed_apply_patch_keeps_a_trailing_indented_run(self):
+        """A 96-token clip keeps a trailing run of short indented lines.
+
+        ``def limit():``, four spaces plus ``return 2``, and four spaces plus
+        ``x = 1``, with the tool header, the error, and ``[truncated]``, are
+        39 tokens, inside 96. No later line is unindented. The indented
+        ``return 2`` plus the error is 22 tokens, and ``def limit():`` plus
+        the error is 22 tokens, so both stay out of the 21-token clip. Four
+        spaces plus ``x = 1`` plus the error and the marker is 21 tokens, so
+        that whole line stays and the header stays out. The section 267
+        three-line clip stays 38 tokens. The last-indented-line clip stays 36
+        tokens. Observations with no indented line stay 35, 37, 30, or 32
+        tokens. A long indented tail keeps ``return 1`` through ``return 14``
+        (94 tokens). ``return 15`` stays out whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        indented = "    return 2"
+        indented_added = "    x = 1"
+        plain_added = "x = 1"
+        returned = "return 2"
+        pair = reason + "\n[truncated]"
+        defined_pair = defined + "\n" + pair
+        indented_pair = indented + "\n" + pair
+        added_pair = indented_added + "\n" + pair
+        plain_pair = plain_added + "\n" + pair
+        header = "Tool result for apply_patch:"
+        header_pair = header + "\n" + pair
+        kept = header + "\n" + defined + "\n" + indented + "\n" + indented_added + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        last_kept = header + "\n" + defined + "\n" + indented + "\n" + pair
+        three_kept = header + "\n" + defined + "\n" + indented + "\n" + plain_added + "\n" + pair
+        returned_kept = header + "\n" + returned + "\n" + pair
+        line_pair = returned + "\n" + pair
+        plain_kept = header + "\n" + defined + "\n" + returned + "\n" + pair
+        added_kept = header + "\n" + defined + "\n" + returned + "\n" + plain_added + "\n" + pair
+        self.assertEqual(indented, "    " + returned)
+        self.assertEqual(indented_added, "    " + plain_added)
+        self.assertEqual(len(indented) - len(indented.lstrip(" ")), 4)
+        self.assertEqual(len(indented_added) - len(indented_added.lstrip(" ")), 4)
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertEqual(len(defined_pair), 65)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(indented_pair), 22)
+        self.assertEqual(len(indented_pair), 65)
+        self.assertGreater(estimate_tokens(indented_pair), 21)
+        self.assertEqual(estimate_tokens(added_pair), 21)
+        self.assertEqual(len(added_pair), 62)
+        self.assertLessEqual(estimate_tokens(added_pair), 21)
+        self.assertEqual(estimate_tokens(plain_pair), 20)
+        self.assertEqual(estimate_tokens(header_pair), 27)
+        self.assertGreater(estimate_tokens(header_pair), 21)
+        self.assertEqual(estimate_tokens(defined + "\n" + indented + "\n" + indented_added + "\n" + pair), 30)
+        self.assertEqual(estimate_tokens(indented + "\n" + indented_added + "\n" + pair), 25)
+        self.assertGreater(estimate_tokens(indented + "\n" + indented_added + "\n" + pair), 21)
+        self.assertEqual(estimate_tokens(kept), 39)
+        self.assertEqual(len(kept), 117)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 32)
+        self.assertEqual(estimate_tokens(last_kept), 36)
+        self.assertEqual(len(last_kept), 107)
+        self.assertEqual(estimate_tokens(three_kept), 38)
+        self.assertEqual(len(three_kept), 113)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(estimate_tokens(returned_kept), 30)
+        self.assertEqual(estimate_tokens(line_pair), 21)
+        self.assertEqual(estimate_tokens(plain_kept), 35)
+        self.assertEqual(estimate_tokens(added_kept), 37)
+        self.assertLess(kept.find(defined), kept.find(indented))
+        self.assertLess(kept.find(indented), kept.find(indented_added))
+        self.assertNotIn(returned, kept.replace(indented, ""))
+        self.assertNotIn(plain_added, kept.replace(indented_added, ""))
+        self.assertNotIn("line 0 = 0", kept)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(lines: list[str], error: str = reason, tail: list[str] | None = None) -> str:
+            extra = tail if tail is not None else [f"line {i} = {i}" for i in range(40)]
+            context = "\n".join([*lines, *extra])
+            result = {
+                "ok": False,
+                "error": error,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, indented, indented_added])
+        self.assertEqual(estimate_tokens(observation), 488)
+        self.assertEqual(len(observation), 1463)
+        self.assertIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        self.assertLess(observation.find(defined), observation.find(indented))
+        self.assertLess(observation.find(indented), observation.find(indented_added))
+        self.assertLess(observation.find(indented_added), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertEqual(wide, kept)
+        self.assertEqual(estimate_tokens(wide), 39)
+        self.assertEqual(len(wide), 117)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertEqual(
+            wide.splitlines(),
+            [header, defined, indented, indented_added, reason, "[truncated]"],
+        )
+        self.assertEqual(
+            [row for row in wide.splitlines() if row[:1].isspace()],
+            [indented, indented_added],
+        )
+        self.assertLess(wide.find(defined), wide.find(indented))
+        self.assertLess(wide.find(indented), wide.find(indented_added))
+        self.assertEqual(wide.count(defined), 1)
+        self.assertEqual(wide.count(indented), 1)
+        self.assertEqual(wide.count(indented_added), 1)
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertNotIn(returned, wide.replace(indented, ""))
+        self.assertNotIn(plain_added, wide.replace(indented_added, ""))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in wide.splitlines()))
+
+        tool = _clip_swe_minimum_tool(observation, 21)
+        self.assertEqual(tool, added_pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 62)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [indented_added, reason, "[truncated]"])
+        self.assertEqual(len(tool.splitlines()[0]) - len(tool.splitlines()[0].lstrip(" ")), 4)
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn(indented, tool)
+        self.assertNotIn(returned, tool)
+        self.assertNotIn(plain_added, tool.replace(indented_added, ""))
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count(indented_added), 1)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in tool.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in tool.splitlines()))
+
+        three = observation_for([defined, indented, plain_added])
+        self.assertEqual(_clip_swe_minimum_tool(three, 96), three_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(three, 96)), 38)
+        self.assertEqual(len(_clip_swe_minimum_tool(three, 96)), 113)
+        self.assertEqual(_clip_swe_minimum_tool(three, 21), plain_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(three, 21)), 20)
+
+        last_only = observation_for([defined, indented])
+        self.assertEqual(_clip_swe_minimum_tool(last_only, 96), last_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(last_only, 96)), 36)
+        self.assertEqual(len(_clip_swe_minimum_tool(last_only, 96)), 107)
+        self.assertEqual(_clip_swe_minimum_tool(last_only, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(last_only, 21)), 18)
+
+        plain = observation_for([defined, returned])
+        self.assertEqual(_clip_swe_minimum_tool(plain, 96), plain_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 96)), 35)
+        self.assertEqual(_clip_swe_minimum_tool(plain, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(plain, 21)), 21)
+
+        with_added = observation_for([defined, returned, plain_added])
+        self.assertEqual(_clip_swe_minimum_tool(with_added, 96), added_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(with_added, 96)), 37)
+        self.assertEqual(len(_clip_swe_minimum_tool(with_added, 96)), 109)
+
+        defined_only = observation_for([defined])
+        returned_only = observation_for([returned])
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 96), defined_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(defined_only, 96)), 32)
+        self.assertEqual(_clip_swe_minimum_tool(defined_only, 21), pair)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 96), returned_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 96)), 30)
+        self.assertEqual(_clip_swe_minimum_tool(returned_only, 21), line_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(returned_only, 21)), 21)
+
+        long_tail = observation_for([defined], tail=[f"    return {i}" for i in range(1, 40)])
+        long_prefix = [f"    return {i}" for i in range(1, 15)]
+        long_kept = "\n".join([header, defined, *long_prefix, reason, "[truncated]"])
+        self.assertEqual(estimate_tokens(long_kept), 94)
+        self.assertEqual(len(long_kept), 281)
+        self.assertLessEqual(estimate_tokens(long_kept), 96)
+        self.assertEqual(_clip_swe_minimum_tool(long_tail, 96), long_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_tail, 96)), 94)
+        self.assertIn("    return 1", _clip_swe_minimum_tool(long_tail, 96).splitlines())
+        self.assertNotIn("    return 15", _clip_swe_minimum_tool(long_tail, 96).splitlines())
+        self.assertEqual(_clip_swe_minimum_tool(long_tail, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_tail, 21)), 18)
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        self.assertEqual(estimate_tokens(long_reason + "\n[truncated]"), 34)
+        self.assertGreater(estimate_tokens(long_reason + "\n[truncated]"), 21)
+        long_error = observation_for([defined, indented, indented_added], long_reason)
+        long_head = _clip_swe_head(long_error, 21)
+        long_error_tool = _clip_swe_minimum_tool(long_error, 21)
+        self.assertEqual(long_error_tool, long_head)
+        self.assertNotIn(long_reason, long_error_tool)
+        self.assertLessEqual(estimate_tokens(long_error_tool), 21)
+        self.assertNotIn(indented, long_error_tool)
+        self.assertNotIn(indented_added, long_error_tool)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn(indented, first)
+        self.assertNotIn(indented_added, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn(indented, fitted[0]["content"])
+        self.assertNotIn(indented_added, fitted[0]["content"])
+        fitted_tool = fitted[1]["content"]
+        self.assertEqual(fitted_tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(fitted_tool, added_pair)
+        self.assertEqual(estimate_tokens(fitted_tool), 21)
+        self.assertLessEqual(estimate_tokens(fitted_tool), 21)
+        self.assertNotIn(header, fitted_tool)
+        self.assertNotIn(defined, fitted_tool)
+        self.assertNotIn(indented, fitted_tool)
+        self.assertEqual(fitted_tool.count(indented_added), 1)
+        self.assertNotIn("line 0 = 0", fitted_tool)
+        self.assertNotIn(follow, fitted_tool)
+        self.assertEqual(fitted_tool.count("[truncated]"), 1)
+        self.assertTrue(fitted_tool.rstrip().endswith("[truncated]"))
+
+    def test_a_failed_apply_patch_keeps_a_later_short_indented_line(self):
+        """A 96-token clip keeps a later short indented line when an earlier one does not fit.
+
+        ``def limit():``, a four-space line of 48 ``pad`` words, and four spaces
+        plus ``x = 1`` are the real context lines. The long indented line with
+        ``def limit():``, the tool header, the error, and ``[truncated]`` is 97
+        tokens, over 96, so that line stays out whole. ``def limit():`` plus the
+        short indented line, the header, the error, and ``[truncated]`` is 35
+        tokens, inside 96. ``def limit():`` plus the error is 22 tokens, so it
+        stays out of the 21-token clip. Four spaces plus ``x = 1`` plus the
+        error and the marker is 21 tokens, so that whole line stays and the
+        header stays out. The 39-token trailing run with no oversized line stays
+        39 tokens. A tail of short ``return`` lines that each fit, but not
+        together, keeps ``return 1`` through ``return 14`` (94 tokens).
+        ``return 15`` stays out whole.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            _split_apply_patch_context_lines,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        short = "    x = 1"
+        indented = "    return 2"
+        returned = "return 2"
+        plain_added = "x = 1"
+        long_line = "    " + " ".join(["pad"] * 48)
+        pair = reason + "\n[truncated]"
+        defined_pair = defined + "\n" + pair
+        short_pair = short + "\n" + pair
+        header = "Tool result for apply_patch:"
+        kept = header + "\n" + defined + "\n" + short + "\n" + pair
+        defined_kept = header + "\n" + defined + "\n" + pair
+        long_bundle = header + "\n" + defined + "\n" + long_line + "\n" + pair
+        both_bundle = header + "\n" + defined + "\n" + long_line + "\n" + short + "\n" + pair
+        kept39 = header + "\n" + defined + "\n" + indented + "\n" + short + "\n" + pair
+        self.assertEqual(short, "    " + plain_added)
+        self.assertEqual(len(short) - len(short.lstrip(" ")), 4)
+        self.assertEqual(len(short), 9)
+        self.assertEqual(long_line.split(), ["pad"] * 48)
+        self.assertEqual(len(long_line) - len(long_line.lstrip(" ")), 4)
+        self.assertEqual(len(long_line), 195)
+        self.assertEqual(estimate_tokens(long_line), 65)
+        self.assertTrue(long_line.endswith("pad"))
+        self.assertNotIn("\n", long_line)
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined_pair), 22)
+        self.assertEqual(len(defined_pair), 65)
+        self.assertGreater(estimate_tokens(defined_pair), 21)
+        self.assertEqual(estimate_tokens(short_pair), 21)
+        self.assertEqual(len(short_pair), 62)
+        self.assertLessEqual(estimate_tokens(short_pair), 21)
+        self.assertEqual(estimate_tokens(defined_kept), 32)
+        self.assertEqual(len(defined_kept), 94)
+        self.assertEqual(estimate_tokens(long_bundle), 97)
+        self.assertEqual(len(long_bundle), 290)
+        self.assertGreater(estimate_tokens(long_bundle), 96)
+        self.assertEqual(estimate_tokens(kept), 35)
+        self.assertEqual(len(kept), 104)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertGreater(estimate_tokens(kept), 32)
+        self.assertEqual(estimate_tokens(both_bundle), 100)
+        self.assertEqual(len(both_bundle), 300)
+        self.assertGreater(estimate_tokens(both_bundle), 96)
+        self.assertLess(kept.find(defined), kept.find(short))
+        self.assertNotIn(long_line, kept)
+        self.assertNotIn("pad", kept)
+        self.assertNotIn("line 0 = 0", kept)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(lines: list[str], error: str = reason, tail: list[str] | None = None) -> str:
+            extra = tail if tail is not None else [f"line {i} = {i}" for i in range(40)]
+            context = "\n".join([*lines, *extra])
+            result = {
+                "ok": False,
+                "error": error,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, long_line, short])
+        self.assertEqual(estimate_tokens(observation), 610)
+        self.assertEqual(len(observation), 1829)
+        self.assertIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        stable, trailing = _split_apply_patch_context_lines(observation)
+        self.assertEqual(stable, [defined])
+        self.assertEqual(trailing, [long_line, short])
+        self.assertLess(observation.find(defined), observation.find(long_line))
+        self.assertLess(observation.find(long_line), observation.find(short))
+        self.assertLess(observation.find(short), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertNotIn(long_line, wide)
+        self.assertNotIn("pad", wide)
+        self.assertEqual(wide, kept)
+        self.assertEqual(estimate_tokens(wide), 35)
+        self.assertEqual(len(wide), 104)
+        self.assertEqual(wide.splitlines(), [header, defined, short, reason, "[truncated]"])
+        self.assertEqual([row for row in wide.splitlines() if row[:1].isspace()], [short])
+        self.assertEqual(len(wide.splitlines()[2]) - len(wide.splitlines()[2].lstrip(" ")), 4)
+        self.assertLess(wide.find(defined), wide.find(short))
+        self.assertEqual(wide.count(defined), 1)
+        self.assertEqual(wide.count(short), 1)
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+        self.assertFalse(any(row == "pa" or row.endswith("pa") for row in wide.splitlines()))
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertNotIn(plain_added, wide.replace(short, ""))
+
+        tool = _clip_swe_minimum_tool(observation, 21)
+        self.assertEqual(tool, short_pair)
+        self.assertEqual(estimate_tokens(tool), 21)
+        self.assertEqual(len(tool), 62)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [short, reason, "[truncated]"])
+        self.assertEqual(len(tool.splitlines()[0]) - len(tool.splitlines()[0].lstrip(" ")), 4)
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn(long_line, tool)
+        self.assertNotIn("pad", tool)
+        self.assertNotIn(plain_added, tool.replace(short, ""))
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count(short), 1)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+        self.assertFalse(any(row == "pa" or row.endswith("pa") for row in tool.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in tool.splitlines()))
+
+        same_run = observation_for([defined, indented, short])
+        self.assertEqual(_clip_swe_minimum_tool(same_run, 96), kept39)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(same_run, 96)), 39)
+        self.assertEqual(len(_clip_swe_minimum_tool(same_run, 96)), 117)
+        self.assertEqual(_clip_swe_minimum_tool(same_run, 21), short_pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(same_run, 21)), 21)
+
+        three = observation_for([defined, indented, plain_added])
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(three, 96)), 38)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(observation_for([defined, indented]), 96)), 36)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(observation_for([defined, returned]), 96)), 35)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(observation_for([defined, returned, plain_added]), 96)), 37)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(observation_for([returned]), 96)), 30)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(observation_for([defined]), 96)), 32)
+
+        long_tail = observation_for([defined], tail=[f"    return {i}" for i in range(1, 40)])
+        long_prefix = [f"    return {i}" for i in range(1, 15)]
+        long_kept = "\n".join([header, defined, *long_prefix, reason, "[truncated]"])
+        self.assertEqual(estimate_tokens(long_kept), 94)
+        self.assertEqual(len(long_kept), 281)
+        self.assertLessEqual(estimate_tokens(long_kept), 96)
+        self.assertEqual(_clip_swe_minimum_tool(long_tail, 96), long_kept)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_tail, 96)), 94)
+        self.assertIn("    return 1", _clip_swe_minimum_tool(long_tail, 96).splitlines())
+        self.assertNotIn("    return 15", _clip_swe_minimum_tool(long_tail, 96).splitlines())
+        self.assertEqual(_clip_swe_minimum_tool(long_tail, 21), pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_tail, 21)), 18)
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        self.assertEqual(estimate_tokens(long_reason + "\n[truncated]"), 34)
+        self.assertGreater(estimate_tokens(long_reason + "\n[truncated]"), 21)
+        long_error = observation_for([defined, long_line, short], long_reason)
+        long_head = _clip_swe_head(long_error, 21)
+        long_error_tool = _clip_swe_minimum_tool(long_error, 21)
+        self.assertEqual(long_error_tool, long_head)
+        self.assertNotIn(long_reason, long_error_tool)
+        self.assertLessEqual(estimate_tokens(long_error_tool), 21)
+        self.assertNotIn(short, long_error_tool)
+        self.assertNotIn(long_line, long_error_tool)
+        self.assertNotIn("pad", long_error_tool)
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn(short, first)
+        self.assertNotIn(long_line, first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn(short, fitted[0]["content"])
+        self.assertNotIn(long_line, fitted[0]["content"])
+        fitted_tool = fitted[1]["content"]
+        self.assertEqual(fitted_tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(fitted_tool, short_pair)
+        self.assertEqual(estimate_tokens(fitted_tool), 21)
+        self.assertLessEqual(estimate_tokens(fitted_tool), 21)
+        self.assertNotIn(header, fitted_tool)
+        self.assertNotIn(defined, fitted_tool)
+        self.assertNotIn(long_line, fitted_tool)
+        self.assertNotIn("pad", fitted_tool)
+        self.assertEqual(fitted_tool.count(short), 1)
+        self.assertNotIn("line 0 = 0", fitted_tool)
+        self.assertNotIn(follow, fitted_tool)
+        self.assertEqual(fitted_tool.count("[truncated]"), 1)
+        self.assertTrue(fitted_tool.rstrip().endswith("[truncated]"))
+
+    def test_a_failed_apply_patch_keeps_a_leading_prefix_of_short_indented_lines(self):
+        """A 96-token clip keeps the longest leading prefix of a short indented run.
+
+        ``def limit():`` and four-space ``return 1`` through ``return 39`` do
+        not fit together with the tool header, the error, and ``[truncated]``:
+        that bundle is 211 tokens. ``return 1`` plus the stable block is 36
+        tokens, inside 96, and the 96-token clip used to drop it. The longest
+        leading prefix that fits is ``return 1`` through ``return 14``, 94
+        tokens. ``return 15`` stays out whole. Each indented line plus the
+        error is 22 tokens, so the 21-token clip stays the 18-token error and
+        ``def limit():`` stays out. The 35-token long-line clip and the
+        39-token two-line run stay.
+        """
+        from agents.swe_loop import (
+            _clip_swe_head,
+            _clip_swe_minimum_tool,
+            _minimum_swe_history,
+            _split_apply_patch_context_lines,
+            fit_swe_messages,
+        )
+        from canonical_json import canonical_json
+
+        reason = "patch failed: policy.py context mismatch"
+        defined = "def limit():"
+        indented = "    return 2"
+        short = "    x = 1"
+        plain_added = "x = 1"
+        lines = [f"    return {i}" for i in range(1, 40)]
+        prefix = lines[:14]
+        omitted = "    return 15"
+        pair = reason + "\n[truncated]"
+        header = "Tool result for apply_patch:"
+        stable_block = "\n".join([header, defined, reason, "[truncated]"])
+        with_first = "\n".join([header, defined, lines[0], reason, "[truncated]"])
+        kept = "\n".join([header, defined, *prefix, reason, "[truncated]"])
+        over = "\n".join([header, defined, *prefix, omitted, reason, "[truncated]"])
+        all_lines = "\n".join([header, defined, *lines, reason, "[truncated]"])
+        kept35 = "\n".join([header, defined, short, reason, "[truncated]"])
+        kept39 = "\n".join([header, defined, indented, short, reason, "[truncated]"])
+        long_line = "    " + " ".join(["pad"] * 48)
+        self.assertEqual(lines[0], "    return 1")
+        self.assertEqual(prefix[-1], "    return 14")
+        self.assertEqual(omitted, "    return 15")
+        self.assertEqual(lines[-1], "    return 39")
+        self.assertEqual(len(lines), 39)
+        self.assertEqual(len(prefix), 14)
+        self.assertTrue(all(len(row) - len(row.lstrip(" ")) == 4 for row in lines))
+        self.assertEqual(estimate_tokens(pair), 18)
+        self.assertEqual(len(pair), 52)
+        self.assertEqual(estimate_tokens(defined + "\n" + pair), 22)
+        self.assertEqual(len(defined + "\n" + pair), 65)
+        self.assertGreater(estimate_tokens(defined + "\n" + pair), 21)
+        self.assertEqual(estimate_tokens(header + "\n" + pair), 27)
+        self.assertGreater(estimate_tokens(header + "\n" + pair), 21)
+        self.assertEqual(estimate_tokens(stable_block), 32)
+        self.assertEqual(len(stable_block), 94)
+        self.assertEqual(estimate_tokens(with_first), 36)
+        self.assertEqual(len(with_first), 107)
+        self.assertLessEqual(estimate_tokens(with_first), 96)
+        self.assertEqual(estimate_tokens(kept), 94)
+        self.assertEqual(len(kept), 281)
+        self.assertLessEqual(estimate_tokens(kept), 96)
+        self.assertEqual(estimate_tokens(over), 99)
+        self.assertEqual(len(over), 295)
+        self.assertGreater(estimate_tokens(over), 96)
+        self.assertEqual(estimate_tokens(all_lines), 211)
+        self.assertEqual(len(all_lines), 631)
+        self.assertGreater(estimate_tokens(all_lines), 96)
+        self.assertEqual(estimate_tokens(kept35), 35)
+        self.assertEqual(len(kept35), 104)
+        self.assertEqual(estimate_tokens(kept39), 39)
+        self.assertEqual(len(kept39), 117)
+        for row in lines:
+            alone = "\n".join([header, defined, row, reason, "[truncated]"])
+            bare = row + "\n" + pair
+            self.assertLessEqual(estimate_tokens(alone), 96)
+            self.assertEqual(estimate_tokens(alone), 36)
+            self.assertEqual(estimate_tokens(bare), 22)
+            self.assertGreater(estimate_tokens(bare), 21)
+            self.assertEqual(len(row) - len(row.lstrip(" ")), 4)
+
+        follow = (
+            "Patch failed. read_file that path and copy a unique block from the tool result. "
+            "Do not invent a function name that was not in the file."
+        )
+        self.assertEqual(estimate_tokens(follow + "\n[truncated]"), 49)
+        self.assertGreater(estimate_tokens(follow + "\n[truncated]"), 21)
+
+        def observation_for(context_lines: list[str], error: str = reason, tail: list[str] | None = None) -> str:
+            extra = tail if tail is not None else [f"line {i} = {i}" for i in range(40)]
+            context = "\n".join([*context_lines, *extra])
+            result = {
+                "ok": False,
+                "error": error,
+                "path": "policy.py",
+                "context": context,
+                "hint": "copy this block without line numbers:\n" + context,
+            }
+            return "Tool result for apply_patch:\n" + canonical_json(result) + "\n" + follow
+
+        observation = observation_for([defined, *lines], tail=[])
+        self.assertEqual(estimate_tokens(observation), 495)
+        self.assertEqual(len(observation), 1485)
+        self.assertNotIn("line 0 = 0", observation)
+        self.assertGreater(estimate_tokens(observation), 96)
+        stable_lines, trailing = _split_apply_patch_context_lines(observation)
+        self.assertEqual(stable_lines, [defined])
+        self.assertEqual(trailing, lines)
+        self.assertLess(observation.find(defined), observation.find("    return 1"))
+        self.assertLess(observation.find("    return 39"), observation.find(reason))
+        self.assertNotIn(reason, _clip_swe_head(observation, 96))
+        self.assertNotIn(reason, _clip_swe_head(observation, 21))
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 96)), 96)
+        self.assertEqual(estimate_tokens(_clip_swe_head(observation, 21)), 21)
+
+        long_observation = observation_for([defined, long_line, short])
+        self.assertEqual(_clip_swe_minimum_tool(long_observation, 96), kept35)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_observation, 96)), 35)
+        self.assertEqual(len(_clip_swe_minimum_tool(long_observation, 96)), 104)
+        self.assertNotIn(long_line, _clip_swe_minimum_tool(long_observation, 96))
+        self.assertNotIn("pad", _clip_swe_minimum_tool(long_observation, 96))
+        self.assertEqual(_clip_swe_minimum_tool(long_observation, 21), short + "\n" + pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(long_observation, 21)), 21)
+
+        same_run = observation_for([defined, indented, short])
+        self.assertEqual(_clip_swe_minimum_tool(same_run, 96), kept39)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(same_run, 96)), 39)
+        self.assertEqual(len(_clip_swe_minimum_tool(same_run, 96)), 117)
+        self.assertEqual(_clip_swe_minimum_tool(same_run, 21), short + "\n" + pair)
+        self.assertEqual(estimate_tokens(_clip_swe_minimum_tool(same_run, 21)), 21)
+        self.assertNotIn(plain_added, _clip_swe_minimum_tool(same_run, 21).replace(short, ""))
+
+        wide = _clip_swe_minimum_tool(observation, 96)
+        self.assertLessEqual(estimate_tokens(wide), 96)
+        self.assertIn(reason, wide)
+        self.assertEqual(wide, kept)
+        self.assertEqual(estimate_tokens(wide), 94)
+        self.assertEqual(len(wide), 281)
+        self.assertEqual(wide.splitlines(), [header, defined, *prefix, reason, "[truncated]"])
+        self.assertEqual([row for row in wide.splitlines() if row[:1].isspace()], prefix)
+        self.assertIn("    return 1", wide.splitlines())
+        self.assertIn("return 1", wide)
+        self.assertNotIn(omitted, wide.splitlines())
+        self.assertNotIn("    return 39", wide.splitlines())
+        self.assertLess(wide.find(defined), wide.find("    return 1"))
+        self.assertLess(wide.find("    return 14"), wide.find(reason))
+        self.assertEqual(wide.count(defined), 1)
+        self.assertEqual(wide.count("policy.py"), 1)
+        self.assertEqual(wide.count("[truncated]"), 1)
+        self.assertTrue(wide.rstrip().endswith("[truncated]"))
+        self.assertTrue(all(len(row) - len(row.lstrip(" ")) == 4 for row in prefix))
+        self.assertNotIn("line 0 = 0", wide)
+        self.assertNotIn(long_line, wide)
+        self.assertNotIn("pad", wide)
+        self.assertNotIn(follow, wide)
+        self.assertNotIn('{"context"', wide)
+        self.assertNotIn("verified", wide)
+        self.assertNotIn("CloseHandle", wide)
+        self.assertFalse(any(row == "retur" or row.endswith("retur") for row in wide.splitlines()))
+        self.assertFalse(any(row == "limi" or row.endswith("limi") for row in wide.splitlines()))
+        self.assertFalse(any(row == "lin" or row.endswith("lin") for row in wide.splitlines()))
+
+        tool = _clip_swe_minimum_tool(observation, 21)
+        self.assertEqual(tool, pair)
+        self.assertEqual(estimate_tokens(tool), 18)
+        self.assertEqual(len(tool), 52)
+        self.assertLessEqual(estimate_tokens(tool), 21)
+        self.assertEqual(tool.splitlines(), [reason, "[truncated]"])
+        self.assertNotIn(header, tool)
+        self.assertNotIn(defined, tool)
+        self.assertNotIn("return", tool)
+        self.assertNotIn("line 0 = 0", tool)
+        self.assertNotIn(follow, tool)
+        self.assertNotIn("verified", tool)
+        self.assertNotIn("CloseHandle", tool)
+        self.assertEqual(tool.count("[truncated]"), 1)
+        self.assertTrue(tool.rstrip().endswith("[truncated]"))
+
+        long_reason = "old_string not found. Copy the exact text from read_file (without line-number prefixes)."
+        self.assertEqual(estimate_tokens(long_reason + "\n[truncated]"), 34)
+        self.assertGreater(estimate_tokens(long_reason + "\n[truncated]"), 21)
+        long_error = observation_for([defined, *lines], long_reason, tail=[])
+        long_head = _clip_swe_head(long_error, 21)
+        long_error_tool = _clip_swe_minimum_tool(long_error, 21)
+        self.assertEqual(long_error_tool, long_head)
+        self.assertNotIn(long_reason, long_error_tool)
+        self.assertLessEqual(estimate_tokens(long_error_tool), 21)
+        self.assertNotIn("    return 1", long_error_tool.splitlines())
+
+        goal = "Fix the limit check so the suite passes"
+        first = (
+            "Coding-benchmark task (not a real production system):\n"
+            + goal
+            + "\n\nStart at these files: unknown\n"
+            + "First tool call now."
+        )
+        self.assertNotIn(reason, first)
+        self.assertNotIn(defined, first)
+        self.assertNotIn("    return 1", first)
+        messages = [
+            {"role": "user", "content": first},
+            {"role": "assistant", "content": '{"tool":"apply_patch","args":{}}'},
+            {"role": "user", "content": observation},
+        ]
+        window = 2048
+        system = "S" * (3 * 1901 - 2)
+        self.assertEqual(estimate_tokens(system), 1901)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, -365)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+        self.assertEqual(fitted, _minimum_swe_history(messages))
+        self.assertEqual(len(fitted), 2)
+        self.assertNotIn(reason, fitted[0]["content"])
+        self.assertNotIn(defined, fitted[0]["content"])
+        self.assertNotIn("return", fitted[0]["content"])
+        fitted_tool = fitted[1]["content"]
+        self.assertEqual(fitted_tool, _clip_swe_minimum_tool(observation, 21))
+        self.assertEqual(fitted_tool, pair)
+        self.assertEqual(estimate_tokens(fitted_tool), 18)
+        self.assertLessEqual(estimate_tokens(fitted_tool), 21)
+        self.assertNotIn(header, fitted_tool)
+        self.assertNotIn(defined, fitted_tool)
+        self.assertNotIn("return", fitted_tool)
+        self.assertNotIn("line 0 = 0", fitted_tool)
+        self.assertNotIn(follow, fitted_tool)
+        self.assertEqual(fitted_tool.count("[truncated]"), 1)
+        self.assertTrue(fitted_tool.rstrip().endswith("[truncated]"))
+
     def test_a_positive_budget_keeps_the_assertion_line(self):
         """A positive budget still head-clips the latest tool inside its room.
 
@@ -5804,6 +8630,481 @@ class SweHistoryFitTests(unittest.TestCase):
         self.assertTrue(result.rstrip().endswith("[truncated]"))
         self.assertNotIn("padding", result)
         self.assertEqual(result, on_the)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_57_token_operating_pack_drops_the_o_fragment(self):
+        """A 57-token packed operating return drops a partial ``on``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``on`` to ``o``. Finishing that
+        word and changing nothing else is 58 tokens and does not fit in 57.
+        Dropping the partial word leaves the line ending on ``run_tests``.
+        That text is 57 tokens. `` o `` is not a substring of `` on ``.
+        The cut after ``run_tests`` ends on a word boundary. ``read_file``,
+        ``apply_patch``, ``run_tests``, the call phrase, the start line,
+        and the login line stay. The leading ``[truncated]`` on the
+        operating line stays whole. The return is not padded with a split
+        word. ``on`` is not required at this budget.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" on ", call)
+        self.assertNotIn(" o ", call)
+        self.assertNotIn(" o ", " on ")
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 57
+        self.assertEqual(budget, 57)
+        self.assertLess(budget, 59)
+        self.assertLess(budget, 74)
+        self.assertLess(budget, 77)
+        self.assertLess(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "[truncated] and read_file, apply_patch the implementation, then run_tests o First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 171)
+        self.assertEqual(current_tokens, 57)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn("run_tests o ", current)
+        self.assertIn(" o ", current)
+        finished_on = current.replace(" o ", " on ", 1)
+        on_tokens = estimate_tokens(finished_on)
+        self.assertEqual(
+            finished_on,
+            "Start at these files: policy.py\n"
+            "[truncated] and read_file, apply_patch the implementation, then run_tests on First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(finished_on), 172)
+        self.assertEqual(on_tokens, 58)
+        self.assertGreater(on_tokens, budget)
+        self.assertIn("run_tests on ", finished_on)
+        self.assertNotIn("run_tests o ", finished_on)
+        ended = current.replace(" o ", " ", 1)
+        ended_tokens = estimate_tokens(ended)
+        self.assertEqual(
+            ended,
+            "Start at these files: policy.py\n"
+            "[truncated] and read_file, apply_patch the implementation, then run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(ended), 169)
+        self.assertEqual(ended_tokens, 57)
+        self.assertLessEqual(ended_tokens, budget)
+        self.assertNotIn(" o ", ended)
+        self.assertNotIn("run_tests o ", ended)
+        self.assertNotIn(" on ", ended)
+        self.assertIn("run_tests", ended)
+        self.assertIn("read_file", ended)
+        self.assertEqual(ended.count("apply_patch"), 1)
+        self.assertEqual(ended.count(phrase), 1)
+        self.assertEqual(ended.splitlines().count(goal), 1)
+        self.assertTrue(ended.startswith(start))
+        self.assertTrue(ended.splitlines()[1].startswith("[truncated]"))
+        self.assertEqual(ended.count("[truncated]"), 2)
+        self.assertTrue(ended.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", ended)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            " o ",
+            result,
+            (
+                "on was split into o before the packed return drops that fragment; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"on_tokens={on_tokens} "
+                f"ended_tokens={ended_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn("run_tests o ", result)
+        self.assertIn("run_tests", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.splitlines()[1].startswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 2)
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertEqual(result, ended)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_61_token_operating_pack_drops_the_t_fragment(self):
+        """A 61-token packed operating return drops a partial ``the``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``the`` to ``t``. Finishing that
+        word and changing nothing else is 62 tokens and does not fit in 61.
+        Dropping the partial word leaves the line ending on ``on``. That
+        text is 61 tokens. `` on t `` is not a substring of `` on the ``.
+        The cut after ``run_tests`` ends on a word boundary. ``read_file``,
+        ``apply_patch``, ``run_tests``, `` on ``, the call phrase, the start
+        line, and the login line stay. The leftover span
+        ``[truncated] callers) and `` is dropped once ``search`` is gone,
+        so ``callers)`` does not stay. `` on t `` stays absent. The return
+        is not padded with a split word. ``the`` after ``on`` is not
+        required at this budget.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" on the ", call)
+        self.assertNotIn(" on t ", call)
+        self.assertNotIn(" on t ", " on the ")
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 61
+        self.assertEqual(budget, 61)
+        self.assertGreater(budget, 57)
+        self.assertGreater(budget, 59)
+        self.assertLess(budget, 74)
+        self.assertLess(budget, 77)
+        self.assertLess(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "[truncated] callers) and read_file, apply_patch the implementation, then run_tests on t First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 183)
+        self.assertEqual(current_tokens, 61)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn(" on t ", current)
+        self.assertNotIn(" on the ", current)
+        finished_the = current.replace(" t ", " the ", 1)
+        the_tokens = estimate_tokens(finished_the)
+        self.assertEqual(
+            finished_the,
+            "Start at these files: policy.py\n"
+            "[truncated] callers) and read_file, apply_patch the implementation, then run_tests on the First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(finished_the), 185)
+        self.assertEqual(the_tokens, 62)
+        self.assertGreater(the_tokens, budget)
+        self.assertIn(" on the ", finished_the)
+        self.assertNotIn(" on t ", finished_the)
+        ended = current.replace(" t ", " ", 1)
+        ended_tokens = estimate_tokens(ended)
+        self.assertEqual(
+            ended,
+            "Start at these files: policy.py\n"
+            "[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(ended), 181)
+        self.assertEqual(ended_tokens, 61)
+        self.assertLessEqual(ended_tokens, budget)
+        self.assertNotIn(" on t ", ended)
+        self.assertNotIn(" on the ", ended)
+        self.assertIn(" on ", ended)
+        self.assertIn("run_tests", ended)
+        self.assertIn("read_file", ended)
+        self.assertEqual(ended.count("apply_patch"), 1)
+        self.assertEqual(ended.count(phrase), 1)
+        self.assertEqual(ended.splitlines().count(goal), 1)
+        self.assertTrue(ended.startswith(start))
+        self.assertTrue(ended.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", ended)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            " on t ",
+            result,
+            (
+                "the was split into t before the packed return drops that fragment; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"the_tokens={the_tokens} "
+                f"ended_tokens={ended_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertIn("run_tests", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn(" on ", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        without_callers = ended.replace("[truncated] callers) and ", "", 1)
+        self.assertNotIn("callers)", without_callers)
+        self.assertNotIn(" on t ", without_callers)
+        self.assertIn(" on ", without_callers)
+        self.assertEqual(result, without_callers)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_61_token_operating_pack_drops_the_callers_fragment(self):
+        """A 61-token packed operating return drops leftover ``callers)``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return has already dropped ``search`` and the
+        partial ``the``. It still leaves ``[truncated] callers) and ``.
+        That return is 61 tokens and 181 characters. Removing that span
+        is 52 tokens and 156 characters and still fits in 61. ``read_file``,
+        ``apply_patch``, ``run_tests``, `` on ``, the call phrase, the
+        start line, and the login line stay. ``callers)`` does not stay.
+        `` on t `` stays absent. The return is not padded with a split word.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" on ", call)
+        self.assertNotIn(" on t ", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 61
+        self.assertEqual(budget, 61)
+        self.assertGreater(budget, 57)
+        self.assertGreater(budget, 59)
+        self.assertLess(budget, 74)
+        self.assertLess(budget, 77)
+        self.assertLess(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "[truncated] callers) and read_file, apply_patch the implementation, then run_tests on First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 181)
+        self.assertEqual(current_tokens, 61)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn("callers)", current)
+        self.assertNotIn("search", current)
+        self.assertNotIn(" on t ", current)
+        self.assertIn(" on ", current)
+        self.assertIn("read_file", current)
+        self.assertEqual(current.count("apply_patch"), 1)
+        self.assertIn("run_tests", current)
+        self.assertEqual(current.count(phrase), 1)
+        self.assertEqual(current.splitlines().count(goal), 1)
+        self.assertTrue(current.startswith(start))
+        self.assertTrue(current.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", current)
+        shorter = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch the implementation, then run_tests on First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        self.assertEqual(current.replace("[truncated] callers) and ", "", 1), shorter)
+        shorter_tokens = estimate_tokens(shorter)
+        self.assertEqual(len(shorter), 156)
+        self.assertEqual(shorter_tokens, 52)
+        self.assertLessEqual(shorter_tokens, budget)
+        self.assertLess(shorter_tokens, current_tokens)
+        self.assertNotIn("callers)", shorter)
+        self.assertNotIn("search", shorter)
+        self.assertNotIn(" on t ", shorter)
+        self.assertIn(" on ", shorter)
+        self.assertIn("read_file", shorter)
+        self.assertEqual(shorter.count("apply_patch"), 1)
+        self.assertIn("run_tests", shorter)
+        self.assertEqual(shorter.count(phrase), 1)
+        self.assertEqual(shorter.splitlines().count(goal), 1)
+        self.assertEqual(shorter.count("[truncated]"), 1)
+        self.assertTrue(shorter.startswith(start))
+        self.assertTrue(shorter.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", shorter)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            "callers)",
+            result,
+            (
+                "callers) was still present before the packed return drops it; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"shorter_tokens={shorter_tokens} return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(" on t ", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertIn(" on ", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn("padding", result)
+        self.assertEqual(result, shorter)
         self.assertLessEqual(estimate_tokens(result), budget)
 
 

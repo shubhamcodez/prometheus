@@ -312,31 +312,40 @@ def consume_switch_handoff(chat_id: str) -> Optional[dict[str, Any]]:
 def _clip_handoff_text_keeping_decisions(text: str, limit: int) -> str:
     """Head-clip ``text`` to ``limit`` characters, keeping dropped Decision lines.
 
-    The head clip is ``text[: limit - 1] + "…"``. Recent lines whose stripped
-    text starts with ``Decision:`` and that this clip would drop stay, in
-    order, inside the same ``limit``. The head is shortened so those lines
-    fit. An earlier Decision line is not dropped to make room for a later
-    one. When a Decision line does not fit in the remaining room, it keeps
-    its ``Decision:`` opening and its tail; the middle is omitted. ``limit``
-    is the room for this text. The task-brief remainder passes ``rest_room``,
-    not the full block cap. The cap is not raised.
+    The head clip is ``text[: limit - 1] + "…"``. A previous-summary line and
+    a recent line whose stripped text starts with ``Decision:`` and that this
+    clip would drop stay, in order, inside the same ``limit``. A turn whose
+    content is only that line is rendered as ``- {role}: `` plus the decision
+    text, so the text after the role prefix is that line. The head before the
+    first dropped line is shortened so those lines fit. An earlier Decision
+    line is not dropped to make room for a later one. When a Decision line
+    does not fit in the remaining room, it keeps its ``Decision:`` opening
+    and its tail; the middle is omitted. ``limit`` is the room for this text.
+    The task-brief remainder passes ``rest_room``, not the full block cap.
+    The cap is not raised. This clip does not read a sealed body.
     """
     if len(text) <= limit:
         return text
     cut = limit - 1
     found: list[tuple[str, int]] = []
+    in_summary = False
     in_recent = False
     offset = 0
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
         stripped = bare.strip()
-        if stripped == "Recent turns:":
+        if stripped.startswith("Previous summary ("):
+            in_summary = True
+            in_recent = False
+        elif stripped == "Recent turns:":
             in_recent = True
-        elif in_recent and (
+            in_summary = False
+        elif (in_summary or in_recent) and (
             stripped.startswith("Artifact URIs") or stripped.startswith("Preview ")
         ):
+            in_summary = False
             in_recent = False
-        elif in_recent and stripped:
+        elif (in_summary or in_recent) and stripped:
             payload = ""
             local = -1
             if stripped.startswith("Decision:"):
@@ -514,30 +523,36 @@ def format_handoff_system_block(handoff: dict[str, Any], *, max_chars: int = 350
         return f"{fitted}\n\n{rest}".strip()
     if len(text) <= max_chars:
         return text
-    # Head clip is text[:max_chars - 1] + "…". Recent lines whose stripped
-    # text starts with "Decision:" and that this clip would drop stay, in
-    # order, inside the same max_chars. A turn whose content is only that
-    # line is rendered as "- {role}: " plus the decision text, so the text
-    # after the role prefix is that line. The summary head is shortened so
-    # those lines fit. An earlier Decision line is not dropped to make room
-    # for a later one. When a Decision line does not fit in the remaining
-    # room, it keeps its Decision: opening and its tail; the middle is
-    # omitted. The cap is not raised.
+    # Head clip is text[:max_chars - 1] + "…". A previous-summary line and a
+    # recent line whose stripped text starts with "Decision:" and that this
+    # clip would drop stay, in order, inside the same max_chars. A turn whose
+    # content is only that line is rendered as "- {role}: " plus the decision
+    # text, so the text after the role prefix is that line. The summary head
+    # is shortened so those lines fit. An earlier Decision line is not dropped
+    # to make room for a later one. When a Decision line does not fit in the
+    # remaining room, it keeps its Decision: opening and its tail; the middle
+    # is omitted. The cap is not raised. This clip does not read a sealed body.
     limit = max_chars
     cut = limit - 1
     found: list[tuple[str, int]] = []
+    in_summary = False
     in_recent = False
     offset = 0
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
         stripped = bare.strip()
-        if stripped == "Recent turns:":
+        if stripped.startswith("Previous summary ("):
+            in_summary = True
+            in_recent = False
+        elif stripped == "Recent turns:":
             in_recent = True
-        elif in_recent and (
+            in_summary = False
+        elif (in_summary or in_recent) and (
             stripped.startswith("Artifact URIs") or stripped.startswith("Preview ")
         ):
+            in_summary = False
             in_recent = False
-        elif in_recent and stripped:
+        elif (in_summary or in_recent) and stripped:
             payload = ""
             local = -1
             if stripped.startswith("Decision:"):

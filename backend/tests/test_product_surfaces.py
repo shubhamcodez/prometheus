@@ -240,6 +240,18 @@ class ResumeAndRoutineTests(unittest.TestCase):
         self.assertFalse(ran)
         queued.assert_called_once()
 
+    def test_finance_only_tool_list_blocks_google_send_and_delete(self):
+        from agents.hitl import _custom_agent_google_block
+
+        send = _custom_agent_google_block("gmail_send", ["finance"])
+        delete = _custom_agent_google_block("event_delete", ["finance"])
+        allowed = _custom_agent_google_block("gmail_send", ["finance", "send"])
+        self.assertTrue(send.get("blocked"))
+        self.assertIn("send", send.get("error") or "")
+        self.assertTrue(delete.get("blocked"))
+        self.assertIn("delete", delete.get("error") or "")
+        self.assertIsNone(allowed)
+
 
 if __name__ == "__main__":
     unittest.main()

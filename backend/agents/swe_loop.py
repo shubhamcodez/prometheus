@@ -7,6 +7,7 @@ compact tools, overlay isolation, deterministic tests, and a separate critic.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -204,17 +205,275 @@ def _red_suite(tests: Any) -> bool:
     return not _collection_errors_only(tests)
 
 
+# Unittest's empty run. ``Ran 1 test`` and ``Ran 2 tests`` collected tests.
+_RAN_ZERO_TESTS = re.compile(r"\bran 0 tests\b")
+# Pytest's zero pass count. ``1 passed``, ``2 passed``, and ``10 passed`` ran tests.
+_ZERO_PASSED = re.compile(r"\b0 passed\b")
+# Jest's empty summary line. ``No tests found in the docs`` is a different sentence.
+_NO_TESTS_FOUND = re.compile(r"(?m)^no tests found$")
+# Mocha's empty summary. ``1 passing`` and ``10 passing`` ran tests.
+_ZERO_PASSING = re.compile(r"\b0 passing\b")
+# Go's empty package marker. An ok line with a duration ran tests.
+# The words "no test files" without these brackets are not this marker.
+_NO_TEST_FILES = re.compile(r"\[no test files\]")
+# A runner count of zero. ``running 1 test``, ``running 2 tests``, and
+# ``running 10 tests`` ran tests.
+_RUNNING_ZERO_TESTS = re.compile(r"\brunning 0 tests\b")
+# A non-zero failed count. ``0 failed`` and ``1 passed, 0 failed`` are not this.
+# ``1 failed``, ``2 failed``, ``10 failed``, and ``100 failed`` are. This is
+# not an empty-run signal.
+_NONZERO_FAILED = re.compile(r"\b[1-9]\d* failed\b")
+# A non-zero error count. ``0 errors`` and ``1 passed, 0 errors`` are not this.
+# ``1 error``, ``2 errors``, ``10 errors``, and ``100 errors`` are.
+# ``10 errors`` matches as ten. It is not matched as ``0 errors``.
+# ``1 passed, 0 failed`` is not this. This is not an empty-run signal.
+_NONZERO_ERRORS = re.compile(r"\b[1-9]\d* errors?\b")
+# A non-zero Mocha failing count. ``0 failing`` and ``1 passing`` are not this.
+# ``1 failing``, ``2 failing``, ``10 failing``, and ``100 failing`` are.
+# ``10 failing`` matches as ten. It is not matched as ``0 failing``.
+# ``1 passing, 0 failing`` is not this. This is not an empty-run signal.
+_NONZERO_FAILING = re.compile(r"\b[1-9]\d* failing\b")
+# Go's failure markers. The line FAIL and the prefix --- FAIL:.
+# A line that is only PASS is not this. ``1 passed`` is not this.
+# ``0 failing`` and ``1 passing`` are not this. The letters FAIL inside
+# another word are not this. ``FAILSAFE`` and ``FAILURE`` do not match.
+# A sentence that contains the word FAIL but is not the line FAIL is not
+# this. ``--- FAILURE:`` is not the prefix. This is not an empty-run signal.
+_GO_FAIL_LINE = re.compile(r"(?m)^FAIL$")
+_GO_FAIL_PREFIX = re.compile(r"(?m)^--- FAIL:")
+# Cargo's failure result line. ``test result: FAILED`` is not a pass.
+# ``test result: ok`` is not this. The line ``PASS`` is not this.
+# ``1 passed`` is not this. ``FAILSAFE`` is not this. A sentence that
+# contains the word FAIL is not this. This is not an empty-run signal.
+_CARGO_RESULT_FAILED = re.compile(r"(?m)^test result: FAILED$")
+
+
+def _no_tests_collected(tests: Any) -> bool:
+    """The suite collected nothing. A true ok or passed flag does not make this a pass.
+
+    Pytest exit 5, ``collected 0 items``, and ``no tests ran`` are the signals.
+    Unittest's ``Ran 0 tests`` is a signal too. A pytest summary of ``0 passed``
+    is a signal too. Jest's summary line ``No tests found`` is a signal too.
+    Mocha's ``0 passing`` is a signal too. Go's ``[no test files]`` is a signal
+    too. ``running 0 tests`` is a signal too. ``Ran 1 test``, ``Ran 2 tests``,
+    ``1 passed``, ``2 passed``, ``10 passed``, ``1 passing``, and ``10 passing``
+    collected tests. ``running 1 test``, ``running 2 tests``, and
+    ``running 10 tests`` collected tests.
+    ``No tests found in the docs`` is not that line. A Go ok line with a
+    duration is not the empty-package marker. A sentence that only says
+    "no test files" is not that marker.
+    An assertion failure does not match. A skipped run is not this.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    code = tests.get("returncode")
+    try:
+        if code is not None and int(code) == 5:
+            return True
+    except (TypeError, ValueError):
+        pass
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    ).lower()
+    if "collected 0 items" in text or "no tests ran" in text:
+        return True
+    return (
+        _RAN_ZERO_TESTS.search(text) is not None
+        or _ZERO_PASSED.search(text) is not None
+        or _NO_TESTS_FOUND.search(text) is not None
+        or _ZERO_PASSING.search(text) is not None
+        or _NO_TEST_FILES.search(text) is not None
+        or _RUNNING_ZERO_TESTS.search(text) is not None
+    )
+
+
+def _assertion_failure_line(tests: Any) -> bool:
+    """The observation contains ``AssertionError:``.
+
+    A true ``passed`` flag does not hide that line. The word AssertionError
+    inside a longer passing sentence, with no ``AssertionError:`` line, is
+    not this. ``1 passed`` and ``Ran 1 test`` with no such line are not this.
+    This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    )
+    return "AssertionError:" in text
+
+
+def _nonzero_failed_count(tests: Any) -> bool:
+    """The observation names a non-zero failed count.
+
+    ``1 failed``, ``2 failed``, ``10 failed``, and ``100 failed`` are this.
+    ``0 failed`` is not. ``1 passed, 0 failed`` is not. A skipped run is not
+    this. A line ``AssertionError:`` is not required. This is not an empty-run
+    signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    ).lower()
+    return _NONZERO_FAILED.search(text) is not None
+
+
+def _nonzero_error_count(tests: Any) -> bool:
+    """The observation names a non-zero error count.
+
+    ``1 error``, ``2 errors``, ``10 errors``, and ``100 errors`` are this.
+    ``0 errors`` is not. ``1 passed, 0 errors`` is not. ``1 passed, 0 failed``
+    is not. A skipped run is not this. A line ``AssertionError:`` is not
+    required. ``10 errors`` matches as ten and is not matched as ``0 errors``.
+    This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    ).lower()
+    return _NONZERO_ERRORS.search(text) is not None
+
+
+def _nonzero_failing_count(tests: Any) -> bool:
+    """The observation names a non-zero Mocha failing count.
+
+    ``1 failing``, ``2 failing``, ``10 failing``, and ``100 failing`` are this.
+    ``0 failing`` is not. ``1 passing`` is not. ``1 passing, 0 failing`` is not.
+    A skipped run is not this. A line ``AssertionError:`` is not required.
+    ``10 failing`` matches as ten and is not matched as ``0 failing``.
+    This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    ).lower()
+    return _NONZERO_FAILING.search(text) is not None
+
+
+def _go_fail_marker(tests: Any) -> bool:
+    """The observation has Go's line ``FAIL`` or the prefix ``--- FAIL:``.
+
+    ``PASS`` is not this. ``1 passed`` is not this. ``0 failing`` and
+    ``1 passing`` are not this. A prose sentence that contains the letters
+    FAIL inside another word is not this. ``The FAILSAFE latch held.`` is
+    not this. ``Read the FAILURE note.`` is not this. A sentence that
+    contains the word FAIL but is not that line, such as
+    ``Do not FAIL this sentence.``, is not this. ``--- FAILURE:`` is not
+    the prefix. A skipped run is not this. This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    )
+    return _GO_FAIL_LINE.search(text) is not None or _GO_FAIL_PREFIX.search(text) is not None
+
+
+def _cargo_result_failed(tests: Any) -> bool:
+    """The observation has Cargo's line ``test result: FAILED``.
+
+    ``test result: ok`` is not this. The line ``PASS`` is not this.
+    ``1 passed`` is not this. ``The FAILSAFE latch held.`` is not this.
+    ``Do not FAIL this sentence.`` is not this. A skipped run is not this.
+    This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    text = "\n".join(
+        str(tests.get(key) or "") for key in ("summary", "stdout", "stderr", "error")
+    )
+    return _CARGO_RESULT_FAILED.search(text) is not None
+
+
+def _returncode_one(tests: Any) -> bool:
+    """The process exited with a non-zero code.
+
+    A true ``passed`` flag does not hide that exit. The text ``1 passed``
+    does not hide it. Returncode 0 is not this. A missing returncode is
+    not this. A boolean is not this. A skipped run is not this.
+    This is not an empty-run signal.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    code = tests.get("returncode")
+    if code is None or isinstance(code, bool):
+        return False
+    try:
+        return int(code) != 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _ok_false(tests: Any) -> bool:
+    """The tool reported ``ok: false`` or integer ``ok: 0``.
+
+    A true ``passed`` flag does not hide that. Returncode 0 does not hide
+    it. The text ``1 passed`` does not hide it. ``ok: true`` is not this.
+    A missing ``ok`` is not this. A skipped run is not this. A boolean
+    returncode is not this. Integer 0 is this. Boolean ``False`` is this.
+    Boolean ``True`` is not this. This is not an empty-run signal and it
+    is not a returncode check.
+    """
+    if not isinstance(tests, dict) or tests.get("skipped"):
+        return False
+    ok = tests.get("ok")
+    if ok is False:
+        return True
+    return type(ok) is int and ok == 0
+
+
 def _passed_suite(tests: Any) -> bool:
     """Assertions ran and passed. A skip, a missing run, or collection-only is not this.
 
-    Same suite check as completion_record's tests_passed. It does not read the critic
-    and it does not by itself mark the run verified.
+    A run that collected no tests is not this either, including ``Ran 0 tests``,
+    a summary of ``0 passed``, the line ``No tests found``, ``0 passing``,
+    ``[no test files]``, and ``running 0 tests``.
+    An observation that contains ``AssertionError:`` is not this, even when
+    ``passed`` is true. The word AssertionError in a longer passing sentence,
+    with no ``AssertionError:`` line, is still a pass. ``1 passed`` and
+    ``Ran 1 test`` with no such line are still a pass.
+    A non-zero failed count is not this, even when ``passed`` is true.
+    ``1 failed``, ``2 failed``, and ``10 failed`` are not a pass. ``0 failed``
+    and ``1 passed, 0 failed`` are still a pass.
+    A non-zero error count is not this, even when ``passed`` is true.
+    ``1 error``, ``2 errors``, and ``10 errors`` are not a pass. ``0 errors``
+    and ``1 passed, 0 errors`` are still a pass.
+    A non-zero Mocha failing count is not this, even when ``passed`` is true.
+    ``1 failing``, ``2 failing``, and ``10 failing`` are not a pass.
+    ``0 failing`` and ``1 passing`` are still a pass.
+    Go's line ``FAIL`` and a line that starts with ``--- FAIL:`` are not this,
+    even when ``passed`` is true. The line ``PASS`` is still a pass.
+    ``1 passed`` is still a pass. A prose sentence that contains the letters
+    FAIL inside another word is still a pass.
+    Cargo's line ``test result: FAILED`` is not this, even when ``passed``
+    is true. ``test result: ok`` is still a pass. The line ``PASS`` and
+    ``1 passed`` are still a pass. ``FAILSAFE`` is still a pass.
+    A non-zero returncode is not this, even when ``passed`` is true and the
+    text is ``1 passed``. Returncode 0 is still a pass. A missing
+    returncode is still a pass. Pytest exit 5 is still not a pass.
+    ``ok: false`` is not this, even when ``passed`` is true, the returncode
+    is 0, and the text is ``1 passed``. Integer ``ok: 0`` is not this
+    either. ``ok: true`` is still a pass. A missing ``ok`` is still a pass.
+    Same suite check as completion_record's tests_passed. It does not read the
+    critic and it does not by itself mark the run verified.
     """
     return (
         isinstance(tests, dict)
         and bool(tests.get("passed"))
         and not tests.get("skipped")
         and not _collection_errors_only(tests)
+        and not _no_tests_collected(tests)
+        and not _assertion_failure_line(tests)
+        and not _nonzero_failed_count(tests)
+        and not _nonzero_error_count(tests)
+        and not _nonzero_failing_count(tests)
+        and not _go_fail_marker(tests)
+        and not _cargo_result_failed(tests)
+        and not _returncode_one(tests)
+        and not _ok_false(tests)
     )
 
 
@@ -532,6 +791,18 @@ def critic_evaluate(
     run_id: Optional[str] = None,
 ) -> dict[str, Any]:
     tests_ok = bool((last_tests or {}).get("passed")) if last_tests else None
+    if (
+        _no_tests_collected(last_tests)
+        or _assertion_failure_line(last_tests)
+        or _nonzero_failed_count(last_tests)
+        or _nonzero_error_count(last_tests)
+        or _nonzero_failing_count(last_tests)
+        or _go_fail_marker(last_tests)
+        or _cargo_result_failed(last_tests)
+        or _returncode_one(last_tests)
+        or _ok_false(last_tests)
+    ):
+        tests_ok = False
     syn_ok = bool((syntax or {}).get("ok")) if syntax else None
     lsp_ok = bool((lsp or {}).get("ok")) if lsp else None
     if last_tests is not None and not tests_ok and not _collection_errors_only(last_tests):
@@ -706,6 +977,320 @@ def _op_fingerprint(tool: str, args: dict, result: Any) -> str:
     return tool + "|" + canonical_json(picked)
 
 
+def _apply_patch_payload_key(args: dict) -> str:
+    """Path plus the patch body. A different file or a different body is a different key.
+
+    Only the path is normalized, and only the way `_run_file_path_key` does:
+    slashes, a leading `./`, a relative `..`, then the OS case fold.
+    `./policy.py` shares `policy.py`. On Windows `Policy.py` shares it too.
+    `old` and `new` stay as written, so a different body stays a different key.
+    """
+    picked: dict[str, Any] = {}
+    for key in ("path", "old", "new"):
+        val = args.get(key)
+        if val in (None, ""):
+            continue
+        if key == "path":
+            val = _run_file_path_key({"path": val})
+            if val in (None, ""):
+                continue
+        picked[key] = val
+    return canonical_json(picked)
+
+
+def _refused_apply_patch_error(args: dict, failures: dict[str, dict[str, Any]]) -> Optional[str]:
+    """The stored error when this exact patch already failed twice, else None.
+
+    None means the call is dispatched. A different file or a different patch
+    body has a different key, so that call is still dispatched. `./policy.py`
+    is the same file as `policy.py`. The returned string is the error from
+    the dispatched failures.
+    """
+    slot = failures.get(_apply_patch_payload_key(args))
+    if not isinstance(slot, dict) or int(slot.get("count") or 0) < 2:
+        return None
+    return str(slot.get("error") or "")
+
+
+def _remember_failed_apply_patch(args: dict, result: dict, failures: dict[str, dict[str, Any]]) -> None:
+    """Count one dispatched apply_patch failure. The same error increments.
+
+    A different error for the same body starts the count over. The synthetic
+    reread sentence is not a tool failure.
+    """
+    err = str(result.get("error") or "")
+    if err.startswith("That patch failed"):
+        return
+    key = _apply_patch_payload_key(args)
+    slot = failures.get(key)
+    if isinstance(slot, dict) and slot.get("error") == err:
+        slot["count"] = int(slot.get("count") or 0) + 1
+        return
+    failures[key] = {"error": err, "count": 1}
+
+
+def _run_tests_command_key(args: dict) -> str:
+    """The run_tests command. Only the path token is folded.
+
+    That token goes through `_run_file_path_key`. `./tests/test_pkg.py` shares
+    `tests/test_pkg.py`. The rest of the command stays as written, so
+    `-k login` does not share `-k signup`, and a case change in that selector
+    stays a different command. This is not the path `run_tests` opens.
+    """
+    text = str(args.get("path") or "").replace("\\", "/").strip()
+    if not text:
+        return ""
+    split_at = len(text)
+    for index, char in enumerate(text):
+        if char.isspace():
+            split_at = index
+            break
+    return _run_file_path_key({"path": text[:split_at]}) + text[split_at:]
+
+
+def _run_tests_failure_line(result: dict) -> str:
+    """The failure line a later refusal repeats. An AssertionError line wins.
+
+    The stored text starts at ``AssertionError:`` and runs to the end of
+    that line. The 21-token tool clip is unchanged.
+    """
+    chunks: list[str] = [str(result.get("error") or ""), str(result.get("summary") or "")]
+    tests = result.get("tests")
+    if isinstance(tests, dict):
+        for key in ("summary", "stdout", "stderr", "error"):
+            chunks.append(str(tests.get(key) or ""))
+    for chunk in chunks:
+        for line in chunk.splitlines():
+            stripped = line.strip()
+            at = stripped.find("AssertionError:")
+            if at >= 0:
+                return stripped[at:]
+        compact = chunk.strip()
+        at = compact.find("AssertionError:")
+        if at >= 0 and "\n" not in compact:
+            return compact[at:]
+    for chunk in chunks:
+        text = chunk.strip()
+        if text:
+            return text.splitlines()[0].strip()
+    return "tests failed"
+
+
+def _run_tests_failed(result: dict) -> bool:
+    """A dispatched suite that failed. A pass or a skip is not a repeat."""
+    tests = result.get("tests")
+    if isinstance(tests, dict):
+        if tests.get("skipped"):
+            return False
+        if tests.get("passed") is True:
+            return False
+        if tests.get("passed") is False:
+            return True
+    return result.get("ok") is False
+
+
+def _refused_run_tests_error(args: dict, failures: dict[str, dict[str, Any]]) -> Optional[str]:
+    """The stored failure when this command already failed twice, else None.
+
+    None means the call is dispatched. A different path or a different
+    selector is a different command. `./tests/test_pkg.py` is the same
+    command as `tests/test_pkg.py`. The count is failures since the last
+    substantive write.
+    """
+    slot = failures.get(_run_tests_command_key(args))
+    if not isinstance(slot, dict) or int(slot.get("count") or 0) < 2:
+        return None
+    return str(slot.get("error") or "")
+
+
+def _remember_failed_run_tests(args: dict, result: dict, failures: dict[str, dict[str, Any]]) -> None:
+    """Count one dispatched run_tests failure for this command.
+
+    The same command increments. A pass does not. The stored line is the
+    latest failure text, so a refusal can repeat an AssertionError line.
+    """
+    if not _run_tests_failed(result):
+        return
+    err = _run_tests_failure_line(result)
+    key = _run_tests_command_key(args)
+    slot = failures.get(key)
+    if isinstance(slot, dict):
+        slot["count"] = int(slot.get("count") or 0) + 1
+        if err:
+            slot["error"] = err
+        return
+    failures[key] = {"error": err, "count": 1}
+
+
+def _later_pass_keeps_earlier_failure(incoming: Any, failures: dict[str, dict[str, Any]]) -> bool:
+    """A later passing command does not replace a failure still in force.
+
+    ``failures`` holds run_tests failures since the last substantive write.
+    A pass does not clear that map. A pass that is the only run after a write
+    sees an empty map, so it still becomes the suite. An empty run is not a
+    passing suite, so it still replaces the stored result.
+    """
+    return bool(failures) and _passed_suite(incoming)
+
+
+def _refused_run_tests_result(error: str) -> dict[str, Any]:
+    """The suite the model sees when the third identical command is not run.
+
+    The assertion stays in ``tests.summary``. canonical JSON would put an
+    ``error`` value first, and the 21-token head then cuts ``AssertionError``
+    before ``: 2 != 5``. The summary keeps that line inside the same clip.
+    """
+    return {
+        "ok": False,
+        "tests": {
+            "ok": False,
+            "passed": False,
+            "skipped": False,
+            "summary": error,
+        },
+    }
+
+
+def _fold_run_file_key(text: str) -> str:
+    """Case-fold a failure-map key the way this OS compares path names.
+
+    ``os.path.normcase`` leaves ``Policy.py`` and ``policy.py`` distinct on
+    POSIX. On Windows it lowercases and also flips slashes; the key puts
+    slashes back so that spelling stays forward-slash. This is
+    not the path ``run_file`` opens.
+    """
+    return os.path.normcase(text).replace("\\", "/")
+
+
+def _run_file_path_key(args: dict) -> str:
+    """The file a run_file targets. `./policy.py` and `policy.py` are one key.
+
+    A leading `./` is spelling, not a second file. `subdir/../policy.py`
+    collapses to that same relative file. `subdir/../other.py` collapses to
+    `other.py`. A bare `./` is left as written so it does not share the empty
+    key. A leading `..` stays, so `../policy.py` is not the `policy.py` key.
+    On Windows `Policy.py` shares `policy.py`. A POSIX run does not.
+    """
+    text = str(args.get("path") or "").replace("\\", "/").strip()
+    while text.startswith("./"):
+        rest = text[2:]
+        if not rest:
+            break
+        text = rest
+    if not text or text == "./" or text.startswith("/") or (len(text) >= 2 and text[1] == ":"):
+        return _fold_run_file_key(text)
+    parts = text.split("/")
+    if ".." not in parts:
+        return _fold_run_file_key(text)
+    stack: list[str] = []
+    for part in parts:
+        if part in ("", "."):
+            continue
+        if part == ".." and stack and stack[-1] != "..":
+            stack.pop()
+            continue
+        stack.append(part)
+    if not stack:
+        return _fold_run_file_key(text)
+    return _fold_run_file_key("/".join(stack))
+
+
+def _run_file_failure_line(result: dict) -> str:
+    """The failure line a later refusal repeats. The first filled line wins."""
+    for key in ("error", "stderr", "stdout"):
+        text = str(result.get(key) or "").strip()
+        if not text:
+            continue
+        line = text.splitlines()[0].strip()
+        if line:
+            return line
+    return "run_file failed"
+
+
+def _run_file_failed(result: dict) -> bool:
+    """A dispatched script that failed. A pass is not a repeat."""
+    return result.get("ok") is False
+
+
+def _refused_run_file_error(args: dict, failures: dict[str, dict[str, Any]]) -> Optional[str]:
+    """The stored failure when this file already failed twice, else None.
+
+    None means the call is dispatched. A different file is a different key.
+    `./policy.py` and `policy.py` are one file. The count is failures since
+    the last substantive write, and a write that does not change bytes does
+    not clear it.
+    """
+    slot = failures.get(_run_file_path_key(args))
+    if not isinstance(slot, dict) or int(slot.get("count") or 0) < 2:
+        return None
+    return str(slot.get("error") or "")
+
+
+def _remember_failed_run_file(args: dict, result: dict, failures: dict[str, dict[str, Any]]) -> None:
+    """Count one dispatched run_file failure for this file.
+
+    The same file increments, including a `./` spelling of that file. A pass
+    does not. The stored line is the latest failure text, so a refusal can
+    repeat it. A different file has its own count. The second failure still
+    counts and is still dispatched.
+    """
+    if not _run_file_failed(result):
+        return
+    err = _run_file_failure_line(result)
+    key = _run_file_path_key(args)
+    slot = failures.get(key)
+    if isinstance(slot, dict):
+        slot["count"] = int(slot.get("count") or 0) + 1
+        if err:
+            slot["error"] = err
+        return
+    failures[key] = {"error": err, "count": 1}
+
+
+def _refused_run_file_result(error: str, args: dict) -> dict[str, Any]:
+    """The script result when the third identical path is not run.
+
+    The failure line stays on ``error`` and ``stderr``. This does not change
+    the tool clip. ``ok`` stays false so the refusal is not a successful run.
+    """
+    return {
+        "ok": False,
+        "returncode": 1,
+        "stdout": "",
+        "stderr": error,
+        "error": error,
+        "path": _run_file_path_key(args),
+    }
+
+
+def _overlay_text_bytes(ws: OverlayWorkspace, path: str) -> Optional[bytes]:
+    """UTF-8 bytes of one workspace file. None when that path cannot be read."""
+    rel = str(path or "").strip()
+    if not rel:
+        return None
+    try:
+        return ws.raw_text(rel).encode("utf-8")
+    except (OSError, UnicodeError, ValueError, FileNotFoundError):
+        return None
+
+
+def _clear_run_files_if_bytes_changed(
+    ws: OverlayWorkspace,
+    path: str,
+    before: Optional[bytes],
+    failures: dict[str, dict[str, Any]],
+) -> None:
+    """Drop run_file counts when this write replaced the file bytes.
+
+    A comment-only patch that leaves the bytes alone keeps the count. This
+    does not clear the run_tests count, and it is not a substantive write.
+    """
+    after = _overlay_text_bytes(ws, path)
+    if before is None or after is None or after == before:
+        return
+    failures.clear()
+
+
 def lookup_is_grounded(summary: str, evidence: str) -> bool:
     """True when every path:line in the summary appears in tool or index output."""
     ev = (evidence or "").replace("\\", "/")
@@ -774,11 +1359,44 @@ def completion_record(
     executed = False
     verified = False
     reason = "not_run"
+    no_tests = _no_tests_collected(last_tests)
+    assertion_failed = _assertion_failure_line(last_tests)
+    failed_count = _nonzero_failed_count(last_tests)
+    error_count = _nonzero_error_count(last_tests)
+    failing_count = _nonzero_failing_count(last_tests)
+    go_fail = _go_fail_marker(last_tests)
+    cargo_fail = _cargo_result_failed(last_tests)
+    exit_one = _returncode_one(last_tests)
+    ok_false = _ok_false(last_tests)
     tests_passed = (
-        isinstance(last_tests, dict) and bool(last_tests.get("passed")) and not last_tests.get("skipped")
+        isinstance(last_tests, dict)
+        and bool(last_tests.get("passed"))
+        and not last_tests.get("skipped")
+        and not no_tests
+        and not assertion_failed
+        and not failed_count
+        and not error_count
+        and not failing_count
+        and not go_fail
+        and not cargo_fail
+        and not exit_one
+        and not ok_false
     )
     tests_failed = (
-        isinstance(last_tests, dict) and last_tests.get("passed") is False and not last_tests.get("skipped")
+        isinstance(last_tests, dict)
+        and not last_tests.get("skipped")
+        and (
+            last_tests.get("passed") is False
+            or no_tests
+            or assertion_failed
+            or failed_count
+            or error_count
+            or failing_count
+            or go_fail
+            or cargo_fail
+            or exit_one
+            or ok_false
+        )
     )
     syntax_bad = isinstance(last_syntax, dict) and last_syntax.get("ok") is False
     lsp_bad = isinstance(last_lsp, dict) and last_lsp.get("ok") is False
@@ -1709,6 +2327,54 @@ def _drop_one_goal_symbols_span(chosen: str, goal: str, budget: int) -> str:
     return tightened
 
 
+def _drop_truncated_callers_span(chosen: str, goal: str, budget: int) -> str:
+    """Drop leftover ``[truncated] callers) and `` when ``search`` is already gone.
+
+    The cut ate ``(symbols, `` and left ``callers)`` after the marker.
+    The span stays when ``search`` is still in the text, or when the
+    shorter text does not fit. ``read_file``, ``apply_patch``,
+    ``run_tests``, `` on `` when the line already has it, the call
+    phrase, the start line, and the goal stay. ``callers)`` does not
+    stay. A split word is not written back to fill the leftover token.
+    A cut still ends with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    span = "[truncated] callers) and "
+    if not chosen or budget <= 0 or span not in chosen or "search" in chosen:
+        return chosen
+    tightened = chosen.replace(span, "", 1)
+    if estimate_tokens(tightened) > budget:
+        return chosen
+    if not tightened.rstrip().endswith(_SWE_CUT):
+        return chosen
+    if chosen.count(_SWE_CUT) != tightened.count(_SWE_CUT) + span.count(_SWE_CUT):
+        return chosen
+    if _swe_marker_is_split(tightened):
+        return chosen
+    if goal and tightened.splitlines().count(goal) != chosen.splitlines().count(goal):
+        return chosen
+    if chosen.count("apply_patch") != tightened.count("apply_patch"):
+        return chosen
+    if chosen.count("read_file") != tightened.count("read_file"):
+        return chosen
+    if chosen.count("run_tests") != tightened.count("run_tests"):
+        return chosen
+    if chosen.count(_SWE_CALL_PHRASE) != tightened.count(_SWE_CALL_PHRASE):
+        return chosen
+    if " on " in chosen and " on " not in tightened:
+        return chosen
+    if " on t " in tightened:
+        return chosen
+    if _SWE_START_PREFIX in chosen and _SWE_START_PREFIX not in tightened:
+        return chosen
+    if chosen.startswith(_SWE_START_PREFIX) and not tightened.startswith(_SWE_START_PREFIX):
+        return chosen
+    if "callers)" in tightened or "(symbols, callers)" in tightened or "search" in tightened:
+        return chosen
+    return tightened
+
+
 def _with_later_packed_goal(
     text: str,
     chosen: str,
@@ -1735,7 +2401,13 @@ def _with_later_packed_goal(
     ``(symbols, callers) and `` is still there, that span is dropped when
     the shorter text still fits. ``read_file``, ``apply_patch``,
     ``run_tests``, the call phrase, and the start line stay. A text that
-    still contains ``search`` is left as it is. A cut still ends with
+    still contains ``search`` is left as it is. When that full span is
+    already gone and the cut left ``[truncated] callers) and ``, that
+    leftover is dropped when ``search`` is already gone and the shorter
+    text still fits. ``read_file``, ``apply_patch``, ``run_tests``,
+    `` on `` when the line already has it, the call phrase, the start
+    line, and the goal stay. ``callers)`` does not stay. A split word
+    is not written back to fill the leftover token. A cut still ends with
     ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
@@ -1746,7 +2418,8 @@ def _with_later_packed_goal(
         if line not in chosen.splitlines()
     ]
     if not later:
-        return _drop_one_goal_symbols_span(chosen, goal, budget)
+        chosen = _drop_one_goal_symbols_span(chosen, goal, budget)
+        return _drop_truncated_callers_span(chosen, goal, budget)
     raw = _strip_trailing_cut(chosen)
     rows = raw.splitlines()
     if not rows or rows[-1].strip() != goal:
@@ -2872,6 +3545,200 @@ def _drop_partial_most_after_run_tests(
     return joined
 
 
+def _drop_partial_on_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Drop a partial ``on`` when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``on``. Finishing that word and
+    changing nothing else is over ``budget``. Dropping the partial word
+    leaves the line ending on ``run_tests``. That shorter text still fits.
+    The cut ends on a word boundary. ``read_file``, ``apply_patch``,
+    ``run_tests``, the call phrase, the start line, and the goal stay.
+    ``search`` and ``(symbols, callers)`` stay when the cut still has
+    them. The leading ``[truncated]`` on the operating line stays whole.
+    A split word is not written back to fill the leftover token. Returns
+    ``""`` when that shorter text does not fit, when the whole word
+    ``on`` still fits, or when the split word is not ``on``. A cut ends
+    with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "on":
+        return ""
+    finished_body = before[:end].rstrip()
+    mark = finished_body.find("GOAL:")
+    if mark >= 0:
+        finished_body = finished_body[:mark].rstrip()
+    if not finished_body.endswith(" on") or " o " in finished_body:
+        return ""
+    finished_line = finished_body + separator + _SWE_CALL_PHRASE
+    finished = finished_line + "\n" + goal
+    if not finished.rstrip().endswith(_SWE_CUT):
+        finished += "\n" + _SWE_CUT
+    if estimate_tokens(finished) <= budget:
+        return ""
+    body = before[:start].rstrip()
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if not body.endswith("run_tests") or " o " in body or body.endswith(" on"):
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if " o " in joined or " on " in joined:
+        return ""
+    if not line.endswith("run_tests" + separator + _SWE_CALL_PHRASE):
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if "search" in kept_source and "search" not in joined:
+        return ""
+    if "(symbols, callers)" in kept_source and "(symbols, callers)" not in joined:
+        return ""
+    rows = body.splitlines()
+    if len(rows) >= 2 and rows[1].startswith(_SWE_CUT):
+        joined_rows = joined.splitlines()
+        if len(joined_rows) < 2 or not joined_rows[1].startswith(_SWE_CUT):
+            return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
+def _drop_partial_the_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Drop a partial ``the`` when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``the``. Finishing that word and
+    changing nothing else is over ``budget``. Dropping the partial word
+    leaves the line ending on ``on``. That shorter text still fits.
+    ``most``, ``relevant``, ``test``, and ``file.`` stay out, because
+    they still do not fit beside that line. The cut ends on a word
+    boundary. ``read_file``, ``apply_patch``, ``run_tests``, the call
+    phrase, the start line, and the goal stay. ``search`` and
+    ``(symbols, callers)`` stay when the cut still has them. The leading
+    ``[truncated]`` on the operating line stays whole. A split word is
+    not written back to fill the leftover token. Returns ``""`` when that
+    shorter text does not fit, when the whole word ``the`` still fits,
+    or when the split word is not ``the``. A cut ends with one whole
+    ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "the":
+        return ""
+    finished_body = before[:end].rstrip()
+    mark = finished_body.find("GOAL:")
+    if mark >= 0:
+        finished_body = finished_body[:mark].rstrip()
+    if not finished_body.endswith(" the") or " t " in finished_body:
+        return ""
+    finished_line = finished_body + separator + _SWE_CALL_PHRASE
+    finished = finished_line + "\n" + goal
+    if not finished.rstrip().endswith(_SWE_CUT):
+        finished += "\n" + _SWE_CUT
+    if estimate_tokens(finished) <= budget:
+        return ""
+    body = before[:start].rstrip()
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if not body.endswith(" on") or " t " in body or body.endswith(" the"):
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if " on " not in joined or " on t " in joined or " on the " in joined or " t " in joined:
+        return ""
+    if "most" in joined or " relevant " in joined or " test " in joined or "file." in joined:
+        return ""
+    if not line.endswith(" on" + separator + _SWE_CALL_PHRASE):
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if "search" in kept_source and "search" not in joined:
+        return ""
+    if "(symbols, callers)" in kept_source and "(symbols, callers)" not in joined:
+        return ""
+    rows = body.splitlines()
+    if len(rows) >= 2 and rows[1].startswith(_SWE_CUT):
+        joined_rows = joined.splitlines()
+        if len(joined_rows) < 2 or not joined_rows[1].startswith(_SWE_CUT):
+            return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
 def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
     """Keep the call phrase in the packed operating return.
 
@@ -2902,7 +3769,13 @@ def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
     is already gone, the leftover span ``(symbols, callers) and `` is
     dropped when the shorter text still fits. ``read_file``, ``apply_patch``,
     ``run_tests``, the call phrase, and the start line stay. A text that
-    still contains ``search`` is left as it is. Tool names stay whole. The first goal,
+    still contains ``search`` is left as it is. When that full span is
+    already gone and the cut left ``[truncated] callers) and ``, that
+    leftover is dropped when ``search`` is already gone and the shorter
+    text still fits. ``read_file``, ``apply_patch``, ``run_tests``,
+    `` on `` when the line already has it, the call phrase, the start
+    line, and the goal stay. ``callers)`` does not stay. A split word
+    is not written back to fill the leftover token. Tool names stay whole. The first goal,
     the call phrase, ``run_tests`` when that shorten still has it, and the
     start-files line when the pack already has it stay. Goal order stays
     chronological. A line already kept is not copied. A later line that
@@ -2952,14 +3825,29 @@ def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
     ``file.`` stay out. The cut ends on a word boundary. Tool names,
     ``search``, ``(symbols, callers)``, the call phrase, the start line,
     and the goal stay. A split word is not written back to fill the
-    leftover token. When that cut lands inside ``most`` instead,
+    leftover token.     When that cut lands inside ``most`` instead,
     finishing the word without dropping another word is over the budget.
     The partial word is dropped. The line ends on ``the``. ``relevant``,
     ``test``, and ``file.`` stay out. The cut ends on a word boundary.
     Tool names, ``search``, ``(symbols, callers)``, the call phrase, the
     start line, and the goal stay. A split word is not written back to
-    fill the leftover token. A cut ends with ``[truncated]`` and does
-    not split that marker.
+    fill the leftover token. When that cut lands inside ``on`` instead,
+    finishing the word without dropping another word is over the budget.
+    The partial word is dropped. The line ends on ``run_tests``. The cut
+    ends on a word boundary. Tool names, the call phrase, the start line,
+    and the goal stay. ``search`` and ``(symbols, callers)`` stay when
+    the cut still has them. The leading ``[truncated]`` on the operating
+    line stays whole. A split word is not written back to fill the
+    leftover token. When that cut lands inside ``the`` instead, finishing
+    the word without dropping another word is over the budget. The
+    partial word is dropped. The line ends on ``on``. ``most``,
+    ``relevant``, ``test``, and ``file.`` stay out. The cut ends on a
+    word boundary. Tool names, the call phrase, the start line, and the
+    goal stay. ``search`` and ``(symbols, callers)`` stay when the cut
+    still has them. The leading ``[truncated]`` on the operating line
+    stays whole. A split word is not written back to fill the leftover
+    token. A cut ends with ``[truncated]`` and does not split
+    that marker.
     """
     from memory.tokens import estimate_tokens
 
@@ -3116,6 +4004,8 @@ def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
             kept_test = ""
             kept_relevant = ""
             dropped_most = ""
+            dropped_on = ""
+            dropped_the = ""
             if not kept_file:
                 kept_test = _keep_test_whole_after_run_tests(
                     before, protect, best, separator, goal, budget
@@ -3128,7 +4018,29 @@ def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
                 dropped_most = _drop_partial_most_after_run_tests(
                     before, protect, best, separator, goal, budget
                 )
-            chosen = kept_file or kept_test or kept_relevant or dropped_most or packed(best)
+            if not kept_file and not kept_test and not kept_relevant and not dropped_most:
+                dropped_on = _drop_partial_on_after_run_tests(
+                    before, protect, best, separator, goal, budget
+                )
+            if (
+                not kept_file
+                and not kept_test
+                and not kept_relevant
+                and not dropped_most
+                and not dropped_on
+            ):
+                dropped_the = _drop_partial_the_after_run_tests(
+                    before, protect, best, separator, goal, budget
+                )
+            chosen = (
+                kept_file
+                or kept_test
+                or kept_relevant
+                or dropped_most
+                or dropped_on
+                or dropped_the
+                or packed(best)
+            )
     if estimate_tokens(chosen) > budget or goal not in chosen.splitlines():
         return _retain_literal_goal(text, clip, budget)
     if chosen.count(goal) != 1 or _SWE_CALL_PHRASE not in chosen:
@@ -3362,7 +4274,14 @@ def _clip_swe_task(text: str, budget: int) -> str:
     ``(symbols, callers) and `` is dropped when the shorter text still fits.
     ``read_file``, ``apply_patch``, ``run_tests``, the call phrase, and the
     start line stay. A text that still contains ``search`` is left as it is.
-    When the cut after ``run_tests`` lands inside ``file.``, the whole word
+    When that full span is already gone and the cut left
+    ``[truncated] callers) and ``, that leftover is dropped when
+    ``search`` is already gone and the shorter text still fits.
+    ``read_file``, ``apply_patch``, ``run_tests``, `` on `` when the
+    line already has it, the call phrase, the start line, and the goal
+    stay. ``callers)`` does not stay. A split word is not written back
+    to fill the leftover token. When the cut after ``run_tests`` lands
+    inside ``file.``, the whole word
     ``most`` and the space after it give up the room so ``file.`` stays
     whole when that shorter text still fits. When that cut lands inside
     ``test`` instead, finishing the word without dropping another word is
@@ -3384,7 +4303,22 @@ def _clip_swe_task(text: str, budget: int) -> str:
     ``file.`` stay out. The cut ends on a word boundary. Tool names,
     ``search``, ``(symbols, callers)``, the call phrase, the start line,
     and the goal stay. A split word is not written back to fill the
-    leftover token. A cut ends with ``[truncated]``.
+    leftover token. When that cut lands inside ``on`` instead, finishing
+    the word without dropping another word is over the budget. The
+    partial word is dropped. The line ends on ``run_tests``. The cut
+    ends on a word boundary. Tool names, the call phrase, the start
+    line, and the goal stay. ``search`` and ``(symbols, callers)`` stay
+    when the cut still has them. The leading ``[truncated]`` on the
+    operating line stays whole. A split word is not written back to fill
+    the leftover token. When that cut lands inside ``the`` instead,
+    finishing the word without dropping another word is over the budget.
+    The partial word is dropped. The line ends on ``on``. ``most``,
+    ``relevant``, ``test``, and ``file.`` stay out. The cut ends on a
+    word boundary. Tool names, the call phrase, the start line, and the
+    goal stay. ``search`` and ``(symbols, callers)`` stay when the cut
+    still has them. The leading ``[truncated]`` on the operating line
+    stays whole. A split word is not written back to fill the leftover
+    token. A cut ends with ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
@@ -3591,7 +4525,23 @@ def _pack_swe_kept(messages: list[dict], limit: int) -> list[dict]:
     with no brief stays the task clip. The latest tool keeps an AssertionError
     line when a head clip of its room would drop that line. The room is the
     head clip's budget. A result with no assertion, and a head that already
-    contains one, stay a head clip. A protected message past ``limit`` is cut
+    contains one, stay a head clip. A failed apply_patch keeps its whole error
+    when that line fits in the same room and the head dropped it. The leading
+    whole context lines that are not numbered filler stay in order with the
+    header when they fit. The last real indented line stays when it fits.
+    An indented line with a later unindented real line stays when it fits.
+    A trailing run of indented lines stays whole, in order, when that whole
+    run fits. When a trailing line does not fit with the stable lines, that
+    line stays out whole and a later indented line that fits stays with the
+    stable lines and the header. A run of lines that each fit with the stable
+    lines, but not together, keeps the longest leading prefix that fits, and
+    the next line stays out whole. One of those lines stays without the
+    header when that line fits with the error and the cut marker. A line that
+    does not fit stays out whole. When that
+    bundle does not fit, the header stays with the error if they fit. A line
+    stays without the header when the
+    header does not fit and the line, the error, and the cut marker do. A
+    longer error stays the head clip. A protected message past ``limit`` is cut
     into the spare the task and the latest tool leave, or dropped when that
     spare is zero. A cut ends with ``[truncated]``.
     """
@@ -3765,21 +4715,450 @@ def _swe_goal_assertion_clip(text: str, assertion: str, budget: int, goal: str) 
     return finish([goal, assertion])
 
 
+_SOURCE_SUFFIXES = (
+    ".py",
+    ".pyi",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".tsx",
+    ".rs",
+    ".go",
+    ".java",
+    ".kt",
+    ".cs",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".rb",
+    ".php",
+    ".swift",
+)
+
+
+def _source_name_before(text: str, start: int) -> str:
+    """The nearest source filename before ``start``, or empty.
+
+    A suffix that continues inside a longer token is skipped, so ``.js``
+    inside ``.json`` and ``.py`` inside ``.pyi`` do not become the name.
+    A directory separator ends the name, so a prefix on this same text stays out.
+    """
+    before = text[:start]
+    best_end = -1
+    best = ""
+    for suffix in _SOURCE_SUFFIXES:
+        at = before.rfind(suffix)
+        while at >= 0:
+            end = at + len(suffix)
+            if end >= len(before) or not (before[end].isalnum() or before[end] == "_"):
+                left = at
+                while left > 0 and before[left - 1] not in ' \t"\'\\/':
+                    left -= 1
+                name = before[left:end]
+                if name.endswith(suffix) and len(name) > len(suffix) and end > best_end:
+                    best_end = end
+                    best = name
+                break
+            at = before.rfind(suffix, 0, at)
+    return best
+
+
+def _source_path_on_line(line: str) -> str:
+    """The rightmost source path on one line, including a directory prefix.
+
+    A suffix that continues inside a longer token is skipped, so ``.js``
+    inside ``.json`` and ``.py`` inside ``.pyi`` do not become the path.
+    The stem is not cut. ``/`` stays in the path.
+    """
+    best_end = -1
+    best = ""
+    for suffix in _SOURCE_SUFFIXES:
+        at = line.rfind(suffix)
+        while at >= 0:
+            end = at + len(suffix)
+            if end >= len(line) or not (line[end].isalnum() or line[end] == "_"):
+                left = end
+                while left > 0 and (line[left - 1].isalnum() or line[left - 1] in "._/-\\"):
+                    left -= 1
+                name = line[left:end]
+                if name.endswith(suffix) and len(name) > len(suffix) and end > best_end:
+                    best_end = end
+                    best = name
+                break
+            at = line.rfind(suffix, 0, at)
+    return best
+
+
+def _same_source_file(name: str, path: str) -> bool:
+    """True when ``name`` is ``path`` or the basename of that path."""
+    if not name or not path:
+        return False
+    if name == path:
+        return True
+    return path.replace("\\", "/").endswith("/" + name)
+
+
+def _named_assertion_clip(name: str, chunk: str, budget: int, header: str) -> str:
+    """``name`` plus the assertion chunk when that pair fits in ``budget``."""
+    from memory.tokens import estimate_tokens
+
+    if not name or not chunk.startswith("AssertionError") or budget <= 0:
+        return ""
+    suffix = "\n" + _SWE_CUT
+    options = []
+    if header:
+        options.append("\n".join((header, name, chunk)) + suffix)
+    options.append("\n".join((name, chunk)) + suffix)
+    for candidate in options:
+        rows = candidate.splitlines()
+        if (
+            estimate_tokens(candidate) <= budget
+            and name in rows
+            and chunk in rows
+            and candidate.count(_SWE_CUT) == 1
+        ):
+            return candidate
+    return ""
+
+
+def _assertion_clip_source(clip: str) -> str:
+    """The source line in a filename clip, or empty."""
+    for line in clip.splitlines():
+        if line == _SWE_CUT or line.startswith(_SWE_TOOL_MARK) or line.startswith("AssertionError"):
+            continue
+        return line
+    return ""
+
+
+def _assertion_chunk(line: str, start: int) -> str:
+    """Assertion text through the message, stopping at a newline."""
+    rest = line[start:]
+    stop = len(rest)
+    nl = rest.find("\n")
+    if nl >= 0:
+        stop = nl
+    escaped = rest.find("\\n")
+    if escaped >= 0:
+        stop = min(stop, escaped)
+    return rest[:stop].rstrip()
+
+
+def _clip_assertion_with_filename(text: str, budget: int) -> str:
+    """A source path with the assertion when that pair fits in ``budget``.
+
+    The same-line name is the nearest source filename on the assertion line.
+    A directory separator still ends that name. A source path on the
+    preceding line is kept when the assertion line has no source filename,
+    or when that same-line name is a different file and both pairs fit.
+    The same file keeps the same-line name. Two filenames are not kept
+    together. The budget is not raised. A cut ends with ``[truncated]``.
+    Empty when no pair fits.
+    """
+    if budget <= 0 or "AssertionError" not in (text or ""):
+        return ""
+    lines = text.splitlines() or [text]
+    index = next((i for i, line in enumerate(lines) if "AssertionError" in line), -1)
+    if index < 0:
+        return ""
+    line = lines[index]
+    start = line.find("AssertionError")
+    if start < 0:
+        return ""
+    chunk = _assertion_chunk(line, start)
+    if not chunk.startswith("AssertionError"):
+        return ""
+    name = _source_name_before(line, start)
+    preceding = _source_path_on_line(lines[index - 1]) if index else ""
+    header = lines[0] if index > 0 and lines[0].startswith(_SWE_TOOL_MARK) else ""
+    same_clip = _named_assertion_clip(name, chunk, budget, header)
+    prev_clip = _named_assertion_clip(preceding, chunk, budget, header)
+    if same_clip and prev_clip and not _same_source_file(name, preceding):
+        return prev_clip
+    if same_clip:
+        return same_clip
+    return prev_clip
+
+
+_NUMBERED_FILLER_LINE = re.compile(r"line \d+ = \d+")
+
+
+def _failed_apply_patch_context(text: str) -> str:
+    """The context string on a failed apply_patch result, or empty."""
+    mark = _SWE_TOOL_MARK + "apply_patch:"
+    at = (text or "").find(mark)
+    if at < 0:
+        return ""
+    rest = text[at + len(mark) :]
+    if rest.startswith("\n"):
+        rest = rest[1:]
+    line, _, _ = rest.partition("\n")
+    if not line.startswith("{"):
+        return ""
+    try:
+        payload = json.loads(line)
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return ""
+    if not isinstance(payload, dict) or payload.get("ok") is not False:
+        return ""
+    context = payload.get("context")
+    if not isinstance(context, str) or not context:
+        return ""
+    return context
+
+
+def _split_apply_patch_context_lines(text: str) -> tuple[list[str], list[str]]:
+    """Stable mismatch lines, and a trailing indented run the prefix ended.
+
+    Numbered filler such as ``line 0 = 0`` is not a line. The prefix keeps
+    a short indented line when it is the last real line, or when a later
+    real line is not indented. The second list is that trailing indented
+    run, in order. The lines are not shortened. When the first real line is
+    indented, that one line is the prefix and the second list is empty. A
+    cut marker is not a line. The clip keeps the trailing run when the whole
+    run fits. A trailing line that does not fit stays out whole, and a later
+    indented line that fits stays. A run of lines that each fit, but not
+    together, keeps the longest leading prefix that fits, and the next line
+    stays out whole.
+    """
+    context = _failed_apply_patch_context(text)
+    if not context:
+        return [], []
+    real: list[str] = []
+    for row in context.splitlines():
+        if not row.strip() or _SWE_CUT in row:
+            continue
+        if _NUMBERED_FILLER_LINE.fullmatch(row.strip()):
+            continue
+        real.append(row)
+    kept: list[str] = []
+    last = len(real) - 1
+    for index, row in enumerate(real):
+        if row[:1].isspace():
+            if not kept:
+                return [row], []
+            later_plain = any(not later[:1].isspace() for later in real[index + 1 :])
+            if index == last or later_plain:
+                kept.append(row)
+                continue
+            return kept, real[index:]
+        kept.append(row)
+    return kept, []
+
+
+def _apply_patch_context_lines(text: str) -> list[str]:
+    """Leading whole mismatch lines in a failed apply_patch context.
+
+    Numbered filler such as ``line 0 = 0`` is not a line. The run is the
+    opening context lines in their original order. A short indented line
+    stays in that run when it is the last real line, or when a later real
+    line is not indented. A trailing run of indented lines is omitted here.
+    The clip keeps that whole run when it fits. A trailing line that does not
+    fit stays out whole, and a later indented line that fits stays. A run of
+    lines that each fit, but not together, keeps the longest leading prefix
+    that fits, and the next line stays out whole. When the first real
+    line is indented, that one line is the run. A cut marker is not a line.
+    Lines are not shortened.
+    """
+    kept, _trailing = _split_apply_patch_context_lines(text)
+    return kept
+
+
+def _apply_patch_context_line(text: str) -> str:
+    """The first whole mismatched line in a failed apply_patch context, or empty.
+
+    The tool line is ``Tool result for apply_patch:`` and the next line is
+    canonical JSON. ``ok`` false and a string ``context`` are required. The
+    line is the first context line that is not numbered filler such as
+    ``line 0 = 0``. A cut marker is not that line. The line is not shortened.
+    """
+    lines = _apply_patch_context_lines(text)
+    return lines[0] if lines else ""
+
+
+def _apply_patch_error_reason(text: str) -> str:
+    """The error on a failed apply_patch result, or empty.
+
+    The tool line is ``Tool result for apply_patch:`` and the next line is
+    canonical JSON. Only ``ok`` false with one whole error line is a reason.
+    A newline, a cut marker, or surrounding space is not that line.
+    """
+    mark = _SWE_TOOL_MARK + "apply_patch:"
+    at = (text or "").find(mark)
+    if at < 0:
+        return ""
+    rest = text[at + len(mark) :]
+    if rest.startswith("\n"):
+        rest = rest[1:]
+    line, _, _ = rest.partition("\n")
+    if not line.startswith("{"):
+        return ""
+    try:
+        payload = json.loads(line)
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return ""
+    if not isinstance(payload, dict) or payload.get("ok") is not False:
+        return ""
+    error = payload.get("error")
+    if not isinstance(error, str) or not error or error != error.strip():
+        return ""
+    if "\n" in error or "\r" in error or _SWE_CUT in error:
+        return ""
+    return error
+
+
+def _clip_apply_patch_failure(text: str, budget: int, head: str) -> str:
+    """The whole apply_patch error when the head dropped it and it fits.
+
+    The tool header stays when the kept lines fit with it. The leading
+    whole context lines that are not numbered filler stay in their original
+    order when they fit with the header, the error, and the cut marker. The
+    last real indented line stays when it fits. An indented line with a later
+    unindented real line stays when it fits. A trailing run of indented lines
+    stays whole, in order, when that whole run fits. A later unindented line
+    is not required. When a trailing line does not fit with the stable lines,
+    that line stays out whole and a later indented line that fits stays with
+    those lines and the header. A run of lines that each fit with the stable
+    lines, but not together, keeps the longest leading prefix that fits, and
+    the next line stays out whole. One of those lines stays without the
+    header when that line fits with the error and the cut marker. A line that
+    does not fit stays out whole, and a later line in the run can still stay.
+    When that bundle does not
+    fit, the header and the error stay if they fit. A line stays without
+    the header when the header does not fit and the line, the error, and
+    the cut marker do. ``line 0 = 0`` is not a line. The error and those
+    lines are not cut, so a partial word is not kept. Empty when the error
+    does not fit, the head already has it, or the result is not a failed
+    apply_patch. The budget is not raised.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not text:
+        return ""
+    reason = _apply_patch_error_reason(text)
+    if not reason or reason in head:
+        return ""
+    suffix = "\n" + _SWE_CUT
+    header = ""
+    for line in text.splitlines():
+        if line.startswith(_SWE_TOOL_MARK + "apply_patch:"):
+            header = line
+            break
+    stable, trailing = _split_apply_patch_context_lines(text)
+    stable = [row for row in stable if row and _SWE_CUT not in row]
+    trailing = [row for row in trailing if row and _SWE_CUT not in row]
+    allowed = {reason, header, _SWE_CUT, *stable, *trailing}
+
+    def joined(chosen: list[str], with_header: bool) -> str:
+        parts: list[str] = []
+        if with_header and header:
+            parts.append(header)
+        parts.extend(chosen)
+        parts.append(reason)
+        return "\n".join(parts) + suffix
+
+    def fits(candidate: str) -> bool:
+        rows = candidate.splitlines()
+        return (
+            estimate_tokens(candidate) <= budget
+            and reason in rows
+            and candidate.count(_SWE_CUT) == 1
+            and candidate.rstrip().endswith(_SWE_CUT)
+            and all(row in allowed for row in rows)
+        )
+
+    def pack(rows: list[str], with_header: bool) -> list[str]:
+        chosen: list[str] = []
+        for row in rows:
+            trial = [*chosen, row]
+            if fits(joined(trial, with_header)):
+                chosen = trial
+        return chosen
+
+    def leading(rows: list[str], with_header: bool) -> list[str]:
+        chosen: list[str] = []
+        for row in rows:
+            trial = [*chosen, row]
+            if not fits(joined(trial, with_header)):
+                break
+            chosen = trial
+        return chosen
+
+    if header and trailing:
+        whole = [*stable, *trailing]
+        if whole and fits(joined(whole, True)):
+            return joined(whole, True)
+        if stable and fits(joined(stable, True)):
+            if any(not fits(joined([*stable, row], True)) for row in trailing):
+                chosen = pack([*stable, *trailing], True)
+                if chosen:
+                    return joined(chosen, True)
+            else:
+                chosen = leading([*stable, *trailing], True)
+                if len(chosen) > len(stable):
+                    return joined(chosen, True)
+    if header and stable:
+        chosen = pack(stable, True)
+        if chosen:
+            return joined(chosen, True)
+    if header:
+        header_only = joined([], True)
+        if fits(header_only):
+            return header_only
+    if stable or trailing:
+        chosen = pack([*stable, *trailing], False)
+        if chosen:
+            return joined(chosen, False)
+    bare = joined([], False)
+    if fits(bare):
+        return bare
+    return ""
+
+
 def _clip_swe_minimum_tool(text: str, budget: int) -> str:
     """Fit one tool result inside ``budget`` tokens.
 
-    No AssertionError keeps the head clip. A head that already contains
-    AssertionError stays that head clip. A result that has one past the head
-    keeps that assertion line inside ``budget`` tokens. The unittest banner
-    in front of it is what gives up the room. When that prefix cannot reach
-    the assertion and drops the goal sentence, the goal and the assertion
-    stay when both fit, and Decisions, files, and pending stay when they
-    still fit. A cut ends with ``[truncated]``.
+    A failed apply_patch keeps its whole error when that line fits with the
+    cut marker and the head clip dropped the error. The leading whole context
+    lines that are not numbered filler stay in order with the header when
+    they fit. The last real indented line stays when it fits. An indented
+    line with a later unindented real line stays when it fits. A trailing
+    run of indented lines stays whole, in order, when that whole run fits.
+    When a trailing line does not fit with the stable lines, that line stays
+    out whole and a later indented line that fits stays with those lines and
+    the header. A run of lines that each fit with the stable lines, but not
+    together, keeps the longest leading prefix that fits, and the next line
+    stays out whole. One of those lines stays without the header when
+    that line fits with the error and the cut marker. A line that does not
+    fit stays out whole, and a later line in the run can still stay. When
+    that bundle does not fit, the header stays with the
+    error if they fit. A line stays without the header when the header does
+    not fit and the line, the error, and the cut marker do. A longer error
+    stays the head clip.
+    Any other result with no AssertionError keeps the head clip.
+    A head that already contains AssertionError stays that head clip. A result
+    that has one past the head keeps that assertion line inside ``budget``
+    tokens. The unittest banner
+    in front of it is what gives up the room. When the assertion line itself
+    is longer than the budget, the nearest source filename earlier on that
+    line stays with the assertion text when that pair fits. A source path on
+    the preceding line stays when that pair fits and the same-line name is
+    absent or a different file. The budget is not raised. When that prefix
+    cannot reach the assertion and drops the goal
+    sentence, the goal and the assertion stay when both fit, and Decisions,
+    files, and pending stay when they still fit. A cut ends with ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
     head = _clip_swe_head(text, budget)
     if "AssertionError" not in text or "AssertionError" in head:
+        if "AssertionError" not in text:
+            failed = _clip_apply_patch_failure(text, budget, head)
+            if failed:
+                return failed
         return head
     lines = text.splitlines()
     index = next((i for i, line in enumerate(lines) if "AssertionError" in line), -1)
@@ -3790,6 +5169,9 @@ def _clip_swe_minimum_tool(text: str, budget: int) -> str:
     if estimate_tokens(assertion + suffix) > budget:
         tail = assertion[assertion.find("AssertionError") :]
         if estimate_tokens(tail + suffix) > budget:
+            named = _clip_assertion_with_filename(text, budget)
+            if named:
+                return named
             return _clip_swe_head(tail, budget)
         assertion = tail
 
@@ -3811,6 +5193,11 @@ def _clip_swe_minimum_tool(text: str, budget: int) -> str:
         rescued = _swe_goal_assertion_clip(text, assertion, budget, goal)
         if rescued:
             return rescued
+    named = _clip_assertion_with_filename(text, budget)
+    if named:
+        source = _assertion_clip_source(named)
+        if source and source not in chosen:
+            return named
     return chosen
 
 
@@ -3825,8 +5212,26 @@ def _minimum_swe_history(messages: list[dict]) -> list[dict]:
     clip uses it when the goal sentence fits there, so Decisions, files,
     and pending stay with the goal when they fit. An assertion in that
     task stays when it fits with the goal. The tool clip is 21 tokens. A
-    result that contains AssertionError keeps that assertion line. A
-    result with none stays a head clip. A cut ends with ``[truncated]``.
+    result that contains AssertionError keeps that assertion line. A source
+    filename on that same line stays with the assertion when the pair fits in
+    those 21 tokens. A source path on the preceding line stays when that pair
+    fits and the same-line name is absent or a different file. A result with
+    none stays a head clip. A failed apply_patch keeps its whole error when
+    that line fits in those 21 tokens and the head dropped it. The leading
+    whole context lines that are not numbered filler stay in those 21 tokens
+    when they fit. The last real indented line stays when it fits. An
+    indented line with a later unindented real line stays when it fits. A
+    trailing run of indented lines stays whole, in order, when that whole run
+    fits. When a trailing line does not fit with the stable lines, that line
+    stays out whole and a later indented line that fits stays with those
+    lines and the header. A run of lines that each fit with the stable lines,
+    but not together, keeps the longest leading prefix that fits, and the next
+    line stays out whole. One of those lines stays without the header
+    when that line fits with the error and the cut marker. A line that does
+    not fit stays out whole, and a later line that fits can stay. The header
+    stays out when it does not fit. A longer error
+    stays the head clip. A cut ends with
+    ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
@@ -3866,9 +5271,28 @@ def fit_swe_messages(
     so the call, not only the history, stays inside that window. Older tool
     results are dropped first. The latest tool result is kept, and clipped
     when it still does not fit. That clip keeps an AssertionError line when
-    a head clip would drop it, inside the same token budget. A result with
-    no AssertionError, and a head that already contains one, stay a head
-    clip. Older tool results that were dropped are not clipped this way.
+    a head clip would drop it, inside the same token budget. A source
+    filename on that same line stays with the assertion when the pair fits.
+    A source path on the preceding line stays when that pair fits and the
+    same-line name is absent or a different file.
+    A result with no AssertionError, and a head that already contains one,
+    stay a head clip. A failed apply_patch keeps its whole error when that
+    line fits in the same room and the head dropped it. The leading whole
+    context lines that are not numbered filler stay in order when they fit.
+    The last real indented line stays when it fits. An indented line with a
+    later unindented real line stays when it fits. A trailing run of indented
+    lines stays whole, in order, when that whole run fits. When a trailing
+    line does not fit with the stable lines, that line stays out whole and a
+    later indented line that fits stays with those lines and the header. A
+    run of lines that each fit with the stable lines, but not together, keeps
+    the longest leading prefix that fits, and the next line stays out whole.
+    One of those lines stays without the header when that line fits
+    with the error and the cut marker. A line that does not fit stays out
+    whole.
+    The header stays when those lines fit with it, and a line stays without
+    the header when the header does not fit and that line fits with the error.
+    A longer error stays the head clip. Older tool results that were dropped
+    are not clipped this way.
     A protected message past the pack limit is cut into the spare the task
     and the latest tool leave, or dropped when that spare is zero, so it
     cannot empty them. A cut ends with ``[truncated]``.
@@ -3880,7 +5304,24 @@ def fit_swe_messages(
     blank line. That count is the room and it is not raised. The protected
     clip uses that room, so the goal stays when it fits, and an assertion
     stays when it fits with the goal. The tool clip keeps an AssertionError
-    line when a head clip would drop it. A cut ends with ``[truncated]``.
+    line when a head clip would drop it. A source filename on that same line
+    stays with the assertion when the pair fits in those 21 tokens. A source
+    path on the preceding line stays when that pair fits and the same-line
+    name is absent or a different file. A failed apply_patch keeps its whole
+    error when that line fits in those 21 tokens and the head dropped it.
+    The leading whole context lines that are not numbered filler stay in
+    those 21 tokens when they fit. The last real indented line stays when it
+    fits. An indented line with a later unindented real line stays when it
+    fits. A trailing run of indented lines stays whole, in order, when that
+    whole run fits. When a trailing line does not fit with the stable lines,
+    that line stays out whole and a later indented line that fits stays with
+    those lines and the header. A run of lines that each fit with the stable
+    lines, but not together, keeps the longest leading prefix that fits, and
+    the next line stays out whole. One of those lines stays without
+    the header when that line fits with the error and the cut marker. A line
+    that does not fit stays out whole, and a later line that fits can stay.
+    The header stays out when it does not fit. A longer error stays the head
+    clip. A cut ends with ``[truncated]``.
 
     A cloud provider, a missing plan, or an unreliable plan is returned
     unchanged. The plan is ``inference_plan`` when the caller passes one.
@@ -3904,7 +5345,9 @@ def fit_swe_messages(
         # The system prompt and the reply already use the window. Tool dumps
         # still leave. A brief keeps its own token count, and the protected
         # clip holds the goal inside that count. The 21-token tool clip keeps
-        # an AssertionError line when there is one.
+        # an AssertionError line when there is one, and a failed apply_patch
+        # error when that whole line fits. Leading context lines stay when
+        # they fit, without the header when the header does not fit.
         return _minimum_swe_history(messages)
     return _shrink_swe_history(list(messages), budget)
 
@@ -4167,6 +5610,9 @@ def run_swe_loop(
     queued_calls: list[dict[str, Any]] = []
     saw_source = False
     patch_block: set[str] = set()
+    failed_patches: dict[str, dict[str, Any]] = {}
+    failed_test_commands: dict[str, dict[str, Any]] = {}
+    failed_run_files: dict[str, dict[str, Any]] = {}
     copy_reads = 0
     last_run_file: Optional[dict[str, Any]] = None
     lsp_blocked = False
@@ -4325,6 +5771,16 @@ def run_swe_loop(
             and model_budget - model_turns >= _PATCH_ONLY_LEFT
         )
         search_blocked = False
+        repeat_args = args if isinstance(args, dict) else {}
+        repeat_error = None
+        if tool == "apply_patch":
+            repeat_error = _refused_apply_patch_error(repeat_args, failed_patches)
+        elif tool == "run_tests":
+            repeat_error = _refused_run_tests_error(repeat_args, failed_test_commands)
+        elif tool == "run_file":
+            repeat_error = _refused_run_file_error(repeat_args, failed_run_files)
+        tool_ran = False
+        prior_bytes: Optional[bytes] = None
         if (
             not no_writes
             and saw_source
@@ -4348,20 +5804,26 @@ def run_swe_loop(
                     )
                 ),
             }
-        elif tool == "apply_patch" and str(args.get("path") or "") in patch_block:
-            result = {
-                "ok": False,
-                "error": (
-                    "That patch failed. read_file the file and copy old without "
-                    "line-number prefixes before apply_patch again."
-                ),
-            }
+        elif repeat_error is not None:
+            # Two identical failures already ran. Do not dispatch this one.
+            # apply_patch keeps the stored error. run_tests keeps the failure
+            # line in the suite summary so the existing clip can carry it.
+            # run_file keeps that line on the script result. The clip is unchanged.
+            if tool == "run_tests":
+                result = _refused_run_tests_result(repeat_error)
+            elif tool == "run_file":
+                result = _refused_run_file_result(repeat_error, repeat_args)
+            else:
+                result = {"ok": False, "error": repeat_error}
         elif lsp_blocked and tool not in ("read_file", "apply_patch", "write_file", "run_tests", "update_plan"):
             result = {
                 "ok": False,
                 "error": "LSP errors remain; use read_file, apply_patch, write_file, or run_tests until clean",
             }
         else:
+            tool_ran = True
+            if tool in ("apply_patch", "write_file") and isinstance(args, dict):
+                prior_bytes = _overlay_text_bytes(ws, str(args.get("path") or ""))
             result = dispatch(
                 ws,
                 tool,
@@ -4418,15 +5880,47 @@ def run_swe_loop(
         if tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office) and _trivial_patch(tool, args):
             # QA-57: a comment/whitespace-only patch made to "unlock" reads does not count as progress.
             result = {**result, "note": "Comment-only change: this does not fix anything. Patch the real code."}
+            if isinstance(args, dict):
+                _clear_run_files_if_bytes_changed(
+                    ws,
+                    str(args.get("path") or ""),
+                    prior_bytes,
+                    failed_run_files,
+                )
         elif tool in ("apply_patch", "write_file") and (result.get("ok") or wrote_office):
             writes += 1
             readonly_streak = 0
-            # A suite from before this edit did not run against the new text.
-            last_tests = None
+            after_bytes = (
+                _overlay_text_bytes(ws, str(args.get("path") or ""))
+                if isinstance(args, dict)
+                else None
+            )
+            # Unchanged overlay bytes leave the earlier run_tests failure in force.
+            patch_bytes_unchanged = (
+                tool == "apply_patch"
+                and not wrote_office
+                and prior_bytes is not None
+                and after_bytes is not None
+                and after_bytes == prior_bytes
+            )
+            write_bytes_unchanged = (
+                tool == "write_file"
+                and not wrote_office
+                and prior_bytes is not None
+                and after_bytes is not None
+                and after_bytes == prior_bytes
+            )
+            if not patch_bytes_unchanged and not write_bytes_unchanged:
+                # A suite from before this edit did not run against the new text.
+                last_tests = None
+                failed_test_commands.clear()
+            failed_run_files.clear()
         elif ran_office:
             writes += 1
             readonly_streak = 0
             last_tests = None
+            failed_test_commands.clear()
+            failed_run_files.clear()
         elif tool in ("list_dir", "grep", "read_file", "git_history", "search") and not search_blocked:
             readonly_streak += 1
             if readonly_streak > _READ_BLOCK:
@@ -4439,11 +5933,20 @@ def run_swe_loop(
             ):
                 saw_source = True
         if tool == "run_tests":
-            last_tests = (result.get("tests") or result) if isinstance(result, dict) else None
+            incoming = (result.get("tests") or result) if isinstance(result, dict) else None
+            # A pass does not erase a failure recorded since the last substantive write.
+            if not _later_pass_keeps_earlier_failure(incoming, failed_test_commands):
+                last_tests = incoming
             last_syntax = result.get("syntax") if isinstance(result, dict) else None
             last_lsp = result.get("lsp") if isinstance(result, dict) else last_lsp
         if tool == "apply_patch" and isinstance(result, dict) and not result.get("ok"):
             patch_block.add(str(args.get("path") or ""))
+            if tool_ran and isinstance(args, dict):
+                _remember_failed_apply_patch(args, result, failed_patches)
+        if tool == "run_tests" and tool_ran and isinstance(result, dict) and isinstance(args, dict):
+            _remember_failed_run_tests(args, result, failed_test_commands)
+        if tool == "run_file" and tool_ran and isinstance(result, dict) and isinstance(args, dict):
+            _remember_failed_run_file(args, result, failed_run_files)
         if tool == "read_file" and isinstance(result, dict) and result.get("ok"):
             patch_block.discard(str(args.get("path") or ""))
         if tool in ("apply_patch", "write_file") and result.get("ok"):
@@ -4597,7 +6100,18 @@ def run_swe_loop(
                     last_lsp,
                     run_id=control_run_id,
                 )
-                if critic.get("passed"):
+                if (
+                    critic.get("passed")
+                    and not _no_tests_collected(last_tests)
+                    and not _assertion_failure_line(last_tests)
+                    and not _nonzero_failed_count(last_tests)
+                    and not _nonzero_error_count(last_tests)
+                    and not _nonzero_failing_count(last_tests)
+                    and not _go_fail_marker(last_tests)
+                    and not _cargo_result_failed(last_tests)
+                    and not _returncode_one(last_tests)
+                    and not _ok_false(last_tests)
+                ):
                     finished = True
                     swe_phase = set_swe_phase(swe_phase, SwePhase.FINISHED)
                     break
@@ -4611,7 +6125,22 @@ def run_swe_loop(
             hard_failure = (
                 (isinstance(last_syntax, dict) and last_syntax.get("ok") is False)
                 or (isinstance(last_lsp, dict) and last_lsp.get("ok") is False)
-                or (isinstance(last_tests, dict) and last_tests.get("passed") is False and not last_tests.get("skipped"))
+                or (
+                    isinstance(last_tests, dict)
+                    and not last_tests.get("skipped")
+                    and (
+                        last_tests.get("passed") is False
+                        or _no_tests_collected(last_tests)
+                        or _assertion_failure_line(last_tests)
+                        or _nonzero_failed_count(last_tests)
+                        or _nonzero_error_count(last_tests)
+                        or _nonzero_failing_count(last_tests)
+                        or _go_fail_marker(last_tests)
+                        or _cargo_result_failed(last_tests)
+                        or _returncode_one(last_tests)
+                        or _ok_false(last_tests)
+                    )
+                )
             )
             if critic_retries >= _CRITIC_RETRIES and not hard_failure:
                 finished = True
@@ -4715,9 +6244,12 @@ def run_swe_loop(
                 run_id=control_run_id,
             )
         post_loop_tests = True
-    # The step budget can already be spent when this suite first runs. One model
-    # turn may patch from the failure. It is not a new step budget and it does
-    # not add a critic retry. A second suite is the only way verified can change.
+    # The step budget can already be spent when this suite first runs. The
+    # repair may patch from the failure. A failed run_file uses the same stop
+    # as the critic follow-up. The first refusal of that path does not end
+    # the repair. The same path again stops. A different path still runs.
+    # This is not a new step budget and it does not add a critic retry.
+    # A second suite is the only way verified can change.
     follow_up_edit = False
     suite_recovery_used = False
     if (
@@ -4758,33 +6290,142 @@ def run_swe_loop(
                 except Exception:
                     pass
         wrote_fix = False
-        for call in _parse_tool_calls(raw_recovery):
-            if _run_halt(control_run_id):
+        same_file_refused = False
+        for _extra in range(6):
+            if _extra:
+                if _run_halt(control_run_id):
+                    break
+                raw_recovery = ""
+                try:
+                    history = fit_swe_messages(history, provider=provider, system=system)
+                    raw_recovery = _llm_json(
+                        api_key,
+                        provider,
+                        system,
+                        history,
+                        max_tokens=1800,
+                        model=editor_model,
+                    )
+                except Exception:
+                    raw_recovery = ""
+                else:
+                    model_turns += 1
+                    if control_run_id and raw_recovery:
+                        try:
+                            from agents.run_control import add_tokens, estimate_tokens
+
+                            prior = history[-1].get("content") if history else ""
+                            add_tokens(
+                                control_run_id,
+                                estimate_tokens(str(prior)[:4000]),
+                                estimate_tokens(raw_recovery or ""),
+                            )
+                        except Exception:
+                            pass
+            if not raw_recovery:
                 break
-            args = call["args"] if isinstance(call.get("args"), dict) else {}
-            result = dispatch(
-                ws,
-                call["tool"],
-                args,
-                run_id=run_id,
-                plan=plan,
-                allow_writes=not no_writes,
-                context_query=goal,
-                control_run_id=control_run_id,
-            )
-            if _substantive_tool_write(str(call.get("tool") or ""), args, result):
-                wrote_fix = True
-                writes += 1
+            refused_same_file = False
+            other_file = False
+            handled: list[tuple[str, Any]] = []
+            for call in _parse_tool_calls(raw_recovery):
+                if _run_halt(control_run_id):
+                    break
+                args = call["args"] if isinstance(call.get("args"), dict) else {}
+                repeat_error = None
+                if call.get("tool") == "apply_patch":
+                    repeat_error = _refused_apply_patch_error(args, failed_patches)
+                elif call.get("tool") == "run_tests":
+                    repeat_error = _refused_run_tests_error(args, failed_test_commands)
+                elif call.get("tool") == "run_file":
+                    repeat_error = _refused_run_file_error(args, failed_run_files)
+                prior_bytes = None
+                if repeat_error is not None:
+                    if call.get("tool") == "run_tests":
+                        result = _refused_run_tests_result(repeat_error)
+                    elif call.get("tool") == "run_file":
+                        result = _refused_run_file_result(repeat_error, args)
+                    else:
+                        result = {"ok": False, "error": repeat_error}
+                    if call.get("tool") == "run_file":
+                        # This path already failed twice. Do not dispatch it.
+                        refused_same_file = True
+                else:
+                    if call.get("tool") in ("apply_patch", "write_file"):
+                        prior_bytes = _overlay_text_bytes(ws, str(args.get("path") or ""))
+                    result = dispatch(
+                        ws,
+                        call["tool"],
+                        args,
+                        run_id=run_id,
+                        plan=plan,
+                        allow_writes=not no_writes,
+                        context_query=goal,
+                        control_run_id=control_run_id,
+                    )
+                    if (
+                        call.get("tool") == "apply_patch"
+                        and isinstance(result, dict)
+                        and not result.get("ok")
+                    ):
+                        _remember_failed_apply_patch(args, result, failed_patches)
+                    if call.get("tool") == "run_tests" and isinstance(result, dict):
+                        _remember_failed_run_tests(args, result, failed_test_commands)
+                    if call.get("tool") == "run_file" and isinstance(result, dict):
+                        _remember_failed_run_file(args, result, failed_run_files)
+                    if call.get("tool") == "run_file":
+                        other_file = True
+                handled.append((str(call.get("tool") or ""), result))
+                if _substantive_tool_write(str(call.get("tool") or ""), args, result):
+                    failed_test_commands.clear()
+                    failed_run_files.clear()
+                    wrote_fix = True
+                    writes += 1
+                elif call.get("tool") in ("apply_patch", "write_file"):
+                    _clear_run_files_if_bytes_changed(
+                        ws,
+                        str(args.get("path") or ""),
+                        prior_bytes,
+                        failed_run_files,
+                    )
+            reply_name = "suite-recovery-reply.txt" if _extra == 0 else f"suite-recovery-{_extra}-reply.txt"
+            history.append({"role": "assistant", "content": _stored(raw_recovery, reply_name)})
+            if (
+                not wrote_fix
+                and not _run_halt(control_run_id)
+                and refused_same_file
+                and not other_file
+                and not same_file_refused
+            ):
+                # This path already failed twice. The refusal is the one
+                # request. A later reply can carry a different path. Another
+                # reply of this same path stops. A patch or a test command
+                # does not take this branch.
+                same_file_refused = True
+                if handled:
+                    history.append(
+                        {
+                            "role": "user",
+                            "content": "\n\n".join(
+                                f"Tool result for {tool_name}:\n"
+                                + _stored(
+                                    canonical_json(tool_result),
+                                    f"suite-recovery-{_extra}-{tool_name}.json",
+                                )
+                                for tool_name, tool_result in handled
+                            ),
+                        }
+                    )
+                continue
+            # A different path in this reply already ran, or the later
+            # different path has run, or this reply is that same path again.
+            # A patch or a test command still ends on this reply.
+            break
         if wrote_fix and not _run_halt(control_run_id):
             follow_up_edit = True
             last_syntax = syntax_check_python(ws)
             last_lsp = _lsp_after_edit(ws)
             last_tests = run_python_tests(ws, run_id=control_run_id)
             last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
-        if raw_recovery:
-            history.append(
-                {"role": "assistant", "content": _stored(raw_recovery, "suite-recovery-reply.txt")}
-            )
     # A passing suite is already the check. Do not spend critic-retry model calls
     # after it. A red suite keeps the one repair above (suite_recovery_used). A
     # missing, skipped, or collection-only suite still uses this follow-up.
@@ -4813,6 +6454,9 @@ def run_swe_loop(
             + "\n\nThe critic rejected the edit. Reply with apply_patch or write_file only. "
             "Search tools are rejected until that patch lands."
         )
+        same_patch_refused = False
+        same_tests_refused = False
+        same_file_refused = False
         for _extra in range(6):
             if _run_halt(control_run_id):
                 break
@@ -4841,32 +6485,100 @@ def run_swe_loop(
             notes: list[str] = []
             patched = False
             substantive = False
+            refused_same_patch = False
+            other_edit = False
+            refused_same_tests = False
+            other_tests = False
+            refused_same_file = False
+            other_file = False
             for call in calls:
                 if _run_halt(control_run_id):
                     break
+                prior_bytes = None
                 if call["tool"] in ("list_dir", "grep", "git_history"):
                     result = {
                         "ok": False,
                         "error": "You already read the source. apply_patch now. Do not search again until a patch is applied.",
                     }
                 else:
-                    result = dispatch(
-                        ws,
-                        call["tool"],
-                        call["args"],
-                        run_id=run_id,
-                        plan=plan,
-                        allow_writes=not no_writes,
-                        context_query=goal,
-                        control_run_id=control_run_id,
-                    )
+                    follow_args = call["args"] if isinstance(call.get("args"), dict) else {}
+                    repeat_error = None
+                    if call.get("tool") == "apply_patch" and isinstance(call.get("args"), dict):
+                        repeat_error = _refused_apply_patch_error(follow_args, failed_patches)
+                    elif call.get("tool") == "run_tests":
+                        repeat_error = _refused_run_tests_error(follow_args, failed_test_commands)
+                    elif call.get("tool") == "run_file":
+                        repeat_error = _refused_run_file_error(follow_args, failed_run_files)
+                    if repeat_error is not None:
+                        if call.get("tool") == "apply_patch":
+                            # This body already failed twice. Do not dispatch it.
+                            # A different edit in this reply still runs. A later
+                            # reply can carry a different body. Another reply of
+                            # this same payload stops.
+                            refused_same_patch = True
+                        elif call.get("tool") == "run_tests":
+                            # This command already failed twice. Do not dispatch it.
+                            # A different command in this reply still runs. A later
+                            # reply can carry a different command. Another reply of
+                            # this same command stops.
+                            refused_same_tests = True
+                        elif call.get("tool") == "run_file":
+                            # This path already failed twice. Do not dispatch it.
+                            # A different path in this reply still runs. A later
+                            # reply can carry a different path. Another reply of
+                            # this same path stops.
+                            refused_same_file = True
+                        if call.get("tool") == "run_tests":
+                            result = _refused_run_tests_result(repeat_error)
+                        elif call.get("tool") == "run_file":
+                            result = _refused_run_file_result(repeat_error, follow_args)
+                        else:
+                            result = {"ok": False, "error": repeat_error}
+                    else:
+                        if call.get("tool") in ("apply_patch", "write_file"):
+                            prior_bytes = _overlay_text_bytes(ws, str(follow_args.get("path") or ""))
+                            other_edit = True
+                        elif call.get("tool") == "run_tests":
+                            other_tests = True
+                        elif call.get("tool") == "run_file":
+                            other_file = True
+                        result = dispatch(
+                            ws,
+                            call["tool"],
+                            call["args"],
+                            run_id=run_id,
+                            plan=plan,
+                            allow_writes=not no_writes,
+                            context_query=goal,
+                            control_run_id=control_run_id,
+                        )
+                        if (
+                            call.get("tool") == "apply_patch"
+                            and isinstance(result, dict)
+                            and not result.get("ok")
+                            and isinstance(call.get("args"), dict)
+                        ):
+                            _remember_failed_apply_patch(follow_args, result, failed_patches)
+                        if call.get("tool") == "run_tests" and isinstance(result, dict):
+                            _remember_failed_run_tests(follow_args, result, failed_test_commands)
+                        if call.get("tool") == "run_file" and isinstance(result, dict):
+                            _remember_failed_run_file(follow_args, result, failed_run_files)
                 notes.append(
                     f"Tool result for {call['tool']}:\n"
                     + _stored(canonical_json(result), f"fix-{_extra}-{call['tool']}.json")
                 )
                 args = call["args"] if isinstance(call.get("args"), dict) else {}
                 if _substantive_tool_write(str(call.get("tool") or ""), args, result):
+                    failed_test_commands.clear()
+                    failed_run_files.clear()
                     substantive = True
+                elif call.get("tool") in ("apply_patch", "write_file"):
+                    _clear_run_files_if_bytes_changed(
+                        ws,
+                        str(args.get("path") or ""),
+                        prior_bytes,
+                        failed_run_files,
+                    )
                 wrote = str((call.get("args") or {}).get("content") or (call.get("args") or {}).get("new") or "")
                 if call["tool"] in ("apply_patch", "write_file") and isinstance(result, dict) and result.get("ok") and wrote.strip():
                     patched = True
@@ -4882,6 +6594,54 @@ def run_swe_loop(
                     last_lsp = _lsp_after_edit(ws)
                     last_tests = run_python_tests(ws, run_id=control_run_id)
                     last_tests = _with_baseline(ws, last_tests, baseline_cache, control_run_id)
+                break
+            if refused_same_patch and other_edit:
+                # A different edit in this reply already ran. Another model
+                # turn would ask for the failed payload again.
+                break
+            if refused_same_patch:
+                if same_patch_refused:
+                    # This reply is that same payload again, with no different
+                    # edit in it. Stop that request.
+                    break
+                # The refusal is the one request of this payload. A later
+                # reply can still carry a different body.
+                same_patch_refused = True
+            elif other_edit and same_patch_refused:
+                # The later different body has run. Do not ask for the
+                # failed payload again.
+                break
+            if refused_same_tests and other_tests:
+                # A different command in this reply already ran. Another model
+                # turn would ask for the failed command again.
+                break
+            if refused_same_tests:
+                if same_tests_refused:
+                    # This reply is that same command again, with no different
+                    # command in it. Stop that request.
+                    break
+                # The refusal is the one request of this command. A later
+                # reply can still carry a different command.
+                same_tests_refused = True
+            elif other_tests and same_tests_refused:
+                # The later different command has run. Do not ask for the
+                # failed command again.
+                break
+            if refused_same_file and other_file:
+                # A different path in this reply already ran. Another model
+                # turn would ask for the failed path again.
+                break
+            if refused_same_file:
+                if same_file_refused:
+                    # This reply is that same path again, with no different
+                    # path in it. Stop that request.
+                    break
+                # The refusal is the one request of this path. A later
+                # reply can still carry a different path.
+                same_file_refused = True
+            elif other_file and same_file_refused:
+                # The later different path has run. Do not ask for the
+                # failed path again.
                 break
 
     office_line = ""

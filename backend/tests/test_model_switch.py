@@ -416,6 +416,154 @@ class ModelSwitchTests(unittest.TestCase):
         self.assertIn(decision, block)
         self.assertIn(decision, block[len(brief) :].lstrip("\n"))
 
+    def test_handoff_keeps_a_summary_decision_the_block_head_clip_drops(self):
+        """A Decision line in the unsealed summary stays inside the 3500-character cap.
+
+        The line is not in a recent turn and there is no sealed body. The head
+        clip ``text[:3499] + "…"`` drops it. The line is 36 characters, so it
+        fits in that same cap. The cap is not raised.
+        """
+        from agents.model_switch import format_handoff_system_block
+
+        decision = "Decision: do not retry the same edit"
+        marker = "SUMTAIL"
+        summary = ("S" * (4000 - len(marker))) + marker + "\n" + decision
+        recent = "RECENTNOTE"
+        handoff = {
+            "older_count": 3,
+            "summary": summary,
+            "recent": [{"role": "user", "content": recent}],
+        }
+        self.assertNotIn("sealed", handoff)
+        self.assertNotIn("seal_text", handoff)
+        self.assertNotIn("task_brief", handoff)
+        self.assertEqual(len(decision), 36)
+        self.assertLessEqual(len(decision), 3500)
+        self.assertNotIn(decision, recent)
+        self.assertNotIn(recent, summary)
+        text = "\n".join(
+            [
+                "MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).",
+                "Previous summary (3 older turns compacted):",
+                summary,
+                "Recent turns:",
+                f"- user: {recent}",
+            ]
+        ).strip()
+        decision_at = text.find(decision)
+        marker_at = text.find(marker)
+        cut = 3499
+        self.assertEqual(decision_at, 4114)
+        self.assertEqual(marker_at, 4106)
+        self.assertGreater(decision_at, cut)
+        self.assertGreater(marker_at, cut)
+        self.assertNotIn(decision, text[:cut])
+        self.assertNotIn("Decision:", text[:cut])
+        self.assertNotIn(marker, text[:cut])
+        head = text[:cut] + "…"
+        self.assertEqual(len(head), 3500)
+        self.assertNotIn(decision, head)
+        self.assertNotIn(marker, head)
+        self.assertNotIn(recent, head)
+        block = format_handoff_system_block(handoff)
+        self.assertIn(
+            decision,
+            block,
+            (
+                "the summary decision was absent before the block clip keeps it; "
+                f"cap=3500 decision_chars={len(decision)} decision_at={decision_at} "
+                f"block_chars={len(block)}"
+            ),
+        )
+        self.assertLessEqual(len(block), 3500)
+        self.assertTrue(block.endswith(decision))
+        self.assertEqual(block.count(decision), 1)
+        self.assertIn("MODEL SWITCH HANDOFF", block)
+        self.assertNotIn(marker, block)
+        self.assertNotIn(recent, block)
+        self.assertNotIn(summary, block)
+        self.assertLess(len(block), len(text))
+
+    def test_handoff_keeps_a_summary_decision_the_brief_remainder_drops(self):
+        """A Decision line in the unsealed summary stays inside the task-brief remainder.
+
+        The line is not in a recent turn and there is no sealed body. The brief
+        is 61 characters and stays first. At max_chars 1200, rest_room is 1137.
+        The remainder head clip drops the line. The line is 36 characters, so it
+        fits in that same remainder. The caps are not raised.
+        """
+        from agents.model_switch import format_handoff_system_block
+
+        decision = "Decision: do not retry the same edit"
+        marker = "SUMTAIL"
+        summary = ("S" * (4000 - len(marker))) + marker + "\n" + decision
+        recent = "RECENTNOTE"
+        brief = "TASK STATE (canonical brief): GOAL_NEEDLE_PARSER stays whole."
+        max_chars = 1200
+        handoff = {
+            "older_count": 3,
+            "summary": summary,
+            "recent": [{"role": "user", "content": recent}],
+            "task_brief": brief,
+        }
+        self.assertNotIn("sealed", handoff)
+        self.assertNotIn("seal_text", handoff)
+        self.assertEqual(len(brief), 61)
+        self.assertLess(len(brief), max_chars)
+        self.assertNotIn("(empty —", brief)
+        self.assertEqual(len(decision), 36)
+        rest_room = max_chars - len(brief) - 2
+        self.assertEqual(rest_room, 1137)
+        self.assertLessEqual(len(decision), rest_room)
+        self.assertNotIn(decision, recent)
+        self.assertNotIn(recent, summary)
+        self.assertNotIn(decision, brief)
+        text = "\n".join(
+            [
+                "MODEL SWITCH HANDOFF (text continuity only; KV was not transferred).",
+                "Previous summary (3 older turns compacted):",
+                summary,
+                "Recent turns:",
+                f"- user: {recent}",
+            ]
+        ).strip()
+        decision_at = text.find(decision)
+        marker_at = text.find(marker)
+        cut = rest_room - 1
+        self.assertEqual(decision_at, 4114)
+        self.assertEqual(marker_at, 4106)
+        self.assertEqual(cut, 1136)
+        self.assertGreater(decision_at, cut)
+        self.assertGreater(marker_at, cut)
+        self.assertNotIn(decision, text[:cut])
+        self.assertNotIn("Decision:", text[:cut])
+        self.assertNotIn(marker, text[:cut])
+        self.assertNotIn(recent, text[:cut])
+        head = text[:cut] + "…"
+        self.assertEqual(len(head), rest_room)
+        self.assertNotIn(decision, head)
+        self.assertNotIn(marker, head)
+        self.assertNotIn(recent, head)
+        block = format_handoff_system_block(handoff, max_chars=max_chars)
+        self.assertTrue(block.startswith(brief))
+        self.assertTrue(block.startswith(brief + "\n\n"))
+        self.assertLess(block.find("GOAL_NEEDLE_PARSER"), block.find("MODEL SWITCH HANDOFF"))
+        self.assertLessEqual(len(block), max_chars)
+        self.assertNotIn(marker, block)
+        self.assertIn(
+            decision,
+            block,
+            (
+                "the summary decision was absent before the brief remainder keeps it; "
+                f"cap={max_chars} rest_room={rest_room} decision_chars={len(decision)} "
+                f"decision_at={decision_at} block_chars={len(block)}"
+            ),
+        )
+        self.assertEqual(block.count(decision), 1)
+        self.assertLess(len(block), len(text))
+        self.assertNotIn(recent, block)
+        self.assertNotIn(summary, block)
+
 
 if __name__ == "__main__":
     unittest.main()

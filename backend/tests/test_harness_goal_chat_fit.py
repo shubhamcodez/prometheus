@@ -7288,3 +7288,257 @@ class ChatHistoryFitTests(unittest.TestCase):
         self.assertEqual(packed[-1]["content"], ASSERTION)
         self.assertNotIn(ASSERTION, summary)
         self.assertIn(ASSERTION, text)
+
+    def test_a_40_token_newest_message_keeps_the_login_line(self):
+        """A 40-token newest-message clip keeps the login line the tail drops.
+
+        The local history budget is 0. The newest user message starts with
+        ``GOAL: keep the login bug fixed`` and then filler. No older line
+        contains that goal. The 40-token tail is the filler end. The login
+        line is 10 tokens and 30 characters, so it fits in that room. The
+        room is not raised. Filler stays out.
+        """
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        room = max(40, budget)
+        self.assertEqual(room, 40)
+        filler = "AFTER-GOAL-FILLER " * 40
+        body = f"{GOAL}\n{filler}"
+        self.assertEqual(body.splitlines()[0], GOAL)
+        self.assertNotIn(GOAL, filler)
+        self.assertNotIn("AssertionError:", body)
+        self.assertNotIn("Decision:", body)
+        self.assertGreater(estimate_tokens(body), room)
+        tail = clip_tail_to_tokens(body, room)
+        tail_tokens = estimate_tokens(tail)
+        goal_tokens = estimate_tokens(GOAL)
+        self.assertEqual(len(GOAL), 30)
+        self.assertEqual(goal_tokens, 10)
+        self.assertLessEqual(goal_tokens, room)
+        self.assertEqual(tail_tokens, room)
+        self.assertNotIn(GOAL, tail)
+        self.assertNotIn(GOAL, tail.splitlines())
+        self.assertIn("AFTER-GOAL-FILLER", tail)
+        messages = []
+        for index in range(8):
+            messages.append(
+                {"role": "user", "content": f"filler user {index} " + ("noise " * 40)}
+            )
+            messages.append(
+                {"role": "assistant", "content": f"filler assistant {index} " + ("pad " * 40)}
+            )
+        self.assertTrue(all(GOAL not in str(row["content"]) for row in messages))
+        messages.append({"role": "user", "content": body})
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, stats = compact_history(messages, token_budget=budget)
+        self.assertTrue(stats["compacted"])
+        summary = str(packed[0].get("content") or "")
+        self.assertNotIn(GOAL, summary)
+        recent = [row for row in packed if row.get("role") != "system"]
+        self.assertEqual(len(recent), 1)
+        newest = str(recent[0].get("content") or "")
+        return_tokens = estimate_tokens(newest)
+        self.assertEqual(
+            newest,
+            GOAL,
+            (
+                "login line absent before the 40-token newest clip keeps it; "
+                f"room={room} goal_tokens={goal_tokens} tail_tokens={tail_tokens} "
+                f"return_tokens={return_tokens}"
+            ),
+        )
+        self.assertEqual(newest.splitlines(), [GOAL])
+        self.assertLessEqual(return_tokens, room)
+        self.assertEqual(return_tokens, goal_tokens)
+        self.assertNotIn("AFTER-GOAL-FILLER", newest)
+        self.assertNotIn("noise", newest)
+        self.assertNotIn("pad", newest)
+
+    def test_a_40_token_newest_message_keeps_the_login_line_beside_the_decision(self):
+        """A 40-token newest-message clip keeps the login line after the assertion and the decision.
+
+        The local history budget is 0. The newest user message is the assertion,
+        the decision, and ``GOAL: keep the login bug fixed``, then filler. The
+        40-token tail is the filler end. The opening clip is those two lines,
+        20 tokens. The three lines are 30 tokens, so the login line fits in
+        that same room. The room is not raised. Filler stays out.
+        """
+        from memory.compaction import _newest_opening_clip
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        room = max(40, budget)
+        self.assertEqual(room, 40)
+        filler = "AFTER-GOAL-FILLER " * 40
+        pair = f"{ASSERTION}\n{DECISION}"
+        three = f"{ASSERTION}\n{DECISION}\n{GOAL}"
+        body = f"{three}\n{filler}"
+        self.assertEqual(body.splitlines()[:3], [ASSERTION, DECISION, GOAL])
+        self.assertNotIn(GOAL, filler)
+        self.assertNotIn(ASSERTION, filler)
+        self.assertNotIn(DECISION, filler)
+        self.assertGreater(estimate_tokens(body), room)
+        tail = clip_tail_to_tokens(body, room)
+        pair_tokens = estimate_tokens(pair)
+        three_tokens = estimate_tokens(three)
+        self.assertEqual(len(pair), 59)
+        self.assertEqual(pair_tokens, 20)
+        self.assertEqual(len(three), 90)
+        self.assertEqual(three_tokens, 30)
+        self.assertLessEqual(three_tokens, room)
+        self.assertEqual(estimate_tokens(tail), room)
+        self.assertNotIn(ASSERTION, tail)
+        self.assertNotIn(DECISION, tail)
+        self.assertNotIn(GOAL, tail)
+        self.assertIn("AFTER-GOAL-FILLER", tail)
+        current = _newest_opening_clip(body, room, tail)
+        self.assertEqual(current, pair)
+        self.assertNotIn(GOAL, current or "")
+        self.assertEqual(estimate_tokens(current or ""), pair_tokens)
+        messages = []
+        for index in range(8):
+            messages.append(
+                {"role": "user", "content": f"filler user {index} " + ("noise " * 40)}
+            )
+            messages.append(
+                {"role": "assistant", "content": f"filler assistant {index} " + ("pad " * 40)}
+            )
+        self.assertTrue(all(GOAL not in str(row["content"]) for row in messages))
+        messages.append({"role": "user", "content": body})
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, stats = compact_history(messages, token_budget=budget)
+        self.assertTrue(stats["compacted"])
+        summary = str(packed[0].get("content") or "")
+        self.assertNotIn(GOAL, summary)
+        recent = [row for row in packed if row.get("role") != "system"]
+        self.assertEqual(len(recent), 1)
+        newest = str(recent[0].get("content") or "")
+        return_tokens = estimate_tokens(newest)
+        self.assertEqual(
+            newest,
+            three,
+            (
+                "the login line was absent beside the decision before the newest clip keeps it; "
+                f"room={room} pair_tokens={pair_tokens} three_tokens={three_tokens} "
+                f"return_tokens={return_tokens}"
+            ),
+        )
+        self.assertEqual(newest.splitlines(), [ASSERTION, DECISION, GOAL])
+        self.assertEqual(newest.count(ASSERTION), 1)
+        self.assertEqual(newest.count(DECISION), 1)
+        self.assertEqual(newest.count(GOAL), 1)
+        self.assertLessEqual(return_tokens, room)
+        self.assertEqual(return_tokens, three_tokens)
+        self.assertNotIn("AFTER-GOAL-FILLER", newest)
+        self.assertNotIn("noise", newest)
+        self.assertNotIn("pad", newest)
+
+    def test_a_40_token_newest_message_keeps_the_later_goal(self):
+        """A 40-token newest-message clip keeps a later distinct goal after the login line.
+
+        The local history budget is 0. The newest user message is the assertion,
+        the decision, ``GOAL: keep the login bug fixed``, and ``GOAL: keep it
+        fixed``, then filler. The 40-token tail is the filler end. The three
+        lines are 30 tokens. The four lines are 37 tokens, so the later goal
+        fits in that same room. The room is not raised. Filler stays out.
+        ``GOAL: keep the retry bug fixed`` beside those three lines is 41 tokens
+        and stays out.
+        """
+        from memory.compaction import _newest_goal_after_opening, _newest_opening_clip
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        room = max(40, budget)
+        self.assertEqual(room, 40)
+        later = "GOAL: keep it fixed"
+        longer = "GOAL: keep the retry bug fixed"
+        filler = "AFTER-GOAL-FILLER " * 40
+        pair = f"{ASSERTION}\n{DECISION}"
+        three = f"{ASSERTION}\n{DECISION}\n{GOAL}"
+        four = f"{three}\n{later}"
+        longer_four = f"{three}\n{longer}"
+        body = f"{four}\n{filler}"
+        self.assertEqual(body.splitlines()[:4], [ASSERTION, DECISION, GOAL, later])
+        self.assertNotIn(later, filler)
+        self.assertNotIn(longer, body)
+        self.assertNotIn(longer, filler)
+        self.assertGreater(estimate_tokens(body), room)
+        tail = clip_tail_to_tokens(body, room)
+        three_tokens = estimate_tokens(three)
+        four_tokens = estimate_tokens(four)
+        later_tokens = estimate_tokens(later)
+        self.assertEqual(len(later), 19)
+        self.assertEqual(later_tokens, 7)
+        self.assertEqual(len(three), 90)
+        self.assertEqual(three_tokens, 30)
+        self.assertEqual(len(four), 110)
+        self.assertEqual(four_tokens, 37)
+        self.assertLessEqual(four_tokens, 40)
+        self.assertLessEqual(four_tokens, room)
+        self.assertEqual(len(longer), 30)
+        self.assertEqual(estimate_tokens(longer), 10)
+        self.assertEqual(len(longer_four), 121)
+        self.assertEqual(estimate_tokens(longer_four), 41)
+        self.assertGreater(estimate_tokens(longer_four), room)
+        self.assertEqual(estimate_tokens(tail), room)
+        self.assertNotIn(ASSERTION, tail)
+        self.assertNotIn(DECISION, tail)
+        self.assertNotIn(GOAL, tail)
+        self.assertNotIn(later, tail)
+        self.assertNotIn(longer, tail)
+        self.assertIn("AFTER-GOAL-FILLER", tail)
+        opening = _newest_opening_clip(body, room, tail)
+        self.assertEqual(opening, pair)
+        goal_line = _newest_goal_after_opening(body, room, opening or "")
+        current = f"{opening}\n{goal_line}" if goal_line else (opening or "")
+        self.assertEqual(current, three)
+        self.assertNotIn("GOAL: keep it fixed", current)
+        self.assertEqual(estimate_tokens(current), three_tokens)
+        messages = []
+        for index in range(8):
+            messages.append(
+                {"role": "user", "content": f"filler user {index} " + ("noise " * 40)}
+            )
+            messages.append(
+                {"role": "assistant", "content": f"filler assistant {index} " + ("pad " * 40)}
+            )
+        self.assertTrue(all(GOAL not in str(row["content"]) for row in messages))
+        self.assertTrue(all(later not in str(row["content"]) for row in messages))
+        messages.append({"role": "user", "content": body})
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, stats = compact_history(messages, token_budget=budget)
+        self.assertTrue(stats["compacted"])
+        summary = str(packed[0].get("content") or "")
+        self.assertNotIn(GOAL, summary)
+        self.assertNotIn(later, summary)
+        self.assertNotIn(longer, summary)
+        recent = [row for row in packed if row.get("role") != "system"]
+        self.assertEqual(len(recent), 1)
+        newest = str(recent[0].get("content") or "")
+        return_tokens = estimate_tokens(newest)
+        self.assertEqual(
+            newest,
+            four,
+            (
+                "the later goal was absent before the newest clip keeps it; "
+                f"room={room} three_tokens={three_tokens} four_tokens={four_tokens} "
+                f"later_tokens={later_tokens} return_tokens={return_tokens}"
+            ),
+        )
+        self.assertEqual(newest.splitlines(), [ASSERTION, DECISION, GOAL, later])
+        self.assertEqual(newest.count(ASSERTION), 1)
+        self.assertEqual(newest.count(DECISION), 1)
+        self.assertEqual(newest.count(GOAL), 1)
+        self.assertEqual(newest.count(later), 1)
+        self.assertLessEqual(return_tokens, room)
+        self.assertEqual(return_tokens, four_tokens)
+        self.assertNotIn("AFTER-GOAL-FILLER", newest)
+        self.assertNotIn("GOAL: keep the retry bug fixed", newest)
+        self.assertNotIn("noise", newest)
+        self.assertNotIn("pad", newest)

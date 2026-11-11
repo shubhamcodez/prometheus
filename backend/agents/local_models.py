@@ -2353,13 +2353,20 @@ def _generate_chat_body(
             # First token can race the load; wait rather than surfacing a raw 503.
             # A healthy server still goes through ensure_ready so a smaller budget
             # can restart the process this sidecar owns.
+            # Only advertise LOADING/READY when the server is not already warm —
+            # flipping the job on every turn made the UI show
+            # "Loading model weights into memory…" for each chat message.
             mid = loaded_model_id() or ""
-            _set_job(
-                status=LocalModelJobStatus.LOADING.value,
-                message="Loading model weights into memory…",
-                model_id=mid,
-                error="",
+            already_warm = bool(
+                server_process_alive() and wait_until_ready(timeout_sec=2.0)
             )
+            if not already_warm:
+                _set_job(
+                    status=LocalModelJobStatus.LOADING.value,
+                    message="Loading model weights into memory…",
+                    model_id=mid,
+                    error="",
+                )
             ensure_ready()
             llm = _RUNTIME.get("llm")
             if not server_process_alive() or not wait_until_ready(timeout_sec=240.0):
@@ -2380,13 +2387,14 @@ def _generate_chat_body(
                         "one to a few minutes; try again, or pick a smaller model in Settings."
                         f"{hint}"
                     )
-            _set_job(
-                status=LocalModelJobStatus.READY.value,
-                progress=100,
-                message="Model ready",
-                model_id=loaded_model_id() or mid,
-                error="",
-            )
+            if not already_warm:
+                _set_job(
+                    status=LocalModelJobStatus.READY.value,
+                    progress=100,
+                    message="Model ready",
+                    model_id=loaded_model_id() or mid,
+                    error="",
+                )
 
         client = OpenAI(api_key="local", base_url=llm["base_url"])
         # Every HTTP backend waits until this read leaves or the join bound expires.

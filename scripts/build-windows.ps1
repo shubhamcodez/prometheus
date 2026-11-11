@@ -287,6 +287,11 @@ $targetArgs = @()
 if ($triple -ne $hostTriple) {
   $targetArgs = @("--target", $triple)
 }
+# Deprecated Tauri env: any value (including empty) prints a cargo warning.
+Remove-Item Env:STATIC_VCRUNTIME -ErrorAction SilentlyContinue
+# Cursor sandbox may inject npm_config_devdir; npm 11+ warns on unknown keys.
+Remove-Item Env:npm_config_devdir -ErrorAction SilentlyContinue
+Remove-Item Env:NPM_CONFIG_DEVDIR -ErrorAction SilentlyContinue
 # --ci: an empty signing password must not open an interactive prompt.
 # PowerShell drops an env var set to "", so the password check above cannot keep it.
 $prevEap = $ErrorActionPreference

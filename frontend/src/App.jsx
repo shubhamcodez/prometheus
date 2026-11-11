@@ -7373,7 +7373,11 @@ function App() {
         />
         <DownloadProgress
           job={
-            localModelJobIsBusy(localJob?.status)
+            localModelJobIsBusy(localJob?.status) &&
+            !(
+              localRuntimeReady &&
+              parseLocalModelJobStatus(localJob?.status) === LocalModelJobStatus.LOADING
+            )
               ? localJob
               : localModelLoading
                 ? applyLocalModelJob(null, LocalModelJobStatus.LOADING, {

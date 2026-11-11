@@ -49,6 +49,7 @@ pywinpty = { version = ">=3.0.0", markers = "sys_platform == 'win32'" }
 
 [tool.poetry.group.dev.dependencies]
 pyinstaller = ">=6.21.0"
+pytest = ">=8.0.0"
 
 [build-system]
 requires = ["poetry-core"]

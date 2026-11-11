@@ -154,6 +154,89 @@ class LocalModelManageTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 lm.delete_model("smollm2-360m-q8")
 
+    def test_warm_llama_server_chat_does_not_flip_loading_job(self):
+        """A ready llama-server must not re-advertise 'Loading … into memory' per turn."""
+        from agents import local_models as lm
+        from agents.lifecycles.model_job import LocalModelJobStatus
+
+        class _Msg:
+            content = "hi"
+
+        class _Choice:
+            message = _Msg()
+
+        class _Resp:
+            choices = [_Choice()]
+
+        class _Completions:
+            def create(self, *args, **kwargs):
+                return _Resp()
+
+        class _Chat:
+            completions = _Completions()
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                self.chat = _Chat()
+
+            def close(self):
+                return None
+
+        with lm._LOCK:
+            lm._JOB.update(
+                {
+                    "status": LocalModelJobStatus.READY.value,
+                    "progress": 100,
+                    "message": "Model ready",
+                    "model_id": "smollm2-360m-q8",
+                    "error": "",
+                    "cancel_requested": False,
+                }
+            )
+            lm._RUNTIME.update(
+                {
+                    "llm": {"base_url": "http://127.0.0.1:9/v1"},
+                    "backend": "llama_server",
+                    "model_id": "smollm2-360m-q8",
+                    "chat_model": "local",
+                }
+            )
+        try:
+            with (
+                patch("agents.llama_cpp_bin.server_process_alive", return_value=True),
+                patch("agents.llama_cpp_bin.wait_until_ready", return_value=True),
+                patch("agents.llama_cpp_bin.completion_max_tokens", return_value=8),
+                patch.object(lm, "ensure_ready", return_value=None),
+                patch.object(lm, "_generation_cancelled", return_value=False),
+                patch("openai.OpenAI", _Client),
+            ):
+                text = "".join(
+                    lm.generate_chat([{"role": "user", "content": "hi"}], max_tokens=8)
+                )
+            self.assertEqual(text, "hi")
+            self.assertEqual(lm._JOB.get("status"), LocalModelJobStatus.READY.value)
+            self.assertNotIn("into memory", (lm._JOB.get("message") or "").lower())
+        finally:
+            with lm._LOCK:
+                lm._RUNTIME.update(
+                    {
+                        "llm": None,
+                        "backend": None,
+                        "model_id": None,
+                        "chat_model": "local",
+                    }
+                )
+                lm._JOB.update(
+                    {
+                        "status": LocalModelJobStatus.IDLE.value,
+                        "progress": 0,
+                        "message": "",
+                        "model_id": "",
+                        "error": "",
+                        "cancel_requested": False,
+                    }
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

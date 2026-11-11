@@ -15,9 +15,12 @@ from typing import Optional
 # Windows: Proactor is required for asyncio subprocesses (e.g. shell tools). Without it,
 # SelectorEventLoop is used and create_subprocess_exec raises NotImplementedError.
 # We set the policy on all Windows versions we support; ignore if the API is removed later.
+# The policy helpers are deprecated in 3.14+; keep them until a replacement is required.
 if sys.platform == "win32":
     try:
-        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
     except AttributeError:
         pass
 

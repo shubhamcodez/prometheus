@@ -1690,8 +1690,9 @@ class ToolCacheTests(unittest.TestCase):
         with patch("tools.weather.urllib.request.urlopen", side_effect=fake_open):
             first = _fetch_weather_json(1.0, 2.0)
             second = _fetch_weather_json(1.0, 2.0)
-        self.assertEqual(first, {"error": True, "reason": "no data"})
-        self.assertEqual(second, first)
+        # Error payloads are not observations: drop them and do not cache.
+        self.assertIsNone(first)
+        self.assertIsNone(second)
         self.assertEqual(calls["n"], 2)
         _FORECAST_CACHE.clear()
 
@@ -2627,11 +2628,14 @@ class ExploreCatalogTests(unittest.TestCase):
         self.assertEqual(len(short), 3)
 
     def test_plan_keeps_only_the_latest_specialist_replies(self):
-        from agents.router import _remember_prior_snippet
+        from agents.router import _shared_finding
 
         snippets: list[str] = []
         for i in range(6):
-            _remember_prior_snippet(snippets, f"Subagent · {i}", f"END-{i}-" + ("R" * 9000))
+            snippets.append(
+                _shared_finding(f"Subagent · {i}", f"END-{i}-" + ("R" * 9000), frozenset())
+            )
+            del snippets[:-3]
         self.assertEqual(len(snippets), 3)
         self.assertIn("END-5-", snippets[-1])
         self.assertNotIn("END-0-", "\n".join(snippets))

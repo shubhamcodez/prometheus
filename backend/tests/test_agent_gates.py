@@ -931,5 +931,38 @@ class PendingFileTests(unittest.TestCase):
             hitl._PENDING.update(saved_pending)
 
 
+class SimpleChatFastPathTests(unittest.TestCase):
+    def test_greetings_skip_the_supervisor_llm(self):
+        from agents.supervisor import compute_supervisor_decision, _heuristic_simple_chat
+
+        for text in ("Hi", "hello!", "Hey there", "thanks", "ok", "what's up?"):
+            hit = _heuristic_simple_chat(text)
+            self.assertIsNotNone(hit, text)
+            self.assertFalse(hit["run_agent"], text)
+            self.assertEqual(hit["agents"], [], text)
+
+        with patch(
+            "agents.supervisor.get_llm_client",
+            side_effect=AssertionError("supervisor LLM must not run for Hi"),
+        ):
+            out = compute_supervisor_decision("k", "xai", "Hi")
+        self.assertFalse(out["run_agent"])
+        self.assertEqual(out["agents"], [])
+        self.assertIn("Fast path", out.get("reasoning") or "")
+
+    def test_real_tasks_still_reach_the_planner(self):
+        from agents.supervisor import _heuristic_simple_chat
+
+        for text in (
+            "fix the login bug",
+            "run pytest",
+            "open chrome and book a flight",
+            "schedule a meeting tomorrow",
+            "search for the latest news on AI",
+            "edit backend/main.py",
+        ):
+            self.assertIsNone(_heuristic_simple_chat(text), text)
+
+
 if __name__ == "__main__":
     unittest.main()

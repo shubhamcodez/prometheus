@@ -95,6 +95,7 @@ Rules:
 - Each goal names the files it owns and what done looks like. A later step that needs an earlier result says so.
 - A website, form, or booking goal uses the browser-task skill. A screen, click, or chess goal uses desktop-control. Mail and calendar use google-workspace. A quote uses market-data. A command uses shell-task. Code, tests, and plots use code-task or swe-fix. An enabled personal plugin uses the plugin-task skill, and the goal names that plugin and the tool.
 - Today's date and the current time are already known from this machine's clock. A question that only asks for the date or the time stays in chat. Do not use shell-task or desktop-control to read the clock.
+- A greeting, thanks, ack, or short small-talk line stays in chat with run_agent false and an empty agents list. Do not invent a plan for "hi" or "thanks".
 - `web_search` is a boolean. Set it true only when answering correctly requires live open-web evidence you do not already have (epistemic necessity / fast-changing facts). Do not set it for stable knowledge, pure coding, desktop clicks, or when a catalog skill already covers the data (e.g. market-data for tickers). Prefer web_search over browser-task for news and lookup questions.
 - Be decisive. Output only valid JSON.
 
@@ -984,6 +985,67 @@ def _clock_chat_decision(message: str, recent_turns: Optional[list] = None) -> O
     return _decision_with_agents([], "This machine is read with a shell command.", "")
 
 
+# Greetings / acks that never need a subagent plan. Keep narrow; escalate on doubt.
+_CHAT_FAST_PATH = re.compile(
+    r"^(?:"
+    r"(?:hi|hello|hey|howdy|yo|hiya|hola|sup)(?:\s+\w+){0,3}|"
+    r"good\s*(?:morning|afternoon|evening|night)(?:\s+\w+){0,2}|"
+    r"(?:thanks?(?:\s+you)?|thank\s+you|thx|ty|cheers|appreciate(?:\s+it)?)(?:\s+\w+){0,3}|"
+    r"(?:ok(?:ay)?|sure|got\s*it|sounds\s+good|makes\s+sense|cool|nice|great|"
+    r"awesome|perfect|noted|understood|alright|all\s+good)|"
+    r"(?:bye|goodbye|see\s+ya|later|good\s+night)(?:\s+\w+){0,2}|"
+    r"(?:how\s+are\s+you(?:\s+doing)?|how'?s\s+it\s+going|what'?s\s+up|"
+    r"who\s+are\s+you|what\s+can\s+you\s+do)(?:\s*\??)|"
+    r"(?:help|test|ping)"
+    r")\s*[!.?]*$",
+    re.IGNORECASE,
+)
+
+# Any of these means the turn may need tools/planning — do not fast-path.
+_NEEDS_PLAN = re.compile(
+    r"\b(?:"
+    r"run|execute|build|compile|deploy|install|launch|"
+    r"fix|edit|change|update|rewrite|implement|refactor|delete|remove|create|write|save|"
+    r"search|google|browse|fetch|scrape|click|screenshot|"
+    r"open\s+(?:app|browser|chrome|file|folder|settings|the)|"
+    r"send|email|gmail|calendar|schedule|remind|meeting|"
+    r"git|commit|push|pull|branch|merge|npm|pip|poetry|shell|terminal|powershell|"
+    r"bug|patch|diff|pull\s+request|\brepo\b|codebase|"
+    r"plot|chart|ticker|stock|quote|yfinance|"
+    r"then|after\s+that|step\s+by\s+step|every\s+(?:day|morning|hour)|"
+    r"in\s+\d+\s*(?:min|minutes|hours?|days?)"
+    r")\b|"
+    r"https?://|"
+    r"[\w.-]+\.(?:py|js|jsx|ts|tsx|mjs|cjs|rs|go|java|md|json|csv|xlsx|docx|pptx|html|css)\b",
+    re.IGNORECASE,
+)
+
+
+def _heuristic_simple_chat(message: str) -> Optional[dict]:
+    """Skip the supervisor LLM for greetings and short small-talk.
+
+    Prefer false negatives (call the planner) over false positives (skip a real task).
+    Task heuristics still run first; this only short-circuits the model call.
+    """
+    m = (message or "").strip()
+    if not m:
+        return _decision_with_agents([], "", "")
+    if len(m) > 160:
+        return None
+    if "\n" in m:
+        return None
+    if _NEEDS_PLAN.search(m):
+        return None
+    compact = re.sub(r"\s+", " ", m).strip()
+    if not _CHAT_FAST_PATH.match(compact):
+        return None
+    return _decision_with_agents(
+        [],
+        "Fast path: simple chat; no subagent plan.",
+        "",
+    )
+
+
 def supervisor_decision(
     api_key: str,
     provider: str,
@@ -1009,6 +1071,12 @@ def supervisor_decision(
     clock = _clock_chat_decision(user_message, recent_turns)
     if clock:
         return clock
+
+    # Cheap chat-only gate before prompt assembly / LLM (task heuristics below still win
+    # when a message also looks like work via _NEEDS_PLAN).
+    early_simple = _heuristic_simple_chat(user_message)
+    if early_simple:
+        return early_simple
 
     if thread is None:
         from memory.thread_context import infer_thread_from_turns
@@ -1155,6 +1223,9 @@ def compute_supervisor_decision(
     desk = _heuristic_desktop_task(um, recent_turns, thread)
     if desk:
         return desk
+    simple = _heuristic_simple_chat(um)
+    if simple:
+        return simple
     if coding_mode and um:
         from tools.coding_harness import coding_mode_routes_to_agent
         from tools.workspace_read import workspace_read_kind

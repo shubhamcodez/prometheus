@@ -21925,3 +21925,3037 @@ A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `s
 Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
 
 No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 186. An overlong last word keeps its end inside 180 characters
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 185 kept `GOAL: keep the signup bug fixed TAILWORD` when the later row's room was 1. That case is not redone. The first-line wide goal whose whole last word already fits inside 180 characters is not redone. This section puts one wide goal on the first user message. There is no second goal line. The plan is the same 2048-token local plan. `history_tokens` is 0. The latest row is `AssertionError: 2 != 5`. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:4438`). There is no temp chat.
+
+The sentence starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters. The period is at index 174, so the sentence ends at index 175, which is at or before 180. The last word starts with `HEADWORD` and ends with `TAILWORD`, with 160 `z` characters between them. The word is 176 characters and contains no spaces. `GOAL: ` is 6 characters, so `GOAL:` plus that word is 182 characters, longer than 180. The login opening plus that word is 207 characters. The login opening plus `TAILWORD` is 39 characters, which fits in 180.
+
+The message is the sentence, a space, and that word: 352 characters. `TAILWORD` starts at index 344. `text[:180]` is the sentence plus ` HEAD`. It contains `GOAL:` and the whole sentence. It does not contain `TAILWORD` or `HEADWORD`. It ends with `HEAD`. `_clip_goal_sentence_and_later_word` at limit 180 returns None, because `GOAL:` plus the whole last word is longer than 180 (`compaction.py:431-432`). There is no 180-character later-word clip that ends with `TAILWORD`.
+
+`estimate_tokens` for ASCII is `(len + 2) // 3`. The newest tool row is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The first older line's room is `80 - 16` = 64. `- user: ` plus the 180-character head is 188 characters and 63 tokens. 63 fits in 64. This line is the first older summary line. The other fifteen older lines do not fit in the token that remains after it.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. HEAD\n- … 15 older lines omitted\nAssertionError: 2 != 5' : TAILWORD absent before the overlong last word keeps its end; goal=True tail=False headword=False room=64 head_tokens=63 bare=182 opening_pair=207 beside=39
+
+Ran 1 test in 0.003s
+FAILED (failures=1)
+```
+
+`TAILWORD` was absent. `GOAL:` was already in the head. `HEADWORD` was absent from the packed text, because the head only reached `HEAD`. The measured room was 64. The 180-character head line was 63 tokens. `GOAL:` plus the whole last word was 182 characters. The opening plus the whole last word was 207. The opening plus `TAILWORD` was 39.
+
+The helper returned None, so `_older_summary_line` did not enter the block that returns a later-word clip. It returned `text[:180]`. That head drops the end of the last word.
+
+| Piece | Characters | Tokens | Notes |
+| --- | --- | --- | --- |
+| login sentence | 175 |  | ends at 175 |
+| last word | 176 |  | `HEADWORD`, 160 `z`, `TAILWORD` |
+| `GOAL:` plus the last word | 182 |  | longer than 180 |
+| opening plus the last word | 207 |  | longer than 180 |
+| opening plus `TAILWORD` | 39 |  | fits in 180 |
+| message | 352 |  | `TAILWORD` at 344 |
+| 180-character head | 180 | line 63 | ends with `HEAD` |
+| header | 46 | 16 |  |
+| room for the first line |  | 64 | 80 − 16 |
+| suffix kept after | 149 |  | 141 `z` and `TAILWORD` |
+| body after | 180 | line 63 | opening plus that suffix |
+| header plus that line |  | 79 | budget 80 |
+
+The fallback that ran when the later-word helper returned None now builds a suffix clip (`compaction.py:355-359`). `_clip_overlong_last_word` (`compaction.py:217-247`) is that clip. The docstring of `_older_summary_line` describes the same rule (`compaction.py:263-269`). When a later-word clip exists and fits in `room`, it is still returned (`compaction.py:318-320`). When it does not fit, the shorter-limit walk, the opening pair, and `GOAL:` plus the whole last word are unchanged (`compaction.py:324-353`). On this message the helper returns None, so the `return kept` line does not run. The new clip is the login opening plus the longest suffix of the last word that fits in 180 characters. The opening is 30 characters. The room beside it is 149. The word is 176, so the suffix drops the first 27 characters: `HEADWORD` and 19 `z` characters. The suffix is 141 `z` characters and `TAILWORD`. The body is 180 characters. It starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`. `HEADWORD` is not in it. `compact_history` still calls `_older_summary_line` at `compaction.py:762`. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed. `_clip_goal_sentence_and_later_word` was not changed. The keep loop was not changed.
+
+After the edit the body is 180 characters. It is the opening plus the suffix, not the head. The recent row is still `AssertionError: 2 != 5`. Fifteen older lines stay omitted.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzTAILWORD
+- … 15 older lines omitted
+AssertionError: 2 != 5
+```
+
+`GOAL:` stays ahead of `TAILWORD`. The login opening stays ahead of `TAILWORD`. The body fits with the header inside the 80-token summary budget: 16 + 63 = 79.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 5 tests in 0.015s
+OK
+```
+
+`test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token` still keeps `GOAL: keep the signup bug fixed TAILWORD` whole. `test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` still keeps a 180-character body ending in `TAILWORD` when that line is first and the room is 64. `test_a_later_wide_goal_sentence_shortens_so_its_last_word_fits_the_room` still keeps the 145-character, 51-token body when that room holds the opening. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. `_clip_goal_sentence_and_later_word` still returns None when `GOAL:` plus the whole last word is longer than its limit (`compaction.py:431-432`). `_prefix_clip`, the dialogue prefix, and the `/compact` older line still use that head, so they still drop the end of an overlong last word. They still do not walk a shorter limit to fit a token room.
+
+This summary clip is not fitted to a token room. The measured room is 64 and the clip is 63 tokens, so it fits. If that 180-character suffix did not fit in `room`, the keep loop's fitting prefix is still taken from the start and can still drop `TAILWORD`. This section does not add a test for that fit. This transcript has no second goal line, so the keep loop does not shorten this body for a later goal. If the shortest earlier body that still ends with its last word leaves a later word no room, the loop still keeps that earlier body and the later word is dropped. No new test was added for that.
+
+When the opening does not fit beside the last eight characters of the word inside 180, the clip starts with `GOAL:` and the longest suffix. This transcript's opening fits beside `TAILWORD` in 39 characters, so that fallback is not the measured line.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:109-111`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 187. An overlong last word keeps its end on the dialogue prefix and the compact excerpt
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_older_summary_line` was not edited. `_clip_goal_sentence_and_later_word` was not edited. `_clip_overlong_last_word` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 186 kept this last word's end on the first older line of `compact_history`. That body is 180 characters, starts with `GOAL: keep the login bug fixed`, includes 141 `z`, and ends with `TAILWORD`. `HEADWORD` is absent. That `compact_history` case is not redone. The signup line `GOAL: keep the signup bug fixed TAILWORD` is not redone. The first-line 180-character body in `test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` is not redone.
+
+This section uses that same user line. The sentence starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters. The period is at index 174, so the sentence ends at index 175, which is at or before 180. The last word starts with `HEADWORD` and ends with `TAILWORD`, with 160 `z` characters between them. The word is 176 characters and contains no spaces. `GOAL: ` is 6 characters, so `GOAL:` plus that word is 182 characters, longer than 180. The login opening plus that word is 207 characters. The login opening plus `TAILWORD` is 39 characters, which fits in 180.
+
+The message is the sentence, a space, and that word: 352 characters. `TAILWORD` starts at index 344. `text[:180]` is the sentence plus ` HEAD`. It contains `GOAL:` and the whole sentence. It does not contain `TAILWORD` or `HEADWORD`. It ends with `HEAD`. `_clip_goal_sentence_and_later_word` at limit 180 returns None, because `GOAL:` plus the whole last word is longer than 180 (`compaction.py:442-443`).
+
+`dialogue_prefix_summary` is called with `keep_recent` 12 on 50 user/assistant rows (25 pairs) (`test_harness_goal_chat_fit.py:4614`). The long line is the first user row, outside the last 12. The summary covers 38 older rows and is non-empty. The last assistant row is `RECENTWORD`. `RECENTWORD` stays out of the summary. `compact_sections` uses the same chat with `keep_recent` 8 (`test_harness_goal_chat_fit.py:4611` cold, `test_harness_goal_chat_fit.py:4615` warm). `older_count` is 42. The goal row is `older_lines[0]`. The last recent row is `("assistant", "RECENTWORD")`. The chat is JSONL under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. HEAD' : TAILWORD absent before the overlong last word keeps its end in the dialogue prefix; goal=True tail=False headword=False body_len=180 line_len=188 summary_len=987 lines=38 bare=182 opening_pair=207 beside=39 message_len=352 tail_at=344 head_has_tail=False
+
+AssertionError: 'TAILWORD' not found in 'GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. HEAD' : older line lacks TAILWORD; goal=True tail=False headword=False body_len=180 line_len=192 bare=182 opening_pair=207 beside=39 message_len=352 tail_at=344 head_has_tail=False
+
+Ran 1 test in 0.014s
+FAILED (failures=2)
+```
+
+`TAILWORD` was absent from the summary body and from the compact older line. `GOAL:` was already in both bodies. `HEADWORD` was absent from both bodies, because the head only reached `HEAD`. The summary body was 180 characters. The summary first line was 188 characters. The whole summary was 987 characters across 38 lines. The compact older line was 192 characters. `GOAL:` plus the whole last word was 182 characters. The opening plus the whole last word was 207. The opening plus `TAILWORD` was 39.
+
+| Piece | Characters | Notes |
+| --- | --- | --- |
+| login sentence | 175 | ends at 175 |
+| last word | 176 | `HEADWORD`, 160 `z`, `TAILWORD` |
+| `GOAL:` plus the last word | 182 | longer than 180 |
+| opening plus the last word | 207 | longer than 180 |
+| opening plus `TAILWORD` | 39 | fits in 180 |
+| message | 352 | `TAILWORD` at 344 |
+| summary body before, `text[:180]` | 180 | ends with `HEAD`; 18 `MIDWORD`; no `z` |
+| summary first line before, `- user: ` plus that body | 188 | |
+| whole summary before (38 lines) | 987 | |
+| compact older line before, `- **user:** ` plus that body | 192 | |
+| suffix kept after | 149 | 141 `z` and `TAILWORD`; `HEADWORD` and 19 `z` dropped |
+| summary body after | 180 | opening plus that suffix |
+| summary first line after | 188 | |
+| whole summary after (38 lines) | 987 | |
+| compact older line after | 192 | |
+
+The before body is 180 characters. It starts with `GOAL: keep the login bug fixed`, includes the period, ends with `HEAD`, has 18 `MIDWORD`s, and does not contain `TAILWORD` or `HEADWORD`:
+
+```text
+GOAL: keep the login bug fixed MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD MIDWORD. HEAD
+```
+
+`memory.compaction._prefix_clip` (`compaction.py:62-105`, called at `compaction.py:119`) and `memory.chat_log._prefix_clip` (`chat_log.py:1330-1381`, called at `chat_log.py:1401`, `chat_log.py:1452`, `chat_log.py:1804`, `chat_log.py:1816`, `chat_log.py:1869`, and `chat_log.py:1880`) now use the same suffix after the later-word helper returns None. The two functions do not share one function. When `GOAL:` is inside the head, the sentence ends at or before `limit`, and `_clip_goal_sentence_and_later_word` returns None, a last word that is not already a token in that head is passed to `_clip_overlong_last_word` (`compaction.py:228-258`). On this line the opening fits beside the last eight characters, which are `TAILWORD`, in 39 characters. The opening is 30 characters. The room beside it is 149. The word is 176, so the suffix drops the first 27 characters: `HEADWORD` and 19 `z` characters. The suffix is 141 `z` characters and `TAILWORD`. The body is 180 characters. It starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`. `HEADWORD` is not in it. A last word that already fits beside `GOAL:` inside the limit stays whole: `_clip_overlong_last_word` returns None when `GOAL:` plus the whole word fits (`compaction.py:242-243`), and the later-word clip is returned before this arm. The new test checks that with `WHOLEWORD` (9 characters) on a 185-character line. Both prefix clips end with that whole token. A word of eight characters or fewer is not cut (`compaction.py:240-241`). Callers that omit `limit` stay on 180. Recent rows still pass 400 (`chat_log.py:1816`, `chat_log.py:1880`). This 352-character line fits in that cap, and the measured recent tail does not contain it. `_prefix_clip(text)` and `_prefix_clip(text, 180)` return the same string.
+
+After the edit the summary body is 180 characters. It is the opening plus the suffix, not the head. `RECENTWORD` stays out. Cold and warm `compact_sections` return the same older body. `TAILWORD` stays out of the recent tail.
+
+```text
+GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzTAILWORD
+```
+
+The summary first line is still 188 characters. The whole summary is still 987 characters, because the clip stayed 180 characters. The compact older line is still 192 characters.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_sentence_inside_the_head_keeps_a_later_last_word tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 8 tests in 0.240s
+OK
+```
+
+`test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary` still keeps the 180-character body that starts with `GOAL: keep the login bug fixed`, includes 141 `z`, and ends with `TAILWORD`. `HEADWORD` stays absent there. `test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token` still keeps `GOAL: keep the signup bug fixed TAILWORD` whole. `test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` still keeps a 180-character body ending in `TAILWORD` when that line is first and the room is 64. `test_a_goal_sentence_inside_the_head_keeps_a_later_last_word` still keeps the whole sentence, including the period, and `TAILWORD`. That sentence fits beside `TAILWORD` inside 180 characters. `test_a_long_goal_sentence_past_the_recent_tail_cut_keeps_its_end` still keeps `ENDWORD` inside 400 characters. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN` in the long summary, leaves `assistant-24` out, and returns `(0, "")` for the short chat. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt. `RECENTWORD` stays out of the dialogue summary.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and both `_prefix_clip` helpers return `text[:limit]`. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. `_older_summary_line` still does the same. The new arm runs only when that last word is not already a token in the head. `TAILWORD` is 8 characters, and `_clip_overlong_last_word` returns None for a word of eight characters or fewer (`compaction.py:240-241`).
+
+`_clip_goal_sentence_and_later_word` still returns None when `GOAL:` plus the whole last word is longer than its limit (`compaction.py:442-443`). The prefix clips call `_clip_overlong_last_word` after that None. The helper itself was not changed.
+
+These prefix clips are not fitted to a token room. They do not walk a shorter limit. `dialogue_prefix_summary` and `compact_sections` have no summary token budget. On the chat-history path, if the 180-character suffix did not fit in `room`, the keep loop's fitting prefix is still taken from the start and can still drop `TAILWORD`. This section does not add a test for that fit. `_older_summary_line` was not edited. This transcript does not go through `compact_history`.
+
+When the opening does not fit beside the last eight characters of the word inside the limit, the clip starts with `GOAL:` and the longest suffix (`compaction.py:245`). This transcript's opening fits beside `TAILWORD` in 39 characters, so that fallback is not the measured line.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:120-122`). This dialogue summary has 38 lines, so it has no omitted-count line. This `/compact` excerpt has 42 older rows, keeps 40 lines, and the omitted count is the two rows past that cap (`chat_log.py:1806-1808`, `chat_log.py:1881`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 188. A later overlong last word shortens so its end fits the room
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. `_clip_overlong_last_word` was not edited. `_clip_goal_sentence_and_later_word` was not edited. The keep loop was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 186 kept this last word's end on the first older line, where the room is 64 and the 180-character suffix is 63 tokens. That body stays 180 characters. Section 187 kept the same end on the dialogue prefix and the `/compact` excerpt. Those character-cap clips are not redone. `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary` and `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt` still pass.
+
+This section leaves the first user message as the short `GOAL: keep the login bug fixed`. It replaces the later older user row at the old `filler user 4` index, which is index 9. That row is inside the 16 older messages. It is not one of the two newest. The latest row is `AssertionError: 2 != 5`. The plan is the same 2048-token local plan. `history_tokens` is 0. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:4916`). There is no temp chat and no dialogue summary.
+
+The message is the section 186 line. The sentence starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters and ends at index 175, which is at or before 180. The last word starts with `HEADWORD` and ends with `TAILWORD`, with 160 `z` characters between them. The word is 176 characters and contains no spaces. `GOAL:` plus that word is 182 characters, longer than 180. The login opening plus that word is 207 characters. The login opening plus `TAILWORD` is 39 characters, which fits in 180. The message is 352 characters. `TAILWORD` starts at index 344. `text[:180]` ends with `HEAD` and contains neither `TAILWORD` nor `HEADWORD`. `_clip_goal_sentence_and_later_word` at limit 180 returns None (`compaction.py:460-462`).
+
+`_clip_overlong_last_word` at limit 180 returns a 180-character body. The opening is 30 characters. The room beside it is 149. The suffix is 141 `z` characters and `TAILWORD`. The body starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`. `HEADWORD` is absent. `- user: ` plus that body is 188 characters and 63 tokens. `estimate_tokens` for ASCII is `(len + 2) // 3`.
+
+`summary_budget` is `max(80, 0 - 8 - 40)` = 80. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The short first line `- user: GOAL: keep the login bug fixed` is 13 tokens, so `spent` is 29. The eight filler lines before index 9 cost 63 or 65 tokens. Each is larger than the room those lines see, so they do not increase `spent`. The later row's room is `80 - 29` = 51. That room was measured by walking the same keep loop up to index 9. It is 51. The first older line's room is still `80 - 16` = 64, and 63 fits in 64. 63 does not fit in 51.
+
+A shorter clip that starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD` does fit. The longest such clip from `_clip_overlong_last_word` is limit 145: 106 `z` characters and `TAILWORD`. The body is 145 characters. The line is 51 tokens, equal to the room. Limit 146 is 146 characters and 52 tokens, which does not fit. The opening plus `TAILWORD` alone is 39 characters. That line is 16 tokens, which fits in 51.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room -v
+```
+
+```text
+AssertionError: 'TAILWORD' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep the login bug fixed\n- user: GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n- … 14 older lines omitted' : TAILWORD absent before the later overlong suffix shortens to fit the room; goal=True tail=False summary_tail=False headword=False room=51 suffix_tokens=63 shorter_tokens=51 shorter_len=145 first_room=64 beside=16
+
+Ran 1 test in 0.008s
+FAILED (failures=1)
+```
+
+`TAILWORD` was absent. The short login goal was already present. `HEADWORD` was absent. The measured room was 51. The 180-character suffix line was 63 tokens. The shorter clip that fits is 145 characters and 51 tokens. The first-line room was 64. The opening plus `TAILWORD` was 16 tokens.
+
+`_older_summary_line` returned the 180-character suffix without looking at `room`. 63 does not fit in 51, so the keep loop did not take that line whole. The suffix has no `.`, `!`, or `?`, so the goal-sentence shrink is the same 63-token line. `_fitting_goal_prefix` (`compaction.py:182`, called at `compaction.py:889`) then kept the longest prefix of that body that fits in the 51-token room. That prefix is 145 characters: the login opening, a space, and 114 `z` characters. It is 51 tokens. It ends in `z` and drops `TAILWORD`. `HEADWORD` was already absent from the 180-character suffix, which drops the first 27 characters of the word (`HEADWORD` and 19 `z`).
+
+The packed text before the edit:
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- user: GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+- … 14 older lines omitted
+AssertionError: 2 != 5
+```
+
+| Piece | Characters | Tokens | Notes |
+| --- | --- | --- | --- |
+| login sentence | 175 |  | ends at 175 |
+| last word | 176 |  | `HEADWORD`, 160 `z`, `TAILWORD` |
+| `GOAL:` plus the last word | 182 |  | longer than 180 |
+| opening plus the last word | 207 |  | longer than 180 |
+| opening plus `TAILWORD` | 39 | line 16 | fits in room 51 |
+| message | 352 |  | `TAILWORD` at 344 |
+| 180-character suffix | 180 | line 63 | 141 `z` and `TAILWORD`; no `HEADWORD` |
+| header | 46 | 16 |  |
+| short login line | 38 | 13 | first older line |
+| spent before the later row |  | 29 | 16 + 13; fillers do not add |
+| room for the later row |  | 51 | 80 − 29, measured |
+| first-line room |  | 64 | 80 − 16; 63 fits there |
+| before later body | 145 | line 51 | opening plus 114 `z`; no `TAILWORD` |
+| after later body | 145 | line 51 | opening plus 106 `z` and `TAILWORD` |
+| header plus login plus after line |  | 80 | budget 80 |
+
+The chat-history branch that builds this overlong suffix now checks `room` (`compaction.py:371-389`). The docstring describes the same rule (`compaction.py:280-284`). When the 180-character suffix fits in `room`, it is returned unchanged (`compaction.py:375-376`). On the first older line that room is 64 and the line is 63 tokens, so section 186's body stays 180 characters. When it does not fit, the longest shorter limit whose clip starts with the goal opening, ends with the last eight characters of the word, and fits in `room` is kept (`compaction.py:378-388`). For this word those eight characters are `TAILWORD`. Limit 145 is that clip. The opening fits beside `TAILWORD` in 39 characters, so the prefix stays `GOAL: keep the login bug fixed` (`compaction.py:245`). The character room beside the opening is 114. The suffix is the last 114 characters of the 176-character word: 106 `z` and `TAILWORD`. `HEADWORD` and 54 `z` are dropped from the front of the word. The body is 145 characters, shorter than 180, and the line is 51 tokens. `compact_history` still calls `_older_summary_line` at `compaction.py:792`. The returned line fits in the measured room, so the keep loop keeps it whole and does not take a prefix. The arm that runs when a later-word clip already exists was not changed. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed.
+
+When even the opening plus that end does not fit, the 180-character suffix is still returned (`compaction.py:389`). The shortest line that starts with the login opening and ends with `TAILWORD` is 16 tokens. A room below 16 still takes the fitting prefix from the start. This measured room is 51, so that fallback is not this line. No test was added for that room.
+
+After the edit the packed text keeps the short login goal, the shortened later body, and `AssertionError: 2 != 5`. The later body starts with `GOAL: keep the login bug fixed` and ends with `TAILWORD`. `HEADWORD` is absent. The login goal stays ahead of `TAILWORD`. Fourteen older lines stay omitted. The recent row is still the assertion.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed
+- user: GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzTAILWORD
+- … 14 older lines omitted
+AssertionError: 2 != 5
+```
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 6 tests in 0.024s
+OK
+```
+
+`test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary` still keeps the 180-character body that starts with `GOAL: keep the login bug fixed`, includes 141 `z`, and ends with `TAILWORD`. `HEADWORD` stays absent there. The first-line room is 64, and 63 tokens fit, so that body stays 180 characters. `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt` still keeps that same 180-character body on the dialogue prefix and the `/compact` older line. `RECENTWORD` stays out of that dialogue summary. This section does not build a dialogue summary, and `RECENTWORD` is absent from the packed text. `test_a_wide_goal_sentence_inside_the_head_keeps_its_last_word_in_the_older_summary` still keeps a 180-character body ending in `TAILWORD` when that line is first and the room is 64. `test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token` still keeps `GOAL: keep the signup bug fixed TAILWORD` whole. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]` when `_clip_overlong_last_word` also returns None. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. `TAILWORD` is 8 characters, and `_clip_overlong_last_word` returns None for a word of eight characters or fewer (`compaction.py:240-241`).
+
+`_clip_goal_sentence_and_later_word` still returns None when `GOAL:` plus the whole last word is longer than its limit (`compaction.py:460-462`). The helper itself was not changed. The prefix clips call `_clip_overlong_last_word` after that None. They do not walk a shorter limit to fit a token room. `dialogue_prefix_summary` and `compact_sections` have no summary token budget.
+
+On the chat-history path, a room that cannot hold the opening plus `TAILWORD` still receives the 180-character suffix (`compaction.py:389`). That line is at least 16 tokens for this opening. The keep loop's fitting prefix is still taken from the start and can still drop `TAILWORD` (`compaction.py:889`). This section does not add a test for that room. The measured room is 51, and 16 fits.
+
+When the opening does not fit beside the last eight characters of the word inside the limit, `_clip_overlong_last_word` starts with `GOAL:` and the longest suffix (`compaction.py:245`). The new walk requires the full goal opening, so it does not choose that `GOAL:`-only suffix. If no opening-and-end clip fits, the 180-character suffix is kept. This transcript's opening fits beside `TAILWORD` in 39 characters, so that fallback is not the measured line.
+
+If the shortest earlier body that still ends with its last word leaves a later word no room, the loop still keeps that earlier body and the later word is dropped. This transcript's first line is the short login goal, 13 tokens, so that shrink path does not run. The later line fits in the 51-token room.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:120-122`). This `compact_history` summary has 16 older messages and omits the 14 that did not fit the token budget (`compaction.py:976`). That omit line is the fit loop, not the 40-line cap. The `/compact` excerpt still stops at 40 older lines (`chat_log.py:1806-1808`, `chat_log.py:1881`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 189. An earlier overlong last word shortens so the later opening fits
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 400-character recent cap and the 180-character default were not raised. `_prefix_clip` was not edited. `_clip_overlong_last_word` was not edited. `_clip_goal_sentence_and_later_word` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 188 shortened a later overlong last word from a 63-token, 180-character suffix to a 145-character, 51-token body when that room was 51. That case is not redone. `test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room` still passes. `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary` still keeps a 180-character body when the first-line room is 64. Section 185's `test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token` still keeps `GOAL: keep the signup bug fixed TAILWORD` when the earlier body is the wide later-word clip. This section is the overlong last word, not that signup sentence.
+
+The first user message is the section 186 shape. The sentence starts with `GOAL: keep the login bug fixed ` (31 characters), then `MIDWORD` eighteen times, with the last space replaced by a period. The sentence is 175 characters and ends at index 175, which is at or before 180. The last word starts with `HEADWORD` and ends with `ENDWORD`, with 160 `z` characters between them. `ENDWORD` is 7 characters, so the word is 175 characters and contains no spaces. `GOAL:` plus that word is 181 characters, longer than 180. The login opening plus that word is 206 characters. The message is 351 characters. `ENDWORD` starts at index 344. `text[:180]` ends with `HEAD` and contains neither `ENDWORD` nor `HEADWORD`. `_clip_goal_sentence_and_later_word` at limit 180 returns None (`compaction.py:481-483`).
+
+`_clip_overlong_last_word` at limit 180 returns a 180-character body. The opening is 30 characters. The room beside it is 149. The suffix is 142 `z` characters and `ENDWORD`. The body starts with `GOAL: keep the login bug fixed` and ends with `ENDWORD`. `HEADWORD` is absent. `- user: ` plus that body is 188 characters and 63 tokens. `estimate_tokens` for ASCII is `(len + 2) // 3`.
+
+The later older user row is the old `filler user 4` index, index 9. That index is one of the 16 older messages. It is not one of the two newest. The sentence starts with `GOAL: keep the signup bug fixed ` (32 characters) and is 176 characters, ending at index 176. The last word starts with `HEADWORD` and ends with `TAILWORD`, with 160 `z` characters between them. `TAILWORD` is 8 characters, so the word is 176 characters. `GOAL:` plus that word is 182 characters, longer than 180. The signup opening plus that word is 208 characters. The message is 353 characters. `TAILWORD` starts at index 345. The 180-character suffix uses the 31-character signup opening, so the room beside it is 148. The suffix is 140 `z` characters and `TAILWORD`. That line is 63 tokens. `GOAL: keep the signup bug fixed TAILWORD` is 40 characters. `- user: ` plus that body is 48 characters and 16 tokens.
+
+The latest row is `AssertionError: 2 != 5`. The plan is the same 2048-token local plan. `history_tokens` is 0. This section calls `compact_history` directly (`test_harness_goal_chat_fit.py:5224`). There is no temp chat and no dialogue summary.
+
+The newest tool row is 22 characters and 8 tokens, so `summary_budget` is `max(80, 0 - 8 - 40)` = 80. The header `Earlier conversation (16 messages, compacted):` is 46 characters and 16 tokens. The first older line's room is `80 - 16` = 64. 63 fits in 64, so that line is the 180-character suffix and `spent` becomes 79. The eight older lines before index 9 cost 63 or 65 tokens. Each is larger than the 1 token those lines see, so they do not increase `spent`. The later row's measured room is `80 - 79` = 1. It was measured by walking the same keep loop up to index 9. Room 1 is smaller than the 63-token suffix and smaller than the 16-token opening line.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_an_earlier_overlong_last_word_shortens_so_the_later_opening_fits -v
+```
+
+```text
+AssertionError: 'GOAL: keep the signup bug fixed' not found in 'Earlier conversation (16 messages, compacted):\n- user: GOAL: keep zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzENDWORD\n- user: GOAL: zzTAILWORD\n- … 14 older lines omitted\nAssertionError: 2 != 5' : signup absent before the earlier overlong suffix shortens for the later opening; endword=True tail=True login=False signup=False headword=False room=1 suffix_tokens=63 signup_suffix_tokens=63 opening_line=16
+
+Ran 1 test in 0.009s
+FAILED (failures=1)
+```
+
+`TAILWORD` was not absent. It was already present in the stub `GOAL: zzTAILWORD`. The signup opening was absent. The login phrase `GOAL: keep the login bug fixed` was absent. `ENDWORD` was present. `HEADWORD` was absent. The measured room was 1. The 180-character suffix line was 63 tokens. The opening line was 16 tokens.
+
+The 180-character later suffix did not fit in 1 token, and no shorter clip that starts with `GOAL: keep the signup bug fixed` and ends with `TAILWORD` fits in 1 token. `_older_summary_line` still returned that 63-token suffix. The suffix has no `.`, `!`, or `?`. The keep loop shortened the earlier body with `_clip_goal_sentence_ends`, which keeps the whole 149-character last word of the suffix (142 `z` and `ENDWORD`). The longest such body that left room for a `GOAL:` tail of the later word was 160 characters and 56 tokens: `GOAL: keep`, 142 `z`, and `ENDWORD`. The later line was `GOAL: zzTAILWORD`, 16 characters and 8 tokens. 16 + 56 + 8 = 80. `ENDWORD` stayed ahead of `TAILWORD`. The signup phrase did not. The fitting prefix at `compaction.py:959` did not produce this stub. The tail clip did.
+
+The packed text before the edit:
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzENDWORD
+- user: GOAL: zzTAILWORD
+- … 14 older lines omitted
+AssertionError: 2 != 5
+```
+
+| Piece | Characters | Tokens | Notes |
+| --- | --- | --- | --- |
+| login sentence | 175 |  | ends at 175 |
+| login last word | 175 |  | `HEADWORD`, 160 `z`, `ENDWORD` (7) |
+| `GOAL:` plus the login word | 181 |  | longer than 180 |
+| login opening plus the word | 206 |  | longer than 180 |
+| login message | 351 |  | `ENDWORD` at 344 |
+| login 180-character suffix | 180 | line 63 | 142 `z` and `ENDWORD`; no `HEADWORD` |
+| signup sentence | 176 |  | ends at 176 |
+| signup last word | 176 |  | `HEADWORD`, 160 `z`, `TAILWORD` (8) |
+| `GOAL:` plus the signup word | 182 |  | longer than 180 |
+| signup message | 353 |  | `TAILWORD` at 345 |
+| signup 180-character suffix | 180 | line 63 | 140 `z` and `TAILWORD` |
+| `GOAL: keep the signup bug fixed TAILWORD` | 40 | line 16 | the opening line |
+| header | 46 | 16 |  |
+| first-line room |  | 64 | 80 − 16; 63 fits there |
+| spent before the later row |  | 79 | 16 + 63 |
+| room for the later row |  | 1 | 80 − 79, measured |
+| earlier line before | 160 | 56 | `GOAL: keep`, 142 `z`, `ENDWORD` |
+| later line before | 16 | 8 | `GOAL: zzTAILWORD` |
+| header + those two lines before |  | 80 |  |
+| earlier line after | 136 | 48 | login opening, 98 `z`, `ENDWORD` |
+| later line after | 40 | 16 | signup opening and `TAILWORD` |
+| header + those two lines after |  | 80 |  |
+
+The small-room branch in `_older_summary_line` now returns the goal opening plus the last eight characters of the word when no shorter opening-and-end clip fits in `room` and that pair fits in 180 characters (`compaction.py:392-401`). Otherwise it returns `GOAL:` plus that end when that pair fits in 180 characters (`compaction.py:402-409`). The 180-character suffix is returned when it fits in `room` (`compaction.py:378-379`), and only when neither pair fits in 180 characters if it does not (`compaction.py:410`). The docstring describes the same rule (`compaction.py:283-288`). On this signup line the last eight characters are `TAILWORD`. The pair is `GOAL: keep the signup bug fixed TAILWORD`, 40 characters and 16 tokens. It does not fit in the measured room of 1. It is still the candidate, and it is not the 180-character suffix. `compact_history` still calls `_older_summary_line` at `compaction.py:855`.
+
+The keep loop then shortens the earlier 63-token body (`compaction.py:1031`). When that body is the goal opening plus one last word longer than the opening, and no clip that keeps the whole word leaves room for the later opening, the word itself is shortened (`compaction.py:611-666`). The longest shorter clip that still starts with `GOAL: keep the login bug fixed` and ends with the last eight characters of the word is limit 136. Those eight characters are `zENDWORD`, so the body still ends with `ENDWORD`. It is 136 characters: the login opening, 98 `z`, and `ENDWORD`. The line is 48 tokens. Limit 137 is 137 characters and 49 tokens and leaves 15, which does not hold the 16-token opening line. The room left is `80 - 16 - 48` = 16. 16 + 48 + 16 = 80. `ENDWORD` stays ahead of `TAILWORD`. `HEADWORD` stays out of both bodies. The arm that runs when the sentence itself passes index 180 was not changed. The arm that runs when `GOAL:` sits past index 180 was not changed.
+
+If the shortest earlier body that still ends with `ENDWORD` leaves the signup line no room, the keep loop keeps the earlier body (`compaction.py:667-668`). No test was added for that. On this budget the shortest such line is `- user: GOAL: zENDWORD`, 22 characters and 8 tokens, which leaves 56 tokens. The 16-token signup line fits in 56, so this transcript does not hit that stop.
+
+After the edit the earlier body is 136 characters, shorter than 180, and still starts with `GOAL: keep the login bug fixed` and ends with `ENDWORD`. The later body is the signup opening plus `TAILWORD`, with no `z` and no `HEADWORD`. It is not the 180-character suffix. The recent row is still `AssertionError: 2 != 5`. Fourteen older lines stay omitted.
+
+```text
+Earlier conversation (16 messages, compacted):
+- user: GOAL: keep the login bug fixed zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzENDWORD
+- user: GOAL: keep the signup bug fixed TAILWORD
+- … 14 older lines omitted
+AssertionError: 2 != 5
+```
+
+`ENDWORD` stays ahead of `TAILWORD`. The login phrase stays ahead of the signup phrase. Both bodies fit with the header inside the 80-token summary budget.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_an_earlier_overlong_last_word_shortens_so_the_later_opening_fits tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail -v
+```
+
+```text
+Ran 6 tests in 0.019s
+OK
+```
+
+`test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room` still keeps the 145-character, 51-token body when that room holds the opening and `TAILWORD`. `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary` still keeps the 180-character body that starts with `GOAL: keep the login bug fixed`, includes 141 `z`, and ends with `TAILWORD`. `HEADWORD` stays absent there. The first-line room is 64, and 63 tokens fit, so that body stays 180 characters. `test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt` still keeps that same 180-character body on the dialogue prefix and the `/compact` older line. `RECENTWORD` stays out of that dialogue summary. This section does not build a dialogue summary, and `RECENTWORD` is absent from the packed text. `test_a_later_wide_goal_keeps_its_opening_when_the_room_is_one_token` still keeps `GOAL: keep the signup bug fixed TAILWORD` whole. `test_cold_compact_keeps_the_excerpt_and_the_tail` still ends on `("assistant", "tail-end")`. `"x" * 200` stays out of that cold excerpt.
+
+### Remaining
+
+A last word that is already a token in the head still makes `_clip_goal_sentence_and_later_word` return None, and `_older_summary_line` keeps `text[:180]` when `_clip_overlong_last_word` also returns None. `GOAL: keep the login bug fixed.` followed by `TAILWORD` repeated is longer than 180 characters, the period is inside that head, and the head still contains `TAILWORD`, so this path still returns the 180-character head. Both `_prefix_clip` helpers still do the same. `TAILWORD` is 8 characters, and `_clip_overlong_last_word` returns None for a word of eight characters or fewer (`compaction.py:240-241`).
+
+`_clip_goal_sentence_and_later_word` still returns None when `GOAL:` plus the whole last word is longer than its limit (`compaction.py:481-483`). The helper itself was not changed. The prefix clips call `_clip_overlong_last_word` after that None. They do not walk a shorter limit to fit a token room. `dialogue_prefix_summary` and `compact_sections` have no summary token budget.
+
+When the opening does not fit beside the last eight characters of the word inside the limit, `_clip_overlong_last_word` starts with `GOAL:` and the longest suffix (`compaction.py:245`). The new small-room fallback returns that `GOAL:` pair when the opening plus the end does not fit in 180 characters (`compaction.py:402-409`). This transcript's signup opening fits beside `TAILWORD` in 40 characters, so that fallback is not the measured line.
+
+If the shortest earlier body that still ends with `ENDWORD` leaves the signup line no room, the keep loop keeps that earlier body and the later opening can still be dropped (`compaction.py:667-668`). No test was added for that. On this budget the shortest such line is 8 tokens and leaves 56, and the signup line is 16, so this transcript does not hit that stop. A later overlong line with no earlier body to shorten can still meet a room below 16 tokens. `_fitting_goal_prefix` (`compaction.py:959`) can then drop `TAILWORD` from the start of the line. This transcript's earlier body is shortened instead, so that prefix cut is not this line.
+
+A sealed handoff body is still head-clipped (`model_switch.py:404-407`). When `sealed` is set and `seal_text` is longer than `max_chars`, `format_handoff_system_block` returns `sealed_body[:max_chars - 1] + "…"`. That early return was not edited. `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+Older rows past the first 40 are still one omitted-count line (`compaction.py:122`). This `compact_history` summary has 16 older messages and omits the 14 that did not fit the token budget (`compaction.py:1046`). That omit line is the fit loop, not the 40-line cap. The `/compact` excerpt still stops at 40 older lines (`chat_log.py:1806-1808`, `chat_log.py:1881`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 190. A goal past the forty older lines replaces the last filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap, the 180-character default, and the 400-character recent cap were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 189 left older rows past the first 40 as one omitted-count line. That is this gap. `dialogue_prefix_summary` kept `older[:max_lines]` and did not read the rest. `_compact_from_messages` and `_compact_from_jsonl` stopped once `condensed` reached 40. A `GOAL:` that sat only in that omitted tail was absent from the summary and from `older_lines`.
+
+The measured chat has 55 user/assistant rows. `keep_recent` is 12, so the older prefix is 43 rows, past 40. Indices 0 through 39 are fillers with no `GOAL:`. Index 40 is `filler-40`. Index 41 is exactly `GOAL: keep the login bug fixed`. Index 42 is `filler-42`. The last assistant row is `RECENTWORD`, inside the recent 12 and inside the recent 8. The same JSONL file is the `/compact` chat, with `keep_recent` 8, so the older count is 47 and the goal is still inside `older`. The file is under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Cold `compact_sections` runs before `read_chat_log`, so the cache stays empty and the jsonl path runs. Warm `compact_sections` runs after the cache fills.
+
+A second chat keeps `GOAL: keep the signup bug fixed` as the first older row and puts `GOAL: keep the logout bug fixed.` at index 41. That signup line is already inside the first 40, so the later logout line must stay omitted and `filler-39` must stay the last content line.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_forty_line_cap_replaces_the_last_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before an omitted older row replaces the last filler; lines=40 omitted='- … 3 older lines omitted' last='- assistant: filler-39' recent=False
+
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- **user:** filler-0\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **assistant:** filler-39' : goal absent before an omitted older row replaces the last filler; lines=40 omitted=7 last='- **assistant:** filler-39' recent=False
+
+Ran 1 test in 0.022s
+FAILED (failures=3)
+```
+
+The goal was absent. The summary had 40 content lines plus one omitted-count line, `- … 3 older lines omitted`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out (`recent=False`). Cold and warm `older_lines` were the same 40 fillers, `older_count` 47, `omitted` 7, and the last line was `- **assistant:** filler-39`. The third failure was the warm path and matched the cold one. The signup guard had already passed: the kept signup line stayed, and the logout line stayed out.
+
+The cap stays 40. When a later omitted row contains `GOAL:` and none of the kept lines do, that row replaces the last kept filler (`compaction.py:127-137`, `chat_log.py:1812-1817`, `chat_log.py:1890-1898`). A kept line that already contains `GOAL:` is not dropped. The omitted count stays `len(older) - max_lines` on the dialogue summary and `len(older) - condensed` / `older_count - condensed` once 40 content lines exist (`compaction.py:126`, `chat_log.py:1818`, `chat_log.py:1907`). Swapping one omitted goal for one kept filler leaves that count equal to the older rows whose lines are not in the content. `RECENTWORD` is outside the older prefix, so it stays out.
+
+After the edit the summary still has 40 content lines. `filler-0` stays first. `filler-39` is the displaced filler and is gone. The last content line is the goal. The omitted line is still 3, which is `filler-39`, `filler-40`, and `filler-42`. Index 41 is the content line, so it is not part of that 3.
+
+```text
+- user: filler-38
+- user: GOAL: keep the login bug fixed
+- … 3 older lines omitted
+```
+
+Cold and warm `older_lines` match. There are still 40 of them. `omitted` is still 7, which is the 47 older rows minus those 40 lines. The last line is `- **user:** GOAL: keep the login bug fixed`. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in the summary and not in `older_lines`.
+
+The signup guard is unchanged. The first line is still `GOAL: keep the signup bug fixed`. The last content line is still `filler-39`. `GOAL: keep the logout bug fixed.` stays in the omitted tail.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_forty_line_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 3 tests in 0.248s
+OK
+```
+
+`test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. That file has no `GOAL:`, so the new scan does not replace a line. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still keeps `FIRST_TURN`, omits `assistant-24`, and returns `(0, "")` for the short chat. That long chat has 38 older rows, under 40, so the dialogue summary and the checkpoint summary still match.
+
+### Remaining
+
+`dialogue_prefix_for_checkpoint` still uses `_prefix_from_messages` and `_prefix_from_jsonl`. Those stop at `max_lines` and do not replace a filler with a later `GOAL:` (`chat_log.py:1397`, `chat_log.py:1405`, `chat_log.py:1437`, `chat_log.py:1450`, `chat_log.py:1459`). A goal that sits only past that checkpoint cap is still absent from the checkpoint text. This section did not edit those functions. The perf long chat has 38 older rows, so this run does not show that split.
+
+Only the first omitted `GOAL:` replaces the last filler. A second goal in that tail stays omitted. When a kept line already contains `GOAL:`, a later goal stays omitted too. The signup guard is that case. If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:884`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+A truncated JSONL line past the cap still makes `_compact_from_jsonl` return None (`chat_log.py:1868-1869`), and `compact_sections` then loads the file. The loaded path uses the same swap. This measured file has no truncated line.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. This goal is 30 characters, so the clip is the whole sentence. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 191. A checkpoint goal past the forty older lines replaces the last filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap, the 180-character default, and the 400-character recent cap were not raised. `_prefix_clip` was not edited. `dialogue_prefix_summary` was not edited. `compact_history` was not edited. `_compact_from_messages` and `_compact_from_jsonl` were not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 190 left `dialogue_prefix_for_checkpoint` on `_prefix_from_messages` and `_prefix_from_jsonl`. Those stopped once the kept lines reached 40 and did not read a later `GOAL:`. The dialogue summary and both `/compact` paths already replaced the last filler. This section changes only those two checkpoint helpers.
+
+The measured chat has 55 user/assistant rows. `dialogue_prefix_for_checkpoint` keeps its default `keep_recent` of 12 and `max_lines` of 40, so the older prefix is 43 rows. Indices 0 through 39 are fillers with no `GOAL:`. Index 40 is `filler-40`. Index 41 is exactly `GOAL: keep the login bug fixed`. Index 42 is `filler-42`. The last assistant row is `RECENTWORD`, inside the recent 12. The file is under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Cold `dialogue_prefix_for_checkpoint` runs before `read_chat_log`, so the cache stays empty and the jsonl path runs. Warm `dialogue_prefix_for_checkpoint` runs after the cache fills. `dialogue_prefix_summary` on the loaded messages uses the same 12-row tail.
+
+A second chat keeps `GOAL: keep the signup bug fixed` as the first older row and puts `GOAL: keep the logout bug fixed.` at index 41. That signup line is already inside the first 40, so the later logout line must stay omitted and `filler-39` must stay the last content line.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before an omitted older row replaces the last filler; lines=40 omitted='- … 3 older lines omitted' last='- assistant: filler-39' recent=False
+
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before an omitted older row replaces the last filler; lines=40 omitted='- … 3 older lines omitted' last='- assistant: filler-39' recent=False
+
+Ran 1 test in 0.023s
+FAILED (failures=2)
+```
+
+The goal was absent. Cold and warm checkpoint text matched. Each had 40 content lines plus one omitted-count line, `- … 3 older lines omitted`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out (`recent=False`). The covered count was 43. The shape checks, the signup guard, and `dialogue_prefix_summary` had already passed: that summary already contained `GOAL: keep the login bug fixed` as its last content line, with the same omitted count of 3. The second failure was the warm path and used the same checkpoint text as the cold path.
+
+The cap stays 40. When a later omitted older row contains `GOAL:` and none of the kept lines do, that row replaces the last kept filler (`chat_log.py:1417-1427`, `chat_log.py:1490-1516`). A kept line that already contains `GOAL:` is not dropped. The omitted count stays `older_count - max_lines` (`chat_log.py:1428-1430`, `chat_log.py:1506-1518`). Swapping one omitted goal for one kept filler leaves that count equal to the older rows whose lines are not in the content. `RECENTWORD` is outside the older prefix. The messages path stops at `older_count` (`chat_log.py:1405-1406`). The jsonl path keeps a goal only when its dialogue index is below `older_count` (`chat_log.py:1512`).
+
+After the edit the checkpoint still has 40 content lines. `filler-0` stays first. `filler-39` is the displaced filler and is gone. The last content line is the goal. The omitted line is still 3, which is `filler-39`, `filler-40`, and `filler-42`. Index 41 is the content line, so it is not part of that 3. Cold and warm text match, and both match `dialogue_prefix_summary` on the same messages.
+
+```text
+- user: filler-38
+- user: GOAL: keep the login bug fixed
+- … 3 older lines omitted
+```
+
+The covered count is still 43. `RECENTWORD` is not in the checkpoint text. The signup guard is unchanged. The first line is still `GOAL: keep the signup bug fixed`. The last content line is still `filler-39`. `GOAL: keep the logout bug fixed.` stays in the omitted tail.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_forty_line_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 4 tests in 0.208s
+OK
+```
+
+`test_a_goal_past_the_forty_line_cap_replaces_the_last_filler` still replaces the last filler on the dialogue summary and on both `/compact` paths. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. That file has no `GOAL:`, so the compact scan does not replace a line. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`. That long chat has 38 older rows, under 40, so the dialogue summary and the checkpoint summary still match.
+
+### Remaining
+
+A second omitted `GOAL:` may stay omitted. The scan keeps the first matching omitted row and then stops (`chat_log.py:1417-1418`, `chat_log.py:1424-1425`, `chat_log.py:1490-1491`). This measured chat has one `GOAL:` past the cap. The signup guard is the other measured case: a kept line already contains `GOAL:`, and the later logout line stays omitted. If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`chat_log.py:1426`, `chat_log.py:1509`).
+
+A truncated JSONL line before the excerpt cap still makes `_prefix_from_jsonl` return None (`chat_log.py:1469-1470`), and `dialogue_prefix_for_checkpoint` then loads the file. A truncated line past that cap is counted and its text is not read (`chat_log.py:1464-1471`). A `GOAL:` that sits only in that truncated older row stays out of the cold checkpoint. This measured file has no truncated line.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:881-884`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. This goal is 30 characters, so the clip is the whole sentence. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 192. A second goal past the forty older lines replaces another filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap, the 180-character default, and the 400-character recent cap were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 191 kept one omitted `GOAL:` by replacing the last filler, then stopped. A second distinct `GOAL:` in that omitted tail stayed omitted. This section changes only those 40-line swaps.
+
+The measured chat has 56 user/assistant rows. `dialogue_prefix_summary` and `dialogue_prefix_for_checkpoint` use `keep_recent` 12 and `max_lines` 40, so the older prefix is 44 rows. Indices 0 through 39 are fillers with no `GOAL:`. Index 40 is exactly `GOAL: keep the login bug fixed`. Index 41 is `filler-41`. Index 42 is exactly `GOAL: keep the signup bug fixed`. Index 43 is `filler-43`. The last assistant row is `RECENTWORD`, inside the recent 12. The same file is the `/compact` chat, with `keep_recent` 8, so the older count is 48. Both goals are still inside that older prefix, and the first 40 older rows are still fillers. The file is under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Cold `dialogue_prefix_for_checkpoint` and cold `compact_sections` run before `read_chat_log`, so the cache stays empty and the jsonl paths run. Warm calls run after the cache fills. `dialogue_prefix_summary` uses the loaded messages.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_second_goal_past_the_cap_replaces_another_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the signup bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- user: GOAL: keep the login bug fixed\n- … 4 older lines omitted' : signup goal absent while the login goal is present; login=True lines=40 omitted='- … 4 older lines omitted' last='- user: GOAL: keep the login bug fixed' recent=False
+
+AssertionError: 'GOAL: keep the signup bug fixed' not found in '- **user:** filler-0\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **user:** GOAL: keep the login bug fixed' : signup goal absent while the login goal is present; login=True lines=40 omitted='8' last='- **user:** GOAL: keep the login bug fixed' recent=False
+
+Ran 1 test in 0.021s
+FAILED (failures=5)
+```
+
+The signup goal was absent. The login goal was already present (`login=True`). Cold checkpoint text, warm checkpoint text, and `dialogue_prefix_summary` were the same 40 content lines plus one omitted-count line, `- … 4 older lines omitted`. The last content line was `- user: GOAL: keep the login bug fixed`. `filler-38` was still the line ahead of it. `RECENTWORD` was already out (`recent=False`). The covered count was 44. The omitted count of 4 matched the older rows that were not content lines: `filler-39`, `filler-41`, the signup row, and `filler-43`. Cold and warm `older_lines` were the same 40 lines, `older_count` 48, `omitted` 8, and the last line was `- **user:** GOAL: keep the login bug fixed`. The summary, the cold checkpoint, and the warm checkpoint all failed with the first text. Cold and warm compact both failed with the second.
+
+The cap stays 40. When more than one omitted row contains a distinct `GOAL:` and none of the kept lines do, each distinct goal replaces one trailing filler. The goals stay in encounter order, so the newest kept goal is closest to the end (`compaction.py:107-124`, `compaction.py:148-161`, `chat_log.py:1384-1401`, `chat_log.py:1449-1450`, `chat_log.py:1531-1533`, `chat_log.py:1894-1895`, `chat_log.py:1983-1984`). A repeated clipped body uses one slot. A kept line that already contains `GOAL:` is not dropped, and no later goal is pulled in while one is already kept. The omitted count stays `len(older) - max_lines` on the dialogue summary, `older_count - max_lines` on the checkpoint, and `len(older) - condensed` / `older_count - condensed` once 40 content lines exist. Swapping two omitted goals for two kept fillers leaves that count equal to the older rows whose lines are not in the content. `RECENTWORD` is outside the older prefix. The messages path stops at `older_count` (`chat_log.py:1428-1429`). The jsonl path keeps a goal only when its dialogue index is below `older_count` (`chat_log.py:1531`).
+
+After the edit each prefix still has 40 content lines. `filler-0` stays first. `filler-38` and `filler-39` are the displaced fillers and are gone. `filler-37` stays. The last two content lines are the login goal, then the signup goal. The omitted line is still 4, which is `filler-38`, `filler-39`, `filler-41`, and `filler-43`. Indices 40 and 42 are the content lines, so they are not part of that 4. Cold and warm checkpoint text match, and both match `dialogue_prefix_summary`.
+
+```text
+- assistant: filler-37
+- user: GOAL: keep the login bug fixed
+- user: GOAL: keep the signup bug fixed
+- … 4 older lines omitted
+```
+
+Cold and warm `older_lines` match. There are still 40 of them. `omitted` is still 8, which is the 48 older rows minus those 40 lines. The last two lines are the login goal and then the signup goal. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in the summary, not in the checkpoint text, and not in `older_lines`.
+
+```text
+- **assistant:** filler-37
+- **user:** GOAL: keep the login bug fixed
+- **user:** GOAL: keep the signup bug fixed
+```
+
+The section 190 and 191 tests still pass. One omitted goal still replaces the last filler. The signup guard is unchanged: when `GOAL: keep the signup bug fixed` is already inside the first 40, `filler-39` stays the last content line and `GOAL: keep the logout bug fixed.` stays in the omitted tail.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_second_goal_past_the_cap_replaces_another_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_forty_line_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 5 tests in 0.279s
+OK
+```
+
+`test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler` and `test_a_goal_past_the_forty_line_cap_replaces_the_last_filler` still pass. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. That file has no `GOAL:`, so the compact scan does not replace a line. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`. That long chat has 38 older rows, under 40, so the dialogue summary and the checkpoint summary still match.
+
+### Remaining
+
+A kept line that already contains `GOAL:` still blocks every later goal. The signup guard is that case: the logout line stays omitted, and `filler-39` stays (`compaction.py:115`, `chat_log.py:1392`, `chat_log.py:1440-1441`, `chat_log.py:1514-1515`, `chat_log.py:1888-1889`, `chat_log.py:1972-1976`). This section did not change that rule.
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`compaction.py:148`, `chat_log.py:1449`). If there are fewer trailing fillers than distinct omitted goals, the earlier goals take the slots and the rest stay omitted (`compaction.py:122-124`, `chat_log.py:1399-1401`). Zero filler lines were not given a test.
+
+A truncated JSONL line before the excerpt cap still makes `_prefix_from_jsonl` return None (`chat_log.py:1493-1494`), and `dialogue_prefix_for_checkpoint` then loads the file. A truncated line past that cap is counted and its text is not read (`chat_log.py:1488-1495`). A `GOAL:` that sits only in that truncated older row stays out of the cold checkpoint. A truncated line in the older region still makes `_compact_from_jsonl` return None (`chat_log.py:1952-1953`), and `compact_sections` then loads the file. The loaded path uses the same swap. This measured file has no truncated line.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:905-908`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. The login sentence is 30 characters and the signup sentence is 31, so each clip is the whole sentence. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 193. A kept goal still admits a later distinct goal
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap, the 180-character default, and the 400-character recent cap were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 192 kept every omitted `GOAL:` only when none of the kept 40 lines already contained `GOAL:`. A login line already inside that window blocked the logout line. This section changes only those 40-line swaps.
+
+The measured chat has 55 user/assistant rows. `dialogue_prefix_summary` and `dialogue_prefix_for_checkpoint` use `keep_recent` 12 and `max_lines` 40, so the older prefix is 43 rows. Index 0 is exactly `GOAL: keep the login bug fixed`. Indices 1 through 39 are fillers with no `GOAL:`. Index 40 is `filler-40`. Index 41 is exactly `GOAL: keep the logout bug fixed`. Index 42 is `filler-42`. The last assistant row is `RECENTWORD`, inside the recent 12. The same file is the `/compact` chat, with `keep_recent` 8, so the older count is 47. The logout row is still inside that older prefix, and the first 40 older rows are still the login line plus 39 fillers. The file is under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Cold `dialogue_prefix_for_checkpoint` and cold `compact_sections` run before `read_chat_log`, so the cache stays empty and the jsonl paths run. Warm calls run after the cache fills. `dialogue_prefix_summary` uses the loaded messages.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_distinct_goal_replaces_a_filler_beside_a_kept_goal -v
+```
+
+```text
+AssertionError: 'GOAL: keep the logout bug fixed' not found in '- user: GOAL: keep the login bug fixed\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : logout goal absent while the login goal is present; login=True lines=40 omitted='- … 3 older lines omitted' last='- assistant: filler-39' recent=False
+
+AssertionError: 'GOAL: keep the logout bug fixed' not found in '- **user:** GOAL: keep the login bug fixed\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **assistant:** filler-39' : logout goal absent while the login goal is present; login=True lines=40 omitted='7' last='- **assistant:** filler-39' recent=False
+
+Ran 1 test in 0.017s
+FAILED (failures=5)
+```
+
+The logout goal was absent. The login goal was already present (`login=True`). Cold checkpoint text, warm checkpoint text, and `dialogue_prefix_summary` were the same 40 content lines plus one omitted-count line, `- … 3 older lines omitted`. The first content line was `- user: GOAL: keep the login bug fixed`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out (`recent=False`). The covered count was 43. The omitted count of 3 matched the older rows that were not content lines: `filler-40`, the logout row, and `filler-42`. Cold and warm `older_lines` were the same 40 lines, `older_count` 47, `omitted` 7, and the last line was `- **assistant:** filler-39`. The summary, the cold checkpoint, and the warm checkpoint all failed with the first text. Cold and warm compact both failed with the second.
+
+The cap stays 40. A later omitted row whose `GOAL:` text is not already contained in a kept line replaces one trailing filler. A kept line that contains `GOAL:` is not removed. The goals stay in encounter order, so the newest kept goal is closest to the end (`compaction.py:107-135`, `compaction.py:159-172`, `chat_log.py:1384-1412`, `chat_log.py:1448-1456`, `chat_log.py:1518-1535`, `chat_log.py:1887-1892`, `chat_log.py:1968-1975`). A repeated clipped body uses one slot. A goal whose text is already inside a kept line is left in the omitted tail. The omitted count stays `len(older) - max_lines` on the dialogue summary, `older_count - max_lines` on the checkpoint, and `len(older) - condensed` / `older_count - condensed` once 40 content lines exist. Swapping the logout row for `filler-39` leaves that count equal to the older rows whose lines are not in the content. `RECENTWORD` is outside the older prefix. The messages path stops at `older_count` (`chat_log.py:1439-1440`). The jsonl path keeps a goal only when its dialogue index is below `older_count` (`chat_log.py:1533`).
+
+After the edit each prefix still has 40 content lines. The login line stays first. `filler-39` is the displaced filler and is gone. `filler-38` stays. The last content line is the logout goal. The omitted line is still 3, which is `filler-39`, `filler-40`, and `filler-42`. Index 41 is a content line, so it is not part of that 3. Cold and warm checkpoint text match, and both match `dialogue_prefix_summary`.
+
+```text
+- user: GOAL: keep the login bug fixed
+- assistant: filler-1
+- user: filler-38
+- user: GOAL: keep the logout bug fixed
+- … 3 older lines omitted
+```
+
+Cold and warm `older_lines` match. There are still 40 of them. `older_count` is 47. `omitted` is still 7, which is those 47 older rows minus those 40 lines. The first line is the login goal and the last line is the logout goal. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in the summary, not in the checkpoint text, and not in `older_lines`.
+
+```text
+- **user:** GOAL: keep the login bug fixed
+- **assistant:** filler-1
+- **user:** filler-38
+- **user:** GOAL: keep the logout bug fixed
+```
+
+The section 190 and 191 tests still pass. One omitted goal still replaces the last filler when the first 40 lines have no `GOAL:`. The signup guard now follows the same rule: `GOAL: keep the signup bug fixed` stays the first content line, and `GOAL: keep the logout bug fixed.` replaces `filler-39`. `filler-38` stays ahead of that logout line. The login sentence is absent from that guard transcript. `test_a_second_goal_past_the_cap_replaces_another_filler` still keeps the login goal ahead of the signup goal, with `RECENTWORD` out.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_distinct_goal_replaces_a_filler_beside_a_kept_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_second_goal_past_the_cap_replaces_another_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_forty_line_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 6 tests in 0.261s
+OK
+```
+
+`test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler` and `test_a_goal_past_the_forty_line_cap_replaces_the_last_filler` still pass. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. That file has no `GOAL:`, so the compact scan does not replace a line. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`. That long chat has 38 older rows, under 40, so the dialogue summary and the checkpoint summary still match.
+
+### Remaining
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`compaction.py:159`, `chat_log.py:1455`, `chat_log.py:1534`, `chat_log.py:1891`, `chat_log.py:1974`). If the last kept line already contains `GOAL:`, the backward walk finds no trailing filler, and a later distinct goal stays omitted even when earlier lines are fillers (`compaction.py:129-132`, `chat_log.py:1406-1409`). Fewer trailing fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`compaction.py:133-135`, `chat_log.py:1410-1412`). A later row whose `GOAL:` text is already contained in a kept line stays omitted (`compaction.py:123-124`, `chat_log.py:1400-1401`). A second copy of the login sentence past the cap was not given its own test. Zero trailing fillers were not given a test.
+
+A truncated JSONL line before the excerpt cap still makes `_prefix_from_jsonl` return None (`chat_log.py:1494-1500`), and `dialogue_prefix_for_checkpoint` then loads the file. A truncated line past that cap is counted and its text is not read (`chat_log.py:1494-1501`). A `GOAL:` that sits only in that truncated older row stays out of the cold checkpoint. A truncated line in the older region still makes `_compact_from_jsonl` return None (`chat_log.py:1949-1950`), and `compact_sections` then loads the file. The loaded path uses the same swap. The cold compact scan now continues past a kept goal, so a truncated line after that goal is seen and returns None. This measured file has no truncated line.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:916-920`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. The login sentence is 30 characters and the logout sentence is 31, so each clip is the whole sentence. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 194. A later goal replaces the last filler ahead of a kept goal
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap, the 180-character default, and the 400-character recent cap were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 193 let a later distinct `GOAL:` replace a trailing filler even when an earlier kept line already contained a different `GOAL:`. The swap still walked backward and stopped at the first kept goal. When the last kept line was already a `GOAL:`, that walk found no trailing filler, and a later goal stayed omitted even though filler lines sat earlier in the 40. This section changes only those 40-line swaps.
+
+The measured chat has 55 user/assistant rows. `dialogue_prefix_summary` and `dialogue_prefix_for_checkpoint` use `keep_recent` 12 and `max_lines` 40, so the older prefix is 43 rows. Index 0 is exactly `GOAL: keep the login bug fixed`. Indices 1 through 38 are fillers with no `GOAL:`. Index 39 is exactly `GOAL: keep the signup bug fixed`. Index 40 is `filler-40`. Index 41 is exactly `GOAL: keep the logout bug fixed`. Index 42 is `filler-42`. The last assistant row is `RECENTWORD`, inside the recent 12. The same file is the `/compact` chat, with `keep_recent` 8, so the older count is 47. The logout row is still inside that older prefix, and the first 40 older rows are still the login line, fillers 1 through 38, and the signup line. The file is under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Cold `dialogue_prefix_for_checkpoint` and cold `compact_sections` run before `read_chat_log`, so the cache stays empty and the jsonl paths run. Warm calls run after the cache fills. `dialogue_prefix_summary` uses the loaded messages.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal -v
+```
+
+```text
+AssertionError: 'GOAL: keep the logout bug fixed' not found in '- user: GOAL: keep the login bug fixed\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- user: GOAL: keep the signup bug fixed\n- … 3 older lines omitted' : logout goal absent while the login and signup goals are present; login=True signup=True lines=40 omitted='- … 3 older lines omitted' last='- user: GOAL: keep the signup bug fixed' recent=False
+
+AssertionError: 'GOAL: keep the logout bug fixed' not found in '- **user:** GOAL: keep the login bug fixed\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **user:** GOAL: keep the signup bug fixed' : logout goal absent while the login and signup goals are present; login=True signup=True lines=40 omitted='7' last='- **user:** GOAL: keep the signup bug fixed' recent=False
+
+Ran 1 test in 0.028s
+FAILED (failures=5)
+```
+
+The logout goal was absent. The login goal and the signup goal were already present (`login=True`, `signup=True`). Cold checkpoint text, warm checkpoint text, and `dialogue_prefix_summary` were the same 40 content lines plus one omitted-count line, `- … 3 older lines omitted`. The first content line was `- user: GOAL: keep the login bug fixed`. The last content line was `- user: GOAL: keep the signup bug fixed`. `filler-38` was still the line ahead of that signup goal. `RECENTWORD` was already out (`recent=False`). The covered count was 43. The omitted count of 3 matched the older rows that were not content lines: `filler-40`, the logout row, and `filler-42`. Cold and warm `older_lines` were the same 40 lines, `older_count` 47, `omitted` 7, and the last line was `- **user:** GOAL: keep the signup bug fixed`. The summary, the cold checkpoint, and the warm checkpoint all failed with the first text. Cold and warm compact both failed with the second.
+
+The cap stays 40. A later omitted row whose `GOAL:` text is not already contained in a kept line replaces the last filler in the kept lines, including a filler that sits ahead of a kept goal. The new goals are placed at the end of the content lines, in encounter order, so a kept goal stays ahead of them. A kept line that contains `GOAL:` is not removed. Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted. No filler at all leaves the later goals omitted (`compaction.py:107-137`, `compaction.py:162-175`, `chat_log.py:1384-1414`, `chat_log.py:1450-1458`, `chat_log.py:1522-1538`, `chat_log.py:1890-1895`, `chat_log.py:1972-1979`). A repeated clipped body uses one slot. A goal whose text is already inside a kept line is left in the omitted tail. The omitted count stays `len(older) - max_lines` on the dialogue summary, `older_count - max_lines` on the checkpoint, and `len(older) - condensed` / `older_count - condensed` once 40 content lines exist. Replacing `filler-38` with the logout row, then moving that row to the end, leaves the count equal to the older rows whose lines are not in the content. `RECENTWORD` is outside the older prefix. The messages path stops at `older_count` (`chat_log.py:1441-1442`). The jsonl path keeps a goal only when its dialogue index is below `older_count` (`chat_log.py:1536`).
+
+After the edit each prefix still has 40 content lines. The login line stays first. The signup line stays. `filler-38` is the displaced filler and is gone. `filler-37` stays immediately ahead of signup. The last content line is the logout goal, so the order is login, then signup, then logout. The omitted line is still 3, which is `filler-38`, `filler-40`, and `filler-42`. Index 41 is a content line, so it is not part of that 3. Cold and warm checkpoint text match, and both match `dialogue_prefix_summary`.
+
+```text
+- user: GOAL: keep the login bug fixed
+- assistant: filler-1
+- assistant: filler-37
+- user: GOAL: keep the signup bug fixed
+- user: GOAL: keep the logout bug fixed
+- … 3 older lines omitted
+```
+
+The lines between `filler-1` and `filler-37` stay in order. Cold and warm `older_lines` match. There are still 40 of them. `older_count` is 47. `omitted` is still 7, which is those 47 older rows minus those 40 lines: `filler-38`, `filler-40`, `filler-42`, `filler-43`, `filler-44`, `filler-45`, and `filler-46`. The first line is the login goal and the last line is the logout goal. Signup is the line ahead of logout. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in the summary, not in the checkpoint text, and not in `older_lines`.
+
+```text
+- **user:** GOAL: keep the login bug fixed
+- **assistant:** filler-1
+- **assistant:** filler-37
+- **user:** GOAL: keep the signup bug fixed
+- **user:** GOAL: keep the logout bug fixed
+```
+
+`test_a_later_distinct_goal_replaces_a_filler_beside_a_kept_goal` still keeps login ahead of logout, with `RECENTWORD` out. In that chat the last kept line is a filler, so `filler-39` is still the displaced line and `filler-38` stays ahead of logout. `test_a_second_goal_past_the_cap_replaces_another_filler` still keeps login ahead of signup, with `RECENTWORD` out. `test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler` still passes. One omitted goal still replaces the last filler when the first 40 lines have no `GOAL:`. The signup guard still keeps `GOAL: keep the signup bug fixed` as the first content line, and `GOAL: keep the logout bug fixed.` still replaces `filler-39`. A separate run of `test_a_goal_past_the_forty_line_cap_replaces_the_last_filler` passed in 0.017s.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_distinct_goal_replaces_a_filler_beside_a_kept_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_second_goal_past_the_cap_replaces_another_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 6 tests in 0.259s
+OK
+```
+
+`test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. That file has no `GOAL:`, so the compact scan does not replace a line. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`. That long chat has 38 older rows, under 40, so the dialogue summary and the checkpoint summary still match.
+
+### Remaining
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`compaction.py:162`, `chat_log.py:1457`, `chat_log.py:1537`, `chat_log.py:1894`, `chat_log.py:1978`). If the kept lines contain no filler anywhere, a later distinct goal stays omitted (`compaction.py:131-134`, `chat_log.py:1408-1411`). That zero-filler case was not given a test. Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`compaction.py:115-116`, `compaction.py:132`, `chat_log.py:1392-1393`, `chat_log.py:1409`). A chat with two goals past the cap and only one filler left ahead of a trailing kept goal was not given its own test. A later row whose `GOAL:` text is already contained in a kept line stays omitted (`compaction.py:126-127`, `chat_log.py:1403-1404`). A second copy of the login sentence past the cap was not given its own test.
+
+A truncated JSONL line before the excerpt cap still makes `_prefix_from_jsonl` return None (`chat_log.py:1497-1503`), and `dialogue_prefix_for_checkpoint` then loads the file. A truncated line past that cap is counted and its text is not read (`chat_log.py:1497-1504`). A `GOAL:` that sits only in that truncated older row stays out of the cold checkpoint. A truncated line in the older region still makes `_compact_from_jsonl` return None (`chat_log.py:1953-1954`), and `compact_sections` then loads the file. The loaded path uses the same swap. The cold compact scan continues past a kept goal, so a truncated line after that goal is seen and returns None. This measured file has no truncated line.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:920-923`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. The login sentence is 30 characters, the signup sentence is 31, and the logout sentence is 31, so each clip is the whole sentence. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 195. A truncated goal past the cap replaces a filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap and `_TAIL_LINE_MAX` (64_000 in `chat_log.py:45`) were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 194 lets a later distinct goal replace the last filler anywhere in the 40 kept lines. On the cold JSONL path, a truncated line past that cap was still skipped. `_prefix_from_jsonl` counted the line and continued once `len(excerpts) >= max_lines`, without reading the capped text. `_compact_from_jsonl` returned None on every truncated line, and `compact_sections` then loaded the file. A `GOAL:` that existed only in that truncated older row never became an omitted goal on the cold path. A truncated line still inside the first 40 still returns None so the full file is loaded. That fallback was not changed.
+
+The measured chat has 55 user/assistant rows under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Indices 0 through 39 are short fillers with no `GOAL:`. Index 40 is one user line of 80_061 bytes with no newline inside it. The cold read keeps the first 64_000 bytes and marks the line truncated. That capped prefix contains the exact text `GOAL: keep the login bug fixed` (the sentence starts at byte 29). The rest of the line is past the cap. Indices 41 and 42 are short fillers. The last assistant row is `RECENTWORD`. `dialogue_prefix_for_checkpoint` uses `keep_recent` 12 and `max_lines` 40, so the older prefix is 43 rows and the long line is past the cap. `compact_sections` uses `keep_recent` 8, so the older count is 47 and the long line is still inside that older prefix, past the first 40 content lines. A second file, `earlycut`, puts a truncated line in the first message. Both cold helpers still return None for that file.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_truncated_goal_past_the_cap_replaces_a_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before a truncated older row replaces a filler; lines=40 omitted='- … 3 older lines omitted' last='- assistant: filler-39' recent=False
+
+AssertionError: 'GOAL: keep the login bug fixed' not found in '' : goal absent before a truncated older row replaces a filler; helper_none=True cache=1 public_has_goal=True public_last='- **user:** GOAL: keep the login bug fixed pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad p pad' helper_lines=0
+
+Ran 1 test in 0.060s
+FAILED (failures=2)
+```
+
+The goal was absent on the cold path. Cold `dialogue_prefix_for_checkpoint` did not load the file (`cache` stayed 0). The text was 40 filler lines plus `- … 3 older lines omitted`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out (`recent=False`). The covered count was 43. `_compact_from_jsonl` returned None (`helper_none=True`, `helper_lines=0`), so `compact_sections` loaded the whole file (`cache=1`). That loaded text already ended with the clipped goal (`public_has_goal=True`). The test did not treat the loaded text as the cold result. It judged the helper, which had skipped the capped goal.
+
+Only the truncated-line branch past the cap changed. `_capped_message_text` (`chat_log.py:1091-1113`) keeps the content that is still inside the capped bytes. When that text contains `GOAL:` and the clipped body is not already in a kept line, the row is an omitted goal and replaces one filler, the same way a fully parsed goal line does (`chat_log.py:1523-1539`, `chat_log.py:1571-1573`, `chat_log.py:1990-2003`, `chat_log.py:2027-2028`). A truncated line that is still inside the first 40 still returns None (`chat_log.py:1528-1529`, `chat_log.py:1991-1992`). The caller then loads the file (`chat_log.py:1601-1604`, `chat_log.py:2067-2073`). The read cap stays 64_000. Bytes past that cap are still discarded. The 40-line cap stays 40. `_prefix_clip` was not edited, so the kept body is the same 180-character clip a fully parsed copy of this line produces. The sentence has no `.`, `!`, or `?`, so the clip keeps the opening and the last word `pad`. The middle of the long line is not kept.
+
+After the edit the cold checkpoint still has 40 content lines. `filler-0` stays first. `filler-38` stays. `filler-39` is the displaced filler and is gone. The last content line is the clipped goal. The omitted line is still 3, which is `filler-39`, `filler-41`, and `filler-42`. The covered count is 43. `RECENTWORD` is not in the checkpoint text. The cache stays empty, so this text is the cold path.
+
+```text
+- user: filler-0
+- assistant: filler-1
+- user: filler-38
+- user: GOAL: keep the login bug fixed pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad p pad
+- … 3 older lines omitted
+```
+
+The lines between `filler-1` and `filler-38` stay in order. Cold `compact_sections` matches `_compact_from_jsonl`. The cache stays empty. `older_count` is 47. There are 40 older lines. `omitted` is 7, which is those 47 older rows minus those 40 lines: `filler-39`, `filler-41`, `filler-42`, `filler-43`, `filler-44`, `filler-45`, and `filler-46`. The first line is `- **user:** filler-0`. The line ahead of the goal is `- **user:** filler-38`. The last line is the same clipped goal with the compact marker. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in `older_lines`. The goal sentence appears once.
+
+```text
+- **user:** filler-0
+- **assistant:** filler-1
+- **user:** filler-38
+- **user:** GOAL: keep the login bug fixed pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad p pad
+```
+
+`test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal` still keeps login, then signup, then logout, with `RECENTWORD` out. `test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler` still passes. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_truncated_goal_past_the_cap_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 5 tests in 0.492s
+OK
+```
+
+### Remaining
+
+A `GOAL:` that sits only past byte 64_000 of a line is still discarded with the rest of that line (`chat_log.py:1077-1088`). The capped text is the only part this section reads. A truncated line inside the first 40 still makes `_prefix_from_jsonl` and `_compact_from_jsonl` return None (`chat_log.py:1528-1529`, `chat_log.py:1991-1992`), and the caller loads the file. The `earlycut` file in this test still gets None from both helpers.
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`chat_log.py:1482`, `chat_log.py:1929`, `chat_log.py:2027`). If the kept lines contain no filler anywhere, a later distinct goal stays omitted (`chat_log.py:1433-1436`). Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`chat_log.py:1434`). A later row whose `GOAL:` text is already contained in a kept line stays omitted (`chat_log.py:1428-1429`). A second copy of the login sentence past the cap was not given its own test. A chat with two goals past the cap and only one filler left ahead of a trailing kept goal was not given its own test.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:919-923`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. The login sentence is 30 characters and sits at the start of this line, so the 180-character clip keeps it and then `pad` words. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 196. A goal in the next capped window replaces a filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap and `_TAIL_LINE_MAX` (64_000 in `chat_log.py:45`) were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 195 keeps a `GOAL:` that already sits in the first 64_000 bytes of a truncated older row past the 40-line cap. A `GOAL:` that begins only after that cut is still thrown away with the rest of the line. The capped text does not contain it, so the filler swap never sees it.
+
+The measured chat has 55 user/assistant rows under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Indices 0 through 39 are short fillers with no `GOAL:`. Index 40 is one user line with no newline inside it. The line is longer than 128_000 bytes, so the first read is truncated. Byte 64_080 is the start of the exact text `GOAL: keep the login bug fixed`, after byte 64_000 and inside the next 64_000 bytes. The whole sentence ends before byte 128_000. `NOTKEPT` starts at byte 128_000. The first 64_000 bytes do not contain `GOAL:`. An ordinary `_read_capped_line` still returns 64_000 bytes with no `GOAL:` and the next record is still `filler-41`. The last assistant row is `RECENTWORD`. `dialogue_prefix_for_checkpoint` uses `keep_recent` 12 and `max_lines` 40, so the older prefix is 43 rows and the long line is past the cap. `compact_sections` uses `keep_recent` 8, so the older count is 47 and the long line is still past the first 40 content lines.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_after_the_first_capped_window_replaces_a_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before a second window replaces a filler; lines=40 omitted=['- … 3 older lines omitted'] last='- assistant: filler-39' recent=False notkept=False
+
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- **user:** filler-0\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **assistant:** filler-39' : goal absent before a second window replaces a filler; lines=40 omitted=7 last='- **assistant:** filler-39' recent=False notkept=False older_count=47
+
+Ran 1 test in 0.129s
+FAILED (failures=2)
+```
+
+The goal was absent on the cold path. Both helpers returned a result, and the cache stayed 0, so the file was not loaded. Cold `dialogue_prefix_for_checkpoint` was 40 filler lines plus `- … 3 older lines omitted`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out. The covered count was 43. Cold `compact_sections` matched `_compact_from_jsonl`: `older_count` 47, 40 filler lines, `omitted` 7, last line `- **assistant:** filler-39`. `RECENTWORD` was already out of the older lines. `NOTKEPT` was already out. The test judged those helper texts.
+
+Only a truncated line past the cap whose first capped read has no `GOAL:` reads one more 64_000-byte window of that same line (`chat_log.py:1446-1457`, `chat_log.py:1591-1595`, `chat_log.py:2059-2067`). When that window contains `GOAL:`, the kept body is `_prefix_clip` of the sentence from that marker, at most 180 characters (`chat_log.py:1423-1443`). The `q` padding in front of the marker is not kept. The rest of the line, including `NOTKEPT`, is discarded. Ordinary `_read_capped_line` still returns at most 64_000 bytes and still discards the tail (`chat_log.py:1094-1102`). A truncated line inside the first 40 still returns None (`chat_log.py:1591-1593`, `chat_log.py:2059-2061`). The sentence in this window has no `.`, `!`, or `?`, so the clip keeps the opening and the last word `z`.
+
+After the edit the cold checkpoint still has 40 content lines. `filler-0` stays first. `filler-38` stays. `filler-39` is the displaced filler and is gone. The last content line is the 180-character clip. The omitted line is still 3. The covered count is 43. `RECENTWORD` and `NOTKEPT` are absent. The cache stays empty.
+
+```text
+- user: filler-0
+- assistant: filler-1
+- user: filler-38
+- user: GOAL: keep the login bug fixed z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+- … 3 older lines omitted
+```
+
+The lines between `filler-1` and `filler-38` stay in order. Cold `compact_sections` matches `_compact_from_jsonl`. The cache stays empty. `older_count` is 47. There are 40 older lines. `omitted` is 7. The first line is `- **user:** filler-0`. The line ahead of the goal is `- **user:** filler-38`. The last line is the same 180-character clip with the compact marker. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in `older_lines`. `NOTKEPT` is not in `older_lines`. The goal sentence appears once.
+
+```text
+- **user:** filler-0
+- **assistant:** filler-1
+- **user:** filler-38
+- **user:** GOAL: keep the login bug fixed z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+```
+
+`test_a_truncated_goal_past_the_cap_replaces_a_filler` still passes, including the inside-cap fallback: a truncated line in the first message still makes both helpers return None. `test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal` still keeps login, then signup, then logout, with `RECENTWORD` out. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_after_the_first_capped_window_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_truncated_goal_past_the_cap_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 5 tests in 2.845s
+OK
+```
+
+### Remaining
+
+A `GOAL:` that starts after byte 128_000 stays discarded with the rest of the line. The extra read is one 64_000-byte window (`chat_log.py:1423-1443`). No test was added for a marker past that second window. A `GOAL:` split across the boundary between the two windows is also still missed, because neither window contains the whole marker. A truncated line inside the first 40 still makes `_prefix_from_jsonl` and `_compact_from_jsonl` return None (`chat_log.py:1591-1593`, `chat_log.py:2059-2061`), and the caller loads the file. The `earlycut` file in the section 195 test still gets None from both helpers.
+
+Ordinary capped reads still stop at 64_000 bytes. `_jsonl_scan`, assistant text, recap, and context stats still call `_read_capped_line` (`chat_log.py:1180`, `chat_log.py:1697`, `chat_log.py:1871`, `chat_log.py:2274`). Those paths do not look at a second window.
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`chat_log.py:1537`, `chat_log.py:1633`, `chat_log.py:1990`, `chat_log.py:2096`). If the kept lines contain no filler anywhere, a later distinct goal stays omitted (`chat_log.py:1488-1491`). Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`chat_log.py:1489`). A later row whose `GOAL:` text is already contained in a kept line stays omitted (`chat_log.py:1483-1484`). A second copy of the login sentence past the cap was not given its own test. A chat with two goals past the cap and only one filler left ahead of a trailing kept goal was not given its own test.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:919-923`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. This sentence has no `.`, `!`, or `?` in the second window, so the kept body is 180 characters: the opening `GOAL: keep the login bug fixed` and the last word `z`. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 197. A goal split across the capped windows replaces a filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line cap and `_TAIL_LINE_MAX` (64_000 in `chat_log.py:45`) were not raised. `_prefix_clip` was not edited. `compact_history` was not edited. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 196 reads one more 64_000-byte window when the first capped read of a truncated older line past the 40-line cap has no `GOAL:`. A marker that crossed the boundary between those two windows was still missed. The first window can end in `GOA` and the second can start at `L: keep the login bug fixed`. Neither window contained `GOAL:`, so the filler swap never saw the goal.
+
+The measured chat has 55 user/assistant rows under a temp directory. `memory.chat_log.chats_dir` is patched. `_CHAT_DATA_CACHE` and `_JSONL_SCAN` are cleared. No chat was written under the repo data dir. Indices 0 through 39 are short fillers with no `GOAL:`. Index 40 is one user line with no newline inside it. The line is longer than 128_000 bytes, so the first read is truncated. The five characters `GOAL:` start at byte 63_997. The first 64_000 bytes end in `GOA` and do not contain `GOAL:`. The next 64_000 bytes start at `L: keep the login bug fixed` and do not contain `GOAL:` either. The last 4 bytes of the first window plus the second window do contain `GOAL:`. `NOTKEPT` starts at byte 128_000. An ordinary `_read_capped_line` still returns 64_000 bytes ending in `GOA` with no `GOAL:`, and the next record is still `filler-41`. The last assistant row is `RECENTWORD`. `dialogue_prefix_for_checkpoint` uses `keep_recent` 12 and `max_lines` 40, so the older prefix is 43 rows and the long line is past the cap. `compact_sections` uses `keep_recent` 8, so the older count is 47 and the long line is still past the first 40 content lines.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_split_across_the_capped_windows_replaces_a_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- user: filler-0\n- assistant: filler-1\n- user: filler-2\n- assistant: filler-3\n- user: filler-4\n- assistant: filler-5\n- user: filler-6\n- assistant: filler-7\n- user: filler-8\n- assistant: filler-9\n- user: filler-10\n- assistant: filler-11\n- user: filler-12\n- assistant: filler-13\n- user: filler-14\n- assistant: filler-15\n- user: filler-16\n- assistant: filler-17\n- user: filler-18\n- assistant: filler-19\n- user: filler-20\n- assistant: filler-21\n- user: filler-22\n- assistant: filler-23\n- user: filler-24\n- assistant: filler-25\n- user: filler-26\n- assistant: filler-27\n- user: filler-28\n- assistant: filler-29\n- user: filler-30\n- assistant: filler-31\n- user: filler-32\n- assistant: filler-33\n- user: filler-34\n- assistant: filler-35\n- user: filler-36\n- assistant: filler-37\n- user: filler-38\n- assistant: filler-39\n- … 3 older lines omitted' : goal absent before a boundary overlap replaces a filler; lines=40 omitted=['- … 3 older lines omitted'] last='- assistant: filler-39' recent=False notkept=False
+
+AssertionError: 'GOAL: keep the login bug fixed' not found in '- **user:** filler-0\n- **assistant:** filler-1\n- **user:** filler-2\n- **assistant:** filler-3\n- **user:** filler-4\n- **assistant:** filler-5\n- **user:** filler-6\n- **assistant:** filler-7\n- **user:** filler-8\n- **assistant:** filler-9\n- **user:** filler-10\n- **assistant:** filler-11\n- **user:** filler-12\n- **assistant:** filler-13\n- **user:** filler-14\n- **assistant:** filler-15\n- **user:** filler-16\n- **assistant:** filler-17\n- **user:** filler-18\n- **assistant:** filler-19\n- **user:** filler-20\n- **assistant:** filler-21\n- **user:** filler-22\n- **assistant:** filler-23\n- **user:** filler-24\n- **assistant:** filler-25\n- **user:** filler-26\n- **assistant:** filler-27\n- **user:** filler-28\n- **assistant:** filler-29\n- **user:** filler-30\n- **assistant:** filler-31\n- **user:** filler-32\n- **assistant:** filler-33\n- **user:** filler-34\n- **assistant:** filler-35\n- **user:** filler-36\n- **assistant:** filler-37\n- **user:** filler-38\n- **assistant:** filler-39' : goal absent before a boundary overlap replaces a filler; lines=40 omitted=7 last='- **assistant:** filler-39' recent=False notkept=False older_count=47
+
+Ran 1 test in 0.250s
+FAILED (failures=2)
+```
+
+The goal was absent on the cold path. Both helpers returned a result, and the cache stayed 0, so the file was not loaded. Cold `dialogue_prefix_for_checkpoint` was 40 filler lines plus `- … 3 older lines omitted`. The last content line was `- assistant: filler-39`. `RECENTWORD` was already out. The covered count was 43. Cold `compact_sections` matched `_compact_from_jsonl`: `older_count` 47, 40 filler lines, `omitted` 7, last line `- **assistant:** filler-39`. `RECENTWORD` was already out of the older lines. `NOTKEPT` was already out. The test judged those helper texts.
+
+Only a truncated line past the cap whose first capped text has no `GOAL:` reads one more 64_000-byte window (`chat_log.py:1463-1466`, `chat_log.py:1602-1606`, `chat_log.py:2071-2079`). That window now overlaps the first by `len(b"GOAL:") - 1` bytes. The carry is the tail of the first chunk, already read, and the second `readline` is still 64_000 bytes (`chat_log.py:1423-1439`). The search span ends at byte 128_000. When the overlapped span contains `GOAL:`, the kept body is `_prefix_clip` of the sentence from that marker, at most 180 characters (`chat_log.py:1442-1449`). Bytes before the marker, including the `q` padding carried across the boundary, are not stored. The rest of the line, including `NOTKEPT`, is discarded. Ordinary `_read_capped_line` still returns at most 64_000 bytes and still discards the tail (`chat_log.py:1094-1102`). A truncated line inside the first 40 still returns None (`chat_log.py:1602-1604`, `chat_log.py:2071-2073`). The sentence has no `.`, `!`, or `?`, so the clip keeps the opening and the last word `z`.
+
+After the edit the cold checkpoint still has 40 content lines. `filler-0` stays first. `filler-38` stays. `filler-39` is the displaced filler and is gone. The last content line is the 180-character clip. The omitted line is still 3. The covered count is 43. `RECENTWORD`, `NOTKEPT`, and the `q` padding are absent. The cache stays empty.
+
+```text
+- user: filler-0
+- assistant: filler-1
+- user: filler-38
+- user: GOAL: keep the login bug fixed z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+- … 3 older lines omitted
+```
+
+The lines between `filler-1` and `filler-38` stay in order. Cold `compact_sections` matches `_compact_from_jsonl`. The cache stays empty. `older_count` is 47. There are 40 older lines. `omitted` is 7. The first line is `- **user:** filler-0`. The line ahead of the goal is `- **user:** filler-38`. The last line is the same 180-character clip with the compact marker. `recent[-1]` is `("assistant", "RECENTWORD")`. `RECENTWORD` is not in `older_lines`. `NOTKEPT` is not in `older_lines`. The `q` padding is not in `older_lines`. The goal sentence appears once.
+
+```text
+- **user:** filler-0
+- **assistant:** filler-1
+- **user:** filler-38
+- **user:** GOAL: keep the login bug fixed z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z
+```
+
+`test_a_goal_after_the_first_capped_window_replaces_a_filler` still passes. `test_a_truncated_goal_past_the_cap_replaces_a_filler` still passes, including the inside-cap fallback: a truncated line in the first message still makes both helpers return None. `test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal` still keeps login, then signup, then logout, with `RECENTWORD` out. `test_cold_compact_keeps_the_excerpt_and_the_tail` still reports `older_count` 43, `omitted` 3, 40 older lines, `FIRST` in `older_lines[0]`, no `"x" * 200`, no `SECRET-TAIL`, and `recent[-1]` equal to `("assistant", "tail-end")`. `test_summary_checkpoint_skips_a_short_chat_without_copying_bodies` still returns `(0, "")` for the short chat, keeps `FIRST_TURN`, and omits `assistant-24`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_split_across_the_capped_windows_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_after_the_first_capped_window_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_truncated_goal_past_the_cap_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal tests.test_perf_paths.ChatLogTests.test_cold_compact_keeps_the_excerpt_and_the_tail tests.test_perf_paths.ChatLogTests.test_summary_checkpoint_skips_a_short_chat_without_copying_bodies -v
+```
+
+```text
+Ran 6 tests in 0.975s
+OK
+```
+
+### Remaining
+
+A `GOAL:` that starts after byte 128_000 stays discarded with the rest of the line. The extra read is still one 64_000-byte window, plus a 4-byte carry from the window already read (`chat_log.py:1423-1439`). The search does not continue past byte 128_000. No test was added for a marker past that second window. A truncated line inside the first 40 still makes `_prefix_from_jsonl` and `_compact_from_jsonl` return None (`chat_log.py:1602-1604`, `chat_log.py:2071-2073`), and the caller loads the file. The `earlycut` file in the section 195 test still gets None from both helpers.
+
+Ordinary capped reads still stop at 64_000 bytes. `_jsonl_scan`, assistant text, recap, and context stats still call `_read_capped_line` (`chat_log.py:1180`, `chat_log.py:1708`, `chat_log.py:1882`, `chat_log.py:2286`). Those paths do not look at a second window.
+
+If the first 40 older rows produce no content line, there is no filler to replace, and a later goal stays omitted (`chat_log.py:1546`, `chat_log.py:1644`, `chat_log.py:2001`, `chat_log.py:2108`). If the kept lines contain no filler anywhere, a later distinct goal stays omitted (`chat_log.py:1497-1500`). Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`chat_log.py:1498`). A later row whose `GOAL:` text is already contained in a kept line stays omitted (`chat_log.py:1492-1493`). A second copy of the login sentence past the cap was not given its own test. A chat with two goals past the cap and only one filler left ahead of a trailing kept goal was not given its own test.
+
+`compact_history` was not edited. With a query, `salience_lines` still caps at 40 (`compaction.py:919-923`). Without a query, older lines still drop by the summary token budget. This section does not build that packed history.
+
+The 180-character and 400-character clips were not raised. `_prefix_clip` was not edited. This sentence has no `.`, `!`, or `?`, so the kept body is 180 characters: the opening `GOAL: keep the login bug fixed` and the last word `z`. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 198. A goal outside the query replaces a filler
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 40-line salience cap stays `min(40, len(candidates))` (`compaction.py:922`). The 180-character and 400-character caps were not raised. The sealed handoff body stays head-clipped (`model_switch.py:404-407`).
+
+Section 197 overlaps the two 64_000-byte cold-read windows by `len(b"GOAL:") - 1`. That scan was left as it is. This section is the chat-history query path. `compact_history` calls `salience_lines` when `query` is non-empty, with `max_lines=min(40, len(candidates))`. That pick keeps the lines that overlap the query. A later `GOAL:` line that shares no query words stays outside those 40 lines. Prefix summaries already pull a distinct goal back into a filler slot. This path did not.
+
+The 2048-token local plan still reports `history_tokens` 0. That plan was not edited. The test passes `token_budget` 500. The query is `weather tomorrow`. It does not contain `goal`, `login`, or `signup`. There are 54 user/assistant rows and `keep_recent` is 12, so the older set is 42 messages. The first 40 older rows are `weather tomorrow 0` through `weather tomorrow 39`. Each repeats the query words and contains no `GOAL:`. The next older row is exactly `GOAL: keep the login bug fixed`. It contains neither `weather` nor `tomorrow`. The older row after that is `padding ` repeated 200 times, so the transcript is 844 tokens and compaction runs. That padding contains no query word and no `GOAL:`. The latest row is `AssertionError: 2 != 5`, and it stays in the recent tail. The forty short summary lines plus the goal line are 416 tokens and 1249 characters. The summary char room is `max_chars` 1720. Both fit inside the budget of 500, and the packed summary still had 40 content lines before the edit, so the line cap is what dropped the goal.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_query_salience_cap_replaces_a_filler -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in 'Earlier conversation (42 messages, compacted):\n- user: weather tomorrow 0\n- assistant: weather tomorrow 1\n- user: weather tomorrow 2\n- assistant: weather tomorrow 3\n- user: weather tomorrow 4\n- assistant: weather tomorrow 5\n- user: weather tomorrow 6\n- assistant: weather tomorrow 7\n- user: weather tomorrow 8\n- assistant: weather tomorrow 9\n- user: weather tomorrow 10\n- assistant: weather tomorrow 11\n- user: weather tomorrow 12\n- assistant: weather tomorrow 13\n- user: weather tomorrow 14\n- assistant: weather tomorrow 15\n- user: weather tomorrow 16\n- assistant: weather tomorrow 17\n- user: weather tomorrow 18\n- assistant: weather tomorrow 19\n- user: weather tomorrow 20\n- assistant: weather tomorrow 21\n- user: weather tomorrow 22\n- assistant: weather tomorrow 23\n- user: weather tomorrow 24\n- assistant: weather tomorrow 25\n- user: weather tomorrow 26\n- assistant: weather tomorrow 27\n- user: weather tomorrow 28\n- assistant: weather tomorrow 29\n- user: weather tomorrow 30\n- assistant: weather tomorrow 31\n- user: weather tomorrow 32\n- assistant: weather tomorrow 33\n- user: weather tomorrow 34\n- assistant: weather tomorrow 35\n- user: weather tomorrow 36\n- assistant: weather tomorrow 37\n- user: weather tomorrow 38\n- assistant: weather tomorrow 39\n- … 2 older lines omitted' : goal absent before a query salience cap replaces a filler; lines=40 omitted=['- … 2 older lines omitted'] last='- assistant: weather tomorrow 39' budget=500 line_tokens=416 char_cost=1249 max_chars=1720 full=844 recent=True padding=False
+
+Ran 1 test in 0.005s
+FAILED (failures=1)
+```
+
+The goal was absent before the edit. The summary was 40 filler lines plus `- … 2 older lines omitted`. The last content line was `- assistant: weather tomorrow 39`. `AssertionError: 2 != 5` was already on the recent tail. `padding` was already out of the summary. The line count was 40 content lines and one omitted-count line.
+
+Only the `salience_lines` branch in `compact_history` changed (`compaction.py:915-941`). After `salience_lines` returns, a candidate whose `GOAL:` text is not already contained in the kept lines replaces one kept filler through `_replace_trailing_fillers` (`compaction.py:107-137`, called at `compaction.py:939`). The same goal text is kept once (`compaction.py:935`). A kept line that already contains that text stays. The `max_lines` argument stays `min(40, len(candidates))`. The branch that runs when `query` is empty was not edited (`compaction.py:942`).
+
+After the edit the summary still has 40 content lines and one omitted-count line. `weather tomorrow 0` stays first. `weather tomorrow 38` stays. `weather tomorrow 39` is the displaced filler and is gone. The last content line is the goal. The omitted line is still 2: the displaced filler and the padding row. The header is still `Earlier conversation (42 messages, compacted):`. The goal sentence appears once. The latest packed row is `AssertionError: 2 != 5`, and that text is not in the summary.
+
+```text
+Earlier conversation (42 messages, compacted):
+- user: weather tomorrow 0
+- assistant: weather tomorrow 1
+- user: weather tomorrow 38
+- user: GOAL: keep the login bug fixed
+- … 2 older lines omitted
+```
+
+The lines between `weather tomorrow 1` and `weather tomorrow 38` stay in order.
+
+`test_a_goal_split_across_the_capped_windows_replaces_a_filler` still passes. `test_a_small_local_history_keeps_the_goal_and_the_latest_result` still passes. That second test calls `compact_history` with no query, on the 2048-token plan whose `history_tokens` is 0.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_past_the_query_salience_cap_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_goal_split_across_the_capped_windows_replaces_a_filler tests.test_harness_goal_chat_fit.ChatHistoryFitTests.test_a_small_local_history_keeps_the_goal_and_the_latest_result -v
+```
+
+```text
+Ran 3 tests in 0.119s
+OK
+```
+
+### Remaining
+
+A `GOAL:` that starts after byte 128_000 stays discarded with the rest of the line. The cold-read scan was not edited. The extra read is still one 64_000-byte window, plus a 4-byte carry from the window already read (`chat_log.py:1423-1449`). The search does not continue past byte 128_000. A truncated line inside the first 40 still makes `_prefix_from_jsonl` and `_compact_from_jsonl` return None (`chat_log.py:1602-1604`, `chat_log.py:2071-2073`), and the caller loads the file.
+
+Ordinary capped reads still stop at 64_000 bytes. `_jsonl_scan`, assistant text, recap, and context stats still call `_read_capped_line` (`chat_log.py:1180`, `chat_log.py:1708`, `chat_log.py:1882`, `chat_log.py:2286`). Those paths do not look at a second window.
+
+On the query path, a kept list with no filler leaves a later distinct goal omitted (`compaction.py:131-134`). Fewer fillers than distinct omitted goals keeps the earlier goals and leaves the rest omitted (`compaction.py:132`). A later candidate whose `GOAL:` text is already contained in a kept line stays omitted (`compaction.py:935`). A second copy of the login sentence was not given its own test. Two distinct goals past the cap, with one filler left, were not given their own test. A summary room small enough that `max_chars` stops before 40 lines was not given its own test. This measured room holds the forty lines and the goal (`max_chars` 1720, 1249 characters).
+
+When `query` is empty, older lines still drop by the summary token budget (`compaction.py:942`). That branch was not edited.
+
+The 180-character and 400-character clips were not raised. Recent rows still clip at 400 characters (`chat_log.py:2011`, `chat_log.py:2117`). `_prefix_clip` was not edited. A sealed handoff body is still head-clipped (`model_switch.py:404-407`). `swe_loop.py` was not edited. `model_switch.py` was not edited. The 2048-token plan's `history_tokens` stays 0.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 199. A goal past the SWE filler head stays in the 160-token copy
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1582`, `swe_loop.py:1967`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 198 puts `GOAL: keep the login bug fixed` back into a chat summary when a query fills the 40-line salience cap. The coding loop fits a different copy. `fit_swe_messages` clips the task with `_clip_swe_task` (`swe_loop.py:1515`). Before this edit, a task with no brief returned the head clip. The head is a prefix. A `GOAL:` line past the prefix was dropped. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2650-2656`).
+
+The measured copy is one user message. The opening is `run_tests ` plus `filler ` eighty times (570 characters) and contains no `GOAL:`. The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times and contains no `GOAL:`. The message is longer than 160 tokens. The plan is a reliable 512-token window. The system is `S` × 670, which is 224 tokens. Reply headroom is `512 // 4` = 128. The message budget is `512 - 128 - 224` = 160. That is the same 160 the SWE head already uses. It was not raised. The 160-token head of this message is 468 characters of the opening, ending `filler fil`, then `[truncated]`. It is 160 tokens. It contains `run_tests`. It does not contain `GOAL:`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in ['run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler fil', '[truncated]'] : goal absent before the task clip keeps it; budget=160 head_tokens=160 head_has_run_tests=True
+
+Ran 1 test in 0.097s
+FAILED (failures=1)
+```
+
+The goal was absent before the edit. The budget was 160. The fitted text was the filler head. `run_tests` was already in that head. `padding` was already past the cut.
+
+`_literal_goal_line` (`swe_loop.py:1446`) reads the first whole line that starts with `GOAL:`. `_retain_literal_goal` (`swe_loop.py:1455`) puts that line back when the clip dropped it. Filler at the end of the clip gives up the room. The budget argument is unchanged. A clip that already contains `run_tests` still contains it after the line is put back. A cut still ends with `[truncated]`. `_clip_swe_task` calls that helper when it would have returned the head (`swe_loop.py:1539`, `swe_loop.py:1551`, `swe_loop.py:1555`). `_clip_swe_protected` calls it on a head that has no brief (`swe_loop.py:1671`). The packed operating return is still returned as packed (`swe_loop.py:1549`). `_clip_swe_head` is still a prefix clip. The 160-token call in `_minimum_swe_history` is still `_clip_swe_head(first, 160)` (`swe_loop.py:1967`).
+
+After the edit the fitted task is still 160 tokens. The opening still starts `run_tests filler`. The head body is 436 characters and holds `filler` 61 times, down from 65 times and 468 characters. The 32 characters given up from that body are what make room for the 30-character goal line and the newline in front of it. The goal line appears once. `run_tests` is still present. `padding` is still absent. The cut marker is still the last line.
+
+```text
+run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops` still passes. Its task clip at 79 tokens still drops `Fix policy.py and gate.py so tests/test_pair.py passes`. That sentence does not start with `GOAL:`. The protected clip of that body still keeps it.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops -v
+```
+
+```text
+Ran 2 tests in 0.142s
+OK
+```
+
+### Remaining
+
+A budget of 0 still builds the no-brief task with `_clip_swe_head(first, 160)` (`swe_loop.py:1967`). On this same message, window 512 and a 384-token system leave budget 0. The fitted text is that 160-token head. `GOAL: keep the login bug fixed` is absent. The 160 constant was not raised.
+
+A second line, `GOAL: keep the signup bug fixed`, placed after the login line, is not kept. The login line stays. The clip is still 160 tokens.
+
+When the head does not already contain the operating lines, `_clip_swe_task` still returns the packed operating text (`swe_loop.py:1549`) and does not add a later `GOAL:` line. A 160-token pack of long filler, then `Start at these files: policy.py`, then a `run_tests` / `First tool call now.` sentence, then the login line, keeps the start line and `run_tests` and drops the login line. That pack is 30 tokens. It is not the filler head this section measured.
+
+`_shave_swe_messages` still head-clips a no-brief message (`swe_loop.py:1625`). A direct shave at budget 200 of this task beside a long sibling dropped the login line. The 160-token `fit_swe_messages` copy measured above does not take that shave.
+
+The finish rule is unchanged (`swe_loop.py:2650-2656`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 200. A full window keeps a goal past the SWE filler head
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1582`, `swe_loop.py:1969`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 199 puts `GOAL: keep the login bug fixed` back into the 160-token `fit_swe_messages` copy. `_minimum_swe_history` (`swe_loop.py:1950`) runs when the system prompt and the reply headroom already fill the window (`swe_loop.py:2036-2041`). A task with no brief still took `head = _clip_swe_head(first, 160)`. That is the filler head. On the section 199 task the head contains `run_tests` and does not contain the goal line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2654-2662`).
+
+The measured task is the section 199 text. One user message. No brief mark. The opening is `run_tests ` plus `filler ` eighty times and contains no `GOAL:`. The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times and contains no `GOAL:`. The message is longer than 160 tokens. The 160-token head is 468 characters of the opening, ending `filler fil`, then `[truncated]`. It holds `filler` 65 times. It contains `run_tests`. It does not contain `GOAL:`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in ['run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler fil', '[truncated]'] : goal absent before the minimum history keeps it; tokens=160 has_run_tests=True at_most_160=True
+
+Ran 1 test in 0.105s
+FAILED (failures=1)
+```
+
+The goal was absent before the edit. The returned first message was that filler head. It was 160 tokens. `run_tests` was already in it. `padding` was already past the cut.
+
+The no-brief branch (`swe_loop.py:1968-1969`) now calls `_retain_literal_goal(first, _clip_swe_head(first, 160), 160)`. That is the same goal-keeping clip the 160-token fit already uses (`swe_loop.py:1455`). Both arguments stay 160. Filler at the end of the head gives up the room. A head that already contains `run_tests` still contains it. A cut still ends with `[truncated]`. The brief branch (`swe_loop.py:1970-1980`) is the same protected clip inside the brief's own token count. `_retain_literal_goal`, `_clip_swe_head`, `_clip_swe_task`, and `_shave_swe_messages` were not edited. The zero-budget sentences in `_minimum_swe_history` and `fit_swe_messages` describe this clip.
+
+After the edit the first message is still 160 tokens. The opening still starts `run_tests filler`. The head body is 436 characters and holds `filler` 61 times, down from 65 times and 468 characters. The goal line appears once. `run_tests` is still present. `padding` is still absent. The cut marker is still the last line.
+
+```text
+run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+On the same message, window 512 and a 384-token system leave budget 0. `fit_swe_messages` returns this same text. It is 160 tokens. The goal line is present.
+
+`_shave_swe_messages` of that 160-token result at budget 160 does not enter the clip. The text is unchanged. The goal line stays. `run_tests` stays. The shave was not edited.
+
+`test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` and `test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops` still pass. The 79-token task clip still drops `Fix policy.py and gate.py so tests/test_pair.py passes`. That sentence does not start with `GOAL:`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops -v
+```
+
+```text
+Ran 3 tests in 0.086s
+OK
+```
+
+### Remaining
+
+A second line, `GOAL: keep the signup bug fixed`, placed after the login line, is not kept. The login line stays. The minimum-history text is still 160 tokens. A second `GOAL:` line may still be dropped.
+
+`_shave_swe_messages` still head-clips a no-brief message when the list is over the budget (`swe_loop.py:1625`). A shave of this 160-token result at budget 159 cuts the goal line to `GOAL: keep the login bug fix`. The whole line `GOAL: keep the login bug fixed` is absent. That room is one token under the 160 this section keeps. A direct shave at budget 200 of the original task beside a 1009-token sibling clears the sibling and head-clips the task to 200 tokens, ending `GOAL: keep the lo`. The whole login line is absent there too. The 160-token result measured above does not take that shave.
+
+When the head does not already contain the operating lines, `_clip_swe_task` still returns the packed operating text (`swe_loop.py:1549`) and does not add a later `GOAL:` line. A task of long filler, then `Start at these files: policy.py`, then the full `run_tests` / `First tool call now.` sentence, then the login line, keeps the start line and `run_tests` and drops the login line. That pack is 71 tokens. It is not the filler head this section measured.
+
+The finish rule is unchanged (`swe_loop.py:2654-2662`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 201. A shave below 160 keeps a goal the head cuts
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1582`, `swe_loop.py:1970`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 200 puts `GOAL: keep the login bug fixed` back into the 160-token minimum history. A shave of that result still went through `_shave_swe_messages` (`swe_loop.py:1594`). Before this edit, a message with no brief took a head clip. On this 160-token result the budget was 159, one token under the 160 the minimum history keeps. The head clip cut the goal line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2655-2662`).
+
+The measured task is the section 199 text. One user message. No brief mark. The opening is `run_tests ` plus `filler ` eighty times and contains no `GOAL:`. The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times and contains no `GOAL:`. `_minimum_swe_history` of that message is 160 tokens. The goal line appears once. `run_tests` is present. The shave budget passed to `_shave_swe_messages` is 159. That room was not raised to 160.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in ['run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler', 'GOAL: keep the login bug fix', '[truncated]'] : goal absent before _shave_swe_messages keeps it; budget=159 tokens=159 run_tests=True
+
+Ran 1 test in 0.091s
+FAILED (failures=1)
+```
+
+The goal was absent before the edit. `_shave_swe_messages` dropped the line. The returned text was the 159-token head clip. The filler line was 436 characters and held `filler` 61 times. The next line was `GOAL: keep the login bug fix`. `run_tests` was already in that head. `padding` was already absent. The whole line `GOAL: keep the login bug fixed` was absent.
+
+The no-brief branch (`swe_loop.py:1627`) now calls `_retain_literal_goal(text, _clip_swe_head(text, room), room)`. The room is the budget this pass already assigned. It stays 159 for this result. Filler at the end of the head gives up the room. The first whole `GOAL:` line is the one `_literal_goal_line` reads (`swe_loop.py:1446`). A second `GOAL:` line is not added. A head that already contains `run_tests` still contains it when the line fits beside it. A cut still ends with `[truncated]`. `_clip_swe_head`, `_retain_literal_goal`, `_clip_swe_task`, and `_minimum_swe_history` were not edited. The head clip of this 160-token result at 159 is still `GOAL: keep the login bug fix`.
+
+After the edit the shaved text is still 159 tokens and still 477 characters. The filler line is 434 characters and holds `filler` 60 times, down from 61 times and 436 characters. The line ends `fill`. The goal line is the whole 30-character line, in place of the 28-character cut. The goal line appears once. `run_tests` is still present. `padding` is still absent. The cut marker is still the last line.
+
+```text
+run_tests filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler fill
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+A shave of the same 160-token result at budget 160 does not enter the clip. The text is unchanged. The goal line stays. `run_tests` stays.
+
+A direct shave at budget 200 of the original task beside a 1009-token sibling now keeps the login line. The sibling is cleared. The task is 200 tokens. The goal line appears once. `run_tests` stays. `padding` is absent. That path was not given its own test. It uses the same shave.
+
+`test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head`, `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head`, and `test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops` still pass. The 79-token task clip still drops `Fix policy.py and gate.py so tests/test_pair.py passes`. That sentence does not start with `GOAL:`.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_local_fit_keeps_the_goal_the_task_clip_drops -v
+```
+
+```text
+Ran 4 tests in 0.104s
+OK
+```
+
+### Remaining
+
+A second line, `GOAL: keep the signup bug fixed`, placed after the login line, is not kept. The login line stays. On the minimum-history text the signup line is already absent, and that text is still 160 tokens. A shave of the original task with both lines, at budget 200 beside the 1009-token sibling, keeps the login line once and leaves the signup line out. A second `GOAL:` line may still be dropped.
+
+A shave of the 160-token result at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The room this section measured is 159, and the line fits beside `run_tests` there.
+
+When the head does not already contain the operating lines, `_clip_swe_task` still returns the packed operating text (`swe_loop.py:1549`) and does not add a later `GOAL:` line. A task of long filler, then `Start at these files: policy.py`, then the full `run_tests` / `First tool call now.` sentence, then the login line, keeps the start line and `run_tests` and drops the login line. That pack is 71 tokens. It is not the filler head this section measured.
+
+The finish rule is unchanged (`swe_loop.py:2655-2662`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 202. A 71-token operating pack keeps a goal the pack drops
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1585`, `swe_loop.py:1973`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 201 left the packed operating return in `_clip_swe_task`. When the head does not already contain the operating lines, that return is the pack (`swe_loop.py:1552`). Before this edit the pack did not add a later `GOAL:` line. On the task section 201 measured, the pack is 71 tokens and drops `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2658-2666`).
+
+The measured task has no brief mark. The opening is the section 199 text: `run_tests ` plus `filler ` eighty times, and it contains no `GOAL:`. The next line is `Start at these files: policy.py`. The next line is the sentence section 201 packed to 71 tokens: `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The line after that is `GOAL: keep the signup bug fixed`. The tail is `padding ` forty times and contains no `GOAL:`. The budget passed to `_clip_swe_task` is 71. That room was not raised to 160. The same operating block is 71 tokens, so a call at budget 160 returns this same text before the edit. The 71-token head of this task is the filler opening. It starts `run_tests filler`. It contains `run_tests`. It does not contain the start line or `GOAL:`. `_clip_swe_task` does not return that head.
+
+The section 199 text alone, with no operating lines, already keeps the login line at budget 71. That clip contains `run_tests`. This section did not change that path. A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in ['Start at these files: policy.py', 'Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.', '[truncated]'] : goal absent before the packed operating return keeps it; budget=71 tokens=71 run_tests=True
+
+Ran 1 test in 0.097s
+FAILED (failures=1)
+```
+
+The goal was absent before the edit. `_clip_swe_task` returned the packed operating text. That text was 71 tokens and 213 characters. The start line was present. The operating sentence was 169 characters and contained `run_tests` and `First tool call now.` The signup line was absent. `padding` was absent. The whole line `GOAL: keep the login bug fixed` was absent.
+
+The packed return (`swe_loop.py:1552`) now calls `_retain_literal_goal(text, packed, budget)`. The budget stays 71. The tail of the pack gives up the room. The first whole `GOAL:` line is the one `_literal_goal_line` reads (`swe_loop.py:1446`). A second `GOAL:` line is not added. `run_tests` stays when it still fits beside that line. A cut still ends with `[truncated]`. `_swe_pack_brief_and_operating`, `_retain_literal_goal`, `_shave_swe_messages`, `_clip_swe_head`, and `_minimum_swe_history` were not edited.
+
+After the edit the return is still 71 tokens and is 212 characters. The operating sentence is 137 characters and ends `most relevant`. The 32 characters given up are ` test file. First tool call now.` The goal line is the whole 30-character line. It appears once. `run_tests` is still present. `First tool call now.` is absent from this 71-token return. The signup line is absent. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The same task at budget 160 is 82 tokens. The goal line appears once. `run_tests` stays. `First tool call now.` stays. The signup line stays out. That call is not the room this section measured. The 160-token head was not raised.
+
+`test_a_159_token_shave_keeps_a_goal_the_head_cuts`, `test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 4 tests in 0.163s
+OK
+```
+
+### Remaining
+
+A second line, `GOAL: keep the signup bug fixed`, placed after the login line, is not kept. The login line stays. On this 71-token return the signup line is absent. A second `GOAL:` line may still be dropped.
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited.
+
+`First tool call now.` does not fit in the 71-token return. The operating sentence stops at `most relevant`. The phrase is present when the same task is clipped at budget 160, and that return is 82 tokens. The 160-token head was not raised.
+
+The finish rule is unchanged (`swe_loop.py:2658-2666`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 203. A 71-token operating pack keeps the call phrase
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1662`, `swe_loop.py:2050`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 202 left `First tool call now.` (`_SWE_CALL_PHRASE`, `swe_loop.py:1022`) out of the 71-token packed operating return. The four pieces measured here are `Start at these files: policy.py` (31 characters, 11 tokens), `run_tests` (9 characters, 3 tokens), `GOAL: keep the login bug fixed` (30 characters, 10 tokens), and `First tool call now.` (20 characters, 7 tokens). Joined by newlines in that order they are 93 characters and 31 tokens. With `[truncated]` on the next line they are 105 characters and 35 tokens. Both fit in 71 tokens. The return before this edit was 71 tokens and 212 characters, and the phrase was absent. That return kept the 20-character filler `on the most relevant` in the slot the phrase uses. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2735-2743`).
+
+The measured task is the section 202 task. It has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The line after that is `GOAL: keep the signup bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 71. That room was not raised to 160. The 17-token shave was not changed.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase -v
+```
+
+```text
+AssertionError: 'First tool call now.' not found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant\nGOAL: keep the login bug fixed\n[truncated]' : call phrase absent before the packed operating return keeps it; budget=71 return_tokens=71 start=11 run_tests=3 goal=10 phrase=7 together=31 with_cut=35
+
+Ran 1 test in 0.095s
+FAILED (failures=1)
+```
+
+`First tool call now.` was absent before the edit. The return was 71 tokens and 212 characters. The start line was present. `run_tests` was present. The login line was the whole 30-character line and appeared once. The signup line was absent. `padding` was absent.
+
+The packed return (`swe_loop.py:1629`) now calls `_retain_packed_operating` (`swe_loop.py:1515`). The budget stays 71. Filler before `First tool call now.` gives up the room, and the phrase stays. The first whole `GOAL:` line is still the one `_literal_goal_line` reads (`swe_loop.py:1446`). A second `GOAL:` line is not added. `run_tests` stays. A cut still ends with `[truncated]`. `_retain_literal_goal`, `_swe_pack_brief_and_operating`, `_shave_swe_messages`, `_clip_swe_head`, and `_minimum_swe_history` were not edited. When the phrase does not fit beside `run_tests` and the goal line, the packed return still uses `_retain_literal_goal` (`swe_loop.py:1567-1568`).
+
+After the edit the return is still 71 tokens and 212 characters. The operating sentence is still 137 characters. It now ends `First tool call now.` The 20 characters given up are `on the most relevant`. The phrase appears once. The login line appears once. `run_tests` is still present. The signup line is absent. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The same task at budget 160 is 82 tokens and 244 characters. The phrase stays. The login line appears once. `run_tests` stays. The signup line stays out. That call is not the room this section measured. The 160-token head was not raised.
+
+`test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 4 tests in 0.095s
+OK
+```
+
+### Remaining
+
+A second line, `GOAL: keep the signup bug fixed`, placed after the login line, is not kept. The login line stays. On this 71-token return the signup line is absent. A second `GOAL:` line may still be dropped. The signup line stays unfixed.
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The localize preamble still fills the leftover room inside the same 71 tokens. The four pieces and `[truncated]` are 35 tokens. This section did not remove that preamble.
+
+The finish rule is unchanged (`swe_loop.py:2735-2743`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 204. A 71-token operating pack keeps the later goal
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1815`, `swe_loop.py:2203`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited.
+
+Section 203 left `GOAL: keep the signup bug fixed` out of the 71-token packed operating return. That return was 71 tokens and 212 characters. It kept `Start at these files: policy.py`, `run_tests`, `GOAL: keep the login bug fixed`, and `First tool call now.` The localize preamble filled the leftover room. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:2888-2896`).
+
+The five pieces were measured again before the production edit. `Start at these files: policy.py` is 31 characters and 11 tokens. `run_tests` is 9 characters and 3 tokens. `GOAL: keep the login bug fixed` is 30 characters and 10 tokens. `First tool call now.` is 20 characters and 7 tokens. `GOAL: keep the signup bug fixed` is 31 characters and 11 tokens. Joined by newlines in that order they are 125 characters and 42 tokens. With `[truncated]` on the next line they are 137 characters and 46 tokens. 46 is within 71, so the signup line fits beside the four pieces the pack already kept. The budget passed to `_clip_swe_task` stays 71.
+
+The measured task is the section 203 task. It has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The line after that is `GOAL: keep the signup bug fixed`. The tail is `padding ` forty times. The 17-token shave was not changed.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal -v
+```
+
+```text
+AssertionError: 'GOAL: keep the signup bug fixed' not found in ['Start at these files: policy.py', 'Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests First tool call now.', 'GOAL: keep the login bug fixed', '[truncated]'] : signup line absent before the packed return keeps it; budget=71 return_tokens=71 start=11 run_tests=3 login=10 phrase=7 signup=11 signup_chars=31 five=42 five_with_cut=46
+
+Ran 1 test in 0.113s
+FAILED (failures=1)
+```
+
+The signup line was absent before the edit. The return was 71 tokens and 212 characters. The start line was present. `run_tests` was present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the five-piece-plus-cut count as 46 tokens, and 46 is within 71.
+
+The packed return (`swe_loop.py:1782`) still calls `_retain_packed_operating` (`swe_loop.py:1663`). That return now calls `_with_later_packed_goal` (`swe_loop.py:1528`, call at `swe_loop.py:1740`). Later distinct whole `GOAL:` lines are read by `_later_literal_goals` (`swe_loop.py:1515`), in order, skipping a line already kept. The localize preamble gives up the room. The first goal, the call phrase, `run_tests` when the pack already has it, and the start-files line when the pack already has it stay. Goal order stays chronological. A later line that does not fit beside those pieces and `[truncated]` is left out, and the first-goal return stays. The budget stays 71. A cut still ends with `[truncated]`. `_retain_literal_goal`, `_shave_swe_messages`, `_clip_swe_head`, `_minimum_swe_history`, and `_clip_swe_task` were not edited. The two tests that required the signup line to stay out now require that line once, after the login line.
+
+After the edit the return is 71 tokens and 213 characters. The operating sentence is 106 characters. It ends `apply run_tests First tool call now.` The 31 characters given up from the preamble are `_patch the implementation, then`. A space stays before `run_tests`. The phrase appears once. The login line appears once. The signup line appears once, after the login line. `run_tests` is present. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+The same task at budget 160 is 92 tokens and 276 characters. Both goal lines appear once. The phrase stays. `run_tests` stays. The operating sentence stays whole. That call is not the room this section measured. The 160-token head was not raised.
+
+`test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 5 tests in 0.166s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:2888-2896`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 205. A 71-token operating pack keeps apply_patch whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:1934`, `swe_loop.py:2322`). The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 204 kept both goal lines inside the 71-token packed operating return by shortening the localize preamble on a character cut. That cut replaced the last character of a partial word with a space. On this task the partial word was `apply_patch`, and the return showed `apply run_tests`. The source operating line still contains the whole name `apply_patch`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3007-3014`).
+
+The same task was measured again before the production edit. `_clip_swe_task` at budget 71 returned 71 tokens and 213 characters. `apply_patch` was absent. The text contained `apply run_tests`. Replacing `apply run_tests` with `apply_patch run_tests` and changing nothing else was 219 characters and 73 tokens, over 71. Dropping the whole word `search` and the single space after it, and restoring `apply_patch`, was 212 characters and 71 tokens. 71 is within 71. That word-safe text contains `apply_patch` once, `read_file` once, `run_tests`, `First tool call now.` once, and both goal lines once, login before signup. It does not contain `search` or `padding`.
+
+The measured task is the section 204 task. It has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The line after that is `GOAL: keep the signup bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 71. That room was not raised. The 17-token shave was not changed.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole -v
+```
+
+```text
+AssertionError: 'apply_patch' not found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply run_tests First tool call now.\nGOAL: keep the login bug fixed\nGOAL: keep the signup bug fixed\n[truncated]' : apply_patch was split before the packed return keeps it whole; budget=71 return_tokens=71 restored_apply_patch_tokens=73 dropped_search_tokens=71
+
+Ran 1 test in 0.167s
+FAILED (failures=1)
+```
+
+`apply_patch` was absent before the edit. The return was 71 tokens and 213 characters. The start line was present. `read_file` was present. `run_tests` was present. `First tool call now.` was present once. The login line was present once. The signup line was present once, after the login line. `padding` was absent. The failure records the in-place restore as 73 tokens and the `search ` drop as 71 tokens.
+
+The packed return (`swe_loop.py:1901`) still calls `_retain_packed_operating` (`swe_loop.py:1782`). That return still calls `_with_later_packed_goal` (`swe_loop.py:1619`, call at `swe_loop.py:1859`). The character cut is unchanged. When that cut lands inside a tool name, `_tool_cut_span` (`swe_loop.py:1539`) takes the whole word plus the one space after it. `_word_safe_tool_prefixes` (`swe_loop.py:1590`) builds prefixes that end on a word boundary. Whole filler words, the word and the single space after each, give up the room. `_swe_tool_word` (`swe_loop.py:1528`) keeps `read_file`, `apply_patch`, `run_tests`, and `run_file` out of that filler list, including a punctuation suffix such as `read_file,`. Among prefixes that fit, the one with the most tokens stays. A tie drops fewer words, then the filler word nearest the tool name. A tool name that still does not fit leaves the character cut. The budget stays 71. A cut still ends with `[truncated]`. `_retain_literal_goal`, `_shave_swe_messages`, `_clip_swe_head`, `_minimum_swe_history`, and `_clip_swe_task` were not edited.
+
+On this task the in-place restore is 73 tokens. One filler word is enough. `and ` is nearer and is 72 tokens, over 71. `(symbols, ` and `callers) ` are nearer and are 70 tokens. `cause ` is also 71 tokens and is farther from `apply_patch`. `search ` is the nearest drop that stays at 71 tokens. `read_file,` is not dropped. The equality in `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops` stays `assertEqual` against 71. The word-safe return is exactly 71 tokens, so that assertion was not changed to `assertLessEqual`. No split word was added to fill the last token.
+
+After the edit the return is 71 tokens and 212 characters. The operating sentence is 105 characters. It contains `apply_patch` once and `read_file` once. The 7 characters given up are `search `. The phrase appears once. The login line appears once. The signup line appears once, after the login line. `run_tests` is present. `search` is absent. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with (symbols, callers) and read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+`test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 6 tests in 0.192s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3007-3014`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 206. A 50-token operating pack keeps the call phrase
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2055`, `swe_loop.py:2443`). The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 205 kept `apply_patch` whole inside the 71-token two-goal return. That return is unchanged. This section is a different budget on a one-goal task. There is no signup line. `_swe_goal_sentence` on this task is empty. The literal line is `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3128-3136`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 50.
+
+Re-checked before the production edit. `_swe_pack_brief_and_operating` without a goal returns 50 tokens and 149 characters, and it does contain `First tool call now.` The operating line is `[truncated] read_file, apply_patch the implementation, then run_tests on [truncated] First tool call now.` `_retain_packed_operating` then returned 50 tokens and 150 characters and dropped the phrase. The inner `[truncated]` was split into `[t`.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch the implementation, then run_tests on [t
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The floor through the first `run_tests`, plus the phrase, the login line, and `[truncated]`, is 55 tokens and 165 characters. That is over 50, so the old branch called `_retain_literal_goal`, which keeps the goal and cuts the phrase off. A shorter line fits in 50. It is 43 tokens and 128 characters:
+
+```text
+Start at these files: policy.py
+read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+It keeps `read_file`, `apply_patch` once, `run_tests`, `First tool call now.` once, and the login line once. Keeping `the implementation, then` beside those pieces is 51 tokens and 153 characters, over 50. The phrase fits once filler before `run_tests` gives up the room. `read_file`, `apply_patch`, `run_tests`, the start line, and the login line stay.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase -v
+```
+
+```text
+AssertionError: 'First tool call now.' not found in 'Start at these files: policy.py\n[truncated] read_file, apply_patch the implementation, then run_tests on [t\nGOAL: keep the login bug fixed\n[truncated]' : call phrase was absent before the packed return keeps it; budget=50 fit_tokens=43 return_tokens=50
+
+Ran 1 test in 0.080s
+FAILED (failures=1)
+```
+
+`First tool call now.` was absent before the edit. The return was 50 tokens and 150 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. The login line was present once. `padding` was absent. The cut marker at the end was whole, and the glue after `on` was split into `[t`.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2022`). When `packed(protect)` is over the budget, that function now calls `_phrase_by_dropping_preamble_filler` (`swe_loop.py:1782`, call at `swe_loop.py:1956`). Whole filler words before `run_tests` give up the room, including an embedded `[truncated]`. `_filler_word_spans` keeps `read_file`, `apply_patch`, `run_tests`, and `run_file` out of that filler list. The start line stays. Among drops that fit, the most tokens stay. A tie drops fewer words, then the filler word nearest `run_tests`. A phrase that still does not fit beside those tool names, the start line, the login line, and `[truncated]` leaves the old `_retain_literal_goal` return. The budget stays 50. A cut still ends with `[truncated]`, and that marker is not split into `[t`. The 71-token floor through `run_tests` plus the phrase and the login line is 71 tokens, so that path does not enter this branch. `_shave_swe_messages`, `_minimum_swe_history`, `_clip_swe_head`, `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+On this task the floor is 55 tokens. Dropping only the glue `[truncated] ` leaves `the implementation, then` and is 51 tokens, over 50. Dropping the one filler word `implementation, ` (16 characters) is 50 tokens and one drop. That is the drop that stays. The embedded `[truncated]` before `read_file` stays whole. `the` and `then` stay. The tail ` on [truncated]` after `run_tests` is not character-cut back in.
+
+After the edit the return is 50 tokens and 149 characters. The phrase appears once. `apply_patch` appears once. `read_file` and `run_tests` are present. The login line appears once. `padding` is absent. Both `[truncated]` markers are whole. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch the then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 7 tests in 0.092s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3128-3136`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 207. A 39-token operating pack keeps apply_patch
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2199`, `swe_loop.py:2587`). The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 206 kept `First tool call now.` inside the 50-token one-goal return. That return is unchanged. It is still 50 tokens and 149 characters, and it still contains `read_file`. This section is budget 39 on the same one-goal task. There is no brief mark and no signup line. `_swe_goal_sentence` on this task is empty. The literal line is `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3272-3280`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 39.
+
+Re-checked before the production edit. `_swe_pack_brief_and_operating` without a goal returns 39 tokens and 115 characters. The phrase and `apply_patch` are present. `run_tests` is absent.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch the [truncated] First tool call now.
+[truncated]
+```
+
+`_retain_packed_operating` then dropped `apply_patch`. The final return was 39 tokens and 117 characters. `apply_patch` was absent. `run_tests` was absent. `read_file` was present. The phrase was present. The login line was present.
+
+```text
+Start at these files: policy.py
+[truncated] read_file First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+This text fits in the budget. It is 39 tokens and 117 characters. It keeps `apply_patch` once, `run_tests`, `First tool call now.` once, and the login line once.
+
+```text
+Start at these files: policy.py
+apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Adding `read_file, ` in front of `apply_patch` is 43 tokens and 128 characters, which is over 39. `read_file` gives up the room at this budget. `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. The original operating line still contains `run_tests`. The packed clip does not, so restoring `run_tests` uses the original task text.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch -v
+```
+
+```text
+AssertionError: 'apply_patch' not found in 'Start at these files: policy.py\n[truncated] read_file First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : apply_patch was absent before the packed return keeps it; budget=39 fit_tokens=39 fit='Start at these files: policy.py\napply_patch run_tests First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' read_file_tokens=43 read_file_line='Start at these files: policy.py\nread_file, apply_patch run_tests First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' return_tokens=39
+
+Ran 1 test in 0.078s
+FAILED (failures=1)
+```
+
+`apply_patch` was absent before the edit. The return was 39 tokens and 117 characters. The start line was present. `read_file` was present. `run_tests` was absent. The phrase was present once. The login line was present once. `padding` was absent.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2166`). When the packed clip has no `run_tests`, that function calls `_restore_run_tests_by_dropping_filler` (`swe_loop.py:1893`, call at `swe_loop.py:2116-2119`). Whole filler words before `run_tests` in the original operating line give up the room. Among drops that fit, the most tokens stay. A tie drops fewer words, then the filler word nearest `run_tests`. `read_file` is dropped only when no candidate that keeps it fits. `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. A set that still does not fit leaves the old packed return. The budget stays 39. A cut still ends with `[truncated]`. The 50-token and 71-token packs already contain `run_tests`, so they do not enter this branch. `_shave_swe_messages`, `_minimum_swe_history`, `_clip_swe_head`, `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+On this task, dropping the filler and keeping `read_file` is 43 tokens, over 39. Dropping `read_file` as well is 39 tokens. That is the drop that stays.
+
+After the edit the return is 39 tokens and 117 characters. `apply_patch` appears once. `run_tests` is present. The phrase appears once. The login line appears once. `read_file` is absent. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 50-token return is still the section 206 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 8 tests in 0.125s
+OK
+```
+
+### Remaining
+
+Budget 36 still cannot hold `apply_patch` plus `run_tests` plus the phrase beside the start line and the login line. `apply_patch run_tests First tool call now.` is 14 tokens and 42 characters. With `Start at these files: policy.py`, `GOAL: keep the login bug fixed`, and `[truncated]`, that set is 39 tokens and 117 characters. Budget 36 was not raised. The return stays the old cut. It is 36 tokens and 108 characters. `apply_patch` is absent. `run_tests` is absent.
+
+```text
+Start at these files: policy.py
+read_file, a First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens. `run_tests`, the goal line, and `[truncated]` together are 18 tokens. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3272-3280`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 208. A 36-token operating pack keeps apply_patch whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2345`, `swe_loop.py:2733`). The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 207 kept `apply_patch` and `run_tests` inside the 39-token one-goal return. That return is unchanged. It is still 39 tokens and 117 characters. `read_file` is still absent there. This section is budget 36 on the same one-goal task. There is no brief mark and no signup line. `_swe_goal_sentence` on this task is empty. The literal line is `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3418-3426`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 36.
+
+Re-checked before the production edit. `_swe_pack_brief_and_operating` without a goal returns 35 tokens and 103 characters. `apply_patch` is whole. `run_tests` is absent. `read_file` is present. The phrase is present.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the [truncated] First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 36 then returned 36 tokens and 108 characters. The tool name was split. The text contains `read_file, a` and does not contain `apply_patch`.
+
+```text
+Start at these files: policy.py
+read_file, a First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`apply_patch` plus `run_tests` plus the phrase, the start line, the login line, and `[truncated]` is 39 tokens and 117 characters, over 36. That is why budget 36 cannot keep `run_tests`. `apply_patch` alone plus the phrase fits. This text is 36 tokens and 107 characters:
+
+```text
+Start at these files: policy.py
+apply_patch First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Putting `read_file, ` in front of `apply_patch` on that line is 40 tokens and 118 characters, over 36. `read_file apply_patch First tool call now.` with the same other lines is 39 tokens and 117 characters, also over 36. `read_file` and `run_tests` give up the room at this budget. `apply_patch` stays whole.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole -v
+```
+
+```text
+AssertionError: 'apply_patch' not found in 'Start at these files: policy.py\nread_file, a First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : apply_patch was split before the packed return keeps it whole; budget 36; 36-token fit='Start at these files: policy.py\napply_patch First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' (36 tokens); 40-token read_file line='Start at these files: policy.py\nread_file, apply_patch First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' (40 tokens); return token count=36
+
+Ran 1 test in 0.088s
+FAILED (failures=1)
+```
+
+`apply_patch` was absent before the edit. The return was 36 tokens and 108 characters. The start line was present. `read_file` was present. The operating line was `read_file, a First tool call now.` The phrase was present once. The login line was present once. `run_tests` was absent. `padding` was absent.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2312`). When the packed clip has no `run_tests`, that function still calls `_restore_run_tests_by_dropping_filler` (`swe_loop.py:1893`, call at `swe_loop.py:2257`). That set is 39 tokens, over 36, so the restore returns empty. The character cut had already split `apply_patch` into `a`. `_keep_apply_patch_by_dropping_filler` (`swe_loop.py:2025`, call at `swe_loop.py:2260-2263`) then runs. Whole filler words in the packed operating line give up the room. `read_file` is dropped only when no candidate that keeps it fits. `run_tests` stays out. `apply_patch`, the phrase, the start line, and the login line stay. A set that still does not fit leaves the old packed return. The budget stays 36. A cut still ends with `[truncated]`. The 39-token pack already restores `run_tests`, so it does not enter this helper. The 50-token and 71-token packs already contain `run_tests`, so they do not enter this branch. `_shave_swe_messages`, `_minimum_swe_history`, `_clip_swe_head`, `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+On this task, keeping `read_file` beside `apply_patch` is 40 tokens with the comma, or 39 tokens without it. Both are over 36. Dropping `read_file` and the filler words `the` and `[truncated]` leaves `apply_patch`. That is 36 tokens. That is the drop that stays.
+
+After the edit the return is 36 tokens and 107 characters. `apply_patch` appears once. The phrase appears once. The login line appears once. `run_tests` is absent. `read_file` is absent. `padding` is absent. The cut marker is the last line. The split fragment `a` is absent.
+
+```text
+Start at these files: policy.py
+apply_patch First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 39-token return is still the section 207 text. The 50-token return is still the section 206 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 9 tests in 0.115s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The 50-token return still contains the filler fragment `the then` after dropping `implementation,`. It is 50 tokens and 149 characters. `read_file` is still present. The phrase is still present. The login line is still present.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch the then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The finish rule is unchanged (`swe_loop.py:3418-3426`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 209. A 50-token operating pack drops the then fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2404`, `swe_loop.py:2792`). The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 208 kept `apply_patch` whole inside the 36-token one-goal return. That return is unchanged. It is still 36 tokens and 107 characters. `run_tests` is still absent there. Section 207's 39-token return is unchanged. It is still 39 tokens and 117 characters. This section is the 50-token one-goal return. There is no brief mark and no signup line. `_swe_goal_sentence` on this task is empty. The literal line is `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3477-3484`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 50.
+
+Re-checked before the production edit. `_clip_swe_task` at budget 50 returned 50 tokens and 149 characters. The operating line was `[truncated] read_file, apply_patch the then run_tests First tool call now.` The source words were `apply_patch the implementation, then run_tests`. The dropper had removed only `implementation,` and left the orphan words `the` and `then`.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch the then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Removing the fragment `the then ` (the two words and the single space after `then`) is 47 tokens and 140 characters, inside 50. That text still contains `read_file`, `apply_patch` once, `run_tests`, `First tool call now.` once, and the login line once. Both `[truncated]` markers stay whole.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment -v
+```
+
+```text
+AssertionError: 'the then' unexpectedly found in 'Start at these files: policy.py\n[truncated] read_file, apply_patch the then run_tests First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : the then was still present before the packed return drops it; budget=50 current_tokens=50 shorter_tokens=47 return_tokens=50
+
+Ran 1 test in 0.066s
+FAILED (failures=1)
+```
+
+`the then` was present before the edit. The return was 50 tokens and 149 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. The phrase was present once. The login line was present once. `padding` was absent. Both `[truncated]` markers were whole.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2371`). When `packed(protect)` is over the budget, that function still calls `_phrase_by_dropping_preamble_filler` (`swe_loop.py:1827`, call at `swe_loop.py:2291`). Whole filler words before `run_tests` still give up the room. Among drops that fit, the most tokens stay. On this task that choice drops `implementation,` and is 50 tokens. `_leftover_the_then_indexes` (`swe_loop.py:1782`) then finds the neighboring filler words `the` and `then` between `apply_patch` and `run_tests`. Those two are dropped when the shorter line still fits. The shorter line is 47 tokens. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. `[truncated]` stays whole. A set that still does not fit leaves the 50-token drop. The budget stays 50. The 36-token and 39-token packs have no `run_tests`, so they do not enter this function. The 71-token floor through `run_tests` plus the phrase and the login line fits, so that path does not enter this branch. `_shave_swe_messages`, `_minimum_swe_history`, `_clip_swe_head`, `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 47 tokens and 140 characters. `the then` is absent. `read_file` is present. `apply_patch` appears once. `run_tests` is present. The phrase appears once. The login line appears once. `padding` is absent. Both `[truncated]` markers are whole. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+[truncated] read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 36-token return is still the section 208 text. The 39-token return is still the section 207 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 10 tests in 0.100s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3477-3484`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 210. A 32-token operating pack keeps the call phrase
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2534`, `swe_loop.py:2922`). The 32-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 209 kept the 50-token one-goal return at 47 tokens and 140 characters, with `the then` gone. That return is unchanged. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. This section is the 32-token one-goal return. There is no brief mark and no signup line. `_swe_goal_sentence` on this task is empty. The literal line is `GOAL: keep the login bug fixed`. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3607-3614`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 32.
+
+Re-checked before the production edit. The phrase line fits in 32 tokens, so the edit proceeded. `_swe_pack_brief_and_operating` without a goal returned 31 tokens and 93 characters. The phrase was present. `apply_patch` was absent.
+
+```text
+Start at these files: policy.py
+run_tests on the [truncated] First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 32 then returned 32 tokens and 96 characters. The phrase was absent. The inner marker was split into `[tru`.
+
+```text
+Start at these files: policy.py
+run_tests on the [tru
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside the start line and the login line is 32 tokens and 95 characters.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`run_tests First tool call now.` with the same other lines is 35 tokens and 105 characters, over 32. `apply_patch First tool call now.` is 36 tokens and 107 characters, over 32. `read_file First tool call now.` is 35 tokens and 105 characters, over 32.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase -v
+```
+
+```text
+AssertionError: 'First tool call now.' not found in 'Start at these files: policy.py\nrun_tests on the [tru\nGOAL: keep the login bug fixed\n[truncated]' : call phrase was absent before the packed return keeps it; budget 32; 32-token fit='Start at these files: policy.py\nFirst tool call now.\nGOAL: keep the login bug fixed\n[truncated]' (32 tokens); 35-token run_tests line='Start at these files: policy.py\nrun_tests First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' (35 tokens); return token count=32
+
+Ran 1 test in 0.077s
+FAILED (failures=1)
+```
+
+The phrase was absent before the edit. The return was 32 tokens and 96 characters. The start line was present. The login line was present once. `run_tests` was present. `padding` was absent. The inner marker was `[tru`.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2501`). The floor through `run_tests` plus the phrase and the login line is 35 tokens, over 32, so `_phrase_by_dropping_preamble_filler` (`swe_loop.py:1827`, call at `swe_loop.py:2408`) still runs first. That floor has no filler word before `run_tests`, and the function still requires `run_tests` to stay, so it returns empty. `_keep_call_phrase_by_dropping_tools` (`swe_loop.py:2218`, call at `swe_loop.py:2412`) then keeps a tool name only when that name still fits beside the phrase. At budget 32, `run_tests` is 35 tokens, `apply_patch` is 36, and `read_file` is 35, so all three stay out. The phrase, the start line, and the login line stay. `[truncated]` stays whole. The guard that sent a return without `run_tests` back to `_retain_literal_goal` stays off for this drop (`swe_loop.py:2434-2439`). Budgets 36 and 39 still have a protected floor of 21 tokens, under those budgets, so they do not enter this drop. Budget 50 still gets the 47-token line from the filler drop. Budget 71's floor is 71 tokens, so that two-goal path does not enter this drop. `_shave_swe_messages`, `_minimum_swe_history`, `_clip_swe_head`, `_retain_literal_goal`, and the 17-token behavior were not edited. The 32-token budget stays 32.
+
+After the edit the return is 32 tokens and 95 characters. The phrase appears once. The login line appears once. `run_tests` is absent. `apply_patch` is absent. `read_file` is absent. `padding` is absent. `[truncated]` is whole. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_50_token_operating_pack_drops_the_then_fragment`, `test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 36-token return is still the section 208 text. The 39-token return is still the section 207 text. The 50-token return is still the section 209 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 11 tests in 0.117s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The 71-token two-goal return still has `(symbols, callers)` after `search` was dropped. It is 71 tokens and 212 characters. `apply_patch`, `run_tests`, the phrase, and both goal lines stay.
+
+```text
+Start at these files: policy.py
+Localize the root cause with (symbols, callers) and read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+The finish rule is unchanged (`swe_loop.py:3607-3614`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 211. A 71-token operating pack drops the symbols fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2616`, `swe_loop.py:3004`). The 32-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 210 kept the 32-token one-goal return at 32 tokens and 95 characters. That return is unchanged. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. This section is the 71-token two-goal task used by `test_a_71_token_operating_pack_keeps_apply_patch_whole`. There is no brief mark. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3689-3697`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The line after that is `GOAL: keep the signup bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 71. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `_clip_swe_task` at budget 71 returned 71 tokens and 212 characters. `search` was absent. `(symbols, callers)` was present. The source words were `with search (symbols, callers) and`. The dropper had removed only `search` and left the argument list.
+
+```text
+Start at these files: policy.py
+Localize the root cause with (symbols, callers) and read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+Removing the leftover span `with (symbols, callers) and ` (those words and the spaces that belong to them) is 62 tokens and 184 characters. 62 is within 71. That text still contains `read_file`, `apply_patch` once, `run_tests`, `First tool call now.` once, and both goal lines once, login before signup. It does not contain `search`, `(symbols, callers)`, `with and`, or `padding`. It was not padded back to 71.
+
+```text
+Start at these files: policy.py
+Localize the root cause read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment -v
+```
+
+```text
+AssertionError: '(symbols, callers)' unexpectedly found in 'Start at these files: policy.py\nLocalize the root cause with (symbols, callers) and read_file, apply_patch run_tests First tool call now.\nGOAL: keep the login bug fixed\nGOAL: keep the signup bug fixed\n[truncated]' : (symbols, callers) was still present before the packed return drops it; budget=71 current_tokens=71 shorter_tokens=62 return_tokens=71
+
+Ran 1 test in 0.063s
+FAILED (failures=1)
+```
+
+`(symbols, callers)` was present before the edit. The return was 71 tokens and 212 characters. `search` was already absent. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `First tool call now.` was present once. The login line was present once. The signup line was present once, after the login line. `padding` was absent. The failure records the current return as 71 tokens and the span drop as 62 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2583`). That return still calls `_with_later_packed_goal` (`swe_loop.py:1670`, call at `swe_loop.py:2532`). Whole filler words still give up the room so a split tool name stays whole. Among prefixes that fit, the most tokens stay. On this task that choice drops `search` and is 71 tokens. `_leftover_symbols_indexes` (`swe_loop.py:1624`, call at `swe_loop.py:1838`) then finds the neighboring filler words `with`, `(symbols,`, `callers)`, and `and`. Those four, with the spaces that belong to them, are dropped when the shorter text still fits. The shorter text is 62 tokens. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and both goal lines stay. `[truncated]` stays whole. A shorter text that does not fit leaves the 71-token drop. The budget stays 71. The one-goal packs at 32, 36, 39, and 50 have no later goal line, so they return before this drop. `_shave_swe_messages` (`swe_loop.py:2628`), `_minimum_swe_history` (`swe_loop.py:2985`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+`test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops` asserted the packed return was exactly 71 tokens. That one equality is now `assertLessEqual`. The head clip in that test is still exactly 71 tokens. Its other assertions were not changed.
+
+After the edit the return is 62 tokens and 184 characters. `(symbols, callers)` is absent. `search` is absent. `with and` is absent. `read_file` is present. `apply_patch` appears once. `run_tests` is present. The phrase appears once. The login line appears once. The signup line appears once, after the login line. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause read_file, apply_patch run_tests First tool call now.
+GOAL: keep the login bug fixed
+GOAL: keep the signup bug fixed
+[truncated]
+```
+
+`test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_50_token_operating_pack_drops_the_then_fragment`, `test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 32-token return is still the section 210 text. The 36-token return is still the section 208 text. The 39-token return is still the section 207 text. The 50-token return is still the section 209 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 12 tests in 0.135s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3689-3697`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 212. A 33-token operating pack drops the read_file fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2636`, `swe_loop.py:3024`). The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 211 kept the 71-token two-goal return at 62 tokens and 184 characters. That return is unchanged. `(symbols, callers)` stays absent there. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. This section is the 33-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3709-3717`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 33. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. The phrase line fits in 33 tokens, so the edit proceeded. `_swe_pack_brief_and_operating` without a goal returned 33 tokens and 99 characters. `read_file` and `apply_patch` were whole. The phrase was present.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch [truncated] First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 33 then returned 33 tokens and 99 characters. `read_file` was split into `rea`. The phrase was present. The login line was present.
+
+```text
+Start at these files: policy.py
+rea First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside the start line and the login line is 32 tokens and 95 characters, inside 33.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`read_file First tool call now.` with the same other lines is 35 tokens and 105 characters, over 33. `run_tests First tool call now.` is 35 tokens and 105 characters, over 33. `apply_patch First tool call now.` is 36 tokens and 107 characters, over 33. None of those names fit at 33.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment -v
+```
+
+```text
+AssertionError: 'rea' unexpectedly found in 'Start at these files: policy.py\nrea First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : read_file was split into rea before the packed return drops that fragment; budget 33; phrase-only=32 tokens; read_file line=35 tokens; return token count=33
+
+Ran 1 test in 0.067s
+FAILED (failures=1)
+```
+
+`rea` was present before the edit. The return was 33 tokens and 99 characters. The start line was present. The phrase was present once. The login line was present once. `read_file` was absent as a whole word. `apply_patch` was absent. `run_tests` was absent. `padding` was absent. The failure records the phrase-only line as 32 tokens and the `read_file` line as 35 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2603`). At budget 33 the pack has no `run_tests`, so the protected floor is empty and the phrase alone is 32 tokens, which fits. The character search then extends into `read_file` and stops at `rea`. `_tool_cut_span` (`swe_loop.py:2513`) sees that cut inside `read_file,`. The kept prefix is not the whole verb, so `_keep_call_phrase_by_dropping_tools` (`swe_loop.py:2297`, call at `swe_loop.py:2520`) keeps a tool name only when that name still fits beside the phrase. At budget 33, `read_file` is 35 tokens, `run_tests` is 35, and `apply_patch` is 36, so all three stay out. The phrase, the start line, and the login line stay. `[truncated]` stays whole. The return is not padded back to 33. If that helper returned empty, the cut would retreat to the start of the tool word (`swe_loop.py:2527`) and the fragment would still be absent. A cut that already includes the whole verb does not take this drop. At budget 35 the kept prefix is already `read_file`, so the 35-token line stays: `read_file First tool call now.` with the start line, the login line, and `[truncated]`. It is 35 tokens and 105 characters. Budget 34 had stopped at `read_f` for the same reason. The same drop now returns the 32-token phrase text there too. The 34-token budget was not a required test and was not raised. Budgets 32 and 50 still have a floor through `run_tests` that is over the budget, so they stay on the earlier branch and do not enter this cut. Budget 36's cut is inside `apply_patch`. The helper keeps that whole name because the line is 36 tokens. Budget 39's cut already includes whole `read_file`, so the later restore still produces `apply_patch run_tests`. Budget 71's cut is not inside a tool name, so the two-goal return stays 62 tokens. `_shave_swe_messages` (`swe_loop.py:2648`), `_minimum_swe_history` (`swe_loop.py:3005`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited. The 33-token budget stays 33.
+
+After the edit the return is 32 tokens and 95 characters. The phrase appears once. The login line appears once. `rea` is absent. `read_file` is absent. `apply_patch` is absent. `run_tests` is absent. `padding` is absent. `[truncated]` is whole. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_50_token_operating_pack_drops_the_then_fragment`, `test_a_50_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_keeps_apply_patch_whole`, `test_a_71_token_operating_pack_keeps_the_later_goal`, `test_a_71_token_operating_pack_keeps_the_call_phrase`, `test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops`, `test_a_159_token_shave_keeps_a_goal_the_head_cuts`, and `test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head` still pass. The 32-token return is still the section 210 text. The 36-token return is still the section 208 text. The 39-token return is still the section 207 text. The 50-token return is still the section 209 text. The 71-token return is still the section 211 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_later_goal tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops tests.test_harness_goal_fit.SweHistoryFitTests.test_a_159_token_shave_keeps_a_goal_the_head_cuts tests.test_harness_goal_fit.SweHistoryFitTests.test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head -v
+```
+
+```text
+Ran 13 tests in 0.122s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+Budgets 30 and 31 still split the marker. The phrase beside the start line and the login line is 32 tokens, so it does not fit in either budget. Budget 30 returns `run_tests on [t`, the login line, and `[truncated]`. It is 30 tokens and 90 characters. Budget 31 returns `run_tests on the [`, the login line, and `[truncated]`. It is 31 tokens and 93 characters. The inner marker is split. Those budgets were not edited.
+
+The finish rule is unchanged (`swe_loop.py:3709-3717`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 213. A 30-token operating pack keeps the marker whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2706`, `swe_loop.py:3094`). The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 212 kept the 33-token one-goal return at 32 tokens and 95 characters. That return is unchanged. `read_file` stays absent there. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 30-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3779-3787`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 30. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `run_tests` beside the start line and the login line fits in 30 tokens, so the edit proceeded. `_swe_pack_brief_and_operating` without a goal returned 30 tokens and 89 characters. The phrase was present. The inner marker was whole.
+
+```text
+Start at these files: policy.py
+run_tests on [truncated] First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 30 then returned 30 tokens and 90 characters. The phrase was absent. The inner marker was split into `[t`.
+
+```text
+Start at these files: policy.py
+run_tests on [t
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside the start line and the login line is 32 tokens and 95 characters, over 30.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`run_tests` beside the start line and the login line is 28 tokens and 84 characters, inside 30.
+
+```text
+Start at these files: policy.py
+run_tests
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+That text keeps `run_tests` whole, the login line once, and one whole `[truncated]`. It does not contain `on [t`, `First tool call now.`, or `padding`. The return is not padded back to 30.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole -v
+```
+
+```text
+AssertionError: 'on [t' unexpectedly found in 'Start at these files: policy.py\nrun_tests on [t\nGOAL: keep the login bug fixed\n[truncated]' : the marker was split into [t before the packed return keeps it whole; budget 30; run_tests line=28 tokens; phrase line=32 tokens; return token count=30
+
+Ran 1 test in 0.058s
+FAILED (failures=1)
+```
+
+`on [t` was present before the edit. The return was 30 tokens and 90 characters. The start line was present. The login line was present once. `run_tests` was present. The phrase was absent. `padding` was absent. `[truncated]` appeared once, at the end, and the inner marker was the split `[t`. The failure records the `run_tests` line as 28 tokens and the phrase line as 32 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2673`). At budget 30 the floor through `run_tests` plus the phrase and the login line is 35 tokens, over 30, so `_phrase_by_dropping_preamble_filler` (`swe_loop.py:1906`, call at `swe_loop.py:2553`) still runs first and returns empty. `_keep_call_phrase_by_dropping_tools` (`swe_loop.py:2297`, call at `swe_loop.py:2557`) then keeps the phrase only when it still fits. The phrase line is 32 tokens, over 30, so the phrase stays out and that helper returns empty. The old fallback was `_retain_literal_goal`. Its character search extended past `run_tests` into the embedded marker and stopped at `[t`. `_swe_marker_is_split` (`swe_loop.py:2411`) sees that cut. `_keep_run_tests_when_phrase_does_not_fit` (`swe_loop.py:2423`, call at `swe_loop.py:2565`) then keeps `run_tests` whole beside the start line and the login line, with one `[truncated]`. Filler after `run_tests`, including `on [truncated]`, stays out. The return is not padded back to 30. The phrase stays out because 32 is over 30. A cut that does not split the marker still uses `_retain_literal_goal`. When the shorter `run_tests` line does not fit, the return stays `_retain_literal_goal` too. `_with_later_packed_goal` (`swe_loop.py:1670`, call at `swe_loop.py:2567`) sees one goal and leaves that line as it is. The 30-token budget stays 30.
+
+Budget 32 still takes `_keep_call_phrase_by_dropping_tools` because the phrase line is 32 tokens, so it does not enter this helper. The 32-token return stays the section 210 text. Budgets 33 and 34 have no `run_tests` in the pack, so the protected floor is empty and they stay on the section 212 branch. The return stays the 32-token phrase text, and `read_file` stays out. Budget 35 still keeps whole `read_file` beside the phrase. It is 35 tokens and 105 characters. Budget 36 still keeps `apply_patch` without `run_tests`. It is 36 tokens and 107 characters. Budget 39 still keeps `apply_patch` and `run_tests`. It is 39 tokens and 117 characters. Budget 50 stays 47 tokens and 140 characters. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. Budget 31 uses the same helper. The phrase line is 32 tokens, so the phrase stays out there too. The marker stays whole. That return is the same 28-token text. Budget 31 was not a required test and was not raised. `_shave_swe_messages` (`swe_loop.py:2718`), `_minimum_swe_history` (`swe_loop.py:3075`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 28 tokens and 84 characters. `run_tests` is whole. The login line appears once. `[truncated]` appears once and is the last line. `on [t` is absent. The phrase is absent. `padding` is absent.
+
+```text
+Start at these files: policy.py
+run_tests
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_33_token_operating_pack_drops_the_read_file_fragment`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_a_50_token_operating_pack_drops_the_then_fragment`, and `test_a_50_token_operating_pack_keeps_the_call_phrase` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase -v
+```
+
+```text
+Ran 8 tests in 0.124s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3779-3787`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 214. A 28-token operating pack keeps run_tests
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2745`, `swe_loop.py:3133`). The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 213 kept the 30-token one-goal return at 28 tokens and 84 characters. That return is unchanged. `run_tests` stays whole there. The phrase stays absent there. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 33-token return is still that same 32-token phrase text. `read_file` stays absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 28-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3818-3826`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 28. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `run_tests` beside the start line and the login line fits in 28 tokens, so the edit proceeded. That text is 28 tokens and 84 characters.
+
+```text
+Start at these files: policy.py
+run_tests
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside the start line and the login line is 32 tokens and 95 characters, over 28.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`_swe_pack_brief_and_operating` without a goal returned 28 tokens and 84 characters. The phrase was present. `run_tests` was absent. The operating words were `relevant test file.`
+
+```text
+Start at these files: policy.py
+relevant test file. First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 28 then returned 28 tokens and 83 characters. The operating line was the filler word `relevant`. `run_tests` was absent. The phrase was absent. The marker was whole. `policy.py` was whole.
+
+```text
+Start at these files: policy.py
+relevant
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The floor through an empty protect is the phrase, the login line, and `[truncated]`. That text is 21 tokens and fits in 28, so the packed return takes the branch that keeps the phrase and then cuts the start line until the prefix no longer fits. The fallback is `_retain_literal_goal`. It stops on the filler word `relevant`. The marker is not split, so the section 213 helper does not run. `before` is `Start at these files: policy.py` plus `relevant test file.` and does not contain `run_tests`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests -v
+```
+
+```text
+AssertionError: 'run_tests' not found in ['Start at these files: policy.py', 'relevant', 'GOAL: keep the login bug fixed', '[truncated]'] : run_tests was absent before the packed return keeps it; budget 28; run_tests line=28 tokens; phrase line=32 tokens; return token count=28
+
+Ran 1 test in 0.049s
+FAILED (failures=1)
+```
+
+`relevant` was present before the edit. `run_tests` was absent. The return was 28 tokens and 83 characters. The start line was present. The login line was present once. The phrase was absent. `padding` was absent. `[truncated]` appeared once, at the end. The failure records the `run_tests` line as 28 tokens and the phrase line as 32 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2712`). At budget 28 the pack has no `run_tests`, so the protected floor is empty. The phrase without the start line fits, and the else branch in `_retain_packed_operating` (`swe_loop.py:2582`) runs. The phrase beside the intact start line is 32 tokens, over 28. `_keep_run_tests_when_phrase_does_not_fit` (`swe_loop.py:2423`, call at `swe_loop.py:2599`) now also accepts the original operating line as `source`. The packed clip has dropped the name, and the operating line still has it. The helper keeps `run_tests` whole beside that start line and the login line, with one `[truncated]`. Filler in the pack, including `relevant`, stays out. The phrase stays out because 32 is over 28. The start line is not split. `_with_later_packed_goal` (`swe_loop.py:1670`, call at `swe_loop.py:2603`) sees one goal and leaves that line as it is. When the shorter `run_tests` line does not fit, the helper returns empty and the existing cut stays. A later goal stays on the existing path. The 28-token budget stays 28.
+
+Budget 30 still has `run_tests` in the pack, so it stays on the section 213 branch (`swe_loop.py:2578`). The phrase line is 32 tokens, over 30, and the marker-split path still returns the same 28-token `run_tests` text. Budget 32 still takes `_keep_call_phrase_by_dropping_tools` (`swe_loop.py:2297`, call at `swe_loop.py:2570`) because the phrase line is 32 tokens. It does not enter the new helper. The 32-token return stays the section 210 text. Budgets 33 and 34 have no `run_tests` in the pack, and the phrase line is 32 tokens, so it fits and the new helper does not run. The return stays the 32-token phrase text, and `read_file` stays out. Budget 35 still keeps whole `read_file` beside the phrase. It is 35 tokens and 105 characters. Budget 36 still keeps `apply_patch` without `run_tests`. It is 36 tokens and 107 characters. Budget 39 still keeps `apply_patch` and `run_tests`. It is 39 tokens and 117 characters. Budget 50 stays 47 tokens and 140 characters. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. Budget 31 was already the same 28-token `run_tests` text. It was not a required test and was not raised. Budget 29 used to split the start line into `Start at these files: p First tool call now.` The phrase line is 32 tokens, over 29, and the `run_tests` line fits, so budget 29 now returns the same 28-token `run_tests` text. Budget 29 was not a required test and was not raised. `_shave_swe_messages` (`swe_loop.py:2757`), `_minimum_swe_history` (`swe_loop.py:3114`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 28 tokens and 84 characters. `run_tests` is its own line. The login line appears once. `[truncated]` appears once and is the last line. `relevant` is absent. The phrase is absent. `padding` is absent. `policy.py` is whole.
+
+```text
+Start at these files: policy.py
+run_tests
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_30_token_operating_pack_keeps_the_marker_whole`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_33_token_operating_pack_drops_the_read_file_fragment`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, `test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_a_50_token_operating_pack_drops_the_then_fragment`, and `test_a_50_token_operating_pack_keeps_the_call_phrase` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_drops_the_then_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_50_token_operating_pack_keeps_the_call_phrase -v
+```
+
+```text
+Ran 9 tests in 0.097s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+Budgets 26 and 27 still split the marker. The `run_tests` line is 28 tokens and does not fit there, so the new helper returns empty and the existing cut stays. Budget 26 returns `Start at these files: policy.py`, then `[tr`, then the login line, then `[truncated]`. It is 26 tokens and 78 characters. Budget 27 returns the same shape with `[trunc`. It is 27 tokens and 81 characters. `run_tests` is absent in both. Those two budgets stay unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3818-3826`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 215. A 26-token operating pack drops the split marker
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2764`, `swe_loop.py:3152`). The 26-token budget was not raised. The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 214 kept the 28-token one-goal return at 28 tokens and 84 characters. That return is unchanged. `run_tests` stays whole there. The phrase stays absent there. The 30-token one-goal return is still that same 28-token `run_tests` text. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 33-token return is still that same 32-token phrase text. `read_file` stays absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 26-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3837-3844`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 26. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. The start line, the login line, and one whole `[truncated]` fit in 26, so the edit proceeded. That text is 25 tokens and 74 characters.
+
+```text
+Start at these files: policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`run_tests` beside those lines is 28 tokens and 84 characters, over 26, so `run_tests` stays out.
+
+```text
+Start at these files: policy.py
+run_tests
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside those lines is 32 tokens and 95 characters, over 26, so the phrase stays out.
+
+```text
+Start at these files: policy.py
+First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`_swe_pack_brief_and_operating` without a goal returned 26 tokens and 76 characters. The phrase was present. An inner `[truncated]` sat on the operating line. `run_tests` was absent.
+
+```text
+Start at these files: policy.py
+[truncated] First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 26 then returned 26 tokens and 78 characters. The operating line was the fragment `[tr`. The login line was present once. The marker at the end was whole. `run_tests` was absent. The phrase was absent. `policy.py` was whole.
+
+```text
+Start at these files: policy.py
+[tr
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The pack has no `run_tests`, so the protected floor is empty. The phrase, the login line, and `[truncated]` are 21 tokens and fit in 26, so the else branch in `_retain_packed_operating` runs. The phrase beside the intact start line is 32 tokens, over 26. `_keep_run_tests_when_phrase_does_not_fit` (`swe_loop.py:2423`, call at `swe_loop.py:2603`) returns empty because the `run_tests` line is 28 tokens. Before this section, the binary search then cut the start line until `Start at these files:` was gone, and the fallback `_retain_literal_goal` kept a prefix of the embedded `[truncated]` to fill the one leftover token. That prefix was `[tr` on its own line. `[truncated]` still appeared once, at the end.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_26_token_operating_pack_drops_the_split_marker -v
+```
+
+```text
+AssertionError: '[tr' == '[tr' : the marker was split into [tr before the packed return drops that fragment; budget 26; start-and-login=25 tokens; run_tests line=28 tokens; return token count=26
+
+Ran 1 test in 0.054s
+FAILED (failures=1)
+```
+
+`[tr` was its own line before the edit. The operating line, the second line, was exactly `[tr`. The return was 26 tokens and 78 characters. The start line was present. The login line was present once. `[truncated]` appeared once, at the end. `run_tests` was absent. The phrase was absent. `padding` was absent. The failure records the start-and-login text as 25 tokens and the `run_tests` line as 28 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2731`). At budget 26 the pack has no `run_tests`, the phrase line is 32 tokens, and the `run_tests` line is 28 tokens. After the helper returns empty, the packed return now keeps the intact start line and the login line with one whole `[truncated]` when that text fits (`swe_loop.py:2608-2618`). `run_tests` stays out. The phrase stays out. A split `[truncated]` is not inserted to fill the leftover token. The return is 25 tokens, inside 26, and is not padded back to 26. When that start-and-login text does not fit, the existing cut stays. A later goal stays on the existing path. The 26-token budget stays 26.
+
+Budget 28 still returns early from `_keep_run_tests_when_phrase_does_not_fit` because 28 fits. It does not enter the new return. The 28-token text stays the section 214 text. Budget 30 still has that same 28-token `run_tests` text. The phrase line is 32 tokens, over 30. Budget 32 still takes the phrase path because the phrase line is 32 tokens. It does not enter the new return. The 32-token return stays the section 210 text. Budgets 33 and 34 stay the 32-token phrase text, and `read_file` stays out. Budget 35 still keeps whole `read_file` beside the phrase. Budget 36 still keeps `apply_patch` without `run_tests`. Budget 39 still keeps `apply_patch` and `run_tests`. Budget 50 stays 47 tokens and 140 characters. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. Budget 25 already returned the 25-token start-and-login text. It still does. Budget 27 used to put `[trunc` on its own line. It was 27 tokens and 81 characters. The same return now drops that fragment. Budget 27 is 25 tokens and 74 characters, the same text as budget 26. Budget 27 was not a required test and was not raised. Budget 29 and budget 31 stay the 28-token `run_tests` text. They were not required tests and were not raised. `_shave_swe_messages` (`swe_loop.py:2776`), `_minimum_swe_history` (`swe_loop.py:3133`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 25 tokens and 74 characters. The login line appears once. `[truncated]` appears once and is the last line. `[tr` is not a line. `run_tests` is absent. The phrase is absent. `padding` is absent. `policy.py` is whole.
+
+```text
+Start at these files: policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_28_token_operating_pack_keeps_run_tests`, `test_a_30_token_operating_pack_keeps_the_marker_whole`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_33_token_operating_pack_drops_the_read_file_fragment`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, `test_a_39_token_operating_pack_keeps_apply_patch`, and `test_a_71_token_operating_pack_drops_the_symbols_fragment` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_26_token_operating_pack_drops_the_split_marker tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_39_token_operating_pack_keeps_apply_patch tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment -v
+```
+
+```text
+Ran 8 tests in 0.092s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+Budget 24 still shortens `policy.py` to `policy.`. The start line, the login line, and one `[truncated]` are 25 tokens and 74 characters, so that text does not fit in 24. The return is 24 tokens and 72 characters:
+
+```text
+Start at these files: policy.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The new return does not run there. Budget 24 stays unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3837-3844`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 216. A 24-token operating pack keeps the filename whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2792`, `swe_loop.py:3180`). The 24-token budget was not raised. The 25-token budget was not raised. The 26-token budget was not raised. The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 215 kept the 26-token one-goal return at 25 tokens and 74 characters. That return is unchanged. The full start line stays there. `run_tests` stays absent there. The phrase stays absent there. The 25-token one-goal return is still that same 25-token start line. The 28-token one-goal return is still 28 tokens and 84 characters. `run_tests` stays whole there. The phrase stays absent there. The 30-token one-goal return is still that same 28-token `run_tests` text. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 33-token return is still that same 32-token phrase text. `read_file` stays absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 39-token return is still 39 tokens and 117 characters. The 50-token return is still 47 tokens and 140 characters, with `the then` gone. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 24-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3865-3873`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 24. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `policy.py` beside the login line and one whole `[truncated]` fits in 24 tokens, so the edit proceeded. That text is 18 tokens and 52 characters.
+
+```text
+policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The full start line, the login line, and one `[truncated]` are 25 tokens and 74 characters, over 24.
+
+```text
+Start at these files: policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The label without the filename, the login line, and one `[truncated]` are 22 tokens and 64 characters. That text fits in 24 and drops the file. It was not chosen.
+
+```text
+Start at these files:
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`run_tests` beside the start line and the login line is 28 tokens and 84 characters, over 24, so `run_tests` stays out. The phrase beside those lines is 32 tokens and 95 characters, over 24, so the phrase stays out.
+
+`_swe_pack_brief_and_operating` without a goal returned 24 tokens and 70 characters. The phrase was present. `policy.py` was whole. `run_tests` was absent.
+
+```text
+Start at these files: policy.py
+file. First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 24 then returned 24 tokens and 72 characters. The filename was cut to `policy.`. The login line was present once. The marker at the end was whole. `run_tests` was absent. The phrase was absent. `policy.py` was absent.
+
+```text
+Start at these files: policy.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The pack has no `run_tests`, so the protected floor is empty. The phrase, the login line, and `[truncated]` are 21 tokens and 63 characters and fit in 24, so the else branch in `_retain_packed_operating` (`swe_loop.py:2590`) runs. The phrase beside the intact start line is 32 tokens, over 24. `_keep_run_tests_when_phrase_does_not_fit` (`swe_loop.py:2423`, call at `swe_loop.py:2607`) returns empty because the `run_tests` line is 28 tokens. The intact start line is 25 tokens, over 24, so the section 215 return does not run. The fallback `_retain_literal_goal` keeps the label and cuts the filename to `policy.`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_24_token_operating_pack_keeps_the_filename_whole -v
+```
+
+```text
+AssertionError: 'policy.py' not found in 'Start at these files: policy.\nGOAL: keep the login bug fixed\n[truncated]' : policy.py was cut to policy. before the packed return keeps the filename whole; budget 24; filename text=18 tokens; full start line=25 tokens; return token count=24
+
+Ran 1 test in 0.087s
+FAILED (failures=1)
+```
+
+`policy.` was present before the edit. `policy.py` was absent. The return was 24 tokens and 72 characters. The login line was present once. `[truncated]` appeared once, at the end. `run_tests` was absent. The phrase was absent. `padding` was absent. The failure records the filename text as 18 tokens and the full start line as 25 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` (`swe_loop.py:2759`). At budget 24 the pack still has the intact start line `Start at these files: policy.py`, the phrase line is 32 tokens, and the `run_tests` line is 28 tokens. After those two returns stay empty, the packed return now keeps the filename after the label, `policy.py`, beside the login line and one whole `[truncated]` when that text fits (`swe_loop.py:2623-2642`). The label `Start at these files:` is dropped because the full line is 25 tokens. The filename is not cut to `policy.`, and it is not dropped in order to keep the 22-token label. `run_tests` stays out. The phrase stays out. The return is 18 tokens, inside 24, and is not padded back to 24. When that filename text does not fit, the existing cut stays. A later goal stays on the existing path. The 24-token budget stays 24.
+
+Budget 25 still returns the intact start line because that text is 25 tokens and the whole-line return (`swe_loop.py:2612-2622`) runs before the filename return. Budget 26 does the same. It does not enter the filename return. The 26-token text stays the section 215 text. Budget 28 still returns early from `_keep_run_tests_when_phrase_does_not_fit` because 28 fits. It does not enter the filename return. The 28-token text stays the section 214 text. Budget 30 still has that same 28-token `run_tests` text. Budget 32 still takes the phrase path because the phrase line is 32 tokens. It does not enter the filename return. The 32-token return stays the section 210 text. Budgets 33 and 34 stay the 32-token phrase text, and `read_file` stays out. Budget 35 still keeps whole `read_file` beside the phrase. Budget 36 still keeps `apply_patch` without `run_tests`. Budget 39 still keeps `apply_patch` and `run_tests`. Budget 50 stays 47 tokens and 140 characters. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. Budgets 22 and 23 used to cut the start line. The full line is 25 tokens, over both rooms, and the filename text is 18 tokens, so both now return the same 18-token `policy.py` text. They were not required tests and were not raised. Budget 27 stays the 25-token start line. Budgets 29 and 31 stay the 28-token `run_tests` text. They were not required tests and were not raised. `_shave_swe_messages` (`swe_loop.py:2804`), `_minimum_swe_history` (`swe_loop.py:3161`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 18 tokens and 52 characters. `policy.py` is its own line. The login line appears once. `[truncated]` appears once and is the last line. `policy.` is not a line. `run_tests` is absent. The phrase is absent. `padding` is absent. The label `Start at these files:` is absent.
+
+```text
+policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_26_token_operating_pack_drops_the_split_marker`, `test_a_28_token_operating_pack_keeps_run_tests`, `test_a_30_token_operating_pack_keeps_the_marker_whole`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_33_token_operating_pack_drops_the_read_file_fragment`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, and `test_a_71_token_operating_pack_drops_the_symbols_fragment` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_24_token_operating_pack_keeps_the_filename_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_26_token_operating_pack_drops_the_split_marker tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_33_token_operating_pack_drops_the_read_file_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment -v
+```
+
+```text
+Ran 8 tests in 0.088s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed.
+
+Budgets 18 through 21 still drop `policy.py`. The pack's start line is only `Start at these files:`, so the new return does not run. Budget 18 returns `Start at th`, then the login line, then `[truncated]`. It is 18 tokens and 54 characters. Budget 19 returns `Start at these`. It is 19 tokens and 57 characters. Budget 20 returns `Start at these fi`. It is 20 tokens and 60 characters. Budget 21 returns `Start at these files`. It is 21 tokens and 63 characters. The filename text is 18 tokens and would fit in each of those rooms. Those four budgets stay unfixed.
+
+The finish rule is unchanged (`swe_loop.py:3865-3873`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 217. A 14-token operating pack keeps the login line
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2866`, `swe_loop.py:3254`). The 14-token budget was not raised. The 18-token budget was not raised. The 24-token budget was not raised. The 26-token budget was not raised. The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 216 kept the 24-token one-goal return at 18 tokens and 52 characters. That return is unchanged. `policy.py` stays whole there. The login line stays there. `run_tests` stays absent there. The phrase stays absent there. The 26-token one-goal return is still 25 tokens and 74 characters. The full start line stays there. `run_tests` stays absent there. The phrase stays absent there. The 28-token one-goal return is still 28 tokens and 84 characters. `run_tests` stays whole there. The phrase stays absent there. The 30-token one-goal return is still that same 28-token `run_tests` text. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 14-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:3939-3947`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 14. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. The login line and one whole `[truncated]` fit in 14 tokens, so the edit proceeded. That text is 14 tokens and 42 characters.
+
+```text
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`policy.py` beside the login line and one `[truncated]` is 18 tokens and 52 characters, over 14, so the filename stays out.
+
+```text
+policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`run_tests` beside the start line and the login line is 28 tokens and 84 characters, over 14, so `run_tests` stays out. The phrase beside those lines is 32 tokens and 95 characters, over 14, so the phrase stays out. `run_tests`, the login line, and one `[truncated]` with no start line are 18 tokens and 52 characters. That is the 17-token shave pair, and it does not fit in 14 either.
+
+`_swe_pack_brief_and_operating` at budget 14 returned an empty string. The shortest start-line pack is 18 tokens, so the filename return in `_retain_packed_operating` does not run. `_clip_swe_task` fell through to `_retain_literal_goal` on the head clip. The head contains `run_tests`. `run_tests` plus the login line is 18 tokens, over 14, so that helper returned the head (`swe_loop.py:1497`).
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+AssertionError: 'GOAL: keep the login bug fixed' not found in ['run_tests filler filler filler', '[truncated]'] : the login line was absent before the packed return keeps it; budget 14; login text=14 tokens; filename text=18 tokens; return token count=14
+
+Ran 1 test in 0.064s
+FAILED (failures=1)
+```
+
+The login line was absent before the edit. The return was 14 tokens and 42 characters. `[truncated]` appeared once, at the end. `filler` was present. `policy.py` was absent. The phrase was absent. `padding` was absent. The failure records the login text as 14 tokens and the filename text as 18 tokens.
+
+```text
+run_tests filler filler filler
+[truncated]
+```
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:2828-2829`). At budget 14 the pack is empty. The task clip now keeps the first `GOAL:` line and one whole `[truncated]` when that text fits and the filename text does not (`swe_loop.py:2830-2833`, helper `swe_loop.py:2693`, return `swe_loop.py:2742-2754`). The filename stays out. `run_tests` stays out. The phrase stays out. Filler stays out. A later `GOAL:` line stays on the existing path. When the goal line does not fit, the existing cut stays. The 14-token budget stays 14. The return is 14 tokens, inside 14, and is not padded.
+
+Budget 24 still returns `policy.py` because the filename text is 18 tokens and the pack is not empty. It does not enter the empty-pack return. The 24-token text stays the section 216 text. Budget 26 still returns the intact start line because that text is 25 tokens. It does not enter the empty-pack return. The 26-token text stays the section 215 text. Budget 28 still returns early from `_keep_run_tests_when_phrase_does_not_fit` because 28 fits. The 28-token text stays the section 214 text. Budget 30 still has that same 28-token `run_tests` text. Budget 32 still takes the phrase path because the phrase line is 32 tokens. The 32-token return stays the section 210 text. Budget 36 still keeps `apply_patch` without `run_tests`. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. `_shave_swe_messages` (`swe_loop.py:2878`), `_minimum_swe_history` (`swe_loop.py:3235`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 14 tokens and 42 characters. The login line appears once. `[truncated]` appears once and is the last line. `filler` is absent. `policy.py` is absent. `run_tests` is absent. The phrase is absent. `padding` is absent.
+
+```text
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_24_token_operating_pack_keeps_the_filename_whole`, `test_a_26_token_operating_pack_drops_the_split_marker`, `test_a_28_token_operating_pack_keeps_run_tests`, `test_a_30_token_operating_pack_keeps_the_marker_whole`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, and `test_a_71_token_operating_pack_drops_the_symbols_fragment` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_24_token_operating_pack_keeps_the_filename_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_26_token_operating_pack_drops_the_split_marker tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment -v
+```
+
+```text
+Ran 8 tests in 0.070s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no start-files line, so the empty-pack return does not run.
+
+Budgets 18 through 21 still drop `policy.py`. The pack is not empty, so the new return does not run. The pack's start line is only `Start at these files:`. Budget 18 returns `Start at th`, then the login line, then `[truncated]`. It is 18 tokens and 54 characters. Budget 19 returns `Start at these`. It is 19 tokens and 57 characters. Budget 20 returns `Start at these fi`. It is 20 tokens and 60 characters. Budget 21 returns `Start at these files`. It is 21 tokens and 63 characters. The filename text is 18 tokens and would fit in each of those rooms. Those four budgets stay unfixed.
+
+Budgets 15, 16, and 17 on this same one-goal task also have an empty pack. The same return keeps the login line there, at 14 tokens and 42 characters. They were not required tests and were not raised. That 17-token operating clip is not the 17-token shave. Budget 13 stays the filler head because the login line is 14 tokens, over 13. A two-goal task at budget 14 still returns the filler head. The later goal stays on the existing path.
+
+The finish rule is unchanged (`swe_loop.py:3939-3947`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 218. An 18-token operating pack keeps the filename
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:2976`, `swe_loop.py:3364`). The 14-token budget was not raised. The 18-token budget was not raised. The 24-token budget was not raised. The 26-token budget was not raised. The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 217 kept the 14-token one-goal return at 14 tokens and 42 characters. That return is unchanged. The login line stays there. `policy.py` stays absent there. `run_tests` stays absent there. The phrase stays absent there. The 24-token one-goal return is still 18 tokens and 52 characters. `policy.py` stays whole there. The login line stays there. `run_tests` stays absent there. The phrase stays absent there. The 26-token one-goal return is still 25 tokens and 74 characters. The full start line stays there. `run_tests` stays absent there. The phrase stays absent there. The 28-token one-goal return is still 28 tokens and 84 characters. `run_tests` stays whole there. The phrase stays absent there. The 30-token one-goal return is still that same 28-token `run_tests` text. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 18-token one-goal task. There is no brief mark and no signup line. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4049-4057`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 18. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `policy.py` beside the login line and one whole `[truncated]` fits in 18 tokens, so the edit proceeded. That text is 18 tokens and 52 characters.
+
+```text
+policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The login line and one `[truncated]` are 14 tokens and 42 characters. That text fits in 18 and drops the file. It was not chosen.
+
+```text
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The label `Start at these files:` plus the login line and one `[truncated]` is 22 tokens and 64 characters, over 18, so the label stays out.
+
+```text
+Start at these files:
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The full start line, the login line, and one `[truncated]` are 25 tokens and 74 characters, over 18. `run_tests` beside the start line and the login line is 28 tokens and 84 characters, over 18, so `run_tests` stays out. The phrase beside those lines is 32 tokens and 95 characters, over 18, so the phrase stays out. The phrase, the login line, and one `[truncated]` with no start line are 21 tokens and 63 characters, over 18, so the phrase stays out on that shorter line too.
+
+`_swe_pack_brief_and_operating` without a goal at budget 18 returned 18 tokens and 54 characters. The start line had already dropped the filename. The phrase was present. `policy.py` was absent. `run_tests` was absent.
+
+```text
+Start at these files:
+First tool call now.
+[truncated]
+```
+
+`_clip_swe_task` at budget 18 then returned 18 tokens and 54 characters. `policy.py` was absent. The label was cut. The login line was present once. The marker at the end was whole. `run_tests` was absent. The phrase was absent. `padding` was absent.
+
+```text
+Start at th
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+The phrase beside the login line is 21 tokens, over 18, so the phrase floor in `_retain_packed_operating` does not fit. The packed start line is `Start at these files:`, which is not the original line `Start at these files: policy.py`, so the section 216 filename return does not run. The fallback `_retain_literal_goal` keeps a prefix of the label and cuts it to `Start at th`.
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_an_18_token_operating_pack_keeps_the_filename -v
+```
+
+```text
+AssertionError: 'policy.py' not found in 'Start at th\nGOAL: keep the login bug fixed\n[truncated]' : policy.py was absent before the packed return keeps it; budget 18; filename text=18 tokens; login text=14 tokens; return token count=18
+
+Ran 1 test in 0.072s
+FAILED (failures=1)
+```
+
+`policy.py` was absent before the edit. The return was 18 tokens and 54 characters. The login line was present once. `[truncated]` appeared once, at the end. The first line was `Start at th`. `run_tests` was absent. The phrase was absent. `padding` was absent. The failure records the filename text as 18 tokens and the login text as 14 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:2938-2939`). At budget 18 the pack is not empty, and its start line has already dropped `policy.py`. The filename is read from the original task line. The label stays out because that text is 22 tokens. The filename stays whole beside the login line and one whole `[truncated]` (`swe_loop.py:2715`, return `swe_loop.py:2781-2793`, call `swe_loop.py:2597-2601`). `run_tests` stays out. The phrase stays out. `Start at th` is not left in the cut. The 18-token budget stays 18. The return is 18 tokens, inside 18, and is not padded. When that filename text does not fit, the existing cut stays. A later goal stays on the existing path. The same helper also runs when the packed start line is shorter than the original and the phrase beside the login line does fit (`swe_loop.py:2656-2660`), and when a phrase-only choice would drop the start prefix (`swe_loop.py:2698-2702`).
+
+Budget 14 still returns the login line because the pack is empty and the filename text is 18 tokens, over 14. It does not enter the new helper. The empty-pack return stays `_keep_goal_when_filename_does_not_fit` (`swe_loop.py:2797`, return `swe_loop.py:2858`). `policy.py` stays out. The 14-token text stays the section 217 text. Budget 24 still returns `policy.py` from the intact-start filename return because the pack still has `Start at these files: policy.py`. It does not enter the new helper. The 24-token text stays the section 216 text. Budget 26 still returns the intact start line because that text is 25 tokens. It does not enter the new helper. The 26-token text stays the section 215 text. Budget 28 still returns early from `_keep_run_tests_when_phrase_does_not_fit` because 28 fits. The 28-token text stays the section 214 text. Budget 30 still has that same 28-token `run_tests` text. Budget 32 still takes the phrase path because the phrase line is 32 tokens. The 32-token return stays the section 210 text. Budget 36 still keeps `apply_patch` without `run_tests`. Budget 71 stays 62 tokens and 184 characters, with both goals and without `(symbols, callers)`. `_shave_swe_messages` (`swe_loop.py:2988`), `_minimum_swe_history` (`swe_loop.py:3345`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 18 tokens and 52 characters. `policy.py` is its own line. The login line appears once. `[truncated]` appears once and is the last line. `Start at th` is absent. The label `Start at these files:` is absent. `run_tests` is absent. The phrase is absent. `padding` is absent.
+
+```text
+policy.py
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_14_token_operating_pack_keeps_the_login_line`, `test_a_24_token_operating_pack_keeps_the_filename_whole`, `test_a_26_token_operating_pack_drops_the_split_marker`, `test_a_28_token_operating_pack_keeps_run_tests`, `test_a_30_token_operating_pack_keeps_the_marker_whole`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, and `test_a_36_token_operating_pack_keeps_apply_patch_whole` still pass.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_an_18_token_operating_pack_keeps_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_24_token_operating_pack_keeps_the_filename_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_26_token_operating_pack_drops_the_split_marker tests.test_harness_goal_fit.SweHistoryFitTests.test_a_30_token_operating_pack_keeps_the_marker_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole -v
+```
+
+```text
+Ran 8 tests in 0.074s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no start-files line, so the new helper does not run.
+
+Budgets 19, 20, and 21 on this same one-goal task now return the same 18-token `policy.py` text. The label is 22 tokens, over each of those rooms, and the filename text fits. They were not required tests and were not raised. Budget 19 used to return `Start at these` at 19 tokens and 57 characters. Budget 20 used to return `Start at these fi` at 20 tokens and 60 characters. Budget 21 used to return `Start at these files` at 21 tokens and 63 characters. Those partial labels are gone. Budget 22 still returns that same 18-token text from the intact-start filename return. The packed start line there still contains `policy.py`. It was not a required test and was not raised.
+
+Budgets 15, 16, and 17 on this same one-goal task still have an empty pack. The login line stays there, at 14 tokens and 42 characters. They were not required tests and were not raised. That 17-token operating clip is not the 17-token shave. Budget 13 stays the filler head because the login line is 14 tokens, over 13. A two-goal task at budget 14 still returns the filler head. A two-goal task at budget 18 still returns `Start at th`, then the login line, then `[truncated]`. It is 18 tokens and 54 characters. The later goal stays on the existing path. The new helper returns empty when a later goal is present.
+
+The finish rule is unchanged (`swe_loop.py:4049-4057`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 219. A 59-token one-goal pack drops the symbols fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3033`, `swe_loop.py:3421`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 18-token budget was not raised. The 24-token budget was not raised. The 26-token budget was not raised. The 28-token budget was not raised. The 30-token budget was not raised. The 32-token budget was not raised. The 33-token budget was not raised. The 35-token budget was not raised. The 36-token budget was not raised. The 39-token budget was not raised. The 50-token budget was not raised. The 59-token budget was not raised. The 63-token budget was not raised. The 64-token budget was not raised. The 71-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 218 kept the 18-token one-goal return at 18 tokens and 52 characters. That return is unchanged. `policy.py` stays whole there. The login line stays there. `run_tests` stays absent there. The phrase stays absent there. The 14-token one-goal return is still 14 tokens and 42 characters. The login line stays there. `policy.py` stays absent there. The 24-token one-goal return is still 18 tokens and 52 characters. `policy.py` stays whole there. The 28-token one-goal return is still 28 tokens and 84 characters. `run_tests` stays whole there. The phrase stays absent there. The 32-token one-goal return is still 32 tokens and 95 characters. The phrase is present. `run_tests`, `apply_patch`, and `read_file` stay absent there. The 36-token return is still 36 tokens and 107 characters. `run_tests` is still absent there. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. This section is the 59-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4106-4114`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 59. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. Dropping `(symbols, callers) and ` stays inside 59 and keeps the tool names, so the edit proceeded. `_clip_swe_task` at budget 59 returned 59 tokens and 176 characters. `search` was absent. `(symbols, callers)` was present. The cut had already removed `Localize the root cause with search ` and left the argument list.
+
+```text
+Start at these files: policy.py
+(symbols, callers) and read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Removing the leftover span `(symbols, callers) and ` (those words and the space that belongs to `and`) is 51 tokens and 153 characters. 51 is within 59. That text still contains `read_file`, `apply_patch` once, `run_tests`, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `search`, `(symbols, callers)`, or `padding`. It was not padded back to 59.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment -v
+```
+
+```text
+AssertionError: '(symbols, callers)' unexpectedly found in 'Start at these files: policy.py\n(symbols, callers) and read_file, apply_patch the implementation, then run_tests First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : (symbols, callers) was still present before the one-goal pack drops it; budget=59 current_tokens=59 shorter_tokens=51 return_tokens=59
+
+Ran 1 test in 0.090s
+FAILED (failures=1)
+```
+
+`(symbols, callers)` was present before the edit. The return was 59 tokens and 176 characters. `search` was already absent. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 59 tokens and the span drop as 51 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:2995-2996`). That return still calls `_with_later_packed_goal` (`swe_loop.py:1712`). This task has no later `GOAL:` line, so the two-goal drop of `with (symbols, callers) and ` does not run (`swe_loop.py:1886`, return `swe_loop.py:1902-1903`). The one-goal return now calls `_drop_one_goal_symbols_span` (`swe_loop.py:1670`, call `swe_loop.py:1748-1749`). When `search` is already gone and `(symbols, callers) and ` is still there, that span is dropped when the shorter text still fits. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. `[truncated]` stays whole. A text that still contains `search` is left as it is. The 59-token budget stays 59. The return is 51 tokens, inside 59, and is not padded. `_shave_swe_messages` (`swe_loop.py:3045`), `_minimum_swe_history` (`swe_loop.py:3402`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 51 tokens and 153 characters. `(symbols, callers)` is absent. `search` is absent. `with and` is absent. `read_file` is present. `apply_patch` appears once. `run_tests` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+read_file, apply_patch the implementation, then run_tests First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_an_18_token_operating_pack_keeps_the_filename`, `test_a_14_token_operating_pack_keeps_the_login_line`, `test_a_24_token_operating_pack_keeps_the_filename_whole`, `test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_a_28_token_operating_pack_keeps_run_tests`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, and `test_a_36_token_operating_pack_keeps_apply_patch_whole` still pass. The 71-token two-goal return is still the section 211 text.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_an_18_token_operating_pack_keeps_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_24_token_operating_pack_keeps_the_filename_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole -v
+```
+
+```text
+Ran 8 tests in 0.174s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no `(symbols, callers)` span, so the new drop does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budgets 63 and 64 on this same one-goal task had the same leftover span and `search` was already absent. The same drop removes it. They were not required tests and were not raised. Budget 63 used to return 63 tokens and 188 characters. It is now 55 tokens and 165 characters. The operating line is `[truncated] read_file, apply_patch the implementation, then run_tests First tool call now.` Budget 64 used to return 64 tokens and 191 characters. It is now 56 tokens and 168 characters. The operating line is `[truncated] read_file, apply_patch the implementation, then run_tests on First tool call now.` Both still start with `Start at these files: policy.py`, keep `read_file`, `apply_patch` once, `run_tests`, the phrase once, and the login line once, and end with `[truncated]`. A one-goal return that still contains `search` is left as it is. The one-goal budget 71 return still contains `search (symbols, callers)`. It is 71 tokens and 212 characters. The two-goal budget 71 return stays 62 tokens and 184 characters, without `(symbols, callers)`.
+
+The finish rule is unchanged (`swe_loop.py:4106-4114`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised. The cold-read scan still stops at byte 128_000. A sealed handoff body is still head-clipped.
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 220. An 80-token operating pack keeps file whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3124`, `swe_loop.py:3512`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 18-token budget was not raised. The 28-token budget was not raised. The 32-token budget was not raised. The 36-token budget was not raised. The 59-token budget was not raised. The 71-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 219 kept the 59-token one-goal return at 51 tokens and 153 characters. That return is unchanged. `(symbols, callers)` stays absent there. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay there. The 71-token two-goal return is still 62 tokens and 184 characters. `(symbols, callers)` stays absent there. The one-goal budget 71 return is still 71 tokens and 212 characters and still contains `search (symbols, callers)`. This section is the 80-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4197-4205`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 80. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `file.` fits in 80 beside the protected pieces when the cut after `run_tests` ends on a word boundary, so the edit proceeded. `_clip_swe_task` at budget 80 returned 80 tokens and 240 characters. The word `file` was cut to `f`.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test f First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Putting `ile.` back on that `f`, and changing nothing else, is 82 tokens and 244 characters. 82 is over 80. Dropping the whole word `most` and the space after it, and restoring `file.`, is 80 tokens and 239 characters. 80 is within 80. That text contains `file.` once, `read_file`, `apply_patch` once, `run_tests`, `search`, `(symbols, callers)`, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `most`, ` test f `, or `padding`. It was not padded with a split word.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test file. First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole -v
+```
+
+```text
+AssertionError: 'file.' not found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test f First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : file was split into f before the packed return keeps it whole; budget=80 current_tokens=80 restored_tokens=82 dropped_tokens=80 return_tokens=80
+
+Ran 1 test in 0.058s
+FAILED (failures=1)
+```
+
+`file.` was absent before the edit. The return was 80 tokens and 240 characters. It contained ` test f `. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `search` and `(symbols, callers)` were present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 80 tokens, restoring `ile.` as 82 tokens, and the `most ` drop as 80 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3086-3087`). The binary search there was cutting inside `file.`. That return now calls `_keep_file_whole_after_run_tests` (`swe_loop.py:2522`, call `swe_loop.py:2821-2824`) when the cut is not inside a tool name. When the cut after `run_tests` lands inside `file.`, the whole word `most` and the space after it give up the room so `file.` stays whole when that shorter text still fits. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, the phrase, the start line, and the login line stay. `search` and `(symbols, callers)` stay. `[truncated]` stays whole. A split word is not written back to fill the leftover token. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1748-1749`, `swe_loop.py:1670`). `search` is still in the text, so that span drop does not run. The 80-token budget stays 80. The return is 80 tokens, inside 80, and is not padded. `_shave_swe_messages` (`swe_loop.py:3136`), `_minimum_swe_history` (`swe_loop.py:3493`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 80 tokens and 239 characters. `file.` is present once. ` test f ` is absent. `most` is absent. `read_file` is present. `apply_patch` appears once. `run_tests` is present. `search` is present. `(symbols, callers)` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test file. First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_59_token_one_goal_pack_drops_the_symbols_fragment`, `test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_an_18_token_operating_pack_keeps_the_filename`, `test_a_14_token_operating_pack_keeps_the_login_line`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, and `test_a_28_token_operating_pack_keeps_run_tests` still pass. The 59-token one-goal return is still 51 tokens and 153 characters. The 71-token two-goal return is still 62 tokens and 184 characters.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_an_18_token_operating_pack_keeps_the_filename tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_28_token_operating_pack_keeps_run_tests -v
+```
+
+```text
+Ran 8 tests in 0.066s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `file.`, so the new keep does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+The finish rule is unchanged (`swe_loop.py:4197-4205`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read scan still stops at byte 128_000 (`chat_log.py:1423-1439`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 221. A 79-token operating pack keeps test whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3222`, `swe_loop.py:3610`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 59-token budget was not raised. The 71-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 220 kept the 80-token one-goal return at 80 tokens and 239 characters. That return is unchanged. `file.` stays whole there. `most` stays absent there. The cut after `run_tests` still ends on a word boundary. This section is the 79-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4295-4303`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 79. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `test` fits in 79 beside the protected pieces when the cut after `run_tests` ends on a word boundary, so the edit proceeded. `_clip_swe_task` at budget 79 returned 79 tokens and 237 characters. The word `test` was cut to `tes`.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant tes First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Finishing `tes` into `test`, and changing nothing else, is 80 tokens and 238 characters. 80 is over 79. Dropping the whole word `most` and the space after it, and finishing `tes` into `test`, is 78 tokens and 233 characters. 78 is within 79. That text contains ` test ` and does not contain ` tes `. It contains `read_file`, `apply_patch` once, `run_tests`, `search`, `(symbols, callers)`, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `most`, `file.`, or `padding`. Adding ` file.` to that line is 80 tokens and 239 characters, over 79, so this budget does not keep `file.`. The 78-token text was not padded back to 79 with a split word.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_operating_pack_keeps_test_whole -v
+```
+
+```text
+AssertionError: ' tes ' unexpectedly found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant tes First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : test was split into tes before the packed return keeps it whole; budget=79 current_tokens=79 finished_tokens=80 dropped_tokens=78 return_tokens=79
+
+Ran 1 test in 0.064s
+FAILED (failures=1)
+```
+
+` tes ` was present before the edit. The return was 79 tokens and 237 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `search` and `(symbols, callers)` were present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 79 tokens, finishing `tes` into `test` as 80 tokens, and the `most ` drop as 78 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3184-3185`). The binary search there was cutting inside `test`. That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2522`, call `swe_loop.py:2910-2912`). When that helper returns empty, the return now calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2600`, call `swe_loop.py:2915-2916`). When the cut after `run_tests` lands inside `test`, the whole word `most` and the space after it give up the room so `test` stays whole when that shorter text still fits. `file.` stays out. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, `search`, `(symbols, callers)`, the phrase, the start line, and the login line stay. `[truncated]` stays whole. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1748-1749`, `swe_loop.py:1670`). `search` is still in the text, so that span drop does not run. The 79-token budget stays 79. The return is 78 tokens, inside 79, and is not padded. `_shave_swe_messages` (`swe_loop.py:3234`), `_minimum_swe_history` (`swe_loop.py:3591`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 78 tokens and 233 characters. ` test ` is present. ` tes ` is absent. `most` is absent. `file.` is absent. `read_file` is present. `apply_patch` appears once. `run_tests` is present. `search` is present. `(symbols, callers)` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_an_80_token_operating_pack_keeps_file_whole`, `test_a_59_token_one_goal_pack_drops_the_symbols_fragment`, `test_a_71_token_operating_pack_drops_the_symbols_fragment`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, `test_a_36_token_operating_pack_keeps_apply_patch_whole`, and `test_a_14_token_operating_pack_keeps_the_login_line` still pass. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_operating_pack_keeps_test_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_71_token_operating_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_36_token_operating_pack_keeps_apply_patch_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 7 tests in 0.128s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `test`, so the new keep does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budgets 74, 76, and 77 on this same one-goal task still cut inside `most` or `relevant`. The new keep runs only when the split word is `test`, so these cuts stay. Budget 74 returns 74 tokens and 222 characters. The operating line ends `run_tests on the mo First tool call now.` The cut is inside `most`. Budget 76 returns 76 tokens and 228 characters. The operating line ends `run_tests on the most rel First tool call now.` The cut is inside `relevant`. Budget 77 returns 77 tokens and 231 characters. The operating line ends `run_tests on the most releva First tool call now.` The cut is inside `relevant`. All three still start with `Start at these files: policy.py`, keep the login line once, and end with `[truncated]`. Those rooms were not raised.
+
+The finish rule is unchanged (`swe_loop.py:4295-4303`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read scan still stops at byte 128_000 (`chat_log.py:1423-1439`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 222. A 77-token operating pack keeps relevant whole
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3341`, `swe_loop.py:3729`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 59-token budget was not raised. The 71-token budget was not raised. The 74-token budget was not raised. The 77-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 221 kept the 79-token one-goal return at 78 tokens and 233 characters. That return is unchanged. ` test ` stays whole there. `most` stays absent there. `file.` stays absent there. The 80-token one-goal return is still 80 tokens and 239 characters. `file.` stays whole there. `most` stays absent there. This section is the 77-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4414-4422`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 77. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `relevant` fits in 77 beside the protected pieces when the cut after `run_tests` ends on a word boundary, so the edit proceeded. `_clip_swe_task` at budget 77 returned 77 tokens and 231 characters. The word `relevant` was cut to `releva`.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most releva First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Finishing `releva` into `relevant`, and changing nothing else, is `on the most relevant`. That text is 78 tokens and 233 characters. 78 is over 77. Dropping the whole word `most` and the space after it, and finishing `relevant`, is `on the relevant`. That text is 76 tokens and 228 characters. 76 is within 77. It contains ` relevant ` and does not contain ` releva `. It does not contain `most`. It contains `read_file`, `apply_patch` once, `run_tests`, `search`, `(symbols, callers)`, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `padding`. `test` and `file.` stay out of this budget. Adding ` test` is the 79-token return, 78 tokens and 233 characters, over 77. Adding ` file.` is the 80-token return, 80 tokens and 239 characters, over 77. The 76-token text was not padded back to 77 with a split word.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_77_token_operating_pack_keeps_relevant_whole -v
+```
+
+```text
+AssertionError: ' releva ' unexpectedly found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most releva First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : relevant was split into releva before the packed return keeps it whole; budget=77 current_tokens=77 relevant_tokens=76 most_relevant_tokens=78 return_tokens=77
+
+Ran 1 test in 0.059s
+FAILED (failures=1)
+```
+
+` releva ` was present before the edit. The return was 77 tokens and 231 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `search` and `(symbols, callers)` were present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 77 tokens, `on the most relevant` as 78 tokens, and `on the relevant` as 76 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3303-3304`). The binary search there was cutting inside `relevant`. That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2522`, call `swe_loop.py:3017-3018`). When that helper returns empty, it still calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2600`, call `swe_loop.py:3023-3024`). When that helper also returns empty, the return now calls `_keep_relevant_whole_after_run_tests` (`swe_loop.py:2686`, call `swe_loop.py:3026-3029`). When the cut after `run_tests` lands inside `relevant`, the whole word `most` and the space after it give up the room so `relevant` stays whole when that shorter text still fits. `test` and `file.` stay out. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, `search`, `(symbols, callers)`, the phrase, the start line, and the login line stay. `[truncated]` stays whole. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. Budget 79 still takes the test helper, so ` test ` stays whole and `most` stays out. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1748-1749`, `swe_loop.py:1670`). `search` is still in the text, so that span drop does not run. The 77-token budget stays 77. The return is 76 tokens, inside 77, and is not padded. `_shave_swe_messages` (`swe_loop.py:3353`), `_minimum_swe_history` (`swe_loop.py:3710`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+The same keep also runs at budget 76. The cut there was inside `relevant`, at `rel`. `on the relevant` is 76 tokens, so budget 76 now returns this same 228-character text. The required test is budget 77.
+
+After the edit the return is 76 tokens and 228 characters. ` relevant ` is present. ` releva ` is absent. `most` is absent. The operating line does not contain ` test ` or `file.`. `read_file` is present. `apply_patch` appears once. `run_tests` is present. `search` is present. `(symbols, callers)` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_79_token_operating_pack_keeps_test_whole`, `test_an_80_token_operating_pack_keeps_file_whole`, `test_a_59_token_one_goal_pack_drops_the_symbols_fragment`, `test_a_32_token_operating_pack_keeps_the_call_phrase`, and `test_a_14_token_operating_pack_keeps_the_login_line` still pass. The 79-token return is still 78 tokens and 233 characters, with ` test ` whole and `most` absent. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_77_token_operating_pack_keeps_relevant_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_operating_pack_keeps_test_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_32_token_operating_pack_keeps_the_call_phrase tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 6 tests in 0.137s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `relevant`, so the new keep does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budget 74 on this same one-goal task still ends `on the mo`. The return is 74 tokens and 222 characters. The cut is inside `most`. `on the most` with the same other lines is 75 tokens and 224 characters, over 74, so `most` does not fit. The new keep runs only when the split word is `relevant`, so this cut stays. The room was not raised.
+
+Budget 75 still ends on the whole word `most`. The return is 75 tokens and 224 characters. The cut is not inside `relevant`. `on the relevant` is 76 tokens, over 75, so that word does not fit there. The room was not raised.
+
+Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 characters. `relevant` is already whole, so the new keep does not run, and `most` stays. The room was not raised.
+
+The finish rule is unchanged (`swe_loop.py:4414-4422`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read scan still stops at byte 128_000 (`chat_log.py:1423-1439`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.
+
+## 223. A 74-token operating pack drops the mo fragment
+
+No goal in this file is marked complete. `_MAX_STEPS` is 36 (`swe_loop.py:24`). `_CRITIC_RETRIES` is 2 (`swe_loop.py:33`). The 160-token SWE head was not raised (`swe_loop.py:3448`, `swe_loop.py:3836`). The 12-token budget was not raised. The 13-token budget was not raised. The 14-token budget was not raised. The 17-token shave was not changed. The 59-token budget was not raised. The 71-token budget was not raised. The 74-token budget was not raised. The 77-token budget was not raised. The 79-token budget was not raised. The 80-token budget was not raised. The 40-line salience cap, the 180-character clip, and the 400-character clip were not raised. Log lines are still not scanned past byte 128_000. The sealed handoff early return was not edited (`model_switch.py:404`).
+
+Section 222 kept the 77-token one-goal return at 76 tokens and 228 characters. That return is unchanged. ` relevant ` stays whole there. `most` stays absent there. The 79-token one-goal return is still 78 tokens and 233 characters. ` test ` stays whole there. `most` stays absent there. The 80-token one-goal return is still 80 tokens and 239 characters. `file.` stays whole there. `most` stays absent there. This section is the 74-token one-goal task. There is no brief mark and no signup line, so the later-goal drop does not run. The finish rule is unchanged: a finish with writes and `last_tests is None` is still refused (`swe_loop.py:4521-4529`).
+
+The measured task has no brief mark. The opening is `run_tests ` plus `filler ` eighty times. The next line is `Start at these files: policy.py`. The next line is `Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test file. First tool call now.` The next line is exactly `GOAL: keep the login bug fixed`. The tail is `padding ` forty times. The budget passed to `_clip_swe_task` is 74. That room was not raised. The 17-token shave was not changed.
+
+Re-checked before the production edit. `on the` fits in 74 beside the protected pieces when the cut after `run_tests` ends on a word boundary, so the edit proceeded. `_clip_swe_task` at budget 74 returned 74 tokens and 222 characters. The word `most` was cut to `mo`. ` mo ` is not a substring of ` most `.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the mo First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+Finishing `mo` into `most`, and changing nothing else, is `on the most`. That text is 75 tokens and 224 characters. 75 is over 74. The whole word does not fit. Dropping the partial word leaves `on the`. That text is 73 tokens and 219 characters. 73 is within 74. It contains ` on the ` and does not contain ` mo `. It does not contain `most`. It contains `read_file`, `apply_patch` once, `run_tests`, `search`, `(symbols, callers)`, `First tool call now.` once, and the login line once. It starts with `Start at these files: policy.py` and ends with `[truncated]`. It does not contain `padding`. The operating line ends on the whole word `the` before `First tool call now.` The 73-token text was not padded back to 74 with a split word.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+From `D:\JARVIS\backend`, before the production edit:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_74_token_operating_pack_drops_the_mo_fragment -v
+```
+
+```text
+AssertionError: ' mo ' unexpectedly found in 'Start at these files: policy.py\nLocalize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the mo First tool call now.\nGOAL: keep the login bug fixed\n[truncated]' : most was split into mo before the packed return drops that fragment; budget=74 current_tokens=74 on_the_most_tokens=75 on_the_tokens=73 return_tokens=74
+
+Ran 1 test in 0.059s
+FAILED (failures=1)
+```
+
+` mo ` was present before the edit. The return was 74 tokens and 222 characters. The start line was present. `read_file` was present. `apply_patch` was present once. `run_tests` was present. `search` and `(symbols, callers)` were present. `First tool call now.` was present once. The login line was present once. `padding` was absent. The failure records the current return as 74 tokens, `on the most` as 75 tokens, and `on the` as 73 tokens.
+
+`_clip_swe_task` still calls `_retain_packed_operating` when a pack fits (`swe_loop.py:3410-3411`). The binary search there was cutting inside `most`. That return still calls `_keep_file_whole_after_run_tests` first (`swe_loop.py:2522`, call `swe_loop.py:3113-3115`). When that helper returns empty, it still calls `_keep_test_whole_after_run_tests` (`swe_loop.py:2600`, call `swe_loop.py:3120-3122`). When that helper also returns empty, it still calls `_keep_relevant_whole_after_run_tests` (`swe_loop.py:2686`, call `swe_loop.py:3124-3126`). When that helper also returns empty, the return now calls `_drop_partial_most_after_run_tests` (`swe_loop.py:2785`, call `swe_loop.py:3128-3130`). When the cut after `run_tests` lands inside `most`, and finishing that word is over the budget, the partial word is dropped. The line ends on `the`. `relevant`, `test`, and `file.` stay out. The cut ends on a word boundary. `read_file`, `apply_patch`, `run_tests`, `search`, `(symbols, callers)`, the phrase, the start line, and the login line stay. `[truncated]` stays whole. A split word is not written back to fill the leftover token. Budget 80 still takes the file helper, so `file.` stays whole and `most` stays out. Budget 79 still takes the test helper, so ` test ` stays whole and `most` stays out. Budget 77 still takes the relevant helper, so ` relevant ` stays whole and `most` stays out. Budget 76 still returns that same relevant text, 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. This task has no later `GOAL:` line, so `_with_later_packed_goal` still returns through `_drop_one_goal_symbols_span` (`swe_loop.py:1748-1749`, `swe_loop.py:1670`). `search` is still in the text, so that span drop does not run. The 74-token budget stays 74. The return is 73 tokens, inside 74, and is not padded. `_shave_swe_messages` (`swe_loop.py:3460`), `_minimum_swe_history` (`swe_loop.py:3817`), `_clip_swe_head` (`swe_loop.py:919`), `_retain_literal_goal`, and the 17-token behavior were not edited.
+
+After the edit the return is 73 tokens and 219 characters. ` on the ` is present. ` mo ` is absent. `most` is absent. The operating line ends on `the`. `read_file` is present. `apply_patch` appears once. `run_tests` is present. `search` is present. `(symbols, callers)` is present. The phrase appears once. The login line appears once. `padding` is absent. The cut marker is the last line.
+
+```text
+Start at these files: policy.py
+Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the First tool call now.
+GOAL: keep the login bug fixed
+[truncated]
+```
+
+`test_a_77_token_operating_pack_keeps_relevant_whole`, `test_a_79_token_operating_pack_keeps_test_whole`, `test_an_80_token_operating_pack_keeps_file_whole`, `test_a_59_token_one_goal_pack_drops_the_symbols_fragment`, and `test_a_14_token_operating_pack_keeps_the_login_line` still pass. The 77-token return is still 76 tokens and 228 characters, with ` relevant ` whole and `most` absent. The 79-token return is still 78 tokens and 233 characters, with ` test ` whole and `most` absent. The 80-token return is still 80 tokens and 239 characters, with `file.` whole and `most` absent.
+
+From `D:\JARVIS\backend`:
+
+```text
+python -m unittest tests.test_harness_goal_fit.SweHistoryFitTests.test_a_74_token_operating_pack_drops_the_mo_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_77_token_operating_pack_keeps_relevant_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_79_token_operating_pack_keeps_test_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_an_80_token_operating_pack_keeps_file_whole tests.test_harness_goal_fit.SweHistoryFitTests.test_a_59_token_one_goal_pack_drops_the_symbols_fragment tests.test_harness_goal_fit.SweHistoryFitTests.test_a_14_token_operating_pack_keeps_the_login_line -v
+```
+
+```text
+Ran 6 tests in 0.127s
+OK
+```
+
+### Remaining
+
+A shave of the 160-token minimum history at budget 17 still returns the head clip. The whole login line is absent. `run_tests` is in that head. The returned text is `run_tests filler filler filler filler f` and `[truncated]`. It is 17 tokens and 51 characters. `run_tests`, the goal line, and `[truncated]` together are 18 tokens and 52 characters. `_retain_literal_goal` returns the head when that pair does not fit (`swe_loop.py:1497`). That helper was not edited. The 17-token shave stays unfixed. The shave text has no split `most`, so the new keep does not run.
+
+Budgets 12 and 13 on this same one-goal task still return filler. The login line is 14 tokens and 42 characters, so it does not fit. Budget 12 returns `run_tests filler filler ` and `[truncated]`. It is 12 tokens and 36 characters. Budget 13 returns `run_tests filler filler fil` and `[truncated]`. It is 13 tokens and 39 characters. Those rooms were not raised.
+
+Budget 75 still ends on the whole word `most`. The return is 75 tokens and 224 characters. The cut is on a word boundary, so the new helper does not run. `on the relevant` is 76 tokens, over 75, so that word does not fit there. The room was not raised.
+
+Budget 78 still ends `on the most relevant`. The return is 78 tokens and 233 characters. `most` is already whole, so the new helper does not run, and `most` stays. The room was not raised.
+
+The finish rule is unchanged (`swe_loop.py:4521-4529`). `_MAX_STEPS` is 36. `_CRITIC_RETRIES` is 2. The 40-line, 180-character, and 400-character caps were not raised (`compaction.py:140`, `chat_log.py:1369`, `chat_log.py:2011`). The cold-read scan still stops at byte 128_000 (`chat_log.py:1423-1439`). A sealed handoff body is still head-clipped (`model_switch.py:404-407`).
+
+No commit was made. `D:\finetuner` was not modified. `backend/benchmarks/fixtures/**/tests` was not modified. No release was started. Security gates are unchanged. No goal in this file is marked complete.

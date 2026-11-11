@@ -2574,6 +2574,3238 @@ class SweHistoryFitTests(unittest.TestCase):
         self.assertNotIn("OLDER_ASSERTION_MARKER", _swe_blob(cut_fitted))
         self.assertNotIn("verified", _swe_blob(cut_fitted))
 
+    def test_a_160_token_local_fit_keeps_a_goal_past_the_filler_head(self):
+        """A 160-token local copy keeps a GOAL: line the filler head drops.
+
+        The task opens with long filler and no GOAL:. The next line is
+        ``GOAL: keep the login bug fixed``, then more filler. That head
+        already contains ``run_tests``. The fitted task keeps the goal line
+        inside the same 160 tokens and still contains ``run_tests``.
+        """
+        from agents.swe_loop import _CRITIC_RETRIES, _MAX_STEPS, _clip_swe_head, fit_swe_messages
+        from memory.task_brief import local_context_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertGreater(len(opening), 468)
+        task = opening + "\n" + goal + "\n" + tail
+        self.assertIn(goal, task.splitlines())
+        self.assertLess(task.find(opening[:12]), task.find(goal))
+        self.assertGreater(estimate_tokens(task), 160)
+
+        window = 512
+        system = "S" * (3 * 224 - 2)
+        self.assertEqual(estimate_tokens(system), 224)
+        plan = {"reliable": True, "context_tokens": window, "device": "cpu"}
+        self.assertEqual(local_context_tokens(plan), window)
+        budget = window - (window // 4) - estimate_tokens(system)
+        self.assertEqual(budget, 160)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        head = _clip_swe_head(task, budget)
+        self.assertEqual(estimate_tokens(head), 160)
+        self.assertIn("run_tests", head)
+        self.assertNotIn(goal, head)
+        self.assertNotIn("GOAL:", head)
+        self.assertTrue(head.startswith("run_tests filler "))
+        self.assertTrue(head.rstrip().endswith("[truncated]"))
+
+        messages = [{"role": "user", "content": task}]
+        self.assertGreater(_swe_tokens(messages), budget)
+        snapshot = [dict(item) for item in messages]
+        with (
+            patch("agents.hardware.inference_budget", side_effect=AssertionError("probe")),
+            patch("agents.local_models.load_model", side_effect=AssertionError("load_model")),
+        ):
+            fitted = fit_swe_messages(messages, provider="local", system=system, inference_plan=plan)
+            npu = fit_swe_messages(messages, provider="npu", system=system, inference_plan=plan)
+            cloud = fit_swe_messages(messages, provider="openai", system=system, inference_plan=plan)
+        self.assertEqual(messages, snapshot)
+        self.assertIs(cloud, messages)
+        self.assertEqual(len(fitted), 1)
+        self.assertEqual(npu[0]["content"], fitted[0]["content"])
+        text = fitted[0]["content"]
+        self.assertIn(
+            goal,
+            text.splitlines(),
+            (
+                f"goal absent before the task clip keeps it; budget={budget} "
+                f"head_tokens={estimate_tokens(head)} head_has_run_tests={'run_tests' in head}"
+            ),
+        )
+        self.assertEqual(text.count(goal), 1)
+        self.assertIn("run_tests", text)
+        self.assertTrue(text.startswith("run_tests"))
+        self.assertLessEqual(estimate_tokens(text), budget)
+        self.assertTrue(text.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", text)
+
+    def test_a_full_window_minimum_history_keeps_a_goal_past_the_filler_head(self):
+        """A full window keeps a GOAL: line the 160-token filler head drops.
+
+        The task is the section 199 text and has no brief mark. The opening
+        is ``run_tests`` plus filler. The next line is
+        ``GOAL: keep the login bug fixed``. ``_minimum_swe_history`` uses
+        the same goal-keeping clip inside those 160 tokens. The first
+        message contains that line and ``run_tests``.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _clip_swe_head,
+            _minimum_swe_history,
+        )
+
+        goal = "GOAL: keep the login bug fixed"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertGreater(len(opening), 468)
+        task = opening + "\n" + goal + "\n" + tail
+        self.assertIn(goal, task.splitlines())
+        self.assertLess(task.find(opening[:12]), task.find(goal))
+        self.assertGreater(estimate_tokens(task), 160)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        head = _clip_swe_head(task, 160)
+        self.assertEqual(estimate_tokens(head), 160)
+        self.assertIn("run_tests", head)
+        self.assertNotIn(goal, head)
+        self.assertNotIn("GOAL:", head)
+        self.assertTrue(head.startswith("run_tests filler "))
+        self.assertTrue(head.rstrip().endswith("[truncated]"))
+
+        messages = [{"role": "user", "content": task}]
+        kept = _minimum_swe_history(messages)
+        self.assertEqual(len(kept), 1)
+        text = kept[0]["content"]
+        tokens = estimate_tokens(text)
+        self.assertLessEqual(tokens, 160)
+        self.assertIn("run_tests", text)
+        self.assertIn(
+            goal,
+            text.splitlines(),
+            (
+                "goal absent before the minimum history keeps it; "
+                f"tokens={tokens} has_run_tests={'run_tests' in text} "
+                f"at_most_160={tokens <= 160}"
+            ),
+        )
+        self.assertEqual(text.count(goal), 1)
+        self.assertTrue(text.startswith("run_tests"))
+        self.assertTrue(text.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", text)
+        self.assertLessEqual(estimate_tokens(text), 160)
+
+    def test_a_159_token_shave_keeps_a_goal_the_head_cuts(self):
+        """A shave below 160 keeps the login line the head clip cuts.
+
+        The task is the section 199 text and has no brief mark. The opening
+        is ``run_tests`` plus filler. The next line is
+        ``GOAL: keep the login bug fixed``. The minimum history of that
+        task is 160 tokens and already contains the line. The shave budget
+        is 159. That room is not raised to 160. The shaved text contains
+        the whole line and ``run_tests``, and it stays inside 159 tokens.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _clip_swe_head,
+            _minimum_swe_history,
+            _shave_swe_messages,
+        )
+
+        goal = "GOAL: keep the login bug fixed"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertGreater(len(opening), 468)
+        task = opening + "\n" + goal + "\n" + tail
+        self.assertIn(goal, task.splitlines())
+        self.assertLess(task.find(opening[:12]), task.find(goal))
+        self.assertGreater(estimate_tokens(task), 160)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 159
+        self.assertLess(budget, 160)
+        kept = _minimum_swe_history([{"role": "user", "content": task}])
+        self.assertEqual(len(kept), 1)
+        text = kept[0]["content"]
+        self.assertEqual(estimate_tokens(text), 160)
+        self.assertIn(goal, text.splitlines())
+        self.assertEqual(text.count(goal), 1)
+        self.assertIn("run_tests", text)
+
+        head = _clip_swe_head(text, budget)
+        self.assertEqual(estimate_tokens(head), budget)
+        self.assertIn("run_tests", head)
+        self.assertNotIn(goal, head.splitlines())
+        self.assertIn("GOAL: keep the login bug fix", head.splitlines())
+        self.assertTrue(head.rstrip().endswith("[truncated]"))
+
+        shaved = _shave_swe_messages([{"role": "user", "content": text}], budget)
+        self.assertEqual(len(shaved), 1)
+        result = shaved[0]["content"]
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            goal,
+            result.splitlines(),
+            (
+                "goal absent before _shave_swe_messages keeps it; "
+                f"budget={budget} tokens={tokens} "
+                f"run_tests={'run_tests' in result}"
+            ),
+        )
+        self.assertEqual(result.count(goal), 1)
+        self.assertIn("run_tests", result)
+        self.assertTrue(result.startswith("run_tests"))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_71_token_operating_pack_keeps_a_goal_the_pack_drops(self):
+        """A 71-token packed operating return keeps the login line it drops.
+
+        The opening is the section 199 text: ``run_tests`` plus filler, no
+        brief. The start-files line and the ``run_tests`` / ``First tool
+        call now.`` sentence come next, then ``GOAL: keep the login bug
+        fixed``, then padding. ``_clip_swe_task`` returns the packed
+        operating text. That pack stays inside the 71-token budget. The login
+        line stays inside those 71 tokens, and ``run_tests`` stays beside it.
+        A later signup line stays inside those same 71 tokens, once, after
+        the login line.
+        A 17-token shave of the section 199 text still drops the login line.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _clip_swe_head,
+            _clip_swe_task,
+            _minimum_swe_history,
+            _shave_swe_messages,
+        )
+
+        goal = "GOAL: keep the login bug fixed"
+        signup = "GOAL: keep the signup bug fixed"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(signup, "GOAL: keep the signup bug fixed")
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + signup
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertLess(task.find(goal), task.find(signup))
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 71
+        self.assertLess(budget, 160)
+        self.assertEqual(estimate_tokens("run_tests\n" + goal + "\n[truncated]"), 18)
+        self.assertGreater(18, 17)
+        plain = opening + "\n" + goal + "\n" + tail
+        plain_kept = _minimum_swe_history([{"role": "user", "content": plain}])
+        plain_shaved = _shave_swe_messages(
+            [{"role": "user", "content": plain_kept[0]["content"]}], 17
+        )
+        self.assertEqual(estimate_tokens(plain_shaved[0]["content"]), 17)
+        self.assertNotIn(goal, plain_shaved[0]["content"].splitlines())
+        self.assertIn("run_tests", plain_shaved[0]["content"])
+        plain_clip = _clip_swe_task(plain, budget)
+        self.assertIn(goal, plain_clip.splitlines())
+        self.assertIn("run_tests", plain_clip)
+        self.assertLessEqual(estimate_tokens(plain_clip), budget)
+
+        head = _clip_swe_head(task, budget)
+        self.assertEqual(estimate_tokens(head), budget)
+        self.assertNotIn(goal, head.splitlines())
+        self.assertNotIn("Start at these files: policy.py", head.splitlines())
+        self.assertIn("run_tests", head)
+        self.assertTrue(head.startswith("run_tests filler "))
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotEqual(result, head)
+        self.assertIn("Start at these files: policy.py", result.splitlines())
+        self.assertIn("run_tests", result)
+        self.assertIn(
+            goal,
+            result.splitlines(),
+            (
+                "goal absent before the packed operating return keeps it; "
+                f"budget={budget} tokens={tokens} "
+                f"run_tests={'run_tests' in result}"
+            ),
+        )
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(result.splitlines().count(signup), 1)
+        self.assertLess(result.find(goal), result.find(signup))
+        self.assertTrue(result.startswith("Start at these files: policy.py"))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_71_token_operating_pack_keeps_the_call_phrase(self):
+        """A 71-token packed operating return keeps the call phrase it drops.
+
+        The task text matches the 71-token goal pack. ``Start at these
+        files: policy.py``, ``run_tests``, ``GOAL: keep the login bug
+        fixed``, and ``First tool call now.`` together fit in 71 tokens.
+        The return keeps those four pieces and stays inside that budget.
+        The login line appears once. ``run_tests`` stays. The signup line
+        stays inside those same 71 tokens, once, after the login line.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+        )
+
+        goal = "GOAL: keep the login bug fixed"
+        signup = "GOAL: keep the signup bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(signup, "GOAL: keep the signup bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + signup
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertLess(task.find(goal), task.find(signup))
+        self.assertIn(phrase, task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 71
+        self.assertLess(budget, 160)
+        pieces = "\n".join([start, "run_tests", goal, phrase])
+        with_cut = pieces + "\n[truncated]"
+        piece_tokens = estimate_tokens(pieces)
+        cut_tokens = estimate_tokens(with_cut)
+        self.assertEqual(estimate_tokens(start), 11)
+        self.assertEqual(estimate_tokens("run_tests"), 3)
+        self.assertEqual(estimate_tokens(goal), 10)
+        self.assertEqual(estimate_tokens(phrase), 7)
+        self.assertEqual(piece_tokens, 31)
+        self.assertEqual(cut_tokens, 35)
+        self.assertLessEqual(piece_tokens, budget)
+        self.assertLessEqual(cut_tokens, budget)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            phrase,
+            result,
+            (
+                "call phrase absent before the packed operating return keeps it; "
+                f"budget={budget} return_tokens={tokens} "
+                f"start={estimate_tokens(start)} run_tests={estimate_tokens('run_tests')} "
+                f"goal={estimate_tokens(goal)} phrase={estimate_tokens(phrase)} "
+                f"together={piece_tokens} with_cut={cut_tokens}"
+            ),
+        )
+        self.assertIn(start, result.splitlines())
+        self.assertIn("run_tests", result)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(signup), 1)
+        self.assertLess(result.find(goal), result.find(signup))
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+
+    def test_a_71_token_operating_pack_keeps_the_later_goal(self):
+        """A 71-token packed operating return keeps the later signup line.
+
+        The task text matches the 71-token call-phrase pack. It has no
+        brief mark. ``Start at these files: policy.py``, ``run_tests``,
+        ``GOAL: keep the login bug fixed``, ``First tool call now.``, and
+        ``GOAL: keep the signup bug fixed`` are 42 tokens. With
+        ``[truncated]`` they are 46, inside the 71-token budget. The
+        return keeps both whole goal lines, login before signup, and
+        shortens the localize preamble to stay inside that budget.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        signup = "GOAL: keep the signup bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(signup, "GOAL: keep the signup bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + signup
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertIn(signup, task.splitlines())
+        self.assertLess(task.find(goal), task.find(signup))
+        self.assertIn(phrase, task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 71
+        self.assertLess(budget, 160)
+        pieces = "\n".join([start, "run_tests", goal, phrase, signup])
+        with_cut = pieces + "\n[truncated]"
+        piece_tokens = estimate_tokens(pieces)
+        cut_tokens = estimate_tokens(with_cut)
+        self.assertEqual(estimate_tokens(start), 11)
+        self.assertEqual(estimate_tokens("run_tests"), 3)
+        self.assertEqual(estimate_tokens(goal), 10)
+        self.assertEqual(estimate_tokens(phrase), 7)
+        self.assertEqual(estimate_tokens(signup), 11)
+        self.assertEqual(len(signup), 31)
+        self.assertEqual(piece_tokens, 42)
+        self.assertEqual(cut_tokens, 46)
+        self.assertLessEqual(cut_tokens, budget)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            signup,
+            result.splitlines(),
+            (
+                "signup line absent before the packed return keeps it; "
+                f"budget={budget} return_tokens={tokens} "
+                f"start={estimate_tokens(start)} run_tests={estimate_tokens('run_tests')} "
+                f"login={estimate_tokens(goal)} phrase={estimate_tokens(phrase)} "
+                f"signup={estimate_tokens(signup)} signup_chars={len(signup)} "
+                f"five={piece_tokens} five_with_cut={cut_tokens}"
+            ),
+        )
+        lines = result.splitlines()
+        self.assertEqual(lines.count(goal), 1)
+        self.assertEqual(lines.count(signup), 1)
+        self.assertLess(lines.index(goal), lines.index(signup))
+        self.assertIn(start, lines)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+
+    def test_a_71_token_operating_pack_keeps_apply_patch_whole(self):
+        """A 71-token packed operating return keeps ``apply_patch`` whole.
+
+        The task text matches the 71-token later-goal pack. The source
+        operating line contains the whole tool name ``apply_patch``. The
+        character cut of that line splits it into ``apply`` before
+        ``run_tests``. Putting the name back without dropping a word is 73
+        tokens, over the 71-token budget. Dropping the whole word ``search``
+        and the space after it, and restoring ``apply_patch``, is 71 tokens.
+        The return keeps that whole name, ``read_file``, ``run_tests``, the
+        call phrase, and both goal lines inside the same budget.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        signup = "GOAL: keep the signup bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(signup, "GOAL: keep the signup bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertIn("apply_patch", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + signup
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertIn(signup, task.splitlines())
+        self.assertLess(task.find(goal), task.find(signup))
+        self.assertIn(phrase, task)
+        self.assertIn("apply_patch", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 71
+        self.assertLess(budget, 160)
+        split_return = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply run_tests "
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "GOAL: keep the signup bug fixed\n"
+            "[truncated]"
+        )
+        self.assertNotIn("apply_patch", split_return)
+        self.assertIn("apply run_tests", split_return)
+        self.assertEqual(len(split_return), 213)
+        self.assertEqual(estimate_tokens(split_return), budget)
+        restored = split_return.replace("apply run_tests", "apply_patch run_tests", 1)
+        restored_tokens = estimate_tokens(restored)
+        self.assertEqual(len(restored), 219)
+        self.assertEqual(restored_tokens, 73)
+        self.assertGreater(restored_tokens, budget)
+        self.assertEqual(restored.count("apply_patch"), 1)
+        word_safe = split_return.replace("search ", "", 1).replace(
+            "apply run_tests", "apply_patch run_tests", 1
+        )
+        word_safe_tokens = estimate_tokens(word_safe)
+        self.assertEqual(len(word_safe), 212)
+        self.assertEqual(word_safe_tokens, budget)
+        self.assertLessEqual(word_safe_tokens, budget)
+        self.assertEqual(word_safe.count("apply_patch"), 1)
+        self.assertIn("read_file", word_safe)
+        self.assertNotIn("search", word_safe)
+        self.assertNotIn("padding", word_safe)
+        self.assertEqual(word_safe.count(phrase), 1)
+        self.assertLess(word_safe.find(goal), word_safe.find(signup))
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            "apply_patch",
+            result,
+            (
+                "apply_patch was split before the packed return keeps it whole; "
+                f"budget={budget} return_tokens={tokens} "
+                f"restored_apply_patch_tokens={restored_tokens} "
+                f"dropped_search_tokens={word_safe_tokens}"
+            ),
+        )
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("read_file", result)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        lines = result.splitlines()
+        self.assertEqual(lines.count(goal), 1)
+        self.assertEqual(lines.count(signup), 1)
+        self.assertLess(lines.index(goal), lines.index(signup))
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+
+    def test_a_50_token_operating_pack_keeps_the_call_phrase(self):
+        """A 50-token packed operating return keeps the call phrase it drops.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. ``_swe_goal_sentence`` is empty. The pack is 50 tokens and
+        still contains ``First tool call now.``. The floor through
+        ``run_tests`` is over 50, so the packed return cuts the phrase off
+        and splits ``[truncated]`` into ``[t``. A shorter line of 43 tokens
+        keeps the phrase beside the login line. ``the implementation, then``
+        beside those pieces is 51 tokens and does not fit. The return keeps
+        the phrase once inside 50 tokens.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+            _swe_operating_lines,
+            _swe_pack_brief_and_operating,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 50
+        self.assertEqual(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 128)
+        self.assertEqual(fit_tokens, 43)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertEqual(fit.count("read_file"), 1)
+        self.assertEqual(fit.count("apply_patch"), 1)
+        self.assertIn("run_tests", fit)
+        self.assertEqual(fit.count(phrase), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        longer = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch the implementation, then run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        self.assertEqual(len(longer), 153)
+        self.assertEqual(estimate_tokens(longer), 51)
+        self.assertGreater(estimate_tokens(longer), budget)
+        self.assertEqual(longer.count("apply_patch"), 1)
+        self.assertIn("read_file", longer)
+        self.assertIn("run_tests", longer)
+        self.assertEqual(longer.count(phrase), 1)
+        self.assertEqual(longer.count(goal), 1)
+        current = (
+            "Start at these files: policy.py\n"
+            "[truncated] read_file, apply_patch the implementation, then run_tests on [t\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        self.assertEqual(len(current), 150)
+        self.assertEqual(estimate_tokens(current), budget)
+        self.assertNotIn(phrase, current)
+        self.assertIn("on [t", current)
+        self.assertEqual(current.count(goal), 1)
+        self.assertEqual(current.count("apply_patch"), 1)
+        self.assertIn("read_file", current)
+        self.assertIn("run_tests", current)
+        self.assertTrue(current.startswith(start))
+        self.assertTrue(current.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", current)
+
+        packed = _swe_pack_brief_and_operating("", _swe_operating_lines(task), budget)
+        self.assertEqual(estimate_tokens(packed), budget)
+        self.assertIn(phrase, packed)
+        self.assertEqual(packed.count(phrase), 1)
+        self.assertNotIn(goal, packed.splitlines())
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            phrase,
+            result,
+            (
+                "call phrase was absent before the packed return keeps it; "
+                f"budget={budget} fit_tokens={fit_tokens} return_tokens={tokens}"
+            ),
+        )
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("read_file", result)
+        self.assertIn("run_tests", result)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_39_token_operating_pack_keeps_apply_patch(self):
+        """A 39-token packed operating return keeps ``apply_patch`` and ``run_tests``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The pack keeps the call phrase and ``apply_patch`` and
+        drops ``run_tests``. The packed return then drops ``apply_patch``.
+        A 39-token line keeps ``apply_patch``, ``run_tests``, and the phrase
+        beside the login line. ``read_file, `` in front of ``apply_patch``
+        is 43 tokens and does not fit, so ``read_file`` gives up the room.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 39
+        self.assertEqual(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 117)
+        self.assertEqual(fit_tokens, 39)
+        self.assertEqual(fit_tokens, budget)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertNotIn("read_file", fit)
+        self.assertEqual(fit.count("apply_patch"), 1)
+        self.assertIn("run_tests", fit)
+        self.assertEqual(fit.count(phrase), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        with_read_file = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        read_tokens = estimate_tokens(with_read_file)
+        self.assertEqual(len(with_read_file), 128)
+        self.assertEqual(read_tokens, 43)
+        self.assertGreater(read_tokens, budget)
+        self.assertIn("read_file, apply_patch run_tests First tool call now.", with_read_file)
+        self.assertEqual(with_read_file.count("apply_patch"), 1)
+        self.assertIn("run_tests", with_read_file)
+        self.assertEqual(with_read_file.count(phrase), 1)
+        self.assertEqual(with_read_file.count(goal), 1)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            "apply_patch",
+            result,
+            (
+                "apply_patch was absent before the packed return keeps it; "
+                f"budget={budget} fit_tokens={fit_tokens} fit={fit!r} "
+                f"read_file_tokens={read_tokens} read_file_line={with_read_file!r} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_36_token_operating_pack_keeps_apply_patch_whole(self):
+        """A 36-token packed operating return keeps ``apply_patch`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts inside ``apply_patch`` and leaves
+        the operating line ``read_file, a First tool call now.``.
+        ``apply_patch`` plus ``run_tests`` plus the phrase is 39 tokens and
+        does not fit, so ``run_tests`` stays out. A 36-token line keeps
+        ``apply_patch`` whole beside the phrase and the login line.
+        ``read_file, `` in front of ``apply_patch`` is 40 tokens and does
+        not fit, so ``read_file`` gives up the room.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 36
+        self.assertEqual(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "apply_patch First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 107)
+        self.assertEqual(fit_tokens, 36)
+        self.assertEqual(fit_tokens, budget)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertNotIn("read_file", fit)
+        self.assertNotIn("run_tests", fit)
+        self.assertEqual(fit.count("apply_patch"), 1)
+        self.assertEqual(fit.count(phrase), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        with_read_file = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        read_tokens = estimate_tokens(with_read_file)
+        self.assertEqual(len(with_read_file), 118)
+        self.assertEqual(read_tokens, 40)
+        self.assertGreater(read_tokens, budget)
+        self.assertIn("read_file, apply_patch First tool call now.", with_read_file)
+        self.assertEqual(with_read_file.count("apply_patch"), 1)
+        self.assertNotIn("run_tests", with_read_file)
+        self.assertEqual(with_read_file.count(phrase), 1)
+        self.assertEqual(with_read_file.count(goal), 1)
+        with_run_tests = (
+            "Start at these files: policy.py\n"
+            "apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        both_tokens = estimate_tokens(with_run_tests)
+        self.assertEqual(len(with_run_tests), 117)
+        self.assertEqual(both_tokens, 39)
+        self.assertGreater(both_tokens, budget)
+        self.assertEqual(with_run_tests.count("apply_patch"), 1)
+        self.assertIn("run_tests", with_run_tests)
+        self.assertEqual(with_run_tests.count(phrase), 1)
+        self.assertEqual(with_run_tests.count(goal), 1)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            "apply_patch",
+            result,
+            (
+                "apply_patch was split before the packed return keeps it whole; "
+                f"budget {budget}; 36-token fit={fit!r} ({fit_tokens} tokens); "
+                f"40-token read_file line={with_read_file!r} ({read_tokens} tokens); "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertNotIn("read_file, a First tool call now.", result)
+        self.assertNotIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_50_token_operating_pack_drops_the_then_fragment(self):
+        """A 50-token packed operating return drops the orphan ``the then``.
+
+        The task is the 50-token one-goal task. There is no brief mark and
+        no signup line. The opening is ``run_tests`` plus filler. The
+        start-files line and the operating sentence come next, then
+        ``GOAL: keep the login bug fixed``, then padding. The packed return
+        drops ``implementation,`` and leaves ``the then`` between
+        ``apply_patch`` and ``run_tests``. That return is 50 tokens and
+        149 characters. Removing ``the then `` is 47 tokens and 140
+        characters and still fits in 50. ``read_file``, ``apply_patch``,
+        ``run_tests``, the call phrase, the start line, and the login line
+        stay. ``[truncated]`` stays whole.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 50
+        self.assertEqual(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "[truncated] read_file, apply_patch the then run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 149)
+        self.assertEqual(current_tokens, 50)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn("the then", current)
+        self.assertEqual(current.count("apply_patch"), 1)
+        self.assertIn("read_file", current)
+        self.assertIn("run_tests", current)
+        self.assertEqual(current.count(phrase), 1)
+        self.assertEqual(current.count(goal), 1)
+        self.assertTrue(current.startswith(start))
+        self.assertTrue(current.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", current)
+        shorter = (
+            "Start at these files: policy.py\n"
+            "[truncated] read_file, apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        shorter_tokens = estimate_tokens(shorter)
+        self.assertEqual(len(shorter), 140)
+        self.assertEqual(shorter_tokens, 47)
+        self.assertLessEqual(shorter_tokens, budget)
+        self.assertNotIn("the then", shorter)
+        self.assertEqual(shorter.count("apply_patch"), 1)
+        self.assertIn("read_file", shorter)
+        self.assertIn("run_tests", shorter)
+        self.assertEqual(shorter.count(phrase), 1)
+        self.assertEqual(shorter.count(goal), 1)
+        self.assertTrue(shorter.startswith(start))
+        self.assertTrue(shorter.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", shorter)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(
+            "the then",
+            result,
+            (
+                "the then was still present before the packed return drops it; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"shorter_tokens={shorter_tokens} return_tokens={tokens}"
+            ),
+        )
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_32_token_operating_pack_keeps_the_call_phrase(self):
+        """A 32-token packed operating return keeps the call phrase.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The pack keeps ``run_tests`` and, once the login line is
+        added, cuts ``[truncated]`` into ``[tru`` and drops the phrase.
+        ``run_tests`` plus the phrase is 35 tokens and does not fit.
+        ``apply_patch`` plus the phrase is 36 tokens and does not fit.
+        ``read_file`` plus the phrase is 35 tokens and does not fit. A
+        32-token line keeps the phrase beside the start line and the login
+        line. Those tool names stay out. ``[truncated]`` stays whole.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 32
+        self.assertEqual(budget, 32)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 95)
+        self.assertEqual(fit_tokens, 32)
+        self.assertEqual(fit_tokens, budget)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertNotIn("run_tests", fit)
+        self.assertNotIn("apply_patch", fit)
+        self.assertNotIn("read_file", fit)
+        self.assertNotIn("[tru", fit.replace("[truncated]", ""))
+        self.assertEqual(fit.count(phrase), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        with_run_tests = (
+            "Start at these files: policy.py\n"
+            "run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        run_tokens = estimate_tokens(with_run_tests)
+        self.assertEqual(len(with_run_tests), 105)
+        self.assertEqual(run_tokens, 35)
+        self.assertGreater(run_tokens, budget)
+        self.assertIn("run_tests First tool call now.", with_run_tests)
+        self.assertEqual(with_run_tests.count(phrase), 1)
+        self.assertEqual(with_run_tests.count(goal), 1)
+        with_apply_patch = (
+            "Start at these files: policy.py\n"
+            "apply_patch First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        apply_tokens = estimate_tokens(with_apply_patch)
+        self.assertEqual(len(with_apply_patch), 107)
+        self.assertEqual(apply_tokens, 36)
+        self.assertGreater(apply_tokens, budget)
+        self.assertEqual(with_apply_patch.count("apply_patch"), 1)
+        self.assertNotIn("run_tests", with_apply_patch)
+        self.assertEqual(with_apply_patch.count(phrase), 1)
+        with_read_file = (
+            "Start at these files: policy.py\n"
+            "read_file First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        read_tokens = estimate_tokens(with_read_file)
+        self.assertEqual(len(with_read_file), 105)
+        self.assertEqual(read_tokens, 35)
+        self.assertGreater(read_tokens, budget)
+        self.assertIn("read_file First tool call now.", with_read_file)
+        self.assertNotIn("apply_patch", with_read_file)
+        self.assertEqual(with_read_file.count(phrase), 1)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(
+            phrase,
+            result,
+            (
+                "call phrase was absent before the packed return keeps it; "
+                f"budget {budget}; 32-token fit={fit!r} ({fit_tokens} tokens); "
+                f"35-token run_tests line={with_run_tests!r} ({run_tokens} tokens); "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertEqual(result.count(phrase), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertNotIn("[tru", result.replace("[truncated]", ""))
+        self.assertNotIn("run_tests", result)
+        self.assertNotIn("apply_patch", result)
+        self.assertNotIn("read_file", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_71_token_operating_pack_drops_the_symbols_fragment(self):
+        """A 71-token packed operating return drops the orphan symbols list.
+
+        The task is the 71-token two-goal task. There is no brief. The
+        opening is ``run_tests`` plus filler. The start-files line and the
+        operating sentence come next, then the login line, then the signup
+        line, then padding. The packed return drops ``search`` and leaves
+        ``(symbols, callers)``. That return is 71 tokens and 212 characters.
+        Removing ``with (symbols, callers) and `` is 62 tokens and 184
+        characters and still fits in 71. ``read_file``, ``apply_patch``,
+        ``run_tests``, the call phrase, the start line, and both goal lines
+        stay.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        signup = "GOAL: keep the signup bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(signup, "GOAL: keep the signup bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + signup
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertIn(signup, task.splitlines())
+        self.assertLess(task.find(goal), task.find(signup))
+        self.assertIn(phrase, task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 71
+        self.assertEqual(budget, 71)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with (symbols, callers) and read_file, apply_patch run_tests "
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "GOAL: keep the signup bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 212)
+        self.assertEqual(current_tokens, 71)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn("(symbols, callers)", current)
+        self.assertNotIn("search", current)
+        self.assertEqual(current.count("apply_patch"), 1)
+        self.assertIn("read_file", current)
+        self.assertIn("run_tests", current)
+        self.assertEqual(current.count(phrase), 1)
+        self.assertEqual(current.splitlines().count(goal), 1)
+        self.assertEqual(current.splitlines().count(signup), 1)
+        self.assertLess(current.find(goal), current.find(signup))
+        self.assertTrue(current.startswith(start))
+        self.assertTrue(current.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", current)
+        shorter = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause read_file, apply_patch run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "GOAL: keep the signup bug fixed\n"
+            "[truncated]"
+        )
+        self.assertEqual(current.replace("with (symbols, callers) and ", "", 1), shorter)
+        shorter_tokens = estimate_tokens(shorter)
+        self.assertEqual(len(shorter), 184)
+        self.assertEqual(shorter_tokens, 62)
+        self.assertLessEqual(shorter_tokens, budget)
+        self.assertNotIn("(symbols, callers)", shorter)
+        self.assertNotIn("search", shorter)
+        self.assertNotIn("with and", shorter)
+        self.assertEqual(shorter.count("apply_patch"), 1)
+        self.assertIn("read_file", shorter)
+        self.assertIn("run_tests", shorter)
+        self.assertEqual(shorter.count(phrase), 1)
+        self.assertEqual(shorter.splitlines().count(goal), 1)
+        self.assertEqual(shorter.splitlines().count(signup), 1)
+        self.assertLess(shorter.find(goal), shorter.find(signup))
+        self.assertTrue(shorter.startswith(start))
+        self.assertTrue(shorter.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", shorter)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(
+            "(symbols, callers)",
+            result,
+            (
+                "(symbols, callers) was still present before the packed return drops it; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"shorter_tokens={shorter_tokens} return_tokens={tokens}"
+            ),
+        )
+        self.assertNotIn("search", result)
+        self.assertNotIn("with and", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        lines = result.splitlines()
+        self.assertEqual(lines.count(goal), 1)
+        self.assertEqual(lines.count(signup), 1)
+        self.assertLess(lines.index(goal), lines.index(signup))
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_33_token_operating_pack_drops_the_read_file_fragment(self):
+        """A 33-token packed operating return drops a split ``read_file``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``read_file`` into ``rea``. That
+        name beside the phrase is 35 tokens and does not fit in 33.
+        ``run_tests`` and ``apply_patch`` beside the phrase are 35 and 36
+        tokens. The phrase beside the start line and the login line is 32
+        tokens. Those tool names stay out. ``[truncated]`` stays whole.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 33
+        self.assertEqual(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 95)
+        self.assertEqual(fit_tokens, 32)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertNotIn("rea", fit)
+        self.assertNotIn("read_file", fit)
+        self.assertNotIn("apply_patch", fit)
+        self.assertNotIn("run_tests", fit)
+        self.assertEqual(fit.count(phrase), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        with_read_file = (
+            "Start at these files: policy.py\n"
+            "read_file First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        read_tokens = estimate_tokens(with_read_file)
+        self.assertEqual(len(with_read_file), 105)
+        self.assertEqual(read_tokens, 35)
+        self.assertGreater(read_tokens, budget)
+        self.assertIn("read_file First tool call now.", with_read_file)
+        self.assertNotIn("apply_patch", with_read_file)
+        self.assertEqual(with_read_file.count(phrase), 1)
+        self.assertEqual(with_read_file.count(goal), 1)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(
+            "rea",
+            result,
+            (
+                "read_file was split into rea before the packed return drops that fragment; "
+                f"budget {budget}; phrase-only={fit_tokens} tokens; "
+                f"read_file line={read_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertEqual(result.count(phrase), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("read_file", result)
+        self.assertNotIn("apply_patch", result)
+        self.assertNotIn("run_tests", result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_30_token_operating_pack_keeps_the_marker_whole(self):
+        """A 30-token packed operating return keeps ``[truncated]`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts the inner marker into ``[t``.
+        ``run_tests`` beside the start line and the login line is 28
+        tokens and fits in 30. The phrase beside those lines is 32 tokens
+        and does not fit. The phrase stays out. ``[truncated]`` stays whole.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 30
+        self.assertEqual(budget, 30)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "run_tests\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 84)
+        self.assertEqual(fit_tokens, 28)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertIn("run_tests", fit)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertEqual(fit.count("[truncated]"), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        self.assertNotIn("on [t", fit)
+        self.assertNotIn(phrase, fit)
+        self.assertNotIn("padding", fit)
+        phrase_line = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        phrase_tokens = estimate_tokens(phrase_line)
+        self.assertEqual(len(phrase_line), 95)
+        self.assertEqual(phrase_tokens, 32)
+        self.assertGreater(phrase_tokens, budget)
+        self.assertEqual(phrase_line.count(phrase), 1)
+        self.assertEqual(phrase_line.count(goal), 1)
+        self.assertNotIn("run_tests", phrase_line)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(
+            "on [t",
+            result,
+            (
+                "the marker was split into [t before the packed return keeps it whole; "
+                f"budget {budget}; run_tests line={fit_tokens} tokens; "
+                f"phrase line={phrase_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertIn("run_tests", result)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_28_token_operating_pack_keeps_run_tests(self):
+        """A 28-token packed operating return keeps ``run_tests``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return keeps the filler word ``relevant`` and
+        drops ``run_tests``. ``run_tests`` beside the start line and the
+        login line is 28 tokens and fits. The phrase beside those lines is
+        32 tokens and does not fit. The phrase stays out. ``relevant``
+        stays out. ``[truncated]`` stays whole.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 28
+        self.assertEqual(budget, 28)
+        self.assertLess(budget, 30)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        fit = (
+            "Start at these files: policy.py\n"
+            "run_tests\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        fit_tokens = estimate_tokens(fit)
+        self.assertEqual(len(fit), 84)
+        self.assertEqual(fit_tokens, 28)
+        self.assertEqual(fit_tokens, budget)
+        self.assertLessEqual(fit_tokens, budget)
+        self.assertIn("run_tests", fit.splitlines())
+        self.assertEqual(fit.count("run_tests"), 1)
+        self.assertEqual(fit.count(goal), 1)
+        self.assertEqual(fit.count("[truncated]"), 1)
+        self.assertTrue(fit.startswith(start))
+        self.assertTrue(fit.rstrip().endswith("[truncated]"))
+        self.assertNotIn("relevant", fit)
+        self.assertNotIn(phrase, fit)
+        self.assertNotIn("padding", fit)
+        phrase_line = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        phrase_tokens = estimate_tokens(phrase_line)
+        self.assertEqual(len(phrase_line), 95)
+        self.assertEqual(phrase_tokens, 32)
+        self.assertGreater(phrase_tokens, budget)
+        self.assertGreater(phrase_tokens, 28)
+        self.assertEqual(phrase_line.count(phrase), 1)
+        self.assertEqual(phrase_line.count(goal), 1)
+        self.assertNotIn("run_tests", phrase_line)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertIn(
+            "run_tests",
+            result.splitlines(),
+            (
+                "run_tests was absent before the packed return keeps it; "
+                f"budget {budget}; run_tests line={fit_tokens} tokens; "
+                f"phrase line={phrase_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertEqual(result.count("run_tests"), 1)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn("relevant", result)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_26_token_operating_pack_drops_the_split_marker(self):
+        """A 26-token packed operating return drops a split ``[truncated]``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return inserts ``[tr`` on its own line to fill
+        one leftover token. The start line, the login line, and one whole
+        ``[truncated]`` are 25 tokens and fit in 26. ``run_tests`` beside
+        those lines is 28 tokens and does not fit. The phrase beside those
+        lines is 32 tokens and does not fit. ``run_tests`` stays out. The
+        phrase stays out. ``[truncated]`` appears once, and the operating
+        line is not the fragment ``[tr``.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 26
+        self.assertEqual(budget, 26)
+        self.assertLess(budget, 28)
+        self.assertLess(budget, 30)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        bare = (
+            "Start at these files: policy.py\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        bare_tokens = estimate_tokens(bare)
+        self.assertEqual(len(bare), 74)
+        self.assertEqual(bare_tokens, 25)
+        self.assertLessEqual(bare_tokens, budget)
+        self.assertEqual(bare.count(goal), 1)
+        self.assertEqual(bare.count("[truncated]"), 1)
+        self.assertTrue(bare.startswith(start))
+        self.assertTrue(bare.rstrip().endswith("[truncated]"))
+        self.assertNotIn("[tr", bare.splitlines())
+        self.assertNotIn("run_tests", bare)
+        self.assertNotIn(phrase, bare)
+        with_run_tests = (
+            "Start at these files: policy.py\n"
+            "run_tests\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        run_tokens = estimate_tokens(with_run_tests)
+        self.assertEqual(len(with_run_tests), 84)
+        self.assertEqual(run_tokens, 28)
+        self.assertGreater(run_tokens, budget)
+        self.assertIn("run_tests", with_run_tests.splitlines())
+        self.assertEqual(with_run_tests.count(goal), 1)
+        self.assertEqual(with_run_tests.count("[truncated]"), 1)
+        phrase_line = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        phrase_tokens = estimate_tokens(phrase_line)
+        self.assertEqual(len(phrase_line), 95)
+        self.assertEqual(phrase_tokens, 32)
+        self.assertGreater(phrase_tokens, budget)
+        self.assertEqual(phrase_line.count(phrase), 1)
+        self.assertEqual(phrase_line.count(goal), 1)
+        self.assertNotIn("run_tests", phrase_line)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        lines = result.splitlines()
+        operating = lines[1] if len(lines) > 1 else ""
+        self.assertNotEqual(
+            operating,
+            "[tr",
+            (
+                "the marker was split into [tr before the packed return drops that fragment; "
+                f"budget {budget}; start-and-login={bare_tokens} tokens; "
+                f"run_tests line={run_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(goal, lines)
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(lines.count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn("run_tests", result)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_24_token_operating_pack_keeps_the_filename_whole(self):
+        """A 24-token packed operating return keeps ``policy.py`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``policy.py`` to ``policy.``.
+        ``policy.py`` beside the login line and one ``[truncated]`` is 18
+        tokens and fits in 24. The full start line is 25 tokens and does
+        not fit. The label without the filename is 22 tokens and drops the
+        file. The filename stays. ``run_tests`` beside those lines is 28
+        tokens and does not fit. The phrase beside those lines is 32 tokens
+        and does not fit. ``run_tests`` stays out. The phrase stays out.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        filename = "policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 24
+        self.assertEqual(budget, 24)
+        self.assertLess(budget, 25)
+        self.assertLess(budget, 26)
+        self.assertLess(budget, 28)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        named = (
+            "policy.py\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        named_tokens = estimate_tokens(named)
+        self.assertEqual(len(named), 52)
+        self.assertEqual(named_tokens, 18)
+        self.assertLessEqual(named_tokens, budget)
+        self.assertLessEqual(named_tokens, 24)
+        self.assertEqual(named.count(filename), 1)
+        self.assertEqual(named.count(goal), 1)
+        self.assertEqual(named.count("[truncated]"), 1)
+        self.assertTrue(named.startswith(filename))
+        self.assertTrue(named.rstrip().endswith("[truncated]"))
+        self.assertNotIn("run_tests", named)
+        self.assertNotIn(phrase, named)
+        self.assertNotIn("Start at these files:", named)
+        full = (
+            "Start at these files: policy.py\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        full_tokens = estimate_tokens(full)
+        self.assertEqual(len(full), 74)
+        self.assertEqual(full_tokens, 25)
+        self.assertGreater(full_tokens, budget)
+        self.assertGreater(full_tokens, 24)
+        self.assertTrue(full.startswith(start))
+        self.assertEqual(full.count(goal), 1)
+        self.assertEqual(full.count("[truncated]"), 1)
+        label = (
+            "Start at these files:\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        label_tokens = estimate_tokens(label)
+        self.assertEqual(len(label), 64)
+        self.assertEqual(label_tokens, 22)
+        self.assertLessEqual(label_tokens, budget)
+        self.assertNotIn(filename, label)
+        self.assertNotIn("policy.", label)
+        with_run_tests = (
+            "Start at these files: policy.py\n"
+            "run_tests\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        run_tokens = estimate_tokens(with_run_tests)
+        self.assertEqual(len(with_run_tests), 84)
+        self.assertEqual(run_tokens, 28)
+        self.assertGreater(run_tokens, budget)
+        self.assertIn("run_tests", with_run_tests.splitlines())
+        self.assertEqual(with_run_tests.count(goal), 1)
+        self.assertEqual(with_run_tests.count("[truncated]"), 1)
+        phrase_line = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        phrase_tokens = estimate_tokens(phrase_line)
+        self.assertEqual(len(phrase_line), 95)
+        self.assertEqual(phrase_tokens, 32)
+        self.assertGreater(phrase_tokens, budget)
+        self.assertEqual(phrase_line.count(phrase), 1)
+        self.assertEqual(phrase_line.count(goal), 1)
+        self.assertNotIn("run_tests", phrase_line)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertIn(
+            filename,
+            result,
+            (
+                "policy.py was cut to policy. before the packed return keeps the filename whole; "
+                f"budget {budget}; filename text={named_tokens} tokens; "
+                f"full start line={full_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertLessEqual(tokens, 24)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        # policy.py contains the characters policy. The cut leaves policy. with no py.
+        self.assertNotIn("policy.", result.replace(filename, ""))
+        self.assertFalse(any(line.endswith("policy.") for line in result.splitlines()))
+        self.assertNotIn("run_tests", result)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("First tool call now.", result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_14_token_operating_pack_keeps_the_login_line(self):
+        """A 14-token packed operating return keeps the login line.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return keeps the filler head and drops the
+        login line. The login line and one ``[truncated]`` are 14 tokens
+        and fit. ``policy.py`` beside that line is 18 tokens and does not
+        fit. The filename stays out. ``run_tests`` beside the start line
+        and the login line is 28 tokens and does not fit. The phrase beside
+        those lines is 32 tokens and does not fit. Filler stays out.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        filename = "policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 14
+        self.assertEqual(budget, 14)
+        self.assertLess(budget, 18)
+        self.assertLess(budget, 24)
+        self.assertLess(budget, 26)
+        self.assertLess(budget, 28)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        login = goal + "\n" + "[truncated]"
+        login_tokens = estimate_tokens(login)
+        self.assertEqual(len(login), 42)
+        self.assertEqual(login_tokens, 14)
+        self.assertLessEqual(login_tokens, budget)
+        self.assertEqual(login_tokens, budget)
+        self.assertEqual(login.count(goal), 1)
+        self.assertEqual(login.count("[truncated]"), 1)
+        self.assertTrue(login.rstrip().endswith("[truncated]"))
+        self.assertNotIn("filler", login)
+        self.assertNotIn(filename, login)
+        self.assertNotIn(phrase, login)
+        self.assertNotIn("run_tests", login)
+        self.assertNotIn("padding", login)
+        named = (
+            "policy.py\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        named_tokens = estimate_tokens(named)
+        self.assertEqual(len(named), 52)
+        self.assertEqual(named_tokens, 18)
+        self.assertGreater(named_tokens, budget)
+        self.assertGreater(named_tokens, 14)
+        self.assertEqual(named.count(filename), 1)
+        self.assertEqual(named.count(goal), 1)
+        self.assertEqual(named.count("[truncated]"), 1)
+        self.assertTrue(named.startswith(filename))
+        self.assertTrue(named.rstrip().endswith("[truncated]"))
+        self.assertNotIn("run_tests", named)
+        self.assertNotIn(phrase, named)
+        with_run_tests = (
+            "Start at these files: policy.py\n"
+            "run_tests\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        run_tokens = estimate_tokens(with_run_tests)
+        self.assertEqual(len(with_run_tests), 84)
+        self.assertEqual(run_tokens, 28)
+        self.assertGreater(run_tokens, budget)
+        self.assertIn("run_tests", with_run_tests.splitlines())
+        self.assertEqual(with_run_tests.count(goal), 1)
+        self.assertEqual(with_run_tests.count("[truncated]"), 1)
+        phrase_line = (
+            "Start at these files: policy.py\n"
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        phrase_tokens = estimate_tokens(phrase_line)
+        self.assertEqual(len(phrase_line), 95)
+        self.assertEqual(phrase_tokens, 32)
+        self.assertGreater(phrase_tokens, budget)
+        self.assertEqual(phrase_line.count(phrase), 1)
+        self.assertEqual(phrase_line.count(goal), 1)
+        self.assertNotIn("run_tests", phrase_line)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertIn(
+            goal,
+            result.splitlines(),
+            (
+                "the login line was absent before the packed return keeps it; "
+                f"budget {budget}; login text={login_tokens} tokens; "
+                f"filename text={named_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertLessEqual(tokens, 14)
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn("filler", result)
+        self.assertNotIn(filename, result)
+        self.assertNotIn("policy.py", result)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("First tool call now.", result)
+        self.assertNotIn("padding", result)
+        self.assertNotIn("run_tests", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_an_18_token_operating_pack_keeps_the_filename(self):
+        """An 18-token packed operating return keeps ``policy.py`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts the label to ``Start at th`` and
+        drops ``policy.py``. ``policy.py`` beside the login line and one
+        ``[truncated]`` is 18 tokens and fits. The login line alone is 14
+        tokens. The label beside the login line is 22 tokens and does not
+        fit, so the label stays out and the filename stays. ``run_tests``
+        stays out. The phrase stays out.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        filename = "policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("run_tests", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn("Start at these files: policy.py", task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 18
+        self.assertEqual(budget, 18)
+        self.assertGreater(budget, 14)
+        self.assertLess(budget, 24)
+        self.assertLess(budget, 26)
+        self.assertLess(budget, 28)
+        self.assertLess(budget, 32)
+        self.assertLess(budget, 33)
+        self.assertLess(budget, 35)
+        self.assertLess(budget, 36)
+        self.assertLess(budget, 39)
+        self.assertLess(budget, 50)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        named = (
+            "policy.py\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        named_tokens = estimate_tokens(named)
+        self.assertEqual(len(named), 52)
+        self.assertEqual(named_tokens, 18)
+        self.assertLessEqual(named_tokens, budget)
+        self.assertEqual(named_tokens, budget)
+        self.assertEqual(named.count(filename), 1)
+        self.assertEqual(named.count(goal), 1)
+        self.assertEqual(named.count("[truncated]"), 1)
+        self.assertTrue(named.startswith(filename))
+        self.assertTrue(named.rstrip().endswith("[truncated]"))
+        self.assertNotIn("run_tests", named)
+        self.assertNotIn(phrase, named)
+        self.assertNotIn("Start at th", named)
+        self.assertNotIn("Start at these files:", named)
+        login = goal + "\n" + "[truncated]"
+        login_tokens = estimate_tokens(login)
+        self.assertEqual(len(login), 42)
+        self.assertEqual(login_tokens, 14)
+        self.assertLess(login_tokens, budget)
+        self.assertEqual(login.count(goal), 1)
+        self.assertEqual(login.count("[truncated]"), 1)
+        self.assertTrue(login.rstrip().endswith("[truncated]"))
+        self.assertNotIn(filename, login)
+        self.assertNotIn("run_tests", login)
+        self.assertNotIn(phrase, login)
+        label = (
+            "Start at these files:\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        label_tokens = estimate_tokens(label)
+        self.assertEqual(len(label), 64)
+        self.assertEqual(label_tokens, 22)
+        self.assertGreater(label_tokens, budget)
+        self.assertNotIn(filename, label)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertIn(
+            filename,
+            result,
+            (
+                "policy.py was absent before the packed return keeps it; "
+                f"budget {budget}; filename text={named_tokens} tokens; "
+                f"login text={login_tokens} tokens; "
+                f"return token count={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertLessEqual(tokens, 18)
+        self.assertIn(goal, result.splitlines())
+        self.assertEqual(result.count(goal), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertEqual(result.count("[truncated]"), 1)
+        self.assertNotIn("Start at th", result)
+        self.assertNotIn("run_tests", result)
+        self.assertNotIn(phrase, result)
+        self.assertNotIn("First tool call now.", result)
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_59_token_one_goal_pack_drops_the_symbols_fragment(self):
+        """A 59-token one-goal pack drops the orphan symbols list.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return drops ``search`` and leaves
+        ``(symbols, callers)``. That return is 59 tokens and 176 characters.
+        Removing ``(symbols, callers) and `` is 51 tokens and 153 characters
+        and still fits in 59. ``read_file``, ``apply_patch``, ``run_tests``,
+        the call phrase, the start line, and the login line stay.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 59
+        self.assertEqual(budget, 59)
+        self.assertLess(budget, 71)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "(symbols, callers) and read_file, apply_patch the implementation, then run_tests "
+            "First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 176)
+        self.assertEqual(current_tokens, 59)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn("(symbols, callers)", current)
+        self.assertNotIn("search", current)
+        self.assertEqual(current.count("apply_patch"), 1)
+        self.assertIn("read_file", current)
+        self.assertIn("run_tests", current)
+        self.assertEqual(current.count(phrase), 1)
+        self.assertEqual(current.splitlines().count(goal), 1)
+        self.assertTrue(current.startswith(start))
+        self.assertTrue(current.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", current)
+        shorter = (
+            "Start at these files: policy.py\n"
+            "read_file, apply_patch the implementation, then run_tests First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        self.assertEqual(current.replace("(symbols, callers) and ", "", 1), shorter)
+        shorter_tokens = estimate_tokens(shorter)
+        self.assertEqual(len(shorter), 153)
+        self.assertEqual(shorter_tokens, 51)
+        self.assertLessEqual(shorter_tokens, budget)
+        self.assertNotIn("(symbols, callers)", shorter)
+        self.assertNotIn("search", shorter)
+        self.assertNotIn("with and", shorter)
+        self.assertEqual(shorter.count("apply_patch"), 1)
+        self.assertIn("read_file", shorter)
+        self.assertIn("run_tests", shorter)
+        self.assertEqual(shorter.count(phrase), 1)
+        self.assertEqual(shorter.splitlines().count(goal), 1)
+        self.assertTrue(shorter.startswith(start))
+        self.assertTrue(shorter.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", shorter)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(
+            "(symbols, callers)",
+            result,
+            (
+                "(symbols, callers) was still present before the one-goal pack drops it; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"shorter_tokens={shorter_tokens} return_tokens={tokens}"
+            ),
+        )
+        self.assertNotIn("search", result)
+        self.assertNotIn("with and", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_an_80_token_operating_pack_keeps_file_whole(self):
+        """An 80-token packed operating return keeps ``file.`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``file`` to ``f``. Putting
+        ``ile.`` back is 82 tokens and does not fit in 80. Dropping the
+        whole word ``most`` and the space after it, and restoring
+        ``file.``, is 80 tokens. The cut after ``run_tests`` ends on a
+        word boundary. ``read_file``, ``apply_patch``, ``run_tests``, the
+        call phrase, the start line, and the login line stay.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn("file.", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 80
+        self.assertEqual(budget, 80)
+        self.assertGreater(budget, 59)
+        self.assertGreater(budget, 71)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant test f First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 240)
+        self.assertEqual(current_tokens, 80)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn(" test f ", current)
+        self.assertNotIn("file.", current)
+        restored = current.replace(" test f ", " test file. ", 1)
+        restored_tokens = estimate_tokens(restored)
+        self.assertEqual(len(restored), 244)
+        self.assertEqual(restored_tokens, 82)
+        self.assertGreater(restored_tokens, budget)
+        self.assertIn("file.", restored)
+        self.assertIn("most ", restored)
+        self.assertNotIn(" test f ", restored)
+        dropped = current.replace("most ", "", 1).replace(" test f ", " test file. ", 1)
+        dropped_tokens = estimate_tokens(dropped)
+        self.assertEqual(
+            dropped,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test file. First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(dropped), 239)
+        self.assertEqual(dropped_tokens, 80)
+        self.assertLessEqual(dropped_tokens, budget)
+        self.assertEqual(dropped.count("file."), 1)
+        self.assertNotIn("most", dropped)
+        self.assertNotIn(" test f ", dropped)
+        self.assertIn("read_file", dropped)
+        self.assertEqual(dropped.count("apply_patch"), 1)
+        self.assertIn("run_tests", dropped)
+        self.assertIn("search", dropped)
+        self.assertIn("(symbols, callers)", dropped)
+        self.assertEqual(dropped.count(phrase), 1)
+        self.assertEqual(dropped.splitlines().count(goal), 1)
+        self.assertTrue(dropped.startswith(start))
+        self.assertTrue(dropped.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", dropped)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertIn(
+            "file.",
+            result,
+            (
+                "file was split into f before the packed return keeps it whole; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"restored_tokens={restored_tokens} "
+                f"dropped_tokens={dropped_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn(" test f ", result)
+        self.assertEqual(result.count("file."), 1)
+        self.assertNotIn("most", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertIn("search", result)
+        self.assertIn("(symbols, callers)", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_79_token_operating_pack_keeps_test_whole(self):
+        """A 79-token packed operating return keeps ``test`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``test`` to ``tes``. Finishing
+        that word and changing nothing else is 80 tokens and does not fit
+        in 79. Dropping the whole word ``most`` and the space after it,
+        and finishing ``test``, is 78 tokens. ``file.`` beside that line
+        is 80 tokens, so this budget does not keep it. The cut after
+        ``run_tests`` ends on a word boundary. ``read_file``,
+        ``apply_patch``, ``run_tests``, ``search``, ``(symbols, callers)``,
+        the call phrase, the start line, and the login line stay. The
+        leftover token is not filled with a split word.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" test ", call)
+        self.assertNotIn(" tes ", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 79
+        self.assertEqual(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertGreater(budget, 59)
+        self.assertGreater(budget, 71)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant tes First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 237)
+        self.assertEqual(current_tokens, 79)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn(" tes ", current)
+        self.assertNotIn(" test ", current)
+        finished = current.replace(" tes ", " test ", 1)
+        finished_tokens = estimate_tokens(finished)
+        self.assertEqual(len(finished), 238)
+        self.assertEqual(finished_tokens, 80)
+        self.assertGreater(finished_tokens, budget)
+        self.assertIn("most ", finished)
+        self.assertIn(" test ", finished)
+        self.assertNotIn(" tes ", finished)
+        dropped = current.replace("most ", "", 1).replace(" tes ", " test ", 1)
+        dropped_tokens = estimate_tokens(dropped)
+        self.assertEqual(
+            dropped,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant test First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(dropped), 233)
+        self.assertEqual(dropped_tokens, 78)
+        self.assertLessEqual(dropped_tokens, budget)
+        self.assertIn(" test ", dropped)
+        self.assertNotIn(" tes ", dropped)
+        self.assertNotIn("most", dropped)
+        self.assertNotIn("file.", dropped)
+        self.assertIn("read_file", dropped)
+        self.assertEqual(dropped.count("apply_patch"), 1)
+        self.assertIn("run_tests", dropped)
+        self.assertIn("search", dropped)
+        self.assertIn("(symbols, callers)", dropped)
+        self.assertEqual(dropped.count(phrase), 1)
+        self.assertEqual(dropped.splitlines().count(goal), 1)
+        self.assertTrue(dropped.startswith(start))
+        self.assertTrue(dropped.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", dropped)
+        with_file = dropped.replace(" test ", " test file. ", 1)
+        with_file_tokens = estimate_tokens(with_file)
+        self.assertEqual(len(with_file), 239)
+        self.assertEqual(with_file_tokens, 80)
+        self.assertGreater(with_file_tokens, budget)
+        self.assertIn("file.", with_file)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            " tes ",
+            result,
+            (
+                "test was split into tes before the packed return keeps it whole; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"finished_tokens={finished_tokens} "
+                f"dropped_tokens={dropped_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(" test ", result)
+        self.assertNotIn("most", result)
+        self.assertNotIn("file.", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertIn("search", result)
+        self.assertIn("(symbols, callers)", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertEqual(result, dropped)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_77_token_operating_pack_keeps_relevant_whole(self):
+        """A 77-token packed operating return keeps ``relevant`` whole.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``relevant`` to ``releva``.
+        Finishing that word and changing nothing else is 78 tokens and
+        does not fit in 77. Dropping the whole word ``most`` and the
+        space after it, and finishing ``relevant``, is 76 tokens. The
+        cut after ``run_tests`` ends on a word boundary. ``read_file``,
+        ``apply_patch``, ``run_tests``, ``search``, ``(symbols, callers)``,
+        the call phrase, the start line, and the login line stay. The
+        leftover token is not filled with a split word.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" relevant ", call)
+        self.assertNotIn(" releva ", call)
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 77
+        self.assertEqual(budget, 77)
+        self.assertLess(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertGreater(budget, 59)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most releva First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 231)
+        self.assertEqual(current_tokens, 77)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn(" releva ", current)
+        self.assertNotIn(" relevant ", current)
+        most_relevant = current.replace(" releva ", " relevant ", 1)
+        most_relevant_tokens = estimate_tokens(most_relevant)
+        self.assertEqual(
+            most_relevant,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most relevant First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(most_relevant), 233)
+        self.assertEqual(most_relevant_tokens, 78)
+        self.assertGreater(most_relevant_tokens, budget)
+        self.assertIn("most ", most_relevant)
+        self.assertIn(" relevant ", most_relevant)
+        self.assertNotIn(" releva ", most_relevant)
+        dropped = current.replace("most ", "", 1).replace(" releva ", " relevant ", 1)
+        relevant_tokens = estimate_tokens(dropped)
+        self.assertEqual(
+            dropped,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the relevant First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(dropped), 228)
+        self.assertEqual(relevant_tokens, 76)
+        self.assertLessEqual(relevant_tokens, budget)
+        self.assertIn(" relevant ", dropped)
+        self.assertNotIn(" releva ", dropped)
+        self.assertNotIn("most", dropped)
+        self.assertIn("read_file", dropped)
+        self.assertEqual(dropped.count("apply_patch"), 1)
+        self.assertIn("run_tests", dropped)
+        self.assertIn("search", dropped)
+        self.assertIn("(symbols, callers)", dropped)
+        self.assertEqual(dropped.count(phrase), 1)
+        self.assertEqual(dropped.splitlines().count(goal), 1)
+        self.assertTrue(dropped.startswith(start))
+        self.assertTrue(dropped.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", dropped)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            " releva ",
+            result,
+            (
+                "relevant was split into releva before the packed return keeps it whole; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"relevant_tokens={relevant_tokens} "
+                f"most_relevant_tokens={most_relevant_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertIn(" relevant ", result)
+        self.assertNotIn("most", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertIn("search", result)
+        self.assertIn("(symbols, callers)", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertEqual(result, dropped)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
+    def test_a_74_token_operating_pack_drops_the_mo_fragment(self):
+        """A 74-token packed operating return drops a partial ``most``.
+
+        The task has no brief mark and no signup line. The opening is
+        ``run_tests`` plus filler. The start-files line and the operating
+        sentence come next, then ``GOAL: keep the login bug fixed``, then
+        padding. The packed return cuts ``most`` to ``mo``. Finishing that
+        word and changing nothing else is 75 tokens and does not fit in 74.
+        Dropping the partial word leaves the line ending on ``the``. That
+        text is 73 tokens. `` mo `` is not a substring of `` most ``. The
+        cut after ``run_tests`` ends on a word boundary. ``read_file``,
+        ``apply_patch``, ``run_tests``, ``search``, ``(symbols, callers)``,
+        the call phrase, the start line, and the login line stay. The
+        leftover token is not filled with a split word.
+        """
+        from agents.swe_loop import (
+            _CRITIC_RETRIES,
+            _MAX_STEPS,
+            _SWE_BRIEF_MARK,
+            _SWE_CALL_PHRASE,
+            _clip_swe_task,
+            _swe_goal_sentence,
+        )
+        from memory.tokens import estimate_tokens
+
+        goal = "GOAL: keep the login bug fixed"
+        phrase = "First tool call now."
+        start = "Start at these files: policy.py"
+        self.assertEqual(goal, "GOAL: keep the login bug fixed")
+        self.assertEqual(phrase, _SWE_CALL_PHRASE)
+        opening = "run_tests " + ("filler " * 80)
+        tail = "padding " * 40
+        call = (
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the "
+            "implementation, then run_tests on the most relevant test file. "
+            "First tool call now."
+        )
+        self.assertNotIn("GOAL:", opening)
+        self.assertNotIn("GOAL:", tail)
+        self.assertNotIn("GOAL:", call)
+        self.assertNotIn("signup", call)
+        self.assertIn("search (symbols, callers)", call)
+        self.assertEqual(call.count("apply_patch"), 1)
+        self.assertIn("read_file", call)
+        self.assertIn("run_tests", call)
+        self.assertIn(" on the most ", call)
+        self.assertNotIn(" mo ", call)
+        self.assertNotIn(" mo ", " most ")
+        self.assertGreater(len(opening), 468)
+        task = (
+            opening
+            + "\nStart at these files: policy.py\n"
+            + call
+            + "\n"
+            + goal
+            + "\n"
+            + tail
+        )
+        self.assertIn(goal, task.splitlines())
+        self.assertNotIn("GOAL: keep the signup bug fixed", task)
+        self.assertNotIn("signup", task)
+        self.assertIn(phrase, task)
+        self.assertEqual(task.count("apply_patch"), 1)
+        self.assertIn("read_file", task)
+        self.assertIn("run_tests", task)
+        self.assertIn(start, task.splitlines())
+        self.assertNotIn(_SWE_BRIEF_MARK, task)
+        self.assertEqual(_swe_goal_sentence(task), "")
+        self.assertEqual(_MAX_STEPS, 36)
+        self.assertEqual(_CRITIC_RETRIES, 2)
+
+        budget = 74
+        self.assertEqual(budget, 74)
+        self.assertLess(budget, 77)
+        self.assertLess(budget, 79)
+        self.assertLess(budget, 80)
+        self.assertGreater(budget, 59)
+        self.assertLess(budget, 160)
+        current = (
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the mo First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]"
+        )
+        current_tokens = estimate_tokens(current)
+        self.assertEqual(len(current), 222)
+        self.assertEqual(current_tokens, 74)
+        self.assertEqual(current_tokens, budget)
+        self.assertIn(" mo ", current)
+        self.assertNotIn("most", current)
+        on_the_most = current.replace(" mo ", " most ", 1)
+        on_the_most_tokens = estimate_tokens(on_the_most)
+        self.assertEqual(
+            on_the_most,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the most First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(on_the_most), 224)
+        self.assertEqual(on_the_most_tokens, 75)
+        self.assertGreater(on_the_most_tokens, budget)
+        self.assertIn("most", on_the_most)
+        self.assertNotIn(" mo ", on_the_most)
+        on_the = current.replace(" mo ", " ", 1)
+        on_the_tokens = estimate_tokens(on_the)
+        self.assertEqual(
+            on_the,
+            "Start at these files: policy.py\n"
+            "Localize the root cause with search (symbols, callers) and read_file, apply_patch the implementation, then run_tests on the First tool call now.\n"
+            "GOAL: keep the login bug fixed\n"
+            "[truncated]",
+        )
+        self.assertEqual(len(on_the), 219)
+        self.assertEqual(on_the_tokens, 73)
+        self.assertLessEqual(on_the_tokens, budget)
+        self.assertIn(" on the ", on_the)
+        self.assertNotIn(" mo ", on_the)
+        self.assertNotIn("most", on_the)
+        self.assertIn("read_file", on_the)
+        self.assertEqual(on_the.count("apply_patch"), 1)
+        self.assertIn("run_tests", on_the)
+        self.assertIn("search", on_the)
+        self.assertIn("(symbols, callers)", on_the)
+        self.assertEqual(on_the.count(phrase), 1)
+        self.assertEqual(on_the.splitlines().count(goal), 1)
+        self.assertTrue(on_the.startswith(start))
+        self.assertTrue(on_the.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", on_the)
+
+        result = _clip_swe_task(task, budget)
+        tokens = estimate_tokens(result)
+        self.assertNotIn(
+            " mo ",
+            result,
+            (
+                "most was split into mo before the packed return drops that fragment; "
+                f"budget={budget} current_tokens={current_tokens} "
+                f"on_the_most_tokens={on_the_most_tokens} "
+                f"on_the_tokens={on_the_tokens} "
+                f"return_tokens={tokens}"
+            ),
+        )
+        self.assertLessEqual(tokens, budget)
+        self.assertNotIn("most", result)
+        self.assertIn(" on the ", result)
+        self.assertIn("read_file", result)
+        self.assertEqual(result.count("apply_patch"), 1)
+        self.assertIn("run_tests", result)
+        self.assertIn("search", result)
+        self.assertIn("(symbols, callers)", result)
+        self.assertEqual(result.count(phrase), 1)
+        self.assertEqual(result.splitlines().count(goal), 1)
+        self.assertTrue(result.startswith(start))
+        self.assertTrue(result.rstrip().endswith("[truncated]"))
+        self.assertNotIn("padding", result)
+        self.assertEqual(result, on_the)
+        self.assertLessEqual(estimate_tokens(result), budget)
+
 
 def _ascii_tokens(prefix: str, suffix: str, tokens: int, fill: str) -> str:
     """ASCII text of exactly `tokens` under estimate_tokens."""

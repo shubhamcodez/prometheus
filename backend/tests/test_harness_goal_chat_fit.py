@@ -4332,3 +4332,2959 @@ class ChatHistoryFitTests(unittest.TestCase):
             header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(produced),
             summary_budget,
         )
+
+    def test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_older_summary(self):
+        """A last word longer than 180 beside GOAL: keeps its end on the first older line."""
+        from memory.compaction import _clip_goal_sentence_and_later_word, _goal_sentence
+
+        limit = 180
+        opening = f"{GOAL} "
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), 175)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertEqual(_goal_sentence(sentence), sentence)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(len(GOAL), 30)
+        self.assertEqual(len("GOAL: "), 6)
+        pad = "z" * 160
+        last = _HEAD_WORD + pad + _TAIL_WORD
+        self.assertEqual(len(last), 176)
+        self.assertGreater(len(last), limit - len("GOAL: "))
+        self.assertTrue(last.startswith(_HEAD_WORD))
+        self.assertTrue(last.endswith(_TAIL_WORD))
+        self.assertNotIn(" ", last)
+        self.assertNotIn(_HEAD_WORD, pad)
+        self.assertNotIn(_TAIL_WORD, pad)
+        self.assertNotIn(_MID_WORD, last)
+        bare = f"GOAL: {last}"
+        opening_pair = f"{GOAL} {last}"
+        beside = f"{GOAL} {_TAIL_WORD}"
+        self.assertEqual(len(bare), 182)
+        self.assertGreater(len(bare), limit)
+        self.assertEqual(len(opening_pair), 207)
+        self.assertGreater(len(opening_pair), limit)
+        self.assertEqual(len(beside), 39)
+        self.assertLessEqual(len(beside), limit)
+        self.assertTrue(beside.startswith(GOAL))
+        self.assertTrue(beside.endswith(_TAIL_WORD))
+        message = f"{sentence} {last}"
+        self.assertEqual(len(message), 352)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], last)
+        self.assertEqual(message.find(_TAIL_WORD), 344)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertNotIn(_HEAD_WORD, message[:limit])
+        self.assertIn("GOAL:", message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertIn(sentence, message[:limit])
+        head = message[:limit]
+        self.assertEqual(len(head), limit)
+        self.assertFalse(head.endswith(_TAIL_WORD))
+        self.assertTrue(head.endswith("HEAD"))
+        later_clip = _clip_goal_sentence_and_later_word(message, sentence, limit)
+        self.assertIsNone(later_clip)
+        suffix_room = limit - len(GOAL) - 1
+        self.assertEqual(suffix_room, 149)
+        suffix = last[-suffix_room:]
+        self.assertEqual(suffix, ("z" * 141) + _TAIL_WORD)
+        self.assertNotIn(_HEAD_WORD, suffix)
+        self.assertTrue(suffix.endswith(_TAIL_WORD))
+        expected = f"{GOAL} {suffix}"
+        self.assertEqual(len(expected), limit)
+        self.assertTrue(expected.startswith(GOAL))
+        self.assertTrue(expected.endswith(_TAIL_WORD))
+        self.assertNotIn(_HEAD_WORD, expected)
+        self.assertNotIn(_MID_WORD, expected)
+        expected_line = f"- user: {expected}"
+        self.assertEqual(len(expected_line), 188)
+        self.assertEqual(estimate_tokens(expected_line), 63)
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        messages[0] = {"role": "user", "content": message}
+        self.assertEqual(messages[0]["role"], "user")
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        goal_at = next(
+            index
+            for index, row in enumerate(messages)
+            if str(row.get("content") or "").startswith(f"{_MIDDLE} ")
+        )
+        self.assertEqual(goal_at, 9)
+        self.assertNotIn("GOAL:", str(messages[goal_at].get("content") or ""))
+        self.assertNotIn(_TAIL_WORD, str(messages[goal_at].get("content") or ""))
+        older_count = len(messages) - 2
+        self.assertEqual(len(messages), 18)
+        self.assertEqual(older_count, 16)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        head_line = f"- user: {head}"
+        head_tokens = estimate_tokens(head_line)
+        room = summary_budget - header_tokens
+        self.assertEqual(
+            (header_tokens, latest_tokens, summary_budget, room, head_tokens, len(header), len(ASSERTION)),
+            (16, 8, 80, 64, 63, 46, 22),
+        )
+        self.assertEqual(len(head_line), 188)
+        self.assertLessEqual(head_tokens, room)
+        self.assertLessEqual(header_tokens + head_tokens, summary_budget)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        detail = (
+            f"TAILWORD absent before the overlong last word keeps its end; "
+            f"goal={'GOAL:' in text} tail={_TAIL_WORD in text} "
+            f"headword={_HEAD_WORD in text} room={room} head_tokens={head_tokens} "
+            f"bare={len(bare)} opening_pair={len(opening_pair)} beside={len(beside)}"
+        )
+        self.assertIn(_TAIL_WORD, text, detail)
+        self.assertIn("GOAL:", text, detail)
+        self.assertIn(ASSERTION, text, detail)
+        self.assertIn(GOAL, text, detail)
+        self.assertNotIn(_HEAD_WORD, text, detail)
+        self.assertNotIn(_MIDDLE, text)
+        self.assertLess(text.find(_TAIL_WORD), text.find(ASSERTION), detail)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("older lines omitted", summary)
+        kept_lines = [line for line in summary.splitlines() if line.startswith("- ") and "omitted" not in line]
+        self.assertEqual(kept_lines, [expected_line], detail)
+        body = kept_lines[0][len("- user: ") :]
+        self.assertLessEqual(len(body), limit, detail)
+        self.assertEqual(len(body), limit, detail)
+        self.assertEqual(body, expected, detail)
+        self.assertTrue(body.startswith(GOAL), detail)
+        self.assertTrue(body.endswith(_TAIL_WORD), detail)
+        self.assertNotIn(_HEAD_WORD, body, detail)
+        self.assertNotIn(_MID_WORD, body, detail)
+        self.assertIn("GOAL:", body, detail)
+        self.assertEqual(estimate_tokens(kept_lines[0]), 63, detail)
+        self.assertLessEqual(header_tokens + estimate_tokens(kept_lines[0]), summary_budget)
+        produced = _older_summary_line("user", message, room=room)
+        self.assertEqual(produced, expected_line, detail)
+
+    def test_a_last_word_longer_than_the_clip_keeps_its_end_in_the_prefix_and_excerpt(self):
+        """A last word longer than 180 beside GOAL: keeps its end on the dialogue prefix and /compact."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import (
+            _clip_goal_sentence_and_later_word,
+            _clip_overlong_last_word,
+            _goal_sentence,
+        )
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        limit = 180
+        opening = f"{GOAL} "
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), 175)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertEqual(_goal_sentence(sentence), sentence)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(len(GOAL), 30)
+        self.assertEqual(len("GOAL: "), 6)
+        pad = "z" * 160
+        last = _HEAD_WORD + pad + _TAIL_WORD
+        self.assertEqual(len(last), 176)
+        self.assertGreater(len(last), limit - len("GOAL: "))
+        self.assertTrue(last.startswith(_HEAD_WORD))
+        self.assertTrue(last.endswith(_TAIL_WORD))
+        self.assertNotIn(" ", last)
+        self.assertNotIn(_HEAD_WORD, pad)
+        self.assertNotIn(_TAIL_WORD, pad)
+        self.assertNotIn(_MID_WORD, last)
+        bare = f"GOAL: {last}"
+        opening_pair = f"{GOAL} {last}"
+        beside = f"{GOAL} {_TAIL_WORD}"
+        self.assertEqual(len(bare), 182)
+        self.assertGreater(len(bare), limit)
+        self.assertEqual(len(opening_pair), 207)
+        self.assertGreater(len(opening_pair), limit)
+        self.assertEqual(len(beside), 39)
+        self.assertLessEqual(len(beside), limit)
+        self.assertTrue(beside.startswith(GOAL))
+        self.assertTrue(beside.endswith(_TAIL_WORD))
+        message = f"{sentence} {last}"
+        self.assertEqual(len(message), 352)
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\r", message)
+        self.assertEqual(message.splitlines(), [message])
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], last)
+        self.assertEqual(message.find(_TAIL_WORD), 344)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertNotIn(_HEAD_WORD, message[:limit])
+        self.assertIn("GOAL:", message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertIn(sentence, message[:limit])
+        head = message[:limit]
+        self.assertEqual(len(head), limit)
+        self.assertFalse(head.endswith(_TAIL_WORD))
+        self.assertTrue(head.endswith("HEAD"))
+        self.assertIsNone(_clip_goal_sentence_and_later_word(message, sentence, limit))
+        suffix_room = limit - len(GOAL) - 1
+        self.assertEqual(suffix_room, 149)
+        suffix = last[-suffix_room:]
+        self.assertEqual(suffix, ("z" * 141) + _TAIL_WORD)
+        self.assertNotIn(_HEAD_WORD, suffix)
+        self.assertTrue(suffix.endswith(_TAIL_WORD))
+        expected = f"{GOAL} {suffix}"
+        self.assertEqual(len(expected), limit)
+        self.assertTrue(expected.startswith(GOAL))
+        self.assertTrue(expected.endswith(_TAIL_WORD))
+        self.assertNotIn(_HEAD_WORD, expected)
+        self.assertNotIn(_MID_WORD, expected)
+        self.assertEqual(expected.count("z"), 141)
+        self.assertEqual(_clip_overlong_last_word(GOAL, last, limit), expected)
+
+        fits_last = "WHOLEWORD"
+        self.assertEqual(len(fits_last), 9)
+        self.assertLessEqual(len(f"GOAL: {fits_last}"), limit)
+        self.assertIsNone(_clip_overlong_last_word(GOAL, fits_last, limit))
+        fits_message = f"{sentence} {fits_last}"
+        self.assertEqual(len(fits_message), 185)
+        self.assertGreater(len(fits_message), limit)
+        self.assertNotIn(fits_last, fits_message[:limit])
+        fit_summary = summary_clip(fits_message)
+        fit_excerpt = cl._prefix_clip(fits_message)
+        self.assertEqual(fit_summary, fit_excerpt)
+        self.assertEqual(fit_summary[fit_summary.rfind(" ") + 1 :], fits_last)
+        self.assertIn(fits_last, fit_summary.split())
+        self.assertLessEqual(len(fit_summary), limit)
+        self.assertTrue(fit_summary.startswith(GOAL))
+        self.assertEqual(summary_clip(fits_message), summary_clip(fits_message, limit))
+        self.assertEqual(cl._prefix_clip(fits_message), cl._prefix_clip(fits_message, limit))
+
+        recent_word = "RECENTWORD"
+        pairs = 25
+        rows = []
+        for index in range(pairs):
+            user = message if index == 0 else f"filler-{index}"
+            assistant = recent_word if index == pairs - 1 else f"assistant-{index}"
+            rows.append(("user", user))
+            rows.append(("assistant", assistant))
+        self.assertEqual(len(rows), pairs * 2)
+        self.assertGreater(len(rows), 20)
+        self.assertEqual(rows[0], ("user", message))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        recent_source = "\n".join(text for _role, text in rows[-12:])
+        self.assertNotIn(_TAIL_WORD, recent_source)
+        self.assertNotIn(_HEAD_WORD, recent_source)
+        self.assertNotIn(message, recent_source)
+        self.assertIn(recent_word, recent_source)
+        self.assertNotIn(_TAIL_WORD, "\n".join(text for _role, text in rows[-8:]))
+
+        chat_id = "overlong187"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lines = [json.dumps({"id": chat_id, "title": "Overlong"})]
+            for role, text in rows:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), pairs * 2)
+        self.assertGreater(len(dialogue), 20)
+        self.assertEqual(dialogue[0]["role"], "user")
+        self.assertEqual(dialogue[0]["content"], message)
+        self.assertEqual(dialogue[-1]["role"], "assistant")
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertNotIn(_TAIL_WORD, "".join(str(row.get("content") or "") for row in dialogue[-12:]))
+        self.assertEqual(summary[0], len(dialogue) - 12)
+        self.assertEqual(summary[0], 38)
+        self.assertGreater(summary[0], 0)
+        self.assertTrue(summary[1])
+        self.assertNotIn(recent_word, summary[1])
+        self.assertEqual(len(summary[1].splitlines()), 38)
+
+        first = summary[1].splitlines()[0]
+        prefix = "- user: "
+        self.assertTrue(first.startswith(prefix))
+        body = first[len(prefix) :]
+        self.assertTrue(body.startswith(GOAL))
+        self.assertLessEqual(len(body), limit)
+
+        def compact_body(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(rows) - 8, label)
+            self.assertEqual(parts["older_count"], 42, label)
+            self.assertGreater(len(parts["older_lines"]), 0, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(len(parts["recent"]), 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            older = "\n".join(parts["older_lines"])
+            self.assertNotIn(_TAIL_WORD, recent_text, label)
+            self.assertNotIn(message, recent_text, label)
+            self.assertNotIn(recent_word, older, label)
+            shown = parts["older_lines"][0]
+            cprefix = "- **user:** "
+            self.assertTrue(shown.startswith(cprefix), label)
+            cbody = shown[len(cprefix) :]
+            self.assertTrue(cbody.startswith(GOAL), label)
+            self.assertLessEqual(len(cbody), limit, label)
+            return cbody
+
+        cold_body = compact_body(cold_compact, "cold")
+        warm_body = compact_body(warm_compact, "warm")
+        self.assertEqual(cold_body, warm_body)
+        shown = cold_compact["older_lines"][0]
+
+        detail = (
+            f"TAILWORD absent before the overlong last word keeps its end in the dialogue prefix; "
+            f"goal={GOAL in body} tail={_TAIL_WORD in body} "
+            f"headword={_HEAD_WORD in body} body_len={len(body)} line_len={len(first)} "
+            f"summary_len={len(summary[1])} lines={len(summary[1].splitlines())} "
+            f"bare={len(bare)} opening_pair={len(opening_pair)} beside={len(beside)} "
+            f"message_len={len(message)} tail_at={message.find(_TAIL_WORD)} "
+            f"head_has_tail={_TAIL_WORD in message[:limit]}"
+        )
+        older_detail = (
+            f"older line lacks TAILWORD; "
+            f"goal={GOAL in cold_body} tail={_TAIL_WORD in cold_body} "
+            f"headword={_HEAD_WORD in cold_body} body_len={len(cold_body)} "
+            f"line_len={len(shown)} bare={len(bare)} opening_pair={len(opening_pair)} "
+            f"beside={len(beside)} message_len={len(message)} "
+            f"tail_at={message.find(_TAIL_WORD)} head_has_tail={_TAIL_WORD in message[:limit]}"
+        )
+        with self.subTest(path="summary"):
+            self.assertIn(_TAIL_WORD, body, detail)
+            self.assertNotEqual(body, head)
+            self.assertTrue(body.startswith(GOAL))
+            self.assertTrue(body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(body), limit)
+            self.assertEqual(len(body), limit)
+            self.assertNotIn(_HEAD_WORD, body)
+            self.assertNotIn(_MID_WORD, body)
+            self.assertEqual(body.count("z"), 141)
+            self.assertEqual(body, expected)
+            self.assertEqual(body, summary_clip(message))
+            self.assertEqual(body, summary_clip(message, limit))
+            self.assertEqual(summary_clip(message), summary_clip(message, limit))
+            self.assertEqual(len(first), 188)
+            self.assertEqual(len(summary[1]), 987)
+            self.assertNotIn(recent_word, summary[1])
+        with self.subTest(path="compact"):
+            self.assertIn(_TAIL_WORD, cold_body, older_detail)
+            self.assertNotEqual(cold_body, head)
+            self.assertTrue(cold_body.startswith(GOAL))
+            self.assertTrue(cold_body.endswith(_TAIL_WORD))
+            self.assertLessEqual(len(cold_body), limit)
+            self.assertEqual(len(cold_body), limit)
+            self.assertNotIn(_HEAD_WORD, cold_body)
+            self.assertNotIn(_MID_WORD, cold_body)
+            self.assertEqual(cold_body.count("z"), 141)
+            self.assertEqual(cold_body, expected)
+            self.assertEqual(cold_body, cl._prefix_clip(message))
+            self.assertEqual(cold_body, cl._prefix_clip(message, limit))
+            self.assertEqual(cl._prefix_clip(message), cl._prefix_clip(message, limit))
+            self.assertEqual(cold_body, body)
+            self.assertEqual(len(shown), 192)
+            self.assertNotIn(recent_word, "\n".join(cold_compact["older_lines"]))
+
+    def test_a_later_overlong_last_word_shortens_so_its_end_fits_the_room(self):
+        """A later older row shortens the 180-character overlong suffix so TAILWORD fits the room."""
+        from memory.compaction import (
+            _clip_goal_sentence_and_later_word,
+            _clip_overlong_last_word,
+            _goal_sentence,
+        )
+
+        limit = 180
+        opening = f"{GOAL} "
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), 175)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertEqual(_goal_sentence(sentence), sentence)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(len(GOAL), 30)
+        self.assertEqual(len("GOAL: "), 6)
+        pad = "z" * 160
+        last = _HEAD_WORD + pad + _TAIL_WORD
+        self.assertEqual(len(last), 176)
+        self.assertGreater(len(last), limit - len("GOAL: "))
+        self.assertTrue(last.startswith(_HEAD_WORD))
+        self.assertTrue(last.endswith(_TAIL_WORD))
+        self.assertNotIn(" ", last)
+        bare = f"GOAL: {last}"
+        opening_pair = f"{GOAL} {last}"
+        beside = f"{GOAL} {_TAIL_WORD}"
+        self.assertEqual(len(bare), 182)
+        self.assertGreater(len(bare), limit)
+        self.assertEqual(len(opening_pair), 207)
+        self.assertGreater(len(opening_pair), limit)
+        self.assertEqual(len(beside), 39)
+        self.assertLessEqual(len(beside), limit)
+        self.assertTrue(beside.startswith(GOAL))
+        self.assertTrue(beside.endswith(_TAIL_WORD))
+        message = f"{sentence} {last}"
+        self.assertEqual(len(message), 352)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], last)
+        self.assertEqual(message.find(_TAIL_WORD), 344)
+        self.assertGreater(message.find(_TAIL_WORD), limit)
+        self.assertNotIn(_TAIL_WORD, message[:limit])
+        self.assertNotIn(_HEAD_WORD, message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertIsNone(_clip_goal_sentence_and_later_word(message, sentence, limit))
+        suffix_room = limit - len(GOAL) - 1
+        self.assertEqual(suffix_room, 149)
+        suffix = last[-suffix_room:]
+        self.assertEqual(suffix, ("z" * 141) + _TAIL_WORD)
+        self.assertNotIn(_HEAD_WORD, suffix)
+        expected = f"{GOAL} {suffix}"
+        self.assertEqual(len(expected), limit)
+        self.assertEqual(expected.count("z"), 141)
+        self.assertTrue(expected.startswith(GOAL))
+        self.assertTrue(expected.endswith(_TAIL_WORD))
+        self.assertNotIn(_HEAD_WORD, expected)
+        self.assertEqual(_clip_overlong_last_word(GOAL, last, limit), expected)
+        suffix_line = f"- user: {expected}"
+        suffix_tokens = estimate_tokens(suffix_line)
+        self.assertEqual(len(suffix_line), 188)
+        self.assertEqual(suffix_tokens, 63)
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        self.assertEqual(messages[0]["content"], GOAL)
+        self.assertEqual(len(messages), 18)
+        goal_at = next(
+            index
+            for index, row in enumerate(messages)
+            if str(row.get("content") or "").startswith(f"{_MIDDLE} ")
+        )
+        self.assertEqual(goal_at, 9)
+        self.assertGreater(goal_at, 0)
+        self.assertLess(goal_at, len(messages) - 2)
+        self.assertNotIn(goal_at, (len(messages) - 1, len(messages) - 2))
+        messages[goal_at] = {"role": "user", "content": message}
+        self.assertEqual(messages[0], {"role": "user", "content": GOAL})
+        self.assertNotEqual(messages[0]["content"], message)
+        self.assertEqual(messages[goal_at], {"role": "user", "content": message})
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        self.assertNotIn(_TAIL_WORD, str(messages[-2].get("content") or ""))
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        self.assertNotIn("RECENTWORD", message)
+        older_count = len(messages) - 2
+        self.assertEqual(older_count, 16)
+        self.assertLess(goal_at, older_count)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        spent = header_tokens
+        accepted = []
+        skipped = []
+        room = None
+        for index, row in enumerate(messages[:older_count]):
+            role = row.get("role") or "user"
+            raw_line = str(row.get("content") or "").replace("\n", " ").strip()
+            if not raw_line:
+                continue
+            if index == goal_at:
+                room = summary_budget - spent
+                break
+            line = _older_summary_line(role, raw_line, room=summary_budget - spent)
+            cost = estimate_tokens(line)
+            if spent + cost <= summary_budget:
+                spent += cost
+                accepted.append((index, cost, line))
+            else:
+                skipped.append((index, cost))
+        self.assertIsNotNone(room)
+        self.assertEqual([item[0] for item in accepted], [0])
+        login_line = accepted[0][2]
+        login_tokens = accepted[0][1]
+        self.assertEqual(login_line, f"- user: {GOAL}")
+        self.assertEqual(login_tokens, 13)
+        self.assertEqual(spent, header_tokens + login_tokens)
+        self.assertEqual(spent, 29)
+        self.assertEqual(room, summary_budget - spent)
+        self.assertEqual(len(skipped), goal_at - 1)
+        self.assertEqual(sorted(cost for _index, cost in skipped), [63, 63, 63, 63, 65, 65, 65, 65])
+        self.assertTrue(all(cost > room for _index, cost in skipped))
+        first_room = summary_budget - header_tokens
+        beside_tokens = estimate_tokens(f"- user: {beside}")
+        best_limit = None
+        best_clip = None
+        for shorter_limit in range(min(179, len(expected) - 1), 0, -1):
+            shorter = _clip_overlong_last_word(GOAL, last, shorter_limit)
+            if (
+                shorter
+                and shorter.startswith(GOAL)
+                and shorter.endswith(_TAIL_WORD)
+                and len(shorter) < len(expected)
+                and estimate_tokens(f"- user: {shorter}") <= room
+            ):
+                best_limit = shorter_limit
+                best_clip = shorter
+                break
+        self.assertIsNotNone(best_clip)
+        fitted_line = f"- user: {best_clip}"
+        fitted_tokens = estimate_tokens(fitted_line)
+        counts = (
+            f"header={header_tokens} login={login_tokens} suffix={suffix_tokens} "
+            f"latest={latest_tokens} budget={summary_budget} room={room} "
+            f"spent={spent} first_room={first_room} beside={beside_tokens} "
+            f"shorter={fitted_tokens} shorter_len={len(best_clip)} skipped={len(skipped)}"
+        )
+        self.assertEqual(
+            (
+                header_tokens,
+                login_tokens,
+                latest_tokens,
+                summary_budget,
+                spent,
+                room,
+                suffix_tokens,
+                fitted_tokens,
+                first_room,
+                beside_tokens,
+            ),
+            (16, 13, 8, 80, 29, 51, 63, 51, 64, 16),
+            counts,
+        )
+        self.assertEqual(len(header), 46, counts)
+        self.assertEqual(len(ASSERTION), 22, counts)
+        self.assertEqual(header_tokens + login_tokens + room, summary_budget, counts)
+        self.assertGreater(suffix_tokens, room, counts)
+        self.assertLessEqual(suffix_tokens, first_room, counts)
+        self.assertLessEqual(fitted_tokens, room, counts)
+        self.assertEqual(fitted_tokens, room, counts)
+        self.assertEqual(best_limit, 145, counts)
+        self.assertEqual(len(best_clip), 145, counts)
+        self.assertLess(len(best_clip), limit, counts)
+        self.assertEqual(best_clip.count("z"), 106, counts)
+        self.assertLess(best_clip.count("z"), expected.count("z"), counts)
+        self.assertTrue(best_clip.startswith(GOAL), counts)
+        self.assertTrue(best_clip.endswith(_TAIL_WORD), counts)
+        self.assertNotIn(_HEAD_WORD, best_clip, counts)
+        self.assertNotIn(_MID_WORD, best_clip, counts)
+        self.assertNotEqual(best_clip, expected, counts)
+        self.assertNotEqual(best_clip, expected[: len(best_clip)], counts)
+        self.assertFalse(expected.startswith(best_clip), counts)
+        longer = _clip_overlong_last_word(GOAL, last, best_limit + 1)
+        self.assertIsNotNone(longer, counts)
+        self.assertEqual(len(longer), 146, counts)
+        self.assertTrue(longer.startswith(GOAL), counts)
+        self.assertTrue(longer.endswith(_TAIL_WORD), counts)
+        self.assertEqual(estimate_tokens(f"- user: {longer}"), 52, counts)
+        self.assertGreater(estimate_tokens(f"- user: {longer}"), room, counts)
+        self.assertLessEqual(beside_tokens, room, counts)
+        self.assertTrue(beside.startswith(GOAL), counts)
+        self.assertTrue(beside.endswith(_TAIL_WORD), counts)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        self.assertNotIn(message, recent)
+        self.assertIn(GOAL, text)
+        self.assertIn(ASSERTION, text)
+        self.assertNotIn(_HEAD_WORD, text)
+        self.assertNotIn(_MIDDLE, text)
+        self.assertNotIn("RECENTWORD", text)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("older lines omitted", summary)
+        self.assertIn("14 older lines omitted", summary)
+        self.assertNotIn(_HEAD_WORD, summary)
+        self.assertNotIn("RECENTWORD", summary)
+        lines = summary.splitlines()
+        self.assertEqual(lines[1], login_line)
+        detail = (
+            f"TAILWORD absent before the later overlong suffix shortens to fit the room; "
+            f"goal={GOAL in text} tail={_TAIL_WORD in text} "
+            f"summary_tail={_TAIL_WORD in summary} headword={_HEAD_WORD in text} "
+            f"room={room} suffix_tokens={suffix_tokens} shorter_tokens={fitted_tokens} "
+            f"shorter_len={len(best_clip)} first_room={first_room} beside={beside_tokens}"
+        )
+        self.assertIn(_TAIL_WORD, summary, detail)
+        self.assertIn(_TAIL_WORD, text, detail)
+        self.assertEqual(summary.count(GOAL), 2, detail)
+        self.assertEqual(summary.count(_TAIL_WORD), 1, detail)
+        self.assertLess(summary.find(GOAL), summary.find(_TAIL_WORD), detail)
+        self.assertLess(text.find(GOAL), text.find(_TAIL_WORD), detail)
+        self.assertLess(text.find(_TAIL_WORD), text.find(ASSERTION), detail)
+        kept_lines = [line for line in lines if line.startswith("- ") and "omitted" not in line]
+        self.assertEqual(kept_lines, [login_line, fitted_line], detail)
+        body = kept_lines[1][len("- user: ") :]
+        self.assertEqual(body, best_clip, detail)
+        self.assertLess(len(body), limit, detail)
+        self.assertEqual(len(body), 145, detail)
+        self.assertEqual(body.count("z"), 106, detail)
+        self.assertTrue(body.startswith(GOAL), detail)
+        self.assertTrue(body.endswith(_TAIL_WORD), detail)
+        self.assertNotIn(_HEAD_WORD, body, detail)
+        self.assertNotIn(_MID_WORD, body, detail)
+        self.assertNotEqual(body, expected, detail)
+        self.assertNotEqual(body, expected[: len(body)], detail)
+        self.assertFalse(expected.startswith(body), detail)
+        self.assertLessEqual(estimate_tokens(kept_lines[1]), room, detail)
+        self.assertEqual(estimate_tokens(kept_lines[1]), fitted_tokens, detail)
+        self.assertEqual(header_tokens + login_tokens + estimate_tokens(kept_lines[1]), summary_budget)
+        produced = _older_summary_line("user", message, room=room)
+        self.assertEqual(produced, fitted_line, counts)
+        self.assertLessEqual(estimate_tokens(produced), room, counts)
+        self.assertNotEqual(produced, suffix_line, counts)
+        unchanged = _older_summary_line("user", message, room=first_room)
+        self.assertEqual(unchanged, suffix_line, counts)
+        self.assertEqual(len(unchanged[len("- user: ") :]), limit, counts)
+
+    def test_an_earlier_overlong_last_word_shortens_so_the_later_opening_fits(self):
+        """A 63-token overlong suffix leaves one token, so it shrinks until the signup opening and TAILWORD fit."""
+        from memory.compaction import (
+            _clip_goal_sentence_and_later_word,
+            _clip_overlong_last_word,
+            _goal_sentence,
+        )
+
+        limit = 180
+        opening = f"{GOAL} "
+        raw = opening + (_MID_WORD + " ") * 18
+        sentence = raw[:-1] + "."
+        self.assertEqual(len(sentence), 175)
+        self.assertLessEqual(sentence.find(".") + 1, limit)
+        self.assertEqual(_goal_sentence(sentence), sentence)
+        self.assertEqual(_goal_opening_text(sentence), GOAL)
+        self.assertEqual(len(GOAL), 30)
+        self.assertEqual(len("GOAL: "), 6)
+        self.assertEqual(len(_END_WORD), 7)
+        self.assertEqual(len(_TAIL_WORD), 8)
+        pad = "z" * 160
+        last = _HEAD_WORD + pad + _END_WORD
+        self.assertEqual(len(last), 175)
+        self.assertGreater(len(last), limit - len("GOAL: "))
+        self.assertTrue(last.startswith(_HEAD_WORD))
+        self.assertTrue(last.endswith(_END_WORD))
+        self.assertNotIn(" ", last)
+        bare = f"GOAL: {last}"
+        opening_pair = f"{GOAL} {last}"
+        self.assertEqual(len(bare), 181)
+        self.assertGreater(len(bare), limit)
+        self.assertEqual(len(opening_pair), 206)
+        self.assertGreater(len(opening_pair), limit)
+        message = f"{sentence} {last}"
+        self.assertEqual(len(message), 351)
+        self.assertEqual(_goal_sentence(message), sentence)
+        self.assertEqual(message[message.rfind(" ") + 1 :], last)
+        self.assertEqual(message.find(_END_WORD), 344)
+        self.assertGreater(message.find(_END_WORD), limit)
+        self.assertNotIn(_END_WORD, message[:limit])
+        self.assertNotIn(_HEAD_WORD, message[:limit])
+        self.assertIn(GOAL, message[:limit])
+        self.assertIsNone(_clip_goal_sentence_and_later_word(message, sentence, limit))
+        suffix_room = limit - len(GOAL) - 1
+        self.assertEqual(suffix_room, 149)
+        suffix = last[-suffix_room:]
+        self.assertEqual(suffix, ("z" * 142) + _END_WORD)
+        self.assertNotIn(_HEAD_WORD, suffix)
+        self.assertTrue(suffix.endswith(_END_WORD))
+        expected = f"{GOAL} {suffix}"
+        self.assertEqual(len(expected), limit)
+        self.assertEqual(expected.count("z"), 142)
+        self.assertTrue(expected.startswith(GOAL))
+        self.assertTrue(expected.endswith(_END_WORD))
+        self.assertNotIn(_HEAD_WORD, expected)
+        self.assertEqual(_clip_overlong_last_word(GOAL, last, limit), expected)
+        suffix_line = f"- user: {expected}"
+        suffix_tokens = estimate_tokens(suffix_line)
+        self.assertEqual(len(suffix_line), 188)
+        self.assertEqual(suffix_tokens, 63)
+
+        signup_opening = f"{_SIGNUP} "
+        signup_raw = signup_opening + (_MID_WORD + " ") * 18
+        signup_sentence = signup_raw[:-1] + "."
+        self.assertEqual(len(signup_sentence), 176)
+        self.assertLessEqual(signup_sentence.find(".") + 1, limit)
+        self.assertEqual(_goal_sentence(signup_sentence), signup_sentence)
+        self.assertEqual(_goal_opening_text(signup_sentence), _SIGNUP)
+        self.assertEqual(len(_SIGNUP), 31)
+        signup_last = _HEAD_WORD + pad + _TAIL_WORD
+        self.assertEqual(len(signup_last), 176)
+        self.assertGreater(len(f"GOAL: {signup_last}"), limit)
+        self.assertGreater(len(f"{_SIGNUP} {signup_last}"), limit)
+        self.assertTrue(signup_last.startswith(_HEAD_WORD))
+        self.assertTrue(signup_last.endswith(_TAIL_WORD))
+        self.assertNotIn(_END_WORD, signup_last)
+        signup_message = f"{signup_sentence} {signup_last}"
+        self.assertEqual(len(signup_message), 353)
+        self.assertEqual(_goal_sentence(signup_message), signup_sentence)
+        self.assertEqual(signup_message.find(_TAIL_WORD), 345)
+        self.assertGreater(signup_message.find(_TAIL_WORD), limit)
+        self.assertNotIn(_TAIL_WORD, signup_message[:limit])
+        self.assertNotIn(_HEAD_WORD, signup_message[:limit])
+        self.assertIsNone(_clip_goal_sentence_and_later_word(signup_message, signup_sentence, limit))
+        signup_suffix_room = limit - len(_SIGNUP) - 1
+        self.assertEqual(signup_suffix_room, 148)
+        signup_suffix = signup_last[-signup_suffix_room:]
+        self.assertEqual(signup_suffix, ("z" * 140) + _TAIL_WORD)
+        signup_expected = f"{_SIGNUP} {signup_suffix}"
+        self.assertEqual(len(signup_expected), limit)
+        self.assertEqual(signup_expected.count("z"), 140)
+        self.assertEqual(_clip_overlong_last_word(_SIGNUP, signup_last, limit), signup_expected)
+        signup_suffix_line = f"- user: {signup_expected}"
+        signup_suffix_tokens = estimate_tokens(signup_suffix_line)
+        self.assertEqual(signup_suffix_tokens, 63)
+        opening_body = f"{_SIGNUP} {_TAIL_WORD}"
+        opening_line = f"- user: {opening_body}"
+        opening_tokens = estimate_tokens(opening_line)
+        self.assertEqual(len(opening_body), 40)
+        self.assertEqual(opening_tokens, 16)
+        self.assertTrue(opening_body.startswith(_SIGNUP))
+        self.assertTrue(opening_body.endswith(_TAIL_WORD))
+        self.assertNotIn(_HEAD_WORD, opening_body)
+        self.assertNotIn("z", opening_body)
+        self.assertNotIn(_END_WORD, signup_message)
+        self.assertNotIn(_TAIL_WORD, message)
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(budget, 0)
+        messages = _transcript({"role": "tool", "content": ASSERTION})
+        self.assertEqual(len(messages), 18)
+        goal_at = next(
+            index
+            for index, row in enumerate(messages)
+            if str(row.get("content") or "").startswith(f"{_MIDDLE} ")
+        )
+        self.assertEqual(goal_at, 9)
+        self.assertGreater(goal_at, 0)
+        self.assertLess(goal_at, len(messages) - 2)
+        self.assertNotIn(goal_at, (len(messages) - 1, len(messages) - 2))
+        messages[0] = {"role": "user", "content": message}
+        messages[goal_at] = {"role": "user", "content": signup_message}
+        self.assertEqual(messages[-1], {"role": "tool", "content": ASSERTION})
+        self.assertNotIn(_TAIL_WORD, ASSERTION)
+        self.assertNotIn(_END_WORD, ASSERTION)
+        older_count = len(messages) - 2
+        self.assertEqual(older_count, 16)
+        self.assertLess(goal_at, older_count)
+        header = f"Earlier conversation ({older_count} messages, compacted):"
+        header_tokens = estimate_tokens(header)
+        latest_tokens = estimate_tokens(ASSERTION)
+        summary_budget = max(80, budget - latest_tokens - 40)
+        spent = header_tokens
+        accepted = []
+        skipped = []
+        room = None
+        for index, row in enumerate(messages[:older_count]):
+            role = row.get("role") or "user"
+            raw_line = str(row.get("content") or "").replace("\n", " ").strip()
+            if not raw_line:
+                continue
+            if index == goal_at:
+                room = summary_budget - spent
+                break
+            line = _older_summary_line(role, raw_line, room=summary_budget - spent)
+            cost = estimate_tokens(line)
+            if spent + cost <= summary_budget:
+                spent += cost
+                accepted.append((index, cost, line))
+            else:
+                skipped.append((index, cost))
+        self.assertIsNotNone(room)
+        self.assertEqual([item[0] for item in accepted], [0])
+        self.assertEqual(accepted[0][2], suffix_line)
+        self.assertEqual(accepted[0][1], suffix_tokens)
+        self.assertEqual(spent, header_tokens + suffix_tokens)
+        self.assertEqual(room, summary_budget - spent)
+        self.assertEqual(len(skipped), goal_at - 1)
+        self.assertEqual(sorted(cost for _index, cost in skipped), [63, 63, 63, 63, 65, 65, 65, 65])
+        first_room = summary_budget - header_tokens
+        body_opening = _goal_opening_text(expected)
+        body_last = expected[expected.rfind(" ") + 1 :]
+        end = body_last[-8:]
+        self.assertEqual(body_opening, GOAL)
+        self.assertTrue(end.endswith(_END_WORD))
+        self.assertEqual(expected, f"{body_opening} {body_last}")
+        best_limit = None
+        best_clip = None
+        for shorter_limit in range(len(expected) - 1, 0, -1):
+            shorter = _clip_overlong_last_word(body_opening, body_last, shorter_limit)
+            if not (
+                shorter
+                and shorter.startswith(body_opening)
+                and shorter.endswith(end)
+                and shorter.endswith(_END_WORD)
+                and len(shorter) < len(expected)
+            ):
+                continue
+            cost = estimate_tokens(f"- user: {shorter}")
+            if header_tokens + cost + opening_tokens > summary_budget:
+                continue
+            best_limit = shorter_limit
+            best_clip = shorter
+            break
+        self.assertIsNotNone(best_clip)
+        fitted_line = f"- user: {best_clip}"
+        fitted_tokens = estimate_tokens(fitted_line)
+        counts = (
+            f"header={header_tokens} suffix={suffix_tokens} signup_suffix={signup_suffix_tokens} "
+            f"latest={latest_tokens} budget={summary_budget} room={room} spent={spent} "
+            f"first_room={first_room} opening_line={opening_tokens} "
+            f"shorter={fitted_tokens} shorter_len={len(best_clip)} skipped={len(skipped)}"
+        )
+        self.assertEqual(
+            (
+                header_tokens,
+                suffix_tokens,
+                signup_suffix_tokens,
+                latest_tokens,
+                summary_budget,
+                spent,
+                room,
+                first_room,
+                opening_tokens,
+                fitted_tokens,
+            ),
+            (16, 63, 63, 8, 80, 79, 1, 64, 16, 48),
+            counts,
+        )
+        self.assertEqual(len(header), 46, counts)
+        self.assertEqual(len(ASSERTION), 22, counts)
+        self.assertEqual(header_tokens + suffix_tokens + room, summary_budget, counts)
+        self.assertLess(room, opening_tokens, counts)
+        self.assertLess(room, signup_suffix_tokens, counts)
+        self.assertLessEqual(suffix_tokens, first_room, counts)
+        self.assertGreater(signup_suffix_tokens, room, counts)
+        self.assertEqual(best_limit, 136, counts)
+        self.assertEqual(len(best_clip), 136, counts)
+        self.assertEqual(best_clip.count("z"), 98, counts)
+        self.assertLess(best_clip.count("z"), expected.count("z"), counts)
+        self.assertTrue(best_clip.startswith(GOAL), counts)
+        self.assertTrue(best_clip.endswith(_END_WORD), counts)
+        self.assertNotIn(_HEAD_WORD, best_clip, counts)
+        self.assertNotIn(_TAIL_WORD, best_clip, counts)
+        self.assertNotIn(_MID_WORD, best_clip, counts)
+        self.assertNotEqual(best_clip, expected, counts)
+        longer = _clip_overlong_last_word(body_opening, body_last, best_limit + 1)
+        self.assertIsNotNone(longer, counts)
+        self.assertEqual(len(longer), 137, counts)
+        self.assertEqual(estimate_tokens(f"- user: {longer}"), 49, counts)
+        self.assertGreater(
+            header_tokens + estimate_tokens(f"- user: {longer}") + opening_tokens,
+            summary_budget,
+            counts,
+        )
+        self.assertEqual(header_tokens + fitted_tokens + opening_tokens, summary_budget, counts)
+        unchanged = _older_summary_line("user", message, room=first_room)
+        self.assertEqual(unchanged, suffix_line, counts)
+        self.assertEqual(len(unchanged[len("- user: ") :]), limit, counts)
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, budget)
+        packed, _stats = compact_history(messages, token_budget=budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        self.assertLess(estimate_tokens(text), full)
+        self.assertTrue(_stats["compacted"])
+        recent = [row.get("content") for row in packed if row.get("role") != "system"]
+        self.assertEqual(recent, [ASSERTION])
+        detail = (
+            f"signup absent before the earlier overlong suffix shortens for the later opening; "
+            f"endword={_END_WORD in text} tail={_TAIL_WORD in text} "
+            f"login={GOAL in text} signup={_SIGNUP in text} "
+            f"headword={_HEAD_WORD in text} room={room} "
+            f"suffix_tokens={suffix_tokens} signup_suffix_tokens={signup_suffix_tokens} "
+            f"opening_line={opening_tokens}"
+        )
+        self.assertIn(_END_WORD, text, detail)
+        self.assertIn(_SIGNUP, text, detail)
+        self.assertIn(_TAIL_WORD, text, detail)
+        self.assertIn(GOAL, text, detail)
+        self.assertIn(ASSERTION, text, detail)
+        self.assertNotIn(_HEAD_WORD, text, detail)
+        self.assertNotIn(_MIDDLE, text, detail)
+        self.assertNotIn("RECENTWORD", text)
+        self.assertLess(text.find(_END_WORD), text.find(_TAIL_WORD), detail)
+        self.assertLess(text.find(GOAL), text.find(_SIGNUP), detail)
+        self.assertLess(text.find(_TAIL_WORD), text.find(ASSERTION), detail)
+        summary = next(
+            str(row.get("content") or "")
+            for row in packed
+            if str(row.get("role") or "") == "system"
+            and str(row.get("content") or "").startswith("Earlier conversation")
+        )
+        self.assertIn(header, summary)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn("14 older lines omitted", summary)
+        kept_lines = [line for line in summary.splitlines() if line.startswith("- ") and "omitted" not in line]
+        self.assertEqual(kept_lines, [fitted_line, opening_line], detail)
+        earlier_body = kept_lines[0][len("- user: ") :]
+        later_body = kept_lines[1][len("- user: ") :]
+        self.assertEqual(earlier_body, best_clip, detail)
+        self.assertEqual(later_body, opening_body, detail)
+        self.assertLess(len(earlier_body), limit)
+        self.assertLess(len(later_body), limit)
+        self.assertNotEqual(later_body, signup_expected)
+        self.assertNotEqual(earlier_body, expected)
+        self.assertTrue(earlier_body.startswith(GOAL))
+        self.assertTrue(earlier_body.endswith(_END_WORD))
+        self.assertTrue(later_body.startswith(_SIGNUP))
+        self.assertTrue(later_body.endswith(_TAIL_WORD))
+        self.assertEqual(summary.count(_END_WORD), 1, detail)
+        self.assertEqual(summary.count(_TAIL_WORD), 1, detail)
+        self.assertLessEqual(
+            header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(kept_lines[1]),
+            summary_budget,
+        )
+        self.assertEqual(
+            header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(kept_lines[1]),
+            summary_budget,
+        )
+        produced = _older_summary_line("user", signup_message, room=room)
+        self.assertEqual(produced, opening_line, counts)
+        self.assertGreater(estimate_tokens(produced), room, counts)
+        self.assertNotEqual(produced, signup_suffix_line, counts)
+        self.assertLessEqual(
+            header_tokens + estimate_tokens(kept_lines[0]) + estimate_tokens(produced),
+            summary_budget,
+        )
+
+    def test_a_goal_past_the_forty_line_cap_replaces_the_last_filler(self):
+        """A GOAL: past the first 40 older rows replaces the last filler. The cap stays 40."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        recent_word = "RECENTWORD"
+        older_n = 43
+        recent_n = 12
+        goal_at = 41
+        self.assertGreater(goal_at, 40)
+        self.assertLess(goal_at, older_n)
+        self.assertGreater(older_n + recent_n, 52)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertNotEqual(_SIGNUP, GOAL)
+        self.assertNotIn(GOAL, _SIGNUP)
+        self.assertNotIn(_LOGOUT, _SIGNUP)
+
+        def build(first: str | None, later: str | None) -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            total = older_n + recent_n
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif first is not None and index == 0:
+                    rows.append(("user", first))
+                elif later is not None and index == goal_at:
+                    rows.append(("user", later))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> None:
+            lines = [json.dumps({"id": chat_id, "title": "Cap"})]
+            for role, text in transcript:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        def summary_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {summary_clip(flat)}"
+
+        def compact_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- **{role}:** {cl._prefix_clip(flat)}"
+
+        def unshown(older_rows: list[tuple[str, str]], shown: list[str], render) -> int:
+            kept = set(shown)
+            return sum(1 for role, text in older_rows if render(role, text) not in kept)
+
+        rows = build(None, GOAL)
+        guard = build(_SIGNUP, _LOGOUT)
+        self.assertEqual(len(rows), 55)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[40], ("user", "filler-40"))
+        self.assertEqual(rows[goal_at], ("user", GOAL))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual(guard[0], ("user", _SIGNUP))
+        self.assertEqual(guard[goal_at], ("user", _LOGOUT))
+        self.assertEqual(guard[39], ("assistant", "filler-39"))
+        self.assertTrue(all("GOAL:" not in text for _role, text in guard[1:40]))
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+        self.assertLessEqual(len(GOAL), 180)
+
+        chat_id = "goalcap"
+        guard_id = "goalkept"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_chat(root, chat_id, rows)
+            write_chat(root, guard_id, guard)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold = cl.compact_sections(chat_id, keep_recent=8)
+                    guard_cold = cl.compact_sections(guard_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded, keep_recent=12)
+                    warm = cl.compact_sections(chat_id, keep_recent=8)
+                    guard_loaded = cl.read_chat_log(guard_id)
+                    guard_summary = dialogue_prefix_summary(guard_loaded, keep_recent=12)
+                    guard_warm = cl.compact_sections(guard_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), len(rows))
+        older = [(row.get("role") or "user", str(row.get("content") or "")) for row in dialogue[:-12]]
+        self.assertEqual(len(older), older_n)
+        self.assertEqual(older[goal_at][1], GOAL)
+        self.assertTrue(all("GOAL:" not in text for _role, text in older[:40]))
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertEqual(summary[0], older_n)
+        self.assertNotIn(recent_word, summary[1])
+        summary_lines = summary[1].splitlines()
+        content = [line for line in summary_lines if "omitted" not in line]
+        omitted_lines = [line for line in summary_lines if "omitted" in line]
+        self.assertEqual(len(content), 40)
+        self.assertLessEqual(len(content), 40)
+        self.assertEqual(len(omitted_lines), 1)
+        self.assertEqual(len(summary_lines), 41)
+        missing = unshown(older, content, summary_line)
+        self.assertEqual(omitted_lines[0], f"- … {missing} older lines omitted")
+        self.assertEqual(missing, older_n - len(content))
+        self.assertEqual(content[0], "- user: filler-0")
+        self.assertNotIn("filler-40", summary[1])
+        self.assertNotIn(recent_word, summary[1])
+
+        compact_older = rows[:-8]
+        self.assertEqual(len(compact_older), 47)
+        self.assertEqual(compact_older[goal_at], ("user", GOAL))
+        self.assertGreater(goal_at, 40)
+        self.assertLess(goal_at, len(compact_older))
+
+        def expect_shape(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(compact_older), label)
+            self.assertEqual(len(parts["older_lines"]), 40, label)
+            self.assertLessEqual(len(parts["older_lines"]), 40, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            older_text = "\n".join(parts["older_lines"])
+            self.assertNotIn(recent_word, older_text, label)
+            self.assertNotIn("filler-40", older_text, label)
+            self.assertEqual(parts["older_lines"][0], "- **user:** filler-0", label)
+            missed = unshown(compact_older, parts["older_lines"], compact_line)
+            self.assertEqual(parts["omitted"], missed, label)
+            self.assertEqual(parts["omitted"], parts["older_count"] - len(parts["older_lines"]), label)
+            self.assertNotIn(GOAL, "\n".join(text for _role, text in parts["recent"]), label)
+            return older_text
+
+        cold_text = expect_shape(cold, "cold")
+        warm_text = expect_shape(warm, "warm")
+        self.assertEqual(cold["older_lines"], warm["older_lines"])
+
+        guard_dialogue = [
+            row for row in guard_loaded if (row.get("role") or "") in ("user", "assistant")
+        ]
+        guard_older = [
+            (row.get("role") or "user", str(row.get("content") or "")) for row in guard_dialogue[:-12]
+        ]
+        guard_lines = guard_summary[1].splitlines()
+        guard_content = [line for line in guard_lines if "omitted" not in line]
+        guard_omitted = [line for line in guard_lines if "omitted" in line]
+        guard_missing = unshown(guard_older, guard_content, summary_line)
+        self.assertEqual(len(guard_content), 40)
+        self.assertEqual(len(guard_omitted), 1)
+        self.assertEqual(guard_omitted[0], f"- … {guard_missing} older lines omitted")
+        self.assertEqual(guard_missing, older_n - len(guard_content))
+        self.assertEqual(guard_content[0], f"- user: {_SIGNUP}")
+        self.assertEqual(guard_content[-2], "- user: filler-38")
+        self.assertEqual(guard_content[-1], f"- user: {_LOGOUT}")
+        self.assertIn(_SIGNUP, guard_summary[1])
+        self.assertIn(_LOGOUT, guard_summary[1])
+        self.assertLess(guard_summary[1].find(_SIGNUP), guard_summary[1].find(_LOGOUT))
+        self.assertNotIn("filler-39", guard_summary[1])
+        self.assertNotIn(recent_word, guard_summary[1])
+        self.assertNotIn(GOAL, guard_summary[1])
+
+        def expect_guard(parts, label):
+            text = "\n".join(parts["older_lines"])
+            self.assertEqual(len(parts["older_lines"]), 40, label)
+            self.assertEqual(parts["omitted"], parts["older_count"] - len(parts["older_lines"]), label)
+            self.assertEqual(parts["older_lines"][0], f"- **user:** {_SIGNUP}", label)
+            self.assertEqual(parts["older_lines"][-2], "- **user:** filler-38", label)
+            self.assertEqual(parts["older_lines"][-1], f"- **user:** {_LOGOUT}", label)
+            self.assertIn(_SIGNUP, text, label)
+            self.assertIn(_LOGOUT, text, label)
+            self.assertLess(text.find(_SIGNUP), text.find(_LOGOUT), label)
+            self.assertNotIn("filler-39", text, label)
+            self.assertNotIn(GOAL, text, label)
+            self.assertNotIn(recent_word, text, label)
+
+        expect_guard(guard_cold, "guard-cold")
+        expect_guard(guard_warm, "guard-warm")
+        self.assertEqual(guard_cold["older_lines"], guard_warm["older_lines"])
+
+        detail = (
+            f"goal absent before an omitted older row replaces the last filler; "
+            f"lines={len(content)} omitted={omitted_lines[0]!r} "
+            f"last={content[-1]!r} recent={recent_word in summary[1]}"
+        )
+        with self.subTest(path="summary"):
+            self.assertIn(GOAL, summary[1], detail)
+            self.assertEqual(content[-1], f"- user: {GOAL}")
+            self.assertNotIn("filler-39", summary[1])
+            self.assertEqual(summary[1].count(GOAL), 1)
+            self.assertLess(summary[1].find("filler-0"), summary[1].find(GOAL))
+        cold_detail = (
+            f"goal absent before an omitted older row replaces the last filler; "
+            f"lines={len(cold['older_lines'])} omitted={cold['omitted']} "
+            f"last={cold['older_lines'][-1]!r} recent={recent_word in cold_text}"
+        )
+        with self.subTest(path="cold"):
+            self.assertIn(GOAL, cold_text, cold_detail)
+            self.assertEqual(cold["older_lines"][-1], f"- **user:** {GOAL}")
+            self.assertNotIn("filler-39", cold_text)
+            self.assertEqual(cold_text.count(GOAL), 1)
+        with self.subTest(path="warm"):
+            self.assertIn(GOAL, warm_text, cold_detail)
+            self.assertEqual(warm["older_lines"][-1], f"- **user:** {GOAL}")
+            self.assertNotIn("filler-39", warm_text)
+            self.assertEqual(warm_text.count(GOAL), 1)
+
+    def test_a_goal_past_the_checkpoint_cap_replaces_the_last_filler(self):
+        """A GOAL: past the first 40 older checkpoint rows replaces the last filler. The cap stays 40."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        recent_word = "RECENTWORD"
+        older_n = 43
+        recent_n = 12
+        goal_at = 41
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertGreater(goal_at, 40)
+        self.assertLess(goal_at, older_n)
+        self.assertGreater(older_n + recent_n, 52)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertNotEqual(_SIGNUP, GOAL)
+        self.assertNotIn(GOAL, _SIGNUP)
+        self.assertNotIn(_LOGOUT, _SIGNUP)
+
+        def build(first: str | None, later: str | None) -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            total = older_n + recent_n
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif first is not None and index == 0:
+                    rows.append(("user", first))
+                elif later is not None and index == goal_at:
+                    rows.append(("user", later))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> None:
+            lines = [json.dumps({"id": chat_id, "title": "Checkpoint"})]
+            for role, text in transcript:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        def checkpoint_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {cl._prefix_clip(flat)}"
+
+        def summary_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {summary_clip(flat)}"
+
+        def unshown(older_rows: list[tuple[str, str]], shown: list[str], render) -> int:
+            kept = set(shown)
+            return sum(1 for role, text in older_rows if render(role, text) not in kept)
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content, omitted
+
+        rows = build(None, GOAL)
+        guard = build(_SIGNUP, _LOGOUT)
+        self.assertEqual(len(rows), 55)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[40], ("user", "filler-40"))
+        self.assertEqual(rows[goal_at], ("user", GOAL))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual(guard[0], ("user", _SIGNUP))
+        self.assertEqual(guard[goal_at], ("user", _LOGOUT))
+        self.assertEqual(guard[39], ("assistant", "filler-39"))
+        self.assertTrue(all("GOAL:" not in text for _role, text in guard[1:40]))
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertLessEqual(len(GOAL), 180)
+
+        chat_id = "ckptgoal"
+        guard_id = "ckptkept"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_chat(root, chat_id, rows)
+            write_chat(root, guard_id, guard)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    guard_cold = cl.dialogue_prefix_for_checkpoint(guard_id)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded)
+                    warm = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    guard_loaded = cl.read_chat_log(guard_id)
+                    guard_summary = dialogue_prefix_summary(guard_loaded)
+                    guard_warm = cl.dialogue_prefix_for_checkpoint(guard_id)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), len(rows))
+        older = [(row.get("role") or "user", str(row.get("content") or "")) for row in dialogue[:-12]]
+        self.assertEqual(len(older), older_n)
+        self.assertEqual(older[goal_at][1], GOAL)
+        self.assertTrue(all("GOAL:" not in text for _role, text in older[:40]))
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertEqual(summary[0], older_n)
+        self.assertNotIn(recent_word, summary[1])
+        summary_content, summary_omitted = split_prefix(summary[1])
+        self.assertEqual(len(summary_content), 40)
+        self.assertLessEqual(len(summary_content), 40)
+        self.assertEqual(len(summary_omitted), 1)
+        summary_missing = unshown(older, summary_content, summary_line)
+        self.assertEqual(summary_omitted[0], f"- … {summary_missing} older lines omitted")
+        self.assertEqual(summary_missing, older_n - len(summary_content))
+        self.assertIn(GOAL, summary[1])
+        self.assertEqual(summary_content[-1], f"- user: {GOAL}")
+        self.assertEqual(summary[1].count(GOAL), 1)
+
+        def expect_shape(found, label):
+            self.assertEqual(found[0], older_n, label)
+            content, omitted = split_prefix(found[1])
+            self.assertEqual(len(content), 40, label)
+            self.assertLessEqual(len(content), 40, label)
+            self.assertEqual(len(omitted), 1, label)
+            self.assertEqual(len(found[1].splitlines()), 41, label)
+            self.assertNotIn(recent_word, found[1], label)
+            self.assertNotIn("filler-40", found[1], label)
+            self.assertEqual(content[0], "- user: filler-0", label)
+            missing = unshown(older, content, checkpoint_line)
+            self.assertEqual(omitted[0], f"- … {missing} older lines omitted", label)
+            self.assertEqual(missing, older_n - len(content), label)
+            self.assertEqual(missing, found[0] - 40, label)
+            return content, omitted[0]
+
+        cold_content, cold_omitted = expect_shape(cold, "cold")
+        warm_content, warm_omitted = expect_shape(warm, "warm")
+        self.assertEqual(cold, warm)
+        self.assertEqual(cold_omitted, warm_omitted)
+
+        guard_dialogue = [
+            row for row in guard_loaded if (row.get("role") or "") in ("user", "assistant")
+        ]
+        guard_older = [
+            (row.get("role") or "user", str(row.get("content") or "")) for row in guard_dialogue[:-12]
+        ]
+        guard_summary_content, guard_summary_omitted = split_prefix(guard_summary[1])
+        guard_summary_missing = unshown(guard_older, guard_summary_content, summary_line)
+        self.assertEqual(len(guard_summary_content), 40)
+        self.assertEqual(guard_summary_content[0], f"- user: {_SIGNUP}")
+        self.assertEqual(guard_summary_content[-2], "- user: filler-38")
+        self.assertEqual(guard_summary_content[-1], f"- user: {_LOGOUT}")
+        self.assertEqual(guard_summary_omitted[0], f"- … {guard_summary_missing} older lines omitted")
+        self.assertIn(_SIGNUP, guard_summary[1])
+        self.assertIn(_LOGOUT, guard_summary[1])
+        self.assertLess(guard_summary[1].find(_SIGNUP), guard_summary[1].find(_LOGOUT))
+        self.assertNotIn("filler-39", guard_summary[1])
+        self.assertNotIn(GOAL, guard_summary[1])
+
+        def expect_guard(found, label):
+            content, omitted = split_prefix(found[1])
+            self.assertEqual(found[0], older_n, label)
+            self.assertEqual(len(content), 40, label)
+            self.assertLessEqual(len(content), 40, label)
+            self.assertEqual(len(omitted), 1, label)
+            missing = unshown(guard_older, content, checkpoint_line)
+            self.assertEqual(omitted[0], f"- … {missing} older lines omitted", label)
+            self.assertEqual(missing, older_n - len(content), label)
+            self.assertEqual(content[0], f"- user: {_SIGNUP}", label)
+            self.assertEqual(content[-2], "- user: filler-38", label)
+            self.assertEqual(content[-1], f"- user: {_LOGOUT}", label)
+            self.assertIn(_SIGNUP, found[1], label)
+            self.assertIn(_LOGOUT, found[1], label)
+            self.assertLess(found[1].find(_SIGNUP), found[1].find(_LOGOUT), label)
+            self.assertNotIn("filler-39", found[1], label)
+            self.assertNotIn(GOAL, found[1], label)
+            self.assertNotIn(recent_word, found[1], label)
+
+        expect_guard(guard_cold, "guard-cold")
+        expect_guard(guard_warm, "guard-warm")
+        self.assertEqual(guard_cold, guard_warm)
+
+        detail = (
+            f"goal absent before an omitted older row replaces the last filler; "
+            f"lines={len(cold_content)} omitted={cold_omitted!r} "
+            f"last={cold_content[-1]!r} recent={recent_word in cold[1]}"
+        )
+        with self.subTest(path="cold"):
+            self.assertIn(GOAL, cold[1], detail)
+            self.assertEqual(cold_content[-1], f"- user: {GOAL}")
+            self.assertNotIn("filler-39", cold[1])
+            self.assertEqual(cold[1].count(GOAL), 1)
+            self.assertEqual(cold[1], summary[1])
+        with self.subTest(path="warm"):
+            self.assertIn(GOAL, warm[1], detail)
+            self.assertEqual(warm_content[-1], f"- user: {GOAL}")
+            self.assertNotIn("filler-39", warm[1])
+            self.assertEqual(warm[1].count(GOAL), 1)
+            self.assertEqual(warm[1], summary[1])
+
+    def test_a_second_goal_past_the_cap_replaces_another_filler(self):
+        """Two distinct GOAL: rows past the first 40 older lines replace two trailing fillers.
+
+        The cap stays 40. The earlier goal stays ahead of the later one, and the
+        newest goal is the last content line. RECENTWORD stays outside the prefix.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        recent_word = "RECENTWORD"
+        older_n = 44
+        recent_n = 12
+        login_at = 40
+        signup_at = 42
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(
+            dialogue_prefix_summary.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(login_at, 40)
+        self.assertGreater(signup_at, login_at)
+        self.assertLess(signup_at, older_n)
+        self.assertGreater(older_n + recent_n, 52)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertEqual(_SIGNUP, "GOAL: keep the signup bug fixed")
+        self.assertNotEqual(GOAL, _SIGNUP)
+        self.assertNotIn(GOAL, _SIGNUP)
+        self.assertNotIn(_SIGNUP, GOAL)
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            total = older_n + recent_n
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == login_at:
+                    rows.append(("user", GOAL))
+                elif index == signup_at:
+                    rows.append(("user", _SIGNUP))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> None:
+            lines = [json.dumps({"id": chat_id, "title": "Two goals"})]
+            for role, text in transcript:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        def summary_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {summary_clip(flat)}"
+
+        def compact_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- **{role}:** {cl._prefix_clip(flat)}"
+
+        def unshown(older_rows: list[tuple[str, str]], shown: list[str], render) -> int:
+            kept = set(shown)
+            return sum(1 for role, text in older_rows if render(role, text) not in kept)
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), older_n + recent_n)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[login_at], ("user", GOAL))
+        self.assertEqual(rows[41], ("assistant", "filler-41"))
+        self.assertEqual(rows[signup_at], ("user", _SIGNUP))
+        self.assertEqual(rows[43], ("assistant", "filler-43"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(_SIGNUP, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(_SIGNUP, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertEqual(summary_clip(_SIGNUP), _SIGNUP)
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+        self.assertEqual(cl._prefix_clip(_SIGNUP), _SIGNUP)
+        self.assertLessEqual(len(GOAL), 180)
+        self.assertLessEqual(len(_SIGNUP), 180)
+
+        chat_id = "goaltwo"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_chat(root, chat_id, rows)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded)
+                    warm_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), len(rows))
+        older = [(row.get("role") or "user", str(row.get("content") or "")) for row in dialogue[:-12]]
+        self.assertEqual(len(older), older_n)
+        self.assertEqual(older[login_at][1], GOAL)
+        self.assertEqual(older[signup_at][1], _SIGNUP)
+        self.assertTrue(all("GOAL:" not in text for _role, text in older[:40]))
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertEqual(summary[0], older_n)
+        summary_content, summary_omitted = split_prefix(summary[1])
+        self.assertEqual(len(summary_content), 40)
+        self.assertLessEqual(len(summary_content), 40)
+        self.assertEqual(len(summary_omitted), 1)
+        self.assertEqual(len(summary[1].splitlines()), 41)
+        summary_missing = unshown(older, summary_content, summary_line)
+        self.assertEqual(summary_omitted[0], f"- … {summary_missing} older lines omitted")
+        self.assertEqual(summary_missing, older_n - len(summary_content))
+        self.assertEqual(summary_content[0], "- user: filler-0")
+        self.assertNotIn(recent_word, summary[1])
+        self.assertNotIn("filler-41", summary[1])
+        self.assertNotIn("filler-43", summary[1])
+        self.assertIn(GOAL, summary[1])
+        self.assertEqual(summary[1].count(GOAL), 1)
+
+        def expect_checkpoint(found, label):
+            self.assertEqual(found[0], older_n, label)
+            content, omitted = split_prefix(found[1])
+            self.assertEqual(len(content), 40, label)
+            self.assertLessEqual(len(content), 40, label)
+            self.assertEqual(len(omitted), 1, label)
+            self.assertEqual(len(found[1].splitlines()), 41, label)
+            self.assertNotIn(recent_word, found[1], label)
+            self.assertNotIn("filler-41", found[1], label)
+            self.assertNotIn("filler-43", found[1], label)
+            self.assertEqual(content[0], "- user: filler-0", label)
+            missing = unshown(older, content, summary_line)
+            self.assertEqual(omitted[0], f"- … {missing} older lines omitted", label)
+            self.assertEqual(missing, older_n - len(content), label)
+            self.assertEqual(missing, found[0] - 40, label)
+            self.assertIn(GOAL, found[1], label)
+            self.assertEqual(found[1].count(GOAL), 1, label)
+            return content, omitted[0]
+
+        cold_content, cold_omitted = expect_checkpoint(cold_checkpoint, "cold")
+        warm_content, warm_omitted = expect_checkpoint(warm_checkpoint, "warm")
+        self.assertEqual(cold_checkpoint, warm_checkpoint)
+        self.assertEqual(cold_checkpoint[1], summary[1])
+        self.assertEqual(cold_omitted, warm_omitted)
+
+        compact_older = rows[:-8]
+        self.assertEqual(len(compact_older), 48)
+        self.assertEqual(compact_older[login_at], ("user", GOAL))
+        self.assertEqual(compact_older[signup_at], ("user", _SIGNUP))
+        self.assertGreater(login_at, 39)
+        self.assertLess(signup_at, len(compact_older))
+        self.assertTrue(all("GOAL:" not in text for _role, text in compact_older[:40]))
+        self.assertEqual(compact_older[-1][1], "filler-47")
+        self.assertNotEqual(compact_older[-1][1], recent_word)
+
+        def expect_compact(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(compact_older), label)
+            self.assertEqual(len(parts["older_lines"]), 40, label)
+            self.assertLessEqual(len(parts["older_lines"]), 40, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            older_text = "\n".join(parts["older_lines"])
+            self.assertNotIn(recent_word, older_text, label)
+            self.assertNotIn("filler-41", older_text, label)
+            self.assertNotIn("filler-43", older_text, label)
+            self.assertEqual(parts["older_lines"][0], "- **user:** filler-0", label)
+            missed = unshown(compact_older, parts["older_lines"], compact_line)
+            self.assertEqual(parts["omitted"], missed, label)
+            self.assertEqual(parts["omitted"], parts["older_count"] - len(parts["older_lines"]), label)
+            self.assertNotIn(GOAL, "\n".join(text for _role, text in parts["recent"]), label)
+            self.assertNotIn(_SIGNUP, "\n".join(text for _role, text in parts["recent"]), label)
+            self.assertIn(GOAL, older_text, label)
+            self.assertEqual(older_text.count(GOAL), 1, label)
+            return older_text
+
+        cold_compact_text = expect_compact(cold_compact, "cold-compact")
+        warm_compact_text = expect_compact(warm_compact, "warm-compact")
+        self.assertEqual(cold_compact["older_lines"], warm_compact["older_lines"])
+
+        def both_goals(text: str, content: list[str], omitted_label: str, login_line: str, signup_line: str):
+            detail = (
+                f"signup goal absent while the login goal is present; "
+                f"login={GOAL in text} lines={len(content)} omitted={omitted_label!r} "
+                f"last={content[-1]!r} recent={recent_word in text}"
+            )
+            self.assertIn(GOAL, text)
+            self.assertNotIn(recent_word, text)
+            self.assertIn(_SIGNUP, text, detail)
+            self.assertLess(text.find(GOAL), text.find(_SIGNUP))
+            self.assertEqual(content[-1], signup_line)
+            self.assertEqual(content[-2], login_line)
+            kept_tail = "- **assistant:** filler-37" if login_line.startswith("- **") else "- assistant: filler-37"
+            self.assertEqual(content[-3], kept_tail)
+            self.assertEqual(text.count(GOAL), 1)
+            self.assertEqual(text.count(_SIGNUP), 1)
+            self.assertNotIn("filler-38", text)
+            self.assertNotIn("filler-39", text)
+
+        with self.subTest(path="summary"):
+            both_goals(
+                summary[1],
+                summary_content,
+                summary_omitted[0],
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+            )
+        with self.subTest(path="cold"):
+            both_goals(
+                cold_checkpoint[1],
+                cold_content,
+                cold_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+            )
+        with self.subTest(path="warm"):
+            both_goals(
+                warm_checkpoint[1],
+                warm_content,
+                warm_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+            )
+        with self.subTest(path="cold-compact"):
+            both_goals(
+                cold_compact_text,
+                cold_compact["older_lines"],
+                str(cold_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_SIGNUP}",
+            )
+        with self.subTest(path="warm-compact"):
+            both_goals(
+                warm_compact_text,
+                warm_compact["older_lines"],
+                str(warm_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_SIGNUP}",
+            )
+
+    def test_a_later_distinct_goal_replaces_a_filler_beside_a_kept_goal(self):
+        """A GOAL: already in the first 40 lines must not block a later distinct goal.
+
+        The kept login line stays. The logout line, past the cap, replaces a
+        trailing filler. The cap stays 40. RECENTWORD stays outside the prefix.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        recent_word = "RECENTWORD"
+        older_n = 43
+        recent_n = 12
+        logout_at = 41
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(
+            dialogue_prefix_summary.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertGreater(logout_at, 39)
+        self.assertLess(logout_at, older_n)
+        self.assertGreater(older_n + recent_n, 52)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertEqual(_LOGOUT_OPEN, "GOAL: keep the logout bug fixed")
+        self.assertFalse(_LOGOUT_OPEN.endswith("."))
+        self.assertNotEqual(GOAL, _LOGOUT_OPEN)
+        self.assertNotIn(GOAL, _LOGOUT_OPEN)
+        self.assertNotIn(_LOGOUT_OPEN, GOAL)
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            total = older_n + recent_n
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == 0:
+                    rows.append(("user", GOAL))
+                elif index == logout_at:
+                    rows.append(("user", _LOGOUT_OPEN))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> None:
+            lines = [json.dumps({"id": chat_id, "title": "Kept goal"})]
+            for role, text in transcript:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        def summary_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {summary_clip(flat)}"
+
+        def compact_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- **{role}:** {cl._prefix_clip(flat)}"
+
+        def unshown(older_rows: list[tuple[str, str]], shown: list[str], render) -> int:
+            kept = set(shown)
+            return sum(1 for role, text in older_rows if render(role, text) not in kept)
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), older_n + recent_n)
+        self.assertEqual(rows[0], ("user", "GOAL: keep the login bug fixed"))
+        self.assertEqual(rows[1], ("assistant", "filler-1"))
+        self.assertEqual(rows[38], ("user", "filler-38"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[40], ("user", "filler-40"))
+        self.assertEqual(rows[logout_at], ("user", "GOAL: keep the logout bug fixed"))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[1:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(_LOGOUT_OPEN, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(_LOGOUT_OPEN, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertEqual(summary_clip(_LOGOUT_OPEN), _LOGOUT_OPEN)
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+        self.assertEqual(cl._prefix_clip(_LOGOUT_OPEN), _LOGOUT_OPEN)
+        self.assertLessEqual(len(GOAL), 180)
+        self.assertLessEqual(len(_LOGOUT_OPEN), 180)
+
+        chat_id = "goallater"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_chat(root, chat_id, rows)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded)
+                    warm_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), len(rows))
+        older = [(row.get("role") or "user", str(row.get("content") or "")) for row in dialogue[:-12]]
+        self.assertEqual(len(older), older_n)
+        self.assertEqual(older[0][1], GOAL)
+        self.assertEqual(older[logout_at][1], _LOGOUT_OPEN)
+        self.assertTrue(all("GOAL:" not in text for _role, text in older[1:40]))
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertEqual(summary[0], older_n)
+        summary_content, summary_omitted = split_prefix(summary[1])
+        self.assertEqual(len(summary_content), 40)
+        self.assertLessEqual(len(summary_content), 40)
+        self.assertEqual(len(summary_omitted), 1)
+        self.assertEqual(len(summary[1].splitlines()), 41)
+        summary_missing = unshown(older, summary_content, summary_line)
+        self.assertEqual(summary_omitted[0], f"- … {summary_missing} older lines omitted")
+        self.assertEqual(summary_missing, older_n - len(summary_content))
+        self.assertEqual(summary_content[0], f"- user: {GOAL}")
+        self.assertIn(GOAL, summary[1])
+        self.assertEqual(summary[1].count(GOAL), 1)
+        self.assertNotIn(recent_word, summary[1])
+        self.assertNotIn("filler-40", summary[1])
+        self.assertNotIn("filler-42", summary[1])
+
+        def expect_checkpoint(found, label):
+            self.assertEqual(found[0], older_n, label)
+            content, omitted = split_prefix(found[1])
+            self.assertEqual(len(content), 40, label)
+            self.assertLessEqual(len(content), 40, label)
+            self.assertEqual(len(omitted), 1, label)
+            self.assertEqual(len(found[1].splitlines()), 41, label)
+            self.assertNotIn(recent_word, found[1], label)
+            self.assertNotIn("filler-40", found[1], label)
+            self.assertNotIn("filler-42", found[1], label)
+            self.assertEqual(content[0], f"- user: {GOAL}", label)
+            missing = unshown(older, content, summary_line)
+            self.assertEqual(omitted[0], f"- … {missing} older lines omitted", label)
+            self.assertEqual(missing, older_n - len(content), label)
+            self.assertEqual(missing, found[0] - 40, label)
+            self.assertIn(GOAL, found[1], label)
+            self.assertEqual(found[1].count(GOAL), 1, label)
+            return content, omitted[0]
+
+        cold_content, cold_omitted = expect_checkpoint(cold_checkpoint, "cold")
+        warm_content, warm_omitted = expect_checkpoint(warm_checkpoint, "warm")
+        self.assertEqual(cold_checkpoint, warm_checkpoint)
+        self.assertEqual(cold_checkpoint[1], summary[1])
+        self.assertEqual(cold_omitted, warm_omitted)
+
+        compact_older = rows[:-8]
+        self.assertEqual(len(compact_older), 47)
+        self.assertEqual(compact_older[0], ("user", GOAL))
+        self.assertEqual(compact_older[logout_at], ("user", _LOGOUT_OPEN))
+        self.assertGreater(logout_at, 39)
+        self.assertLess(logout_at, len(compact_older))
+        self.assertTrue(all("GOAL:" not in text for _role, text in compact_older[1:40]))
+        self.assertNotEqual(compact_older[-1][1], recent_word)
+
+        def expect_compact(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(compact_older), label)
+            self.assertEqual(len(parts["older_lines"]), 40, label)
+            self.assertLessEqual(len(parts["older_lines"]), 40, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            older_text = "\n".join(parts["older_lines"])
+            self.assertNotIn(recent_word, older_text, label)
+            self.assertNotIn("filler-40", older_text, label)
+            self.assertNotIn("filler-42", older_text, label)
+            self.assertEqual(parts["older_lines"][0], f"- **user:** {GOAL}", label)
+            missed = unshown(compact_older, parts["older_lines"], compact_line)
+            self.assertEqual(parts["omitted"], missed, label)
+            self.assertEqual(parts["omitted"], parts["older_count"] - len(parts["older_lines"]), label)
+            self.assertNotIn(GOAL, "\n".join(text for _role, text in parts["recent"]), label)
+            self.assertNotIn(_LOGOUT_OPEN, "\n".join(text for _role, text in parts["recent"]), label)
+            self.assertIn(GOAL, older_text, label)
+            self.assertEqual(older_text.count(GOAL), 1, label)
+            return older_text
+
+        cold_compact_text = expect_compact(cold_compact, "cold-compact")
+        warm_compact_text = expect_compact(warm_compact, "warm-compact")
+        self.assertEqual(cold_compact["older_lines"], warm_compact["older_lines"])
+
+        def both_goals(text: str, content: list[str], omitted_label: str, login_line: str, logout_line: str):
+            detail = (
+                f"logout goal absent while the login goal is present; "
+                f"login={GOAL in text} lines={len(content)} omitted={omitted_label!r} "
+                f"last={content[-1]!r} recent={recent_word in text}"
+            )
+            self.assertIn(GOAL, text)
+            self.assertNotIn(recent_word, text)
+            self.assertLessEqual(len(content), 40)
+            self.assertIn(_LOGOUT_OPEN, text, detail)
+            self.assertLess(text.find(GOAL), text.find(_LOGOUT_OPEN))
+            self.assertEqual(content[0], login_line)
+            self.assertEqual(content[-1], logout_line)
+            kept_tail = "- **user:** filler-38" if login_line.startswith("- **") else "- user: filler-38"
+            self.assertEqual(content[-2], kept_tail)
+            self.assertEqual(text.count(GOAL), 1)
+            self.assertEqual(text.count(_LOGOUT_OPEN), 1)
+            self.assertNotIn("filler-39", text)
+
+        with self.subTest(path="summary"):
+            both_goals(
+                summary[1],
+                summary_content,
+                summary_omitted[0],
+                f"- user: {GOAL}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="cold"):
+            both_goals(
+                cold_checkpoint[1],
+                cold_content,
+                cold_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="warm"):
+            both_goals(
+                warm_checkpoint[1],
+                warm_content,
+                warm_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="cold-compact"):
+            both_goals(
+                cold_compact_text,
+                cold_compact["older_lines"],
+                str(cold_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="warm-compact"):
+            both_goals(
+                warm_compact_text,
+                warm_compact["older_lines"],
+                str(warm_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_LOGOUT_OPEN}",
+            )
+
+    def test_a_later_goal_replaces_a_filler_when_the_last_kept_line_is_a_goal(self):
+        """A GOAL: at the end of the first 40 lines must not hide an earlier filler.
+
+        Login stays first and signup stays in the kept lines. Logout, past the
+        cap, replaces the last filler anywhere in those lines and becomes the
+        last content line. The cap stays 40. RECENTWORD stays outside the prefix.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+        from memory.compaction import _prefix_clip as summary_clip
+        from memory.compaction import dialogue_prefix_summary
+
+        recent_word = "RECENTWORD"
+        older_n = 43
+        recent_n = 12
+        signup_at = 39
+        logout_at = 41
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(
+            dialogue_prefix_summary.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(signup_at, 39)
+        self.assertGreater(logout_at, 39)
+        self.assertLess(logout_at, older_n)
+        self.assertGreater(older_n + recent_n, 52)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertEqual(_SIGNUP, "GOAL: keep the signup bug fixed")
+        self.assertEqual(_LOGOUT_OPEN, "GOAL: keep the logout bug fixed")
+        self.assertFalse(_LOGOUT_OPEN.endswith("."))
+        self.assertNotEqual(GOAL, _SIGNUP)
+        self.assertNotEqual(GOAL, _LOGOUT_OPEN)
+        self.assertNotEqual(_SIGNUP, _LOGOUT_OPEN)
+        self.assertNotIn(GOAL, _SIGNUP)
+        self.assertNotIn(_SIGNUP, GOAL)
+        self.assertNotIn(GOAL, _LOGOUT_OPEN)
+        self.assertNotIn(_LOGOUT_OPEN, GOAL)
+        self.assertNotIn(_SIGNUP, _LOGOUT_OPEN)
+        self.assertNotIn(_LOGOUT_OPEN, _SIGNUP)
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            total = older_n + recent_n
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == 0:
+                    rows.append(("user", GOAL))
+                elif index == signup_at:
+                    rows.append(("user", _SIGNUP))
+                elif index == logout_at:
+                    rows.append(("user", _LOGOUT_OPEN))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> None:
+            lines = [json.dumps({"id": chat_id, "title": "Goal at the end"})]
+            for role, text in transcript:
+                lines.append(json.dumps({"role": role, "content": text}))
+            (root / f"{chat_id}.json").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        def summary_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- {role}: {summary_clip(flat)}"
+
+        def compact_line(role: str, text: str) -> str:
+            flat = text.replace("\n", " ").strip()
+            return f"- **{role}:** {cl._prefix_clip(flat)}"
+
+        def unshown(older_rows: list[tuple[str, str]], shown: list[str], render) -> int:
+            kept = set(shown)
+            return sum(1 for role, text in older_rows if render(role, text) not in kept)
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), older_n + recent_n)
+        self.assertEqual(rows[0], ("user", "GOAL: keep the login bug fixed"))
+        self.assertEqual(rows[1], ("assistant", "filler-1"))
+        self.assertEqual(rows[37], ("assistant", "filler-37"))
+        self.assertEqual(rows[38], ("user", "filler-38"))
+        self.assertEqual(rows[signup_at], ("user", "GOAL: keep the signup bug fixed"))
+        self.assertEqual(rows[40], ("user", "filler-40"))
+        self.assertEqual(rows[logout_at], ("user", "GOAL: keep the logout bug fixed"))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[1:signup_at]))
+        self.assertEqual(
+            [text for _role, text in rows[:40] if "GOAL:" in text],
+            [GOAL, _SIGNUP],
+        )
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(_SIGNUP, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(_LOGOUT_OPEN, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(_SIGNUP, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(_LOGOUT_OPEN, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual(summary_clip(GOAL), GOAL)
+        self.assertEqual(summary_clip(_SIGNUP), _SIGNUP)
+        self.assertEqual(summary_clip(_LOGOUT_OPEN), _LOGOUT_OPEN)
+        self.assertEqual(cl._prefix_clip(GOAL), GOAL)
+        self.assertEqual(cl._prefix_clip(_SIGNUP), _SIGNUP)
+        self.assertEqual(cl._prefix_clip(_LOGOUT_OPEN), _LOGOUT_OPEN)
+        self.assertLessEqual(len(GOAL), 180)
+        self.assertLessEqual(len(_SIGNUP), 180)
+        self.assertLessEqual(len(_LOGOUT_OPEN), 180)
+
+        chat_id = "goalend"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_chat(root, chat_id, rows)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    cold_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    cold_compact = cl.compact_sections(chat_id, keep_recent=8)
+                    self.assertEqual(len(cl._CHAT_DATA_CACHE), 0)
+                    loaded = cl.read_chat_log(chat_id)
+                    summary = dialogue_prefix_summary(loaded)
+                    warm_checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    warm_compact = cl.compact_sections(chat_id, keep_recent=8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        dialogue = [row for row in loaded if (row.get("role") or "") in ("user", "assistant")]
+        self.assertEqual(len(dialogue), len(rows))
+        older = [(row.get("role") or "user", str(row.get("content") or "")) for row in dialogue[:-12]]
+        self.assertEqual(len(older), older_n)
+        self.assertEqual(older[0][1], GOAL)
+        self.assertEqual(older[signup_at][1], _SIGNUP)
+        self.assertEqual(older[logout_at][1], _LOGOUT_OPEN)
+        self.assertTrue(all("GOAL:" not in text for _role, text in older[1:signup_at]))
+        self.assertEqual(
+            [text for _role, text in older[:40] if "GOAL:" in text],
+            [GOAL, _SIGNUP],
+        )
+        self.assertEqual(dialogue[-1]["content"], recent_word)
+        self.assertEqual(summary[0], older_n)
+        summary_content, summary_omitted = split_prefix(summary[1])
+        self.assertEqual(len(summary_content), 40)
+        self.assertLessEqual(len(summary_content), 40)
+        self.assertEqual(len(summary_omitted), 1)
+        self.assertEqual(len(summary[1].splitlines()), 41)
+        summary_missing = unshown(older, summary_content, summary_line)
+        self.assertEqual(summary_omitted[0], f"- … {summary_missing} older lines omitted")
+        self.assertEqual(summary_missing, older_n - len(summary_content))
+        self.assertEqual(summary_content[0], f"- user: {GOAL}")
+        self.assertIn(GOAL, summary[1])
+        self.assertIn(_SIGNUP, summary[1])
+        self.assertEqual(summary[1].count(GOAL), 1)
+        self.assertEqual(summary[1].count(_SIGNUP), 1)
+        self.assertLess(summary[1].find(GOAL), summary[1].find(_SIGNUP))
+        self.assertNotIn(recent_word, summary[1])
+        self.assertNotIn("filler-40", summary[1])
+        self.assertNotIn("filler-42", summary[1])
+
+        def expect_checkpoint(found, label):
+            self.assertEqual(found[0], older_n, label)
+            content, omitted = split_prefix(found[1])
+            self.assertEqual(len(content), 40, label)
+            self.assertLessEqual(len(content), 40, label)
+            self.assertEqual(len(omitted), 1, label)
+            self.assertEqual(len(found[1].splitlines()), 41, label)
+            self.assertNotIn(recent_word, found[1], label)
+            self.assertNotIn("filler-40", found[1], label)
+            self.assertNotIn("filler-42", found[1], label)
+            self.assertEqual(content[0], f"- user: {GOAL}", label)
+            missing = unshown(older, content, summary_line)
+            self.assertEqual(omitted[0], f"- … {missing} older lines omitted", label)
+            self.assertEqual(missing, older_n - len(content), label)
+            self.assertEqual(missing, found[0] - 40, label)
+            self.assertIn(GOAL, found[1], label)
+            self.assertIn(_SIGNUP, found[1], label)
+            self.assertEqual(found[1].count(GOAL), 1, label)
+            self.assertEqual(found[1].count(_SIGNUP), 1, label)
+            self.assertLess(found[1].find(GOAL), found[1].find(_SIGNUP), label)
+            return content, omitted[0]
+
+        cold_content, cold_omitted = expect_checkpoint(cold_checkpoint, "cold")
+        warm_content, warm_omitted = expect_checkpoint(warm_checkpoint, "warm")
+        self.assertEqual(cold_checkpoint, warm_checkpoint)
+        self.assertEqual(cold_checkpoint[1], summary[1])
+        self.assertEqual(cold_omitted, warm_omitted)
+
+        compact_older = rows[:-8]
+        self.assertEqual(len(compact_older), 47)
+        self.assertEqual(compact_older[0], ("user", GOAL))
+        self.assertEqual(compact_older[signup_at], ("user", _SIGNUP))
+        self.assertEqual(compact_older[logout_at], ("user", _LOGOUT_OPEN))
+        self.assertGreater(logout_at, 39)
+        self.assertLess(logout_at, len(compact_older))
+        self.assertTrue(all("GOAL:" not in text for _role, text in compact_older[1:signup_at]))
+        self.assertEqual(
+            [text for _role, text in compact_older[:40] if "GOAL:" in text],
+            [GOAL, _SIGNUP],
+        )
+        self.assertEqual(compact_older[-1][1], "filler-46")
+        self.assertNotEqual(compact_older[-1][1], recent_word)
+
+        def expect_compact(parts, label):
+            self.assertFalse(parts["empty"], label)
+            self.assertEqual(parts["older_count"], len(compact_older), label)
+            self.assertEqual(len(parts["older_lines"]), 40, label)
+            self.assertLessEqual(len(parts["older_lines"]), 40, label)
+            self.assertEqual(parts["recent_count"], 8, label)
+            self.assertEqual(parts["recent"][-1], ("assistant", recent_word), label)
+            older_text = "\n".join(parts["older_lines"])
+            self.assertNotIn(recent_word, older_text, label)
+            self.assertNotIn("filler-40", older_text, label)
+            self.assertNotIn("filler-42", older_text, label)
+            self.assertEqual(parts["older_lines"][0], f"- **user:** {GOAL}", label)
+            missed = unshown(compact_older, parts["older_lines"], compact_line)
+            self.assertEqual(parts["omitted"], missed, label)
+            self.assertEqual(parts["omitted"], parts["older_count"] - len(parts["older_lines"]), label)
+            recent_text = "\n".join(text for _role, text in parts["recent"])
+            self.assertNotIn(GOAL, recent_text, label)
+            self.assertNotIn(_SIGNUP, recent_text, label)
+            self.assertNotIn(_LOGOUT_OPEN, recent_text, label)
+            self.assertIn(GOAL, older_text, label)
+            self.assertIn(_SIGNUP, older_text, label)
+            self.assertEqual(older_text.count(GOAL), 1, label)
+            self.assertEqual(older_text.count(_SIGNUP), 1, label)
+            self.assertLess(older_text.find(GOAL), older_text.find(_SIGNUP), label)
+            return older_text
+
+        cold_compact_text = expect_compact(cold_compact, "cold-compact")
+        warm_compact_text = expect_compact(warm_compact, "warm-compact")
+        self.assertEqual(cold_compact["older_lines"], warm_compact["older_lines"])
+
+        def three_goals(
+            text: str,
+            content: list[str],
+            omitted_label: str,
+            login_line: str,
+            signup_line: str,
+            logout_line: str,
+        ):
+            detail = (
+                f"logout goal absent while the login and signup goals are present; "
+                f"login={GOAL in text} signup={_SIGNUP in text} "
+                f"lines={len(content)} omitted={omitted_label!r} "
+                f"last={content[-1]!r} recent={recent_word in text}"
+            )
+            self.assertIn(GOAL, text)
+            self.assertIn(_SIGNUP, text)
+            self.assertNotIn(recent_word, text)
+            self.assertLessEqual(len(content), 40)
+            self.assertIn(_LOGOUT_OPEN, text, detail)
+            self.assertLess(text.find(GOAL), text.find(_SIGNUP))
+            self.assertLess(text.find(_SIGNUP), text.find(_LOGOUT_OPEN))
+            self.assertEqual(content[0], login_line)
+            self.assertEqual(content[-1], logout_line)
+            self.assertEqual(content[-2], signup_line)
+            kept_tail = (
+                "- **assistant:** filler-37" if login_line.startswith("- **") else "- assistant: filler-37"
+            )
+            self.assertEqual(content[-3], kept_tail)
+            self.assertEqual(text.count(GOAL), 1)
+            self.assertEqual(text.count(_SIGNUP), 1)
+            self.assertEqual(text.count(_LOGOUT_OPEN), 1)
+            self.assertNotIn("filler-38", text)
+
+        with self.subTest(path="summary"):
+            three_goals(
+                summary[1],
+                summary_content,
+                summary_omitted[0],
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="cold"):
+            three_goals(
+                cold_checkpoint[1],
+                cold_content,
+                cold_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="warm"):
+            three_goals(
+                warm_checkpoint[1],
+                warm_content,
+                warm_omitted,
+                f"- user: {GOAL}",
+                f"- user: {_SIGNUP}",
+                f"- user: {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="cold-compact"):
+            three_goals(
+                cold_compact_text,
+                cold_compact["older_lines"],
+                str(cold_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_SIGNUP}",
+                f"- **user:** {_LOGOUT_OPEN}",
+            )
+        with self.subTest(path="warm-compact"):
+            three_goals(
+                warm_compact_text,
+                warm_compact["older_lines"],
+                str(warm_compact["omitted"]),
+                f"- **user:** {GOAL}",
+                f"- **user:** {_SIGNUP}",
+                f"- **user:** {_LOGOUT_OPEN}",
+            )
+
+    def test_a_truncated_goal_past_the_cap_replaces_a_filler(self):
+        """A GOAL: only in a truncated older row past the cap replaces a filler.
+
+        The line is longer than the 64_000-byte read cap and has no newline, so
+        the cold reader marks it truncated. The goal sits in that capped prefix.
+        The 40-line cap and the read cap stay put. RECENTWORD stays outside.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+
+        recent_word = "RECENTWORD"
+        older_n = 43
+        recent_n = 12
+        goal_at = 40
+        total = older_n + recent_n
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(cl._TAIL_LINE_MAX, 64_000)
+        self.assertEqual(goal_at, 40)
+        self.assertGreater(goal_at, 39)
+        self.assertLess(goal_at, older_n)
+        self.assertEqual(total, 55)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+
+        padding = " pad" * 20000
+        goal_content = GOAL + padding
+        goal_line = json.dumps({"role": "user", "content": goal_content})
+        goal_raw = goal_line.encode("utf-8")
+        self.assertNotIn("\n", goal_line)
+        self.assertNotIn("\r", goal_line)
+        self.assertGreater(len(goal_raw), cl._TAIL_LINE_MAX)
+        self.assertIn(GOAL.encode("utf-8"), goal_raw[: cl._TAIL_LINE_MAX])
+        self.assertLess(goal_raw.find(GOAL.encode("utf-8")), cl._TAIL_LINE_MAX)
+        self.assertNotIn(recent_word, goal_content)
+        self.assertIn(GOAL, cl._prefix_clip(goal_content))
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == goal_at:
+                    rows.append(("user", goal_content))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> Path:
+            lines = [json.dumps({"id": chat_id, "title": "Truncated goal"})]
+            for role, text in transcript:
+                if text == goal_content:
+                    lines.append(goal_line)
+                else:
+                    lines.append(json.dumps({"role": role, "content": text}))
+            path = root / f"{chat_id}.json"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return path
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), total)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[goal_at][0], "user")
+        self.assertTrue(rows[goal_at][1].startswith(GOAL))
+        self.assertGreater(len(json.dumps({"role": "user", "content": rows[goal_at][1]}).encode("utf-8")), 64_000)
+        self.assertEqual(rows[41], ("assistant", "filler-41"))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+        self.assertEqual([text for _role, text in rows if text == recent_word], [recent_word])
+
+        chat_id = "goaltrunc"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = write_chat(root, chat_id, rows)
+            self.assertTrue(str(path).startswith(str(root)))
+            early_line = json.dumps({"role": "user", "content": "A" * 70_000})
+            early_raw = early_line.encode("utf-8")
+            self.assertGreater(len(early_raw), cl._TAIL_LINE_MAX)
+            self.assertNotIn(b"\n", early_raw)
+            early_rows = [json.dumps({"id": "earlycut", "title": "Early"})]
+            early_rows.append(early_line)
+            for index in range(20):
+                role = "user" if index % 2 == 0 else "assistant"
+                early_rows.append(json.dumps({"role": role, "content": f"short-{index}"}))
+            early_path = root / "earlycut.json"
+            early_path.write_text("\n".join(early_rows) + "\n", encoding="utf-8")
+            with path.open("rb") as handle:
+                handle.readline(cl._TAIL_LINE_MAX)
+                truncated_chunk = None
+                while True:
+                    got = cl._read_capped_line(handle, cl._TAIL_LINE_MAX)
+                    if got is None:
+                        break
+                    chunk, truncated = got
+                    if truncated:
+                        truncated_chunk = chunk
+                        break
+            self.assertIsNotNone(truncated_chunk)
+            self.assertEqual(len(truncated_chunk), cl._TAIL_LINE_MAX)
+            self.assertIn(GOAL.encode("utf-8"), truncated_chunk)
+            self.assertEqual(cl._prefix_role(truncated_chunk.lstrip()), "user")
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    prefix_cache = len(cl._CHAT_DATA_CACHE)
+                    compact = cl.compact_sections(chat_id, keep_recent=8)
+                    compact_cache = len(cl._CHAT_DATA_CACHE)
+                    prefix_cold = cl._prefix_from_jsonl(path, 12, 40)
+                    compact_cold = cl._compact_from_jsonl(path, 8)
+                    early_scan = cl._jsonl_scan(early_path)
+                    early_prefix = cl._prefix_from_jsonl(early_path, 12, 40)
+                    early_compact = cl._compact_from_jsonl(early_path, 8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        self.assertEqual(prefix_cache, 0)
+        self.assertIsNotNone(prefix_cold)
+        self.assertEqual(checkpoint[1], prefix_cold[1])
+        self.assertEqual(checkpoint[0], prefix_cold[0])
+        self.assertIsNotNone(early_scan)
+        self.assertGreater(early_scan[1], 8)
+        self.assertIsNone(early_prefix)
+        self.assertIsNone(early_compact)
+        content, omitted = split_prefix(checkpoint[1])
+        self.assertEqual(checkpoint[0], older_n)
+        self.assertEqual(len(content), 40)
+        self.assertLessEqual(len(content), 40)
+        self.assertEqual(len(omitted), 1)
+        self.assertEqual(omitted[0], f"- … {older_n - 40} older lines omitted")
+        self.assertEqual(content[0], "- user: filler-0")
+        self.assertNotIn(recent_word, checkpoint[1])
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in compact.get("recent") or []))
+        checkpoint_detail = (
+            f"goal absent before a truncated older row replaces a filler; "
+            f"lines={len(content)} omitted={omitted[0]!r} "
+            f"last={content[-1]!r} recent={recent_word in checkpoint[1]}"
+        )
+        public_lines = list(compact.get("older_lines") or [])
+        public_text = "\n".join(public_lines)
+        public_last = public_lines[-1] if public_lines else ""
+        helper_lines = [] if compact_cold is None else list(compact_cold.get("older_lines") or [])
+        helper_text = "\n".join(helper_lines)
+        compact_detail = (
+            f"goal absent before a truncated older row replaces a filler; "
+            f"helper_none={compact_cold is None} cache={compact_cache} "
+            f"public_has_goal={GOAL in public_text} "
+            f"public_last={public_last!r} "
+            f"helper_lines={len(helper_lines)}"
+        )
+        with self.subTest(path="cold-checkpoint"):
+            self.assertIn(GOAL, checkpoint[1], checkpoint_detail)
+            self.assertTrue(content[-1].startswith(f"- user: {GOAL}"))
+            self.assertEqual(checkpoint[1].count(GOAL), 1)
+            self.assertNotIn("filler-39", checkpoint[1])
+            self.assertNotIn(recent_word, checkpoint[1])
+            self.assertEqual(len(content), 40)
+            self.assertLessEqual(len(content), 40)
+        with self.subTest(path="cold-compact"):
+            self.assertIn(GOAL, helper_text, compact_detail)
+            self.assertIsNotNone(compact_cold)
+            self.assertEqual(compact_cache, 0)
+            self.assertEqual(compact["older_lines"], compact_cold["older_lines"])
+            self.assertEqual(compact_cold["older_count"], total - 8)
+            self.assertEqual(len(compact_cold["older_lines"]), 40)
+            self.assertLessEqual(len(compact_cold["older_lines"]), 40)
+            self.assertEqual(compact_cold["omitted"], compact_cold["older_count"] - 40)
+            self.assertEqual(compact_cold["recent"][-1], ("assistant", recent_word))
+            self.assertNotIn(recent_word, helper_text)
+            self.assertNotIn("filler-39", helper_text)
+            self.assertTrue(compact_cold["older_lines"][-1].startswith(f"- **user:** {GOAL}"))
+            self.assertEqual(helper_text.count(GOAL), 1)
+            self.assertEqual(compact_cold["older_lines"][0], "- **user:** filler-0")
+
+    def test_a_goal_after_the_first_capped_window_replaces_a_filler(self):
+        """A GOAL: that starts past byte 64_000 of a truncated older line replaces a filler.
+
+        The first capped read does not contain the marker, so the swap never
+        sees it. One more window of that same line holds the sentence. The
+        read cap and the 40-line cap stay put. RECENTWORD stays outside.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+
+        recent_word = "RECENTWORD"
+        tail_marker = "NOTKEPT"
+        older_n = 43
+        recent_n = 12
+        goal_at = 40
+        total = older_n + recent_n
+        goal_byte = 64_000 + 80
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(cl._TAIL_LINE_MAX, 64_000)
+        self.assertEqual(goal_at, 40)
+        self.assertGreater(goal_at, 39)
+        self.assertLess(goal_at, older_n)
+        self.assertEqual(total, 55)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertEqual(len(GOAL), 30)
+        self.assertNotIn(tail_marker, GOAL)
+        self.assertNotIn(recent_word, GOAL)
+
+        prefix = json.dumps({"role": "user", "content": ""})[:-2]
+        self.assertEqual(prefix, '{"role": "user", "content": "')
+        pad_len = goal_byte - len(prefix)
+        goal_end = goal_byte + len(GOAL)
+        mid_len = 128_000 - goal_end
+        self.assertGreater(pad_len, 0)
+        self.assertGreater(mid_len, 0)
+        self.assertEqual(mid_len % 2, 0)
+        content = ("q" * pad_len) + GOAL + (" z" * (mid_len // 2)) + tail_marker + ("z" * 70_000)
+        goal_line = json.dumps({"role": "user", "content": content})
+        self.assertEqual(goal_line, prefix + content + '"}')
+        self.assertNotIn("\n", goal_line)
+        self.assertNotIn("\r", goal_line)
+        self.assertNotIn(recent_word, content)
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == goal_at:
+                    rows.append(("user", content))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> Path:
+            lines = [json.dumps({"id": chat_id, "title": "Goal past the window"})]
+            for role, text in transcript:
+                if text == content:
+                    lines.append(goal_line)
+                else:
+                    lines.append(json.dumps({"role": role, "content": text}))
+            path = root / f"{chat_id}.json"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return path
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content_lines = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content_lines, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), total)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[goal_at][0], "user")
+        self.assertEqual(rows[41], ("assistant", "filler-41"))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+
+        chat_id = "goalwindow"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = write_chat(root, chat_id, rows)
+            self.assertTrue(str(path).startswith(str(root)))
+            goal_raw = path.read_bytes().splitlines()[1 + goal_at]
+            self.assertGreater(len(goal_raw), cl._TAIL_LINE_MAX)
+            self.assertGreater(len(goal_raw), 128_000)
+            self.assertNotIn(b"\n", goal_raw)
+            self.assertNotIn(b"GOAL:", goal_raw[: cl._TAIL_LINE_MAX])
+            goal_pos = goal_raw.find(GOAL.encode("utf-8"))
+            self.assertGreaterEqual(goal_pos, cl._TAIL_LINE_MAX)
+            self.assertLess(goal_pos, 128_000)
+            self.assertLess(goal_pos + len(GOAL.encode("utf-8")), 128_000)
+            self.assertEqual(goal_raw.find(tail_marker.encode("utf-8")), 128_000)
+            second = goal_raw[cl._TAIL_LINE_MAX : 128_000]
+            self.assertIn(GOAL.encode("utf-8"), second)
+            self.assertNotIn(tail_marker.encode("utf-8"), second)
+            decoded = second.decode("utf-8")
+            mark = decoded.find("GOAL:")
+            self.assertGreaterEqual(mark, 0)
+            expected_body = cl._prefix_clip(decoded[mark:])
+            self.assertIn(GOAL, expected_body)
+            self.assertTrue(expected_body.startswith(GOAL))
+            self.assertLessEqual(len(expected_body), 180)
+            self.assertNotIn(tail_marker, expected_body)
+            self.assertNotIn("q" * 40, expected_body)
+            with path.open("rb") as handle:
+                handle.readline(cl._TAIL_LINE_MAX)
+                truncated_chunk = None
+                next_line = None
+                while True:
+                    got = cl._read_capped_line(handle, cl._TAIL_LINE_MAX)
+                    if got is None:
+                        break
+                    chunk, truncated = got
+                    if truncated:
+                        truncated_chunk = chunk
+                        nxt = cl._read_capped_line(handle, cl._TAIL_LINE_MAX)
+                        next_line = None if nxt is None else nxt[0]
+                        break
+            self.assertIsNotNone(truncated_chunk)
+            self.assertEqual(len(truncated_chunk), cl._TAIL_LINE_MAX)
+            self.assertNotIn(b"GOAL:", truncated_chunk)
+            self.assertIsNotNone(next_line)
+            self.assertIn(b"filler-41", next_line)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    prefix_cache = len(cl._CHAT_DATA_CACHE)
+                    compact = cl.compact_sections(chat_id, keep_recent=8)
+                    compact_cache = len(cl._CHAT_DATA_CACHE)
+                    prefix_cold = cl._prefix_from_jsonl(path, 12, 40)
+                    compact_cold = cl._compact_from_jsonl(path, 8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        self.assertEqual(prefix_cache, 0)
+        self.assertEqual(compact_cache, 0)
+        self.assertIsNotNone(prefix_cold)
+        self.assertIsNotNone(compact_cold)
+        self.assertEqual(checkpoint[0], prefix_cold[0])
+        self.assertEqual(checkpoint[1], prefix_cold[1])
+        self.assertEqual(compact["older_lines"], compact_cold["older_lines"])
+        content_lines, omitted = split_prefix(prefix_cold[1])
+        prefix_detail = (
+            f"goal absent before a second window replaces a filler; "
+            f"lines={len(content_lines)} omitted={omitted!r} "
+            f"last={content_lines[-1]!r} recent={recent_word in prefix_cold[1]} "
+            f"notkept={tail_marker in prefix_cold[1]}"
+        )
+        helper_lines = list(compact_cold.get("older_lines") or [])
+        helper_text = "\n".join(helper_lines)
+        helper_last = helper_lines[-1] if helper_lines else ""
+        compact_detail = (
+            f"goal absent before a second window replaces a filler; "
+            f"lines={len(helper_lines)} omitted={compact_cold.get('omitted')!r} "
+            f"last={helper_last!r} recent={recent_word in helper_text} "
+            f"notkept={tail_marker in helper_text} "
+            f"older_count={compact_cold.get('older_count')!r}"
+        )
+        with self.subTest(path="cold-checkpoint"):
+            self.assertIn(GOAL, prefix_cold[1], prefix_detail)
+            self.assertEqual(prefix_cold[0], older_n)
+            self.assertEqual(len(content_lines), 40)
+            self.assertLessEqual(len(content_lines), 40)
+            self.assertEqual(omitted, [f"- … {older_n - 40} older lines omitted"])
+            self.assertEqual(content_lines[0], "- user: filler-0")
+            self.assertEqual(content_lines[-1], f"- user: {expected_body}")
+            self.assertNotIn(recent_word, prefix_cold[1])
+            self.assertNotIn(tail_marker, prefix_cold[1])
+            self.assertNotIn("q" * 40, prefix_cold[1])
+            self.assertNotIn("filler-39", prefix_cold[1])
+            self.assertEqual(prefix_cold[1].count(GOAL), 1)
+            self.assertLessEqual(len(expected_body), 180)
+        with self.subTest(path="cold-compact"):
+            self.assertIn(GOAL, helper_text, compact_detail)
+            self.assertEqual(compact_cold["older_count"], total - 8)
+            self.assertEqual(len(helper_lines), 40)
+            self.assertLessEqual(len(helper_lines), 40)
+            self.assertEqual(compact_cold["omitted"], compact_cold["older_count"] - 40)
+            self.assertEqual(helper_lines[0], "- **user:** filler-0")
+            self.assertEqual(helper_lines[-1], f"- **user:** {expected_body}")
+            self.assertEqual(compact_cold["recent"][-1], ("assistant", recent_word))
+            self.assertNotIn(recent_word, helper_text)
+            self.assertNotIn(tail_marker, helper_text)
+            self.assertNotIn("q" * 40, helper_text)
+            self.assertNotIn("filler-39", helper_text)
+            self.assertEqual(helper_text.count(GOAL), 1)
+            self.assertLessEqual(len(expected_body), 180)
+
+    def test_a_goal_split_across_the_capped_windows_replaces_a_filler(self):
+        """A GOAL: split across the two capped windows replaces a filler.
+
+        The first 64_000 bytes end in ``GOA``. The next 64_000 start at
+        ``L: keep the login bug fixed``. Neither window contains the marker.
+        An overlap of four bytes does. The caps stay put. RECENTWORD stays out.
+        """
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import memory.chat_log as cl
+
+        recent_word = "RECENTWORD"
+        tail_marker = "NOTKEPT"
+        older_n = 43
+        recent_n = 12
+        goal_at = 40
+        total = older_n + recent_n
+        window = 64_000
+        overlap = len(b"GOAL:") - 1
+        goal_byte = window - 3
+        self.assertEqual(
+            cl.dialogue_prefix_for_checkpoint.__kwdefaults__,
+            {"keep_recent": 12, "max_lines": 40},
+        )
+        self.assertEqual(cl._TAIL_LINE_MAX, window)
+        self.assertEqual(overlap, 4)
+        self.assertEqual(goal_at, 40)
+        self.assertGreater(goal_at, 39)
+        self.assertLess(goal_at, older_n)
+        self.assertEqual(total, 55)
+        self.assertEqual(GOAL, "GOAL: keep the login bug fixed")
+        self.assertEqual(len(GOAL), 30)
+        self.assertNotIn(tail_marker, GOAL)
+        self.assertNotIn(recent_word, GOAL)
+        self.assertNotIn("q", GOAL)
+
+        prefix = json.dumps({"role": "user", "content": ""})[:-2]
+        self.assertEqual(prefix, '{"role": "user", "content": "')
+        pad_len = goal_byte - len(prefix)
+        goal_end = goal_byte + len(GOAL)
+        mid_len = 128_000 - goal_end
+        self.assertGreater(pad_len, 0)
+        self.assertGreater(mid_len, 0)
+        self.assertEqual(mid_len % 2, 1)
+        middle = (" z" * ((mid_len - 1) // 2)) + " "
+        self.assertEqual(len(middle), mid_len)
+        self.assertTrue(middle.startswith(" "))
+        self.assertNotIn("GOAL:", middle)
+        body = ("q" * pad_len) + GOAL + middle + tail_marker + ("z" * 70_000)
+        goal_line = prefix + body + '"}'
+        self.assertNotIn("\n", goal_line)
+        self.assertNotIn("\r", goal_line)
+        self.assertNotIn(recent_word, body)
+
+        def build() -> list[tuple[str, str]]:
+            rows: list[tuple[str, str]] = []
+            for index in range(total):
+                if index == total - 1:
+                    rows.append(("assistant", recent_word))
+                elif index == goal_at:
+                    rows.append(("user", body))
+                else:
+                    role = "user" if index % 2 == 0 else "assistant"
+                    rows.append((role, f"filler-{index}"))
+            return rows
+
+        def write_chat(root: Path, chat_id: str, transcript: list[tuple[str, str]]) -> Path:
+            lines = [json.dumps({"id": chat_id, "title": "Goal split across windows"})]
+            for role, text in transcript:
+                if text == body:
+                    lines.append(goal_line)
+                else:
+                    lines.append(json.dumps({"role": role, "content": text}))
+            path = root / f"{chat_id}.json"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return path
+
+        def split_prefix(text: str) -> tuple[list[str], list[str]]:
+            rows = text.splitlines()
+            content_lines = [line for line in rows if "omitted" not in line]
+            omitted = [line for line in rows if "omitted" in line]
+            return content_lines, omitted
+
+        rows = build()
+        self.assertEqual(len(rows), total)
+        self.assertEqual(rows[0], ("user", "filler-0"))
+        self.assertEqual(rows[39], ("assistant", "filler-39"))
+        self.assertEqual(rows[goal_at][0], "user")
+        self.assertEqual(rows[41], ("assistant", "filler-41"))
+        self.assertEqual(rows[42], ("user", "filler-42"))
+        self.assertEqual(rows[-1], ("assistant", recent_word))
+        self.assertTrue(all("GOAL:" not in text for _role, text in rows[:40]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-12:]))
+        self.assertNotIn(GOAL, "\n".join(text for _role, text in rows[-8:]))
+        self.assertNotIn(recent_word, "\n".join(text for _role, text in rows[:-1]))
+
+        chat_id = "goalsplit"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            path = write_chat(root, chat_id, rows)
+            self.assertTrue(str(path).startswith(str(root)))
+            goal_raw = path.read_bytes().splitlines()[1 + goal_at]
+            self.assertGreater(len(goal_raw), window)
+            self.assertGreater(len(goal_raw), 128_000)
+            self.assertNotIn(b"\n", goal_raw)
+            first = goal_raw[:window]
+            second = goal_raw[window : window * 2]
+            self.assertEqual(len(first), window)
+            self.assertEqual(len(second), window)
+            self.assertEqual(goal_raw[goal_byte : goal_byte + len(GOAL)], GOAL.encode("utf-8"))
+            self.assertEqual(first[-3:], b"GOA")
+            self.assertTrue(second.startswith(b"L: keep the login bug fixed"))
+            self.assertNotIn(b"GOAL:", first)
+            self.assertNotIn(b"GOAL:", second)
+            joined = first[-overlap:] + second
+            self.assertEqual(joined, goal_raw[window - overlap : window * 2])
+            self.assertIn(b"GOAL:", joined)
+            self.assertEqual(first[-overlap:], b"qGOA")
+            self.assertEqual(goal_raw.find(tail_marker.encode("utf-8")), 128_000)
+            self.assertNotIn(tail_marker.encode("utf-8"), joined)
+            decoded = joined.decode("utf-8")
+            mark = decoded.find("GOAL:")
+            self.assertGreaterEqual(mark, 0)
+            expected_body = cl._prefix_clip(decoded[mark:])
+            self.assertIn(GOAL, expected_body)
+            self.assertTrue(expected_body.startswith(GOAL))
+            self.assertLessEqual(len(expected_body), 180)
+            self.assertNotIn("q", expected_body)
+            self.assertNotIn(tail_marker, expected_body)
+            with path.open("rb") as handle:
+                handle.readline(window)
+                truncated_chunk = None
+                next_line = None
+                while True:
+                    got = cl._read_capped_line(handle, window)
+                    if got is None:
+                        break
+                    chunk, truncated = got
+                    if truncated:
+                        truncated_chunk = chunk
+                        nxt = cl._read_capped_line(handle, window)
+                        next_line = None if nxt is None else nxt[0]
+                        break
+            self.assertIsNotNone(truncated_chunk)
+            self.assertEqual(len(truncated_chunk), window)
+            self.assertNotIn(b"GOAL:", truncated_chunk)
+            self.assertTrue(truncated_chunk.endswith(b"GOA"))
+            self.assertIsNotNone(next_line)
+            self.assertIn(b"filler-41", next_line)
+            cl._CHAT_DATA_CACHE.clear()
+            cl._JSONL_SCAN.clear()
+            try:
+                with patch("memory.chat_log.chats_dir", return_value=root):
+                    checkpoint = cl.dialogue_prefix_for_checkpoint(chat_id)
+                    prefix_cache = len(cl._CHAT_DATA_CACHE)
+                    compact = cl.compact_sections(chat_id, keep_recent=8)
+                    compact_cache = len(cl._CHAT_DATA_CACHE)
+                    prefix_cold = cl._prefix_from_jsonl(path, 12, 40)
+                    compact_cold = cl._compact_from_jsonl(path, 8)
+            finally:
+                cl._CHAT_DATA_CACHE.clear()
+                cl._JSONL_SCAN.clear()
+
+        self.assertEqual(prefix_cache, 0)
+        self.assertEqual(compact_cache, 0)
+        self.assertIsNotNone(prefix_cold)
+        self.assertIsNotNone(compact_cold)
+        self.assertEqual(checkpoint[0], prefix_cold[0])
+        self.assertEqual(checkpoint[1], prefix_cold[1])
+        self.assertEqual(compact["older_lines"], compact_cold["older_lines"])
+        content_lines, omitted = split_prefix(prefix_cold[1])
+        prefix_detail = (
+            f"goal absent before a boundary overlap replaces a filler; "
+            f"lines={len(content_lines)} omitted={omitted!r} "
+            f"last={content_lines[-1]!r} recent={recent_word in prefix_cold[1]} "
+            f"notkept={tail_marker in prefix_cold[1]}"
+        )
+        helper_lines = list(compact_cold.get("older_lines") or [])
+        helper_text = "\n".join(helper_lines)
+        helper_last = helper_lines[-1] if helper_lines else ""
+        compact_detail = (
+            f"goal absent before a boundary overlap replaces a filler; "
+            f"lines={len(helper_lines)} omitted={compact_cold.get('omitted')!r} "
+            f"last={helper_last!r} recent={recent_word in helper_text} "
+            f"notkept={tail_marker in helper_text} "
+            f"older_count={compact_cold.get('older_count')!r}"
+        )
+        with self.subTest(path="cold-checkpoint"):
+            self.assertIn(GOAL, prefix_cold[1], prefix_detail)
+            self.assertEqual(prefix_cold[0], older_n)
+            self.assertEqual(len(content_lines), 40)
+            self.assertLessEqual(len(content_lines), 40)
+            self.assertEqual(omitted, [f"- … {older_n - 40} older lines omitted"])
+            self.assertEqual(content_lines[0], "- user: filler-0")
+            self.assertEqual(content_lines[-1], f"- user: {expected_body}")
+            self.assertNotIn(recent_word, prefix_cold[1])
+            self.assertNotIn(tail_marker, prefix_cold[1])
+            self.assertNotIn("q", prefix_cold[1])
+            self.assertNotIn("filler-39", prefix_cold[1])
+            self.assertEqual(prefix_cold[1].count(GOAL), 1)
+            self.assertLessEqual(len(expected_body), 180)
+        with self.subTest(path="cold-compact"):
+            self.assertIn(GOAL, helper_text, compact_detail)
+            self.assertEqual(compact_cold["older_count"], total - 8)
+            self.assertEqual(len(helper_lines), 40)
+            self.assertLessEqual(len(helper_lines), 40)
+            self.assertEqual(compact_cold["omitted"], compact_cold["older_count"] - 40)
+            self.assertEqual(helper_lines[0], "- **user:** filler-0")
+            self.assertEqual(helper_lines[-1], f"- **user:** {expected_body}")
+            self.assertEqual(compact_cold["recent"][-1], ("assistant", recent_word))
+            self.assertNotIn(recent_word, helper_text)
+            self.assertNotIn(tail_marker, helper_text)
+            self.assertNotIn("q", helper_text)
+            self.assertNotIn("filler-39", helper_text)
+            self.assertEqual(helper_text.count(GOAL), 1)
+            self.assertLessEqual(len(expected_body), 180)
+
+    def test_a_goal_past_the_query_salience_cap_replaces_a_filler(self):
+        """Forty query lines fill the salience cap, and the later goal replaces one filler."""
+        from memory.query_pack import _tokens, score_span
+
+        plan = {"reliable": True, "context_tokens": 2048}
+        history_budget = context_budgets_for("local", plan)["history_tokens"]
+        self.assertEqual(history_budget, 0)
+        token_budget = 500
+        self.assertEqual(token_budget, 500)
+        self.assertGreater(token_budget, history_budget)
+        query = "weather tomorrow"
+        for banned in ("goal", "login", "signup"):
+            self.assertNotIn(banned, query.lower())
+        fillers = []
+        for index in range(40):
+            role = "user" if index % 2 == 0 else "assistant"
+            text = f"weather tomorrow {index}"
+            self.assertIn("weather", text)
+            self.assertIn("tomorrow", text)
+            self.assertNotIn("GOAL:", text)
+            fillers.append({"role": role, "content": text})
+        goal_row = {"role": "user", "content": GOAL}
+        self.assertEqual(goal_row["content"], "GOAL: keep the login bug fixed")
+        self.assertNotIn("weather", GOAL)
+        self.assertNotIn("tomorrow", GOAL)
+        bulk = {"role": "assistant", "content": "padding " * 200}
+        self.assertNotIn("GOAL:", bulk["content"])
+        self.assertNotIn("weather", bulk["content"])
+        self.assertNotIn("tomorrow", bulk["content"])
+        self.assertNotIn("login", bulk["content"])
+        self.assertNotIn("signup", bulk["content"])
+        pads = [{"role": "user", "content": "aside"} for _ in range(11)]
+        latest = {"role": "assistant", "content": ASSERTION}
+        messages = [*fillers, goal_row, bulk, *pads, latest]
+        self.assertEqual(messages[-1]["content"], ASSERTION)
+        self.assertEqual(messages[40]["content"], GOAL)
+        self.assertEqual(len(messages) - 12, 42)
+        self.assertGreater(len(messages) - 12, 40)
+        recent_text = "\n".join(row["content"] for row in messages[-12:])
+        self.assertNotIn(GOAL, recent_text)
+        self.assertNotIn("weather", recent_text)
+        self.assertNotIn("tomorrow", recent_text)
+        goal_line = _older_summary_line("user", GOAL, room=1)
+        self.assertEqual(goal_line, _older_summary_line("user", GOAL, room=10_000))
+        self.assertEqual(goal_line, f"- user: {GOAL}")
+        summary_lines = [
+            _older_summary_line(row["role"], row["content"], room=10_000) for row in fillers
+        ]
+        summary_lines.append(goal_line)
+        self.assertEqual(len(summary_lines), 41)
+        line_tokens = estimate_tokens("\n".join(summary_lines))
+        char_cost = sum(len(line) + 1 for line in summary_lines)
+        self.assertLessEqual(line_tokens, token_budget)
+        recent_tokens = sum(estimate_tokens(row["content"]) for row in messages[-12:])
+        self.assertLessEqual(recent_tokens, token_budget)
+        summary_budget = max(80, token_budget - recent_tokens - 40)
+        max_chars = max(200, summary_budget * 4)
+        self.assertLessEqual(char_cost, max_chars)
+        q_tokens = _tokens(query)
+        self.assertGreater(
+            score_span(summary_lines[0], q_tokens),
+            score_span(goal_line, q_tokens),
+        )
+        full = sum(estimate_tokens(str(row["content"])) for row in messages)
+        self.assertGreater(full, token_budget)
+        packed, stats = compact_history(
+            messages,
+            token_budget=token_budget,
+            keep_recent=12,
+            query=query,
+        )
+        self.assertTrue(stats["compacted"])
+        self.assertGreater(stats["original_tokens"], token_budget)
+        text = "\n".join(str(row.get("content") or "") for row in packed)
+        summary = str(packed[0].get("content") or "")
+        rows = summary.splitlines()
+        content_lines = [
+            line
+            for line in rows
+            if not line.startswith("Earlier conversation") and "older lines omitted" not in line
+        ]
+        omitted_lines = [line for line in rows if "older lines omitted" in line]
+        self.assertLessEqual(len(content_lines), 40)
+        self.assertLessEqual(len(omitted_lines), 1)
+        self.assertLessEqual(len(content_lines) + len(omitted_lines), 41)
+        detail = (
+            "goal absent before a query salience cap replaces a filler; "
+            f"lines={len(content_lines)} omitted={omitted_lines!r} "
+            f"last={content_lines[-1]!r} budget={token_budget} "
+            f"line_tokens={line_tokens} char_cost={char_cost} max_chars={max_chars} "
+            f"full={full} recent={ASSERTION in text} padding={'padding' in summary}"
+        )
+        self.assertIn(GOAL, summary, detail)
+        self.assertEqual(len(content_lines), 40)
+        self.assertEqual(omitted_lines, ["- … 2 older lines omitted"])
+        self.assertEqual(content_lines[0], "- user: weather tomorrow 0")
+        self.assertEqual(content_lines[-2], "- user: weather tomorrow 38")
+        self.assertEqual(content_lines[-1], f"- user: {GOAL}")
+        self.assertNotIn("weather tomorrow 39", summary)
+        self.assertNotIn("padding", summary)
+        self.assertEqual(summary.count(GOAL), 1)
+        self.assertIn("42 messages", summary)
+        self.assertEqual(packed[-1]["content"], ASSERTION)
+        self.assertNotIn(ASSERTION, summary)
+        self.assertIn(ASSERTION, text)

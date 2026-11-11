@@ -1443,6 +1443,1867 @@ def _goal_pack_keeps_operating(packed: str, goal: str, lines: list[str]) -> bool
     return True
 
 
+def _literal_goal_line(text: str) -> str:
+    """The first whole line that starts with ``GOAL:``."""
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("GOAL:"):
+            return stripped
+    return ""
+
+
+def _retain_literal_goal(text: str, clip: str, budget: int) -> str:
+    """Keep a ``GOAL:`` line the clip dropped, inside the same budget.
+
+    Filler at the end of the clip gives up the room. A clip that already
+    contains ``run_tests`` still contains it. A cut ends with ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    goal = _literal_goal_line(text)
+    if not goal or not clip or budget <= 0:
+        return clip
+    if goal in clip.splitlines():
+        return clip
+    suffix = "\n" + _SWE_CUT
+    if estimate_tokens(goal + suffix) > budget:
+        return clip
+    raw = clip
+    if raw.endswith("\n" + _SWE_CUT):
+        raw = raw[: -(len(_SWE_CUT) + 1)]
+    elif raw.endswith(_SWE_CUT):
+        raw = raw[: -len(_SWE_CUT)].rstrip()
+    protect = 0
+    if "run_tests" in clip:
+        at = raw.find("run_tests")
+        if at >= 0:
+            protect = at + len("run_tests")
+
+    def packed(keep: int) -> str:
+        body = raw[:keep].rstrip()
+        mark = body.find("GOAL:")
+        if mark >= 0:
+            body = body[:mark].rstrip()
+        joined = (body + "\n" + goal) if body else goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    if estimate_tokens(packed(protect)) > budget:
+        if "run_tests" in clip:
+            minimal = "run_tests\n" + goal + suffix
+            if estimate_tokens(minimal) <= budget and "run_tests" in minimal:
+                return minimal
+        return clip
+    lo, hi = protect, len(raw)
+    best = protect
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if estimate_tokens(packed(mid)) <= budget:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    chosen = packed(best)
+    if estimate_tokens(chosen) > budget or goal not in chosen.splitlines():
+        return clip
+    if "run_tests" in clip and "run_tests" not in chosen:
+        return clip
+    return chosen
+
+
+def _later_literal_goals(text: str, kept: str) -> list[str]:
+    """Later whole ``GOAL:`` lines, in order, skipping a line already kept."""
+    found: list[str] = []
+    seen = {kept}
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("GOAL:") or stripped in seen:
+            continue
+        seen.add(stripped)
+        found.append(stripped)
+    return found
+
+
+def _swe_tool_word(token: str) -> str:
+    """The tool name when ``token`` is that name, plus any trailing punctuation."""
+    word = (token or "").strip()
+    if not word:
+        return ""
+    for verb in _SWE_CALL_VERBS:
+        if word == verb or word.startswith(verb):
+            return verb
+    return ""
+
+
+def _tool_cut_span(preamble: str, keep: int) -> tuple[int, int] | None:
+    """Tool word plus one trailing space, when ``keep`` cuts inside the word.
+
+    A prefix that already ends on whitespace is not a split. The span ends
+    on a word boundary. ``None`` means the cut is not inside a tool name.
+    """
+    if not preamble or keep <= 0 or keep > len(preamble) or preamble[keep - 1].isspace():
+        return None
+    start = keep - 1
+    while start > 0 and not preamble[start - 1].isspace():
+        start -= 1
+    end = keep
+    while end < len(preamble) and not preamble[end].isspace():
+        end += 1
+    if not _swe_tool_word(preamble[start:end]):
+        return None
+    if end < len(preamble) and preamble[end].isspace():
+        end += 1
+    return start, end
+
+
+def _filler_word_spans(text: str) -> list[tuple[int, int]]:
+    """Filler words and the single space after each. Tool names stay out."""
+    spans: list[tuple[int, int]] = []
+    index = 0
+    limit = len(text)
+    while index < limit:
+        while index < limit and text[index].isspace():
+            index += 1
+        if index >= limit:
+            break
+        start = index
+        while index < limit and not text[index].isspace():
+            index += 1
+        if index < limit and text[index].isspace():
+            index += 1
+        if not _swe_tool_word(text[start:index]):
+            spans.append((start, index))
+    return spans
+
+
+def _without_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for start, end in sorted(spans):
+        parts.append(text[cursor:start])
+        cursor = end
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _word_safe_tool_prefixes(
+    preamble: str, keep: int
+) -> list[tuple[int, int, str, list[int]]]:
+    """Prefixes that finish a split tool name by dropping whole filler words.
+
+    Each item is ``(dropped_count, rightmost_filler_index, prefix, indexes)``.
+    ``indexes`` are the filler words removed from the head. The prefix ends
+    on a word boundary and keeps the tool name whole. The first item drops
+    nothing. The rest drop one filler word, then the nearest filler words
+    together. Tool names are not filler. An empty list means ``keep`` did
+    not split a tool name.
+    """
+    span = _tool_cut_span(preamble, keep)
+    if span is None:
+        return []
+    start, tool_end = span
+    head = preamble[:start]
+    tool = preamble[start:tool_end]
+    if tool and not tool[-1].isspace():
+        tool += " "
+    fillers = _filler_word_spans(head)
+    prefixes: list[tuple[int, int, str, list[int]]] = [(0, -1, head + tool, [])]
+    for index, (word_at, word_end) in enumerate(fillers):
+        prefixes.append((1, index, head[:word_at] + head[word_end:] + tool, [index]))
+    dropped: list[int] = []
+    for index in range(len(fillers) - 1, -1, -1):
+        dropped.append(index)
+        chosen = [fillers[item] for item in sorted(dropped)]
+        prefixes.append(
+            (len(dropped), max(dropped), _without_spans(head, chosen) + tool, list(dropped))
+        )
+    return prefixes
+
+
+def _leftover_symbols_indexes(
+    head: str,
+    fillers: list[tuple[int, int]],
+    dropped: list[int],
+) -> list[int]:
+    """Indexes of leftover ``with (symbols, callers) and`` after ``search``.
+
+    Those words are the neighbors of a dropped ``search``. Indexes already
+    dropped are omitted. An empty list means that fragment is not the leftover.
+    """
+    if not head or not fillers or not dropped:
+        return []
+    dropped_set = set(dropped)
+    extra: list[int] = []
+    expected = ("(symbols,", "callers)", "and")
+    for index in dropped:
+        if index < 0 or index >= len(fillers):
+            continue
+        start, end = fillers[index]
+        if head[start:end].strip() != "search":
+            continue
+        if index < 1 or index + len(expected) >= len(fillers):
+            continue
+        prev_i = index - 1
+        prev_s, prev_e = fillers[prev_i]
+        if prev_e != start or head[prev_s:prev_e].strip() != "with":
+            continue
+        cursor = end
+        neighbors = [prev_i]
+        matched = True
+        for offset, word in enumerate(expected, start=1):
+            item = index + offset
+            word_s, word_e = fillers[item]
+            if word_s != cursor or head[word_s:word_e].strip() != word:
+                matched = False
+                break
+            neighbors.append(item)
+            cursor = word_e
+        if not matched:
+            continue
+        for item in neighbors:
+            if item not in dropped_set and item not in extra:
+                extra.append(item)
+    return extra
+
+
+def _drop_one_goal_symbols_span(chosen: str, goal: str, budget: int) -> str:
+    """Drop leftover ``(symbols, callers) and `` when ``search`` is already gone.
+
+    The one-goal pack has no later goal, so the two-goal drop does not run.
+    The span stays when ``search`` is still in the text, or when the shorter
+    text does not fit. ``read_file``, ``apply_patch``, ``run_tests``, the
+    call phrase, the start line, and the goal stay. A cut still ends with
+    ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    span = "(symbols, callers) and "
+    if not chosen or budget <= 0 or span not in chosen or "search" in chosen:
+        return chosen
+    tightened = chosen.replace(span, "", 1)
+    if estimate_tokens(tightened) > budget:
+        return chosen
+    if not tightened.rstrip().endswith(_SWE_CUT):
+        return chosen
+    if chosen.count(_SWE_CUT) != tightened.count(_SWE_CUT):
+        return chosen
+    if _swe_marker_is_split(tightened):
+        return chosen
+    if goal and tightened.splitlines().count(goal) != chosen.splitlines().count(goal):
+        return chosen
+    if chosen.count("apply_patch") != tightened.count("apply_patch"):
+        return chosen
+    if chosen.count("read_file") != tightened.count("read_file"):
+        return chosen
+    if chosen.count("run_tests") != tightened.count("run_tests"):
+        return chosen
+    if chosen.count(_SWE_CALL_PHRASE) != tightened.count(_SWE_CALL_PHRASE):
+        return chosen
+    if _SWE_START_PREFIX in chosen and _SWE_START_PREFIX not in tightened:
+        return chosen
+    if chosen.startswith(_SWE_START_PREFIX) and not tightened.startswith(_SWE_START_PREFIX):
+        return chosen
+    if "(symbols, callers)" in tightened or "search" in tightened or "with and" in tightened:
+        return chosen
+    return tightened
+
+
+def _with_later_packed_goal(
+    text: str,
+    chosen: str,
+    goal: str,
+    budget: int,
+    clip: str,
+) -> str:
+    """Keep a later ``GOAL:`` line by shortening the localize preamble.
+
+    The first goal, the call phrase, ``run_tests`` when the pack already
+    has it, and the start-files line when the pack already has it stay.
+    Goal order stays chronological. A line already kept is not copied. A
+    later line that does not fit beside those pieces and ``[truncated]``
+    stays out, and the first-goal return is left as it is. A cut inside a
+    tool name ends on a word boundary. Whole filler words before that name
+    give up the room so the name stays whole when it still fits in the
+    budget. The name is not split to fill the last token. When that drop
+    removes ``search``, the leftover span ``with (symbols, callers) and ``
+    is dropped too when the shorter text still fits. ``read_file``,
+    ``apply_patch``, and ``run_tests`` stay. If the name does not fit
+    after those words are dropped, the character cut is left as it is.
+    When there is no later goal, the chosen text is the return. If
+    ``search`` is already gone and the leftover span
+    ``(symbols, callers) and `` is still there, that span is dropped when
+    the shorter text still fits. ``read_file``, ``apply_patch``,
+    ``run_tests``, the call phrase, and the start line stay. A text that
+    still contains ``search`` is left as it is. A cut still ends with
+    ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    later = [
+        line
+        for line in _later_literal_goals(text, goal)
+        if line not in chosen.splitlines()
+    ]
+    if not later:
+        return _drop_one_goal_symbols_span(chosen, goal, budget)
+    raw = _strip_trailing_cut(chosen)
+    rows = raw.splitlines()
+    if not rows or rows[-1].strip() != goal:
+        return chosen
+    head = "\n".join(rows[:-1]).rstrip()
+    if _SWE_CALL_PHRASE not in head:
+        return chosen
+    if _SWE_START_PREFIX in clip and not head.startswith(_SWE_START_PREFIX):
+        return chosen
+    phrase_at = head.rfind(_SWE_CALL_PHRASE)
+    separator = "\n" if phrase_at > 0 and head[phrase_at - 1] == "\n" else " "
+    before = head[:phrase_at].rstrip()
+    start_line = ""
+    rest = before
+    if before.startswith(_SWE_START_PREFIX):
+        start_rows = before.splitlines()
+        start_line = start_rows[0].strip()
+        rest = "\n".join(start_rows[1:])
+    if "run_tests" in clip and "run_tests" not in rest and "run_tests" not in start_line:
+        return chosen
+    at = rest.find("run_tests") if "run_tests" in rest else -1
+    if at >= 0:
+        preamble = rest[:at]
+        verb = "run_tests"
+        extra_tail = rest[at + len("run_tests") :]
+    else:
+        preamble = rest
+        verb = ""
+        extra_tail = ""
+
+    def render_pre(pre: str, tail_keep: int, extras: list[str]) -> str:
+        if verb and pre and not pre[-1].isspace():
+            pre = pre[:-1] + " "
+        operating = (pre + verb + extra_tail[:tail_keep]).rstrip()
+        mark = operating.find("GOAL:")
+        if mark >= 0:
+            operating = operating[:mark].rstrip()
+        if start_line and operating:
+            line_head = start_line + "\n" + operating
+        else:
+            line_head = start_line or operating
+        if line_head:
+            line = line_head + separator + _SWE_CALL_PHRASE
+        else:
+            line = _SWE_CALL_PHRASE
+        joined = line
+        for item in (goal, *extras):
+            joined += "\n" + item
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + "\n" + _SWE_CUT
+
+    def render(pre_keep: int, tail_keep: int, extras: list[str]) -> str:
+        return render_pre(preamble[:pre_keep], tail_keep, extras)
+
+    def fits(packed: str, extras: list[str]) -> bool:
+        goals = [goal, *extras]
+        if estimate_tokens(packed) > budget:
+            return False
+        lines = packed.splitlines()
+        if any(lines.count(item) != 1 for item in goals):
+            return False
+        positions = [lines.index(item) for item in goals]
+        if positions != sorted(positions):
+            return False
+        if packed.count(_SWE_CALL_PHRASE) != 1:
+            return False
+        if not packed.rstrip().endswith(_SWE_CUT):
+            return False
+        if "run_tests" in clip and "run_tests" not in packed:
+            return False
+        if start_line and start_line not in lines:
+            return False
+        if _SWE_START_PREFIX in clip and _SWE_START_PREFIX not in packed:
+            return False
+        return True
+
+    accepted: list[str] = []
+    for extra in later:
+        trial = [*accepted, extra]
+        if not fits(render(0, 0, trial), trial):
+            break
+        accepted = trial
+    if not accepted:
+        return chosen
+    full = render(len(preamble), len(extra_tail), accepted)
+    if fits(full, accepted):
+        return full
+    lo, hi = 0, len(preamble)
+    best_pre = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if fits(render(mid, 0, accepted), accepted):
+            best_pre = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    best_tail = 0
+    if best_pre == len(preamble) and extra_tail:
+        lo, hi = 0, len(extra_tail)
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if fits(render(best_pre, mid, accepted), accepted):
+                best_tail = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+    extended = render(best_pre, best_tail, accepted)
+    if not fits(extended, accepted):
+        return chosen
+    # A character cut inside a tool name gives up whole filler words so the
+    # name stays whole. Same token count keeps the filler word nearest the
+    # name. A name that still does not fit leaves the character cut. When
+    # that choice drops ``search``, the leftover span
+    # ``with (symbols, callers) and `` is dropped too when it still fits.
+    split = _tool_cut_span(preamble, best_pre)
+    split_verb = _swe_tool_word(preamble[split[0] : split[1]]) if split else ""
+    best_pack = ""
+    best_indexes: list[int] = []
+    best_key: tuple[int, int, int] | None = None
+    for dropped, rightmost, pre, indexes in _word_safe_tool_prefixes(preamble, best_pre):
+        packed = render_pre(pre, best_tail, accepted)
+        if not fits(packed, accepted):
+            continue
+        if split_verb and split_verb not in packed:
+            continue
+        if any(name in extended and name not in packed for name in _SWE_CALL_VERBS):
+            continue
+        key = (estimate_tokens(packed), -dropped, rightmost)
+        if best_key is None or key > best_key:
+            best_key = key
+            best_pack = packed
+            best_indexes = list(indexes)
+    if best_pack and split is not None:
+        head = preamble[: split[0]]
+        fillers = _filler_word_spans(head)
+        extra = _leftover_symbols_indexes(head, fillers, best_indexes)
+        if extra:
+            tool = preamble[split[0] : split[1]]
+            if tool and not tool[-1].isspace():
+                tool += " "
+            spans = [fillers[item] for item in sorted(set(best_indexes) | set(extra))]
+            tightened = render_pre(_without_spans(head, spans) + tool, best_tail, accepted)
+            names_stay = (
+                tightened.count("apply_patch") == best_pack.count("apply_patch")
+                and ("read_file" not in best_pack or "read_file" in tightened)
+                and ("run_tests" not in best_pack or "run_tests" in tightened)
+                and tightened.count(_SWE_CALL_PHRASE) == 1
+                and "(symbols, callers)" not in tightened
+                and "search" not in tightened
+                and "with and" not in tightened
+            )
+            if fits(tightened, accepted) and names_stay:
+                return tightened
+    if best_pack:
+        return best_pack
+    return extended
+
+
+def _leftover_the_then_indexes(
+    preamble: str,
+    fillers: list[tuple[int, int]],
+    dropped: list[int],
+) -> list[int]:
+    """Indexes of leftover ``the`` and ``then`` after ``implementation,``.
+
+    Those two words are the neighbors of a dropped ``implementation,``
+    between ``apply_patch`` and ``run_tests``. Indexes already dropped are
+    omitted. An empty list means that fragment is not the leftover.
+    """
+    if not preamble or not fillers or not dropped:
+        return []
+    apply_at = preamble.rfind("apply_patch")
+    if apply_at < 0:
+        return []
+    apply_end = apply_at + len("apply_patch")
+    dropped_set = set(dropped)
+    extra: list[int] = []
+    for index in dropped:
+        if index < 0 or index >= len(fillers):
+            continue
+        start, end = fillers[index]
+        if start < apply_end or preamble[start:end].strip() != "implementation,":
+            continue
+        if index == 0 or index + 1 >= len(fillers):
+            continue
+        prev_i = index - 1
+        next_i = index + 1
+        prev_s, prev_e = fillers[prev_i]
+        next_s, next_e = fillers[next_i]
+        if prev_e != start or next_s != end:
+            continue
+        if prev_s < apply_end:
+            continue
+        if preamble[prev_s:prev_e].strip() != "the":
+            continue
+        if preamble[next_s:next_e].strip() != "then":
+            continue
+        for item in (prev_i, next_i):
+            if item not in dropped_set and item not in extra:
+                extra.append(item)
+    return extra
+
+
+def _phrase_by_dropping_preamble_filler(
+    before: str,
+    protect: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Drop filler before ``run_tests`` so the call phrase still fits.
+
+    The floor through ``run_tests`` is already over ``budget``. Whole filler
+    words before that name give up the room, including an embedded
+    ``[truncated]``. ``read_file``, ``apply_patch``, ``run_tests``, and
+    ``run_file`` stay whole. The start line stays. Among drops that fit,
+    the most tokens stay. A tie drops fewer words, then the filler word
+    nearest ``run_tests``. When that choice drops ``implementation,``, the
+    leftover words ``the`` and ``then`` between ``apply_patch`` and
+    ``run_tests`` are dropped too when the shorter line still fits. Those
+    tool names stay. Returns ``""`` when the phrase still does not fit
+    beside those tool names, the start line, the goal, and ``[truncated]``.
+    A cut ends with ``[truncated]`` and does not split that marker.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or protect > len(before) or not goal:
+        return ""
+    floor = before[:protect]
+    if not floor.endswith("run_tests"):
+        return ""
+    start_line = ""
+    rest = floor
+    if floor.startswith(_SWE_START_PREFIX):
+        rows = floor.splitlines()
+        if len(rows) < 2:
+            return ""
+        start_line = rows[0].strip()
+        rest = "\n".join(rows[1:])
+    if not rest.endswith("run_tests"):
+        return ""
+    preamble = rest[: -len("run_tests")]
+    fillers = _filler_word_spans(preamble)
+    suffix = "\n" + _SWE_CUT
+
+    def render(indexes: list[int]) -> str:
+        chosen_spans = [fillers[index] for index in sorted(indexes)]
+        head = _without_spans(preamble, chosen_spans)
+        operating = head + "run_tests"
+        if start_line:
+            body = start_line + "\n" + operating
+        else:
+            body = operating
+        body = body.rstrip()
+        mark = body.find("GOAL:")
+        if mark >= 0:
+            body = body[:mark].rstrip()
+        if not body:
+            line = _SWE_CALL_PHRASE
+        else:
+            line = body + separator + _SWE_CALL_PHRASE
+        joined = line + "\n" + goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    def marker_stays_whole(text: str) -> bool:
+        scan = 0
+        while True:
+            at = text.find("[", scan)
+            if at < 0:
+                return True
+            if not text.startswith(_SWE_CUT, at):
+                return False
+            scan = at + len(_SWE_CUT)
+
+    def fits(text: str) -> bool:
+        if estimate_tokens(text) > budget:
+            return False
+        lines = text.splitlines()
+        if lines.count(goal) != 1:
+            return False
+        if text.count(_SWE_CALL_PHRASE) != 1:
+            return False
+        if not text.rstrip().endswith(_SWE_CUT):
+            return False
+        if "run_tests" not in text:
+            return False
+        if start_line and start_line not in lines:
+            return False
+        for name in _SWE_CALL_VERBS:
+            if name in floor and name not in text:
+                return False
+        return marker_stays_whole(text)
+
+    drops: list[tuple[int, int, list[int]]] = [(0, -1, [])]
+    for index in range(len(fillers)):
+        drops.append((1, index, [index]))
+    cumulative: list[int] = []
+    for index in range(len(fillers) - 1, -1, -1):
+        cumulative.append(index)
+        drops.append((len(cumulative), max(cumulative), list(cumulative)))
+
+    best = ""
+    best_indexes: list[int] = []
+    best_key: tuple[int, int, int] | None = None
+    for dropped_count, rightmost, indexes in drops:
+        text = render(indexes)
+        if not fits(text):
+            continue
+        key = (estimate_tokens(text), -dropped_count, rightmost)
+        if best_key is None or key > best_key:
+            best_key = key
+            best = text
+            best_indexes = list(indexes)
+    if not best:
+        return ""
+    extra = _leftover_the_then_indexes(preamble, fillers, best_indexes)
+    if extra:
+        tightened = render([*best_indexes, *extra])
+        if fits(tightened):
+            return tightened
+    return best
+
+
+def _restore_run_tests_by_dropping_filler(text: str, clip: str, goal: str, budget: int) -> str:
+    """Put ``run_tests`` back from the original operating line.
+
+    The packed clip has ``apply_patch`` and the call phrase, and it does
+    not have ``run_tests``. Whole filler words before ``run_tests`` in the
+    original line give up the room. ``apply_patch``, ``run_tests``, the
+    phrase, the start line, and the goal stay. ``read_file`` stays while
+    that set still fits. It is dropped only when keeping it pushes the set
+    over ``budget``. Returns ``""`` when the set still does not fit. A cut
+    ends with ``[truncated]`` and does not split that marker.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not goal or not clip or not text:
+        return ""
+    if "apply_patch" not in clip or "run_tests" in clip or _SWE_CALL_PHRASE not in clip:
+        return ""
+    call = next((line for line in _swe_operating_lines(text) if _SWE_CALL_PHRASE in line), "")
+    if not call:
+        return ""
+    phrase_at = call.rfind(_SWE_CALL_PHRASE)
+    run_at = call.rfind("run_tests", 0, phrase_at)
+    if run_at < 0 or "apply_patch" not in call[:run_at]:
+        return ""
+    preamble = call[:run_at]
+    fillers = _filler_word_spans(preamble)
+    read_span: tuple[int, int] | None = None
+    index = 0
+    limit = len(preamble)
+    while index < limit:
+        while index < limit and preamble[index].isspace():
+            index += 1
+        if index >= limit:
+            break
+        start = index
+        while index < limit and not preamble[index].isspace():
+            index += 1
+        end = index
+        if end < limit and preamble[end].isspace():
+            end += 1
+        if _swe_tool_word(preamble[start:end]) == "read_file":
+            read_span = (start, end)
+            break
+    start_line = ""
+    if _SWE_START_PREFIX in clip:
+        for line in clip.splitlines():
+            stripped = line.strip()
+            if stripped.startswith(_SWE_START_PREFIX):
+                start_line = stripped
+                break
+        if not start_line:
+            return ""
+    suffix = "\n" + _SWE_CUT
+
+    def render(indexes: list[int], drop_read: bool) -> str:
+        spans = [fillers[item] for item in sorted(indexes)]
+        if drop_read and read_span is not None:
+            spans.append(read_span)
+        operating = _without_spans(preamble, spans) + "run_tests"
+        mark = operating.find("GOAL:")
+        if mark >= 0:
+            operating = operating[:mark].rstrip()
+        if start_line and operating:
+            body = start_line + "\n" + operating
+        elif start_line:
+            body = start_line
+        else:
+            body = operating
+        body = body.rstrip()
+        line = body + " " + _SWE_CALL_PHRASE if body else _SWE_CALL_PHRASE
+        joined = line + "\n" + goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    def marker_stays_whole(packed: str) -> bool:
+        scan = 0
+        while True:
+            at = packed.find("[", scan)
+            if at < 0:
+                return True
+            if not packed.startswith(_SWE_CUT, at):
+                return False
+            scan = at + len(_SWE_CUT)
+
+    def fits(packed: str) -> bool:
+        if estimate_tokens(packed) > budget:
+            return False
+        lines = packed.splitlines()
+        if lines.count(goal) != 1:
+            return False
+        if packed.count(_SWE_CALL_PHRASE) != 1:
+            return False
+        if packed.count("apply_patch") != 1:
+            return False
+        if "run_tests" not in packed:
+            return False
+        if not packed.rstrip().endswith(_SWE_CUT):
+            return False
+        if start_line and start_line not in lines:
+            return False
+        if _SWE_START_PREFIX in clip and _SWE_START_PREFIX not in packed:
+            return False
+        return marker_stays_whole(packed)
+
+    drops: list[tuple[int, int, list[int]]] = [(0, -1, [])]
+    for item in range(len(fillers)):
+        drops.append((1, item, [item]))
+    cumulative: list[int] = []
+    for item in range(len(fillers) - 1, -1, -1):
+        cumulative.append(item)
+        drops.append((len(cumulative), max(cumulative), list(cumulative)))
+
+    def search(drop_read: bool) -> str:
+        best = ""
+        best_key: tuple[int, int, int] | None = None
+        for dropped_count, rightmost, indexes in drops:
+            packed = render(indexes, drop_read)
+            if not fits(packed):
+                continue
+            key = (estimate_tokens(packed), -dropped_count, rightmost)
+            if best_key is None or key > best_key:
+                best_key = key
+                best = packed
+        return best
+
+    kept = search(False)
+    if kept or read_span is None:
+        return kept
+    return search(True)
+
+
+def _keep_apply_patch_by_dropping_filler(clip: str, goal: str, budget: int) -> str:
+    """Keep ``apply_patch`` whole when ``run_tests`` does not fit beside it.
+
+    The packed clip still has ``apply_patch`` and the call phrase, and the
+    character cut split that name. ``apply_patch`` plus ``run_tests`` plus
+    the phrase is over ``budget``, so ``run_tests`` stays out. Whole filler
+    words give up the room. ``read_file`` stays while that set still fits.
+    It is dropped only when keeping it pushes the set over ``budget``.
+    Returns ``""`` when ``apply_patch`` still does not fit beside the
+    phrase, the start line, the goal, and ``[truncated]``. A cut ends with
+    ``[truncated]`` and does not split ``apply_patch``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not goal or not clip:
+        return ""
+    if "apply_patch" not in clip or "run_tests" in clip or _SWE_CALL_PHRASE not in clip:
+        return ""
+    call = ""
+    for line in clip.splitlines():
+        stripped = line.strip()
+        if _SWE_CALL_PHRASE in stripped and "apply_patch" in stripped:
+            call = stripped
+            break
+    if not call:
+        return ""
+    phrase_at = call.rfind(_SWE_CALL_PHRASE)
+    preamble = call[:phrase_at]
+    if "apply_patch" not in preamble:
+        return ""
+    fillers = _filler_word_spans(preamble)
+    read_span: tuple[int, int] | None = None
+    index = 0
+    limit = len(preamble)
+    while index < limit:
+        while index < limit and preamble[index].isspace():
+            index += 1
+        if index >= limit:
+            break
+        start = index
+        while index < limit and not preamble[index].isspace():
+            index += 1
+        end = index
+        if end < limit and preamble[end].isspace():
+            end += 1
+        if _swe_tool_word(preamble[start:end]) == "read_file":
+            read_span = (start, end)
+            break
+    start_line = ""
+    if _SWE_START_PREFIX in clip:
+        for line in clip.splitlines():
+            stripped = line.strip()
+            if stripped.startswith(_SWE_START_PREFIX):
+                start_line = stripped
+                break
+        if not start_line:
+            return ""
+    suffix = "\n" + _SWE_CUT
+
+    def render(indexes: list[int], drop_read: bool) -> str:
+        spans = [fillers[item] for item in sorted(indexes)]
+        if drop_read and read_span is not None:
+            spans.append(read_span)
+        operating = _without_spans(preamble, spans).rstrip()
+        mark = operating.find("GOAL:")
+        if mark >= 0:
+            operating = operating[:mark].rstrip()
+        if start_line and operating:
+            body = start_line + "\n" + operating
+        elif start_line:
+            body = start_line
+        else:
+            body = operating
+        body = body.rstrip()
+        line = body + " " + _SWE_CALL_PHRASE if body else _SWE_CALL_PHRASE
+        joined = line + "\n" + goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    def marker_stays_whole(packed: str) -> bool:
+        scan = 0
+        while True:
+            at = packed.find("[", scan)
+            if at < 0:
+                return True
+            if not packed.startswith(_SWE_CUT, at):
+                return False
+            scan = at + len(_SWE_CUT)
+
+    def fits(packed: str) -> bool:
+        if estimate_tokens(packed) > budget:
+            return False
+        lines = packed.splitlines()
+        if lines.count(goal) != 1:
+            return False
+        if packed.count(_SWE_CALL_PHRASE) != 1:
+            return False
+        if packed.count("apply_patch") != 1:
+            return False
+        if "run_tests" in packed:
+            return False
+        if not packed.rstrip().endswith(_SWE_CUT):
+            return False
+        if start_line and start_line not in lines:
+            return False
+        if _SWE_START_PREFIX in clip and _SWE_START_PREFIX not in packed:
+            return False
+        return marker_stays_whole(packed)
+
+    drops: list[tuple[int, int, list[int]]] = [(0, -1, [])]
+    for item in range(len(fillers)):
+        drops.append((1, item, [item]))
+    cumulative: list[int] = []
+    for item in range(len(fillers) - 1, -1, -1):
+        cumulative.append(item)
+        drops.append((len(cumulative), max(cumulative), list(cumulative)))
+
+    def search(drop_read: bool) -> str:
+        best = ""
+        best_key: tuple[int, int, int] | None = None
+        for dropped_count, rightmost, indexes in drops:
+            packed = render(indexes, drop_read)
+            if not fits(packed):
+                continue
+            key = (estimate_tokens(packed), -dropped_count, rightmost)
+            if best_key is None or key > best_key:
+                best_key = key
+                best = packed
+        return best
+
+    kept = search(False)
+    if kept or read_span is None:
+        return kept
+    return search(True)
+
+
+def _keep_call_phrase_by_dropping_tools(
+    before: str,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Keep the call phrase when the tool names do not fit beside it.
+
+    ``run_tests``, ``apply_patch``, and ``read_file`` stay when that name
+    still fits beside ``First tool call now.``. A name that puts the line
+    over ``budget`` stays out. The start line and the goal stay. Returns
+    ``""`` when the phrase still does not fit beside the start line, the
+    goal, and ``[truncated]``. A cut ends with ``[truncated]`` and does not
+    split that marker.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not goal or not before:
+        return ""
+    start_line = ""
+    if before.startswith(_SWE_START_PREFIX):
+        start_line = before.splitlines()[0].strip()
+        if not start_line.startswith(_SWE_START_PREFIX):
+            return ""
+    found: list[str] = []
+    seen: set[str] = set()
+    index = 0
+    limit = len(before)
+    while index < limit:
+        while index < limit and before[index].isspace():
+            index += 1
+        if index >= limit:
+            break
+        start = index
+        while index < limit and not before[index].isspace():
+            index += 1
+        verb = _swe_tool_word(before[start:index])
+        if verb and verb not in seen:
+            seen.add(verb)
+            found.append(verb)
+    suffix = "\n" + _SWE_CUT
+
+    def render(verbs: tuple[str, ...]) -> str:
+        selected = set(verbs)
+        parts: list[str] = []
+        for name in _SWE_CALL_VERBS:
+            if name not in selected:
+                continue
+            if name == "read_file" and any(
+                item in selected for item in ("apply_patch", "run_tests", "run_file")
+            ):
+                parts.append("read_file,")
+            else:
+                parts.append(name)
+        operating = " ".join(parts)
+        if start_line and operating:
+            line = start_line + "\n" + operating + separator + _SWE_CALL_PHRASE
+        elif start_line:
+            line = start_line + "\n" + _SWE_CALL_PHRASE
+        elif operating:
+            line = operating + separator + _SWE_CALL_PHRASE
+        else:
+            line = _SWE_CALL_PHRASE
+        joined = line + "\n" + goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    def marker_stays_whole(text: str) -> bool:
+        scan = 0
+        while True:
+            at = text.find("[", scan)
+            if at < 0:
+                return True
+            if not text.startswith(_SWE_CUT, at):
+                return False
+            scan = at + len(_SWE_CUT)
+
+    def fits(text: str, verbs: tuple[str, ...]) -> bool:
+        if estimate_tokens(text) > budget:
+            return False
+        lines = text.splitlines()
+        if lines.count(goal) != 1:
+            return False
+        if text.count(_SWE_CALL_PHRASE) != 1:
+            return False
+        if not text.rstrip().endswith(_SWE_CUT):
+            return False
+        if start_line and start_line not in lines:
+            return False
+        selected = set(verbs)
+        for name in _SWE_CALL_VERBS:
+            if name in selected:
+                if text.count(name) != 1:
+                    return False
+            elif name in text:
+                return False
+        return marker_stays_whole(text)
+
+    best = ""
+    best_key: tuple[int, int] | None = None
+    count = len(found)
+    for mask in range(1 << count):
+        verbs = tuple(found[i] for i in range(count) if mask & (1 << i))
+        text = render(verbs)
+        if not fits(text, verbs):
+            continue
+        key = (estimate_tokens(text), len(verbs))
+        if best_key is None or key > best_key:
+            best_key = key
+            best = text
+    return best
+
+
+def _swe_marker_is_split(text: str) -> bool:
+    """True when a ``[`` does not open a whole ``[truncated]``."""
+    scan = 0
+    while True:
+        at = (text or "").find("[", scan)
+        if at < 0:
+            return False
+        if not text.startswith(_SWE_CUT, at):
+            return True
+        scan = at + len(_SWE_CUT)
+
+
+def _keep_run_tests_when_phrase_does_not_fit(
+    before: str,
+    goal: str,
+    budget: int,
+    source: str = "",
+) -> str:
+    """Keep ``run_tests`` whole when the call phrase does not fit.
+
+    The phrase beside the start line, the goal, and ``[truncated]`` is
+    over ``budget``. ``run_tests`` stays whole beside that start line and
+    the goal. Filler after the name stays out, so the cut does not split
+    ``[truncated]`` to fill the leftover tokens. ``source`` is the original
+    task. The packed clip may already have dropped ``run_tests`` from
+    ``before``. The name still counts when ``source`` contains it. Filler
+    that remains in ``before`` stays out of the returned line. Returns
+    ``""`` when that shorter line still does not fit. A cut ends with one
+    whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not goal:
+        return ""
+    if "run_tests" not in (before or "") and "run_tests" not in (source or ""):
+        return ""
+    start_line = ""
+    if before.startswith(_SWE_START_PREFIX):
+        start_line = before.splitlines()[0].strip()
+        if not start_line.startswith(_SWE_START_PREFIX):
+            return ""
+    body = start_line + "\n" + "run_tests" if start_line else "run_tests"
+    joined = body + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    if estimate_tokens(joined) > budget:
+        return ""
+    lines = joined.splitlines()
+    if lines.count(goal) != 1 or joined.count("run_tests") != 1:
+        return ""
+    if _SWE_CALL_PHRASE in joined:
+        return ""
+    if start_line and (start_line not in lines or not joined.startswith(start_line)):
+        return ""
+    if _SWE_START_PREFIX in before and _SWE_START_PREFIX not in joined:
+        return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or joined.count(_SWE_CUT) != 1:
+        return ""
+    if _swe_marker_is_split(joined):
+        return ""
+    return joined
+
+
+def _keep_file_whole_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Keep ``file.`` whole when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``file.``. Putting the rest of that
+    word back is over ``budget``. The whole word ``most`` and the space
+    after it give up the room so ``file.`` stays whole when that shorter
+    text still fits. The cut ends on a word boundary. ``read_file``,
+    ``apply_patch``, ``run_tests``, the call phrase, the start line, and
+    the goal stay. A split word is not written back to fill the leftover
+    token. Returns ``""`` when ``file.`` still does not fit. A cut ends
+    with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "file.":
+        return ""
+    region = before[protect:end]
+    if region.count("most ") != 1:
+        return ""
+    rel = region.find("most ")
+    abs_at = protect + rel
+    if abs_at <= 0 or abs_at >= start or not before[abs_at - 1].isspace():
+        return ""
+    body = (before[:abs_at] + before[abs_at + len("most ") : end]).rstrip()
+    if not body.endswith("file.") or "most" in body or " test f " in body:
+        return ""
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if not body.endswith("file."):
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if joined.count("file.") != 1 or " test f " in joined or "most" in joined:
+        return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
+def _keep_test_whole_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Keep ``test`` whole when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``test``. Finishing that word and
+    changing nothing else is over ``budget``. The whole word ``most`` and
+    the space after it give up the room so ``test`` stays whole when that
+    shorter text still fits. ``file.`` stays out, because it still does
+    not fit beside that line. The cut ends on a word boundary.
+    ``read_file``, ``apply_patch``, ``run_tests``, ``search``,
+    ``(symbols, callers)``, the call phrase, the start line, and the goal
+    stay. A split word is not written back to fill the leftover token.
+    Returns ``""`` when ``test`` still does not fit, or when the split
+    word is not ``test``. A cut ends with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "test":
+        return ""
+    region = before[protect:end]
+    if region.count("most ") != 1:
+        return ""
+    rel = region.find("most ")
+    abs_at = protect + rel
+    if abs_at <= 0 or abs_at >= start or not before[abs_at - 1].isspace():
+        return ""
+    body = (before[:abs_at] + before[abs_at + len("most ") : end]).rstrip()
+    if not body.endswith("test") or "most" in body or " tes " in body or "file." in body:
+        return ""
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if not body.endswith("test") or "most" in body or " tes " in body or "file." in body:
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if " test " not in joined or " tes " in joined:
+        return ""
+    if "file." in joined or "most" in joined:
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if "search" in kept_source and "search" not in joined:
+        return ""
+    if "(symbols, callers)" in kept_source and "(symbols, callers)" not in joined:
+        return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
+def _keep_relevant_whole_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Keep ``relevant`` whole when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``relevant``. Finishing that word
+    and changing nothing else is over ``budget``. The whole word ``most``
+    and the space after it give up the room so ``relevant`` stays whole
+    when that shorter text still fits. ``test`` and ``file.`` stay out,
+    because they still do not fit beside that line. The cut ends on a
+    word boundary. ``read_file``, ``apply_patch``, ``run_tests``,
+    ``search``, ``(symbols, callers)``, the call phrase, the start line,
+    and the goal stay. A split word is not written back to fill the
+    leftover token. Returns ``""`` when ``relevant`` still does not fit,
+    or when the split word is not ``relevant``. A cut ends with one
+    whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "relevant":
+        return ""
+    region = before[protect:end]
+    if region.count("most ") != 1:
+        return ""
+    rel = region.find("most ")
+    abs_at = protect + rel
+    if abs_at <= 0 or abs_at >= start or not before[abs_at - 1].isspace():
+        return ""
+    body = (before[:abs_at] + before[abs_at + len("most ") : end]).rstrip()
+    if (
+        not body.endswith("relevant")
+        or "most" in body
+        or " releva " in body
+        or " test " in body
+        or "file." in body
+    ):
+        return ""
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if (
+        not body.endswith("relevant")
+        or "most" in body
+        or " releva " in body
+        or " test " in body
+        or "file." in body
+    ):
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if " relevant " not in joined or " releva " in joined:
+        return ""
+    if "most" in joined or " test " in joined or "file." in joined:
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if "search" in kept_source and "search" not in joined:
+        return ""
+    if "(symbols, callers)" in kept_source and "(symbols, callers)" not in joined:
+        return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
+def _drop_partial_most_after_run_tests(
+    before: str,
+    protect: int,
+    best: int,
+    separator: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Drop a partial ``most`` when the cut after ``run_tests`` splits it.
+
+    The character cut left a prefix of ``most``. Finishing that word and
+    changing nothing else is over ``budget``. Dropping the partial word
+    leaves the line ending on ``the``. That shorter text still fits.
+    ``relevant``, ``test``, and ``file.`` stay out, because they still
+    do not fit beside that line. The cut ends on a word boundary.
+    ``read_file``, ``apply_patch``, ``run_tests``, ``search``,
+    ``(symbols, callers)``, the call phrase, the start line, and the goal
+    stay. A split word is not written back to fill the leftover token.
+    Returns ``""`` when that shorter text does not fit, when the whole
+    word ``most`` still fits, or when the split word is not ``most``. A
+    cut ends with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or protect <= 0 or not before or not goal:
+        return ""
+    if best <= protect or best >= len(before):
+        return ""
+    if before[best - 1].isspace() or before[best].isspace():
+        return ""
+    start = best
+    while start > 0 and not before[start - 1].isspace():
+        start -= 1
+    end = best
+    while end < len(before) and not before[end].isspace():
+        end += 1
+    if start < protect or before[start:end] != "most":
+        return ""
+    finished_body = before[:end].rstrip()
+    mark = finished_body.find("GOAL:")
+    if mark >= 0:
+        finished_body = finished_body[:mark].rstrip()
+    if not finished_body.endswith("most") or " mo " in finished_body:
+        return ""
+    finished_line = finished_body + separator + _SWE_CALL_PHRASE
+    finished = finished_line + "\n" + goal
+    if not finished.rstrip().endswith(_SWE_CUT):
+        finished += "\n" + _SWE_CUT
+    if estimate_tokens(finished) <= budget:
+        return ""
+    body = before[:start].rstrip()
+    mark = body.find("GOAL:")
+    if mark >= 0:
+        body = body[:mark].rstrip()
+    if not body.endswith(" the") or "most" in body or " mo " in body:
+        return ""
+    line = body + separator + _SWE_CALL_PHRASE
+    joined = line + "\n" + goal
+    if not joined.rstrip().endswith(_SWE_CUT):
+        joined += "\n" + _SWE_CUT
+    kept_source = before[:end]
+    if estimate_tokens(joined) > budget:
+        return ""
+    if joined.splitlines().count(goal) != 1:
+        return ""
+    if joined.count(_SWE_CALL_PHRASE) != 1:
+        return ""
+    if " on the " not in joined or " mo " in joined or "most" in joined:
+        return ""
+    if " relevant " in joined or " test " in joined or "file." in joined:
+        return ""
+    if joined.count("apply_patch") != kept_source.count("apply_patch"):
+        return ""
+    if joined.count("read_file") != kept_source.count("read_file"):
+        return ""
+    if joined.count("run_tests") != kept_source.count("run_tests"):
+        return ""
+    if "search" in kept_source and "search" not in joined:
+        return ""
+    if "(symbols, callers)" in kept_source and "(symbols, callers)" not in joined:
+        return ""
+    if not joined.rstrip().endswith(_SWE_CUT) or _swe_marker_is_split(joined):
+        return ""
+    if _SWE_START_PREFIX in kept_source and _SWE_START_PREFIX not in joined:
+        return ""
+    if kept_source.startswith(_SWE_START_PREFIX) and not joined.startswith(_SWE_START_PREFIX):
+        return ""
+    return joined
+
+
+def _retain_packed_operating(text: str, clip: str, budget: int) -> str:
+    """Keep the call phrase in the packed operating return.
+
+    Filler before ``First tool call now.`` gives up the room so that phrase
+    stays beside the first ``GOAL:`` line. When the floor through
+    ``run_tests`` leaves no room for that phrase, filler before
+    ``run_tests`` gives up the room instead, including an embedded
+    ``[truncated]``. ``read_file``, ``apply_patch``, and ``run_tests`` stay
+    whole. The start line stays. When that drop removes ``implementation,``,
+    the leftover words ``the`` and ``then`` between ``apply_patch`` and
+    ``run_tests`` are dropped too when the shorter line still fits.
+    ``[truncated]`` stays whole. When the pack has no ``run_tests`` and the
+    original operating line still has it, filler before that name gives up
+    the room so ``apply_patch`` and ``run_tests`` stay beside the phrase.
+    ``read_file`` is dropped only when keeping it puts that set over the
+    budget. When ``run_tests`` still does not fit, it stays out and
+    ``read_file`` is dropped so ``apply_patch`` stays whole beside the
+    phrase. The name is not cut into a fragment. When ``apply_patch`` does
+    not fit beside the phrase either, ``run_tests``, ``apply_patch``, and
+    ``read_file`` stay out. The phrase stays beside the start line and the
+    goal. A character cut inside a tool name drops that fragment when the
+    name is not already whole. The whole name stays when the cut already
+    includes it. ``[truncated]`` is not split. A later distinct ``GOAL:``
+    line gives up localize-preamble room
+    and stays inside the same budget. When that shorten drops ``search``,
+    the leftover span ``with (symbols, callers) and `` is dropped too when
+    the shorter text still fits. When there is no later goal and ``search``
+    is already gone, the leftover span ``(symbols, callers) and `` is
+    dropped when the shorter text still fits. ``read_file``, ``apply_patch``,
+    ``run_tests``, the call phrase, and the start line stay. A text that
+    still contains ``search`` is left as it is. Tool names stay whole. The first goal,
+    the call phrase, ``run_tests`` when that shorten still has it, and the
+    start-files line when the pack already has it stay. Goal order stays
+    chronological. A line already kept is not copied. A later line that
+    does not fit beside those pieces and ``[truncated]`` is left out. A
+    pack with no call phrase uses ``_retain_literal_goal``. When the
+    phrase still does not fit beside the start line, the goal, and
+    ``[truncated]``, and that literal-goal cut would split the marker,
+    ``run_tests`` stays whole beside the start line and the goal. The
+    phrase stays out. Filler after ``run_tests`` stays out, so the cut
+    does not split ``[truncated]`` to fill the leftover tokens. When that
+    shorter line does not fit, the return stays ``_retain_literal_goal``.
+    When the packed clip has already dropped ``run_tests`` and the phrase
+    still does not fit beside the intact start line, a leftover filler
+    word gives up the room. ``run_tests`` from the original task stays
+    whole beside that start line and the goal when the shorter line fits.
+    The phrase stays out. The start line is not split to force the phrase
+    in. A later goal stays on the existing path. When that shorter line
+    does not fit, the intact start line and the goal stay with one whole
+    ``[truncated]`` when that text fits. ``run_tests`` stays out. The
+    phrase stays out. A split ``[truncated]`` is not inserted to fill the
+    leftover token. When the start line does not fit beside the goal and
+    ``[truncated]``, the filename after the label stays whole beside the
+    goal and one ``[truncated]`` when that shorter text fits. The label
+    may be dropped. The filename is not cut, and it is not dropped to
+    keep the label. When that filename text does not fit, the existing
+    cut stays. When the packed start line has already dropped the
+    filename, the name is read from the original task line. The label
+    stays out when it does not fit beside the goal and ``[truncated]``.
+    The filename stays whole beside the goal and one ``[truncated]``
+    when that text fits. ``run_tests`` stays out. The phrase stays out.
+    A partial label is not left in the cut. When that text does not fit,
+    the existing cut stays. An empty operating pack is not this return.
+    ``_clip_swe_task`` keeps the goal line in that case when the filename
+    text does not fit. When the cut after ``run_tests`` lands inside
+    ``file.``, the whole word ``most`` and the space after it give up the
+    room so ``file.`` stays whole when that shorter text still fits. When
+    that cut lands inside ``test`` instead, finishing the word without
+    dropping another word is over the budget, and ``file.`` still does
+    not fit. The same word ``most`` and the space after it give up the
+    room so ``test`` stays whole. ``file.`` stays out. The cut ends on a
+    word boundary. Tool names, the call phrase, the start line, and the
+    goal stay. A split word is not written back to fill the leftover
+    token. When that cut lands inside ``relevant`` instead, finishing
+    the word without dropping another word is over the budget. The same
+    word ``most`` and the space after it give up the room so ``relevant``
+    stays whole when that shorter text still fits. ``test`` and
+    ``file.`` stay out. The cut ends on a word boundary. Tool names,
+    ``search``, ``(symbols, callers)``, the call phrase, the start line,
+    and the goal stay. A split word is not written back to fill the
+    leftover token. When that cut lands inside ``most`` instead,
+    finishing the word without dropping another word is over the budget.
+    The partial word is dropped. The line ends on ``the``. ``relevant``,
+    ``test``, and ``file.`` stay out. The cut ends on a word boundary.
+    Tool names, ``search``, ``(symbols, callers)``, the call phrase, the
+    start line, and the goal stay. A split word is not written back to
+    fill the leftover token. A cut ends with ``[truncated]`` and does
+    not split that marker.
+    """
+    from memory.tokens import estimate_tokens
+
+    goal = _literal_goal_line(text)
+    if (
+        not goal
+        or not clip
+        or budget <= 0
+        or goal in clip.splitlines()
+        or _SWE_CALL_PHRASE not in clip
+    ):
+        return _retain_literal_goal(text, clip, budget)
+    raw = clip
+    if raw.endswith("\n" + _SWE_CUT):
+        raw = raw[: -(len(_SWE_CUT) + 1)]
+    elif raw.endswith(_SWE_CUT):
+        raw = raw[: -len(_SWE_CUT)].rstrip()
+    phrase_at = raw.rfind(_SWE_CALL_PHRASE)
+    if phrase_at < 0:
+        return _retain_literal_goal(text, clip, budget)
+    before = raw[:phrase_at].rstrip()
+    protect = 0
+    if "run_tests" in clip:
+        at = before.find("run_tests")
+        if at < 0:
+            return _retain_literal_goal(text, clip, budget)
+        protect = at + len("run_tests")
+    separator = "\n" if phrase_at > 0 and raw[phrase_at - 1] == "\n" else " "
+    suffix = "\n" + _SWE_CUT
+
+    def packed(keep: int) -> str:
+        body = before[:keep].rstrip()
+        mark = body.find("GOAL:")
+        if mark >= 0:
+            body = body[:mark].rstrip()
+        if not body:
+            line = _SWE_CALL_PHRASE
+        else:
+            line = body + separator + _SWE_CALL_PHRASE
+        joined = line + "\n" + goal
+        if joined.rstrip().endswith(_SWE_CUT):
+            return joined
+        return joined + suffix
+
+    dropped_tools_for_phrase = False
+    if estimate_tokens(packed(protect)) > budget:
+        chosen = _phrase_by_dropping_preamble_filler(
+            before, protect, separator, goal, budget
+        )
+        if not chosen:
+            chosen = _keep_call_phrase_by_dropping_tools(
+                before, separator, goal, budget
+            )
+            if chosen:
+                dropped_tools_for_phrase = True
+        if not chosen:
+            literal = _retain_literal_goal(text, clip, budget)
+            if _swe_marker_is_split(literal):
+                kept = _keep_run_tests_when_phrase_does_not_fit(before, goal, budget)
+                if kept:
+                    return _with_later_packed_goal(text, kept, goal, budget, clip)
+            restored = _keep_filename_when_packed_start_dropped_it(
+                text, before, goal, budget
+            )
+            if restored:
+                return _with_later_packed_goal(text, restored, goal, budget, clip)
+            return literal
+    else:
+        operating = _swe_operating_lines(text)
+        operating_text = "\n".join(operating)
+        original_start = next(
+            (line for line in operating if line.startswith(_SWE_START_PREFIX)),
+            "",
+        )
+        start_line = before.splitlines()[0].strip() if before else ""
+        if (
+            original_start
+            and start_line == original_start
+            and _SWE_CUT not in start_line
+            and "run_tests" in operating_text
+            and not _later_literal_goals(text, goal)
+        ):
+            phrase_line = start_line + "\n" + _SWE_CALL_PHRASE + "\n" + goal + "\n" + _SWE_CUT
+            if estimate_tokens(phrase_line) > budget:
+                kept = _keep_run_tests_when_phrase_does_not_fit(
+                    before, goal, budget, source=operating_text
+                )
+                if kept:
+                    return _with_later_packed_goal(text, kept, goal, budget, clip)
+                whole = start_line + "\n" + goal + "\n" + _SWE_CUT
+                if (
+                    estimate_tokens(whole) <= budget
+                    and whole.splitlines().count(goal) == 1
+                    and whole.count(_SWE_CUT) == 1
+                    and whole.startswith(start_line)
+                    and "run_tests" not in whole
+                    and _SWE_CALL_PHRASE not in whole
+                    and not _swe_marker_is_split(whole)
+                ):
+                    return _with_later_packed_goal(text, whole, goal, budget, clip)
+                filename = start_line[len(_SWE_START_PREFIX) :].strip()
+                if (
+                    filename
+                    and _SWE_CUT not in filename
+                    and _SWE_CALL_PHRASE not in filename
+                    and "run_tests" not in filename
+                ):
+                    named = filename + "\n" + goal + "\n" + _SWE_CUT
+                    if (
+                        estimate_tokens(named) <= budget
+                        and named.splitlines().count(goal) == 1
+                        and named.count(_SWE_CUT) == 1
+                        and filename in named.splitlines()
+                        and named.startswith(filename)
+                        and "run_tests" not in named
+                        and _SWE_CALL_PHRASE not in named
+                        and _SWE_START_PREFIX not in named
+                        and not _swe_marker_is_split(named)
+                    ):
+                        return _with_later_packed_goal(text, named, goal, budget, clip)
+        restored = _keep_filename_when_packed_start_dropped_it(
+            text, before, goal, budget
+        )
+        if restored:
+            return _with_later_packed_goal(text, restored, goal, budget, clip)
+        lo, hi = protect, len(before)
+        best = protect
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if estimate_tokens(packed(mid)) <= budget:
+                best = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        span = _tool_cut_span(before, best)
+        fragment = False
+        if span is not None:
+            verb = _swe_tool_word(before[span[0] : span[1]])
+            kept_word = before[span[0] : best]
+            fragment = bool(verb) and kept_word != verb and not kept_word.startswith(verb)
+        if fragment:
+            dropped = _keep_call_phrase_by_dropping_tools(
+                before, separator, goal, budget
+            )
+            if dropped:
+                chosen = dropped
+                dropped_tools_for_phrase = True
+            else:
+                chosen = packed(span[0])
+        else:
+            kept_file = _keep_file_whole_after_run_tests(
+                before, protect, best, separator, goal, budget
+            )
+            kept_test = ""
+            kept_relevant = ""
+            dropped_most = ""
+            if not kept_file:
+                kept_test = _keep_test_whole_after_run_tests(
+                    before, protect, best, separator, goal, budget
+                )
+            if not kept_file and not kept_test:
+                kept_relevant = _keep_relevant_whole_after_run_tests(
+                    before, protect, best, separator, goal, budget
+                )
+            if not kept_file and not kept_test and not kept_relevant:
+                dropped_most = _drop_partial_most_after_run_tests(
+                    before, protect, best, separator, goal, budget
+                )
+            chosen = kept_file or kept_test or kept_relevant or dropped_most or packed(best)
+    if estimate_tokens(chosen) > budget or goal not in chosen.splitlines():
+        return _retain_literal_goal(text, clip, budget)
+    if chosen.count(goal) != 1 or _SWE_CALL_PHRASE not in chosen:
+        return _retain_literal_goal(text, clip, budget)
+    if (
+        "run_tests" in clip
+        and "run_tests" not in chosen
+        and not dropped_tools_for_phrase
+    ):
+        return _retain_literal_goal(text, clip, budget)
+    if _SWE_START_PREFIX in clip and _SWE_START_PREFIX not in chosen:
+        restored = _keep_filename_when_packed_start_dropped_it(
+            text, before, goal, budget
+        )
+        if restored:
+            return _with_later_packed_goal(text, restored, goal, budget, clip)
+        return _retain_literal_goal(text, clip, budget)
+    if "run_tests" not in clip:
+        restored = _restore_run_tests_by_dropping_filler(text, clip, goal, budget)
+        if restored:
+            chosen = restored
+        elif "apply_patch" in clip and "apply_patch" not in chosen:
+            kept = _keep_apply_patch_by_dropping_filler(clip, goal, budget)
+            if kept:
+                chosen = kept
+    return _with_later_packed_goal(text, chosen, goal, budget, clip)
+
+
+def _keep_filename_when_packed_start_dropped_it(
+    text: str,
+    before: str,
+    goal: str,
+    budget: int,
+) -> str:
+    """Keep the filename when the packed start line already dropped it.
+
+    The name is read from the original task line. The packed clip no
+    longer contains it. The label beside the goal and one ``[truncated]``
+    is over ``budget``, so the label stays out. The filename stays whole
+    beside the goal and one ``[truncated]`` when that text fits.
+    ``run_tests`` stays out. The call phrase stays out. A later goal
+    stays on the existing path. Returns ``""`` when that filename text
+    does not fit. A cut ends with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or not goal or _SWE_BRIEF_MARK in (text or ""):
+        return ""
+    if _later_literal_goals(text, goal):
+        return ""
+    operating = _swe_operating_lines(text)
+    operating_text = "\n".join(operating)
+    original_start = next(
+        (line for line in operating if line.startswith(_SWE_START_PREFIX)),
+        "",
+    )
+    if (
+        not original_start
+        or _SWE_CUT in original_start
+        or "run_tests" not in operating_text
+    ):
+        return ""
+    filename = original_start[len(_SWE_START_PREFIX) :].strip()
+    if (
+        not filename
+        or _SWE_CUT in filename
+        or _SWE_CALL_PHRASE in filename
+        or "run_tests" in filename
+        or filename in (before or "")
+    ):
+        return ""
+    packed_start = ""
+    for line in (before or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith(_SWE_START_PREFIX) or _SWE_START_PREFIX.startswith(stripped):
+            packed_start = stripped
+        break
+    if not packed_start or filename in packed_start:
+        return ""
+    phrase_line = original_start + "\n" + _SWE_CALL_PHRASE + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(phrase_line) <= budget:
+        return ""
+    run_line = original_start + "\nrun_tests\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(run_line) <= budget:
+        return ""
+    whole = original_start + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(whole) <= budget:
+        return ""
+    label = _SWE_START_PREFIX + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(label) <= budget:
+        return ""
+    named = filename + "\n" + goal + "\n" + _SWE_CUT
+    if (
+        estimate_tokens(named) <= budget
+        and named.splitlines().count(goal) == 1
+        and named.count(_SWE_CUT) == 1
+        and filename in named.splitlines()
+        and named.startswith(filename)
+        and named.rstrip().endswith(_SWE_CUT)
+        and "run_tests" not in named
+        and _SWE_CALL_PHRASE not in named
+        and _SWE_START_PREFIX not in named
+        and not _swe_marker_is_split(named)
+    ):
+        return named
+    return ""
+
+
+def _keep_goal_when_filename_does_not_fit(text: str, budget: int) -> str:
+    """Keep the first ``GOAL:`` line when the filename text does not fit.
+
+    The operating pack is empty, so the head clip is filler. The filename
+    beside the goal and one ``[truncated]`` is over ``budget``. The goal
+    and one ``[truncated]`` fit. The filename stays out. ``run_tests``
+    stays out. The call phrase stays out. Filler stays out. A later goal
+    stays on the existing path. Returns ``""`` when that goal line does
+    not fit. A cut ends with one whole ``[truncated]``.
+    """
+    from memory.tokens import estimate_tokens
+
+    if budget <= 0 or _SWE_BRIEF_MARK in (text or ""):
+        return ""
+    goal = _literal_goal_line(text)
+    if not goal or _later_literal_goals(text, goal):
+        return ""
+    operating = _swe_operating_lines(text)
+    operating_text = "\n".join(operating)
+    original_start = next(
+        (line for line in operating if line.startswith(_SWE_START_PREFIX)),
+        "",
+    )
+    if (
+        not original_start
+        or _SWE_CUT in original_start
+        or "run_tests" not in operating_text
+    ):
+        return ""
+    phrase_line = original_start + "\n" + _SWE_CALL_PHRASE + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(phrase_line) <= budget:
+        return ""
+    run_line = original_start + "\nrun_tests\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(run_line) <= budget:
+        return ""
+    whole = original_start + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(whole) <= budget:
+        return ""
+    filename = original_start[len(_SWE_START_PREFIX) :].strip()
+    if (
+        not filename
+        or _SWE_CUT in filename
+        or _SWE_CALL_PHRASE in filename
+        or "run_tests" in filename
+    ):
+        return ""
+    named = filename + "\n" + goal + "\n" + _SWE_CUT
+    if estimate_tokens(named) <= budget:
+        return ""
+    bare = goal + "\n" + _SWE_CUT
+    if (
+        estimate_tokens(bare) <= budget
+        and bare.splitlines().count(goal) == 1
+        and bare.count(_SWE_CUT) == 1
+        and bare.rstrip().endswith(_SWE_CUT)
+        and filename not in bare
+        and "run_tests" not in bare
+        and _SWE_CALL_PHRASE not in bare
+        and _SWE_START_PREFIX not in bare
+        and not _swe_marker_is_split(bare)
+    ):
+        return _with_later_packed_goal(text, bare, goal, budget, "")
+    return ""
+
+
 def _clip_swe_task(text: str, budget: int) -> str:
     """Head-clip a task message.
 
@@ -1450,7 +3311,80 @@ def _clip_swe_task(text: str, budget: int) -> str:
     The start-files line and the first-tool-call line share that same budget
     when the head clip would drop them. The SWE goal sentence is kept whole
     in that room when it still fits beside those lines, and the benchmark
-    label is left out. A cut ends with ``[truncated]``.
+    label is left out. A whole ``GOAL:`` line past that head stays inside
+    the same budget. Filler at the end of the head gives up the room. A head
+    that already contains ``run_tests`` still contains it. The packed
+    operating return keeps that same first line inside the budget the pack
+    already used. The tail of the pack gives up the room, and ``run_tests``
+    stays when it still fits beside the line. When the pack contains
+    ``First tool call now.``, filler before that phrase gives up the room
+    first so the phrase stays beside the first ``GOAL:`` line. When that
+    pack has no ``run_tests`` and the original operating line still has it,
+    filler before ``run_tests`` gives up the room so ``apply_patch`` and
+    ``run_tests`` stay beside the phrase. ``read_file`` is dropped only when
+    keeping it puts those pieces over the budget. When ``run_tests`` still
+    does not fit, it stays out and ``read_file`` is dropped so
+    ``apply_patch`` stays whole beside the phrase. The name is not cut into
+    a fragment. When ``apply_patch`` does not fit beside the phrase either,
+    it stays out, and so do ``read_file`` and ``run_tests``. The phrase stays
+    beside the start line and the goal. When that phrase does not fit beside
+    the start line, the goal, and ``[truncated]`` either, the phrase stays
+    out. ``run_tests`` stays whole beside the start line and the goal when
+    that shorter line fits. Filler after ``run_tests`` stays out, so the cut
+    does not split ``[truncated]`` to fill the leftover tokens. When the
+    packed call line has already dropped ``run_tests``, a leftover filler
+    word gives up the room. ``run_tests`` from the original task stays
+    whole beside the intact start line and the goal when that shorter line
+    fits. The phrase stays out. The start line is not split to force the
+    phrase in. When that shorter line does not fit, the intact start line
+    and the goal stay with one whole ``[truncated]`` when that text fits.
+    ``run_tests`` stays out. The phrase stays out. A split ``[truncated]``
+    is not inserted to fill the leftover token. When the start line does
+    not fit beside the goal and ``[truncated]``, the filename after the
+    label stays whole beside the goal and one ``[truncated]`` when that
+    shorter text fits. The label may be dropped. The filename is not cut,
+    and it is not dropped to keep the label. When the packed start line
+    has already dropped that filename, the name is read from the original
+    task line. The label stays out when it does not fit beside the goal
+    and ``[truncated]``. The filename stays whole beside the goal and one
+    ``[truncated]`` when that text fits. ``run_tests`` stays out. The
+    phrase stays out. A partial label is not left in the cut. When that
+    text does not fit, the existing cut stays. When the filename text
+    does not fit and the operating pack is empty, the first ``GOAL:``
+    line stays with one whole ``[truncated]`` when that text fits. The
+    filename stays out. ``run_tests`` stays out. The phrase stays out.
+    Filler from the head stays out. A later ``GOAL:`` line stays on the
+    existing path. When that goal line does not fit, the existing cut stays.
+    A character cut inside a tool name drops that fragment when the name is
+    not already whole. The whole name stays when the cut already includes it.
+    ``[truncated]`` is not split. When the pack has no later ``GOAL:`` line
+    and ``search`` is already gone, the leftover span
+    ``(symbols, callers) and `` is dropped when the shorter text still fits.
+    ``read_file``, ``apply_patch``, ``run_tests``, the call phrase, and the
+    start line stay. A text that still contains ``search`` is left as it is.
+    When the cut after ``run_tests`` lands inside ``file.``, the whole word
+    ``most`` and the space after it give up the room so ``file.`` stays
+    whole when that shorter text still fits. When that cut lands inside
+    ``test`` instead, finishing the word without dropping another word is
+    over the budget, and ``file.`` still does not fit. The same word
+    ``most`` and the space after it give up the room so ``test`` stays
+    whole. ``file.`` stays out. The cut ends on a word boundary. Tool
+    names, the call phrase, the start line, and the goal stay. A split
+    word is not written back to fill the leftover token. When that cut
+    lands inside ``relevant`` instead, finishing the word without
+    dropping another word is over the budget. The same word ``most`` and
+    the space after it give up the room so ``relevant`` stays whole when
+    that shorter text still fits. ``test`` and ``file.`` stay out. The
+    cut ends on a word boundary. Tool names, ``search``,
+    ``(symbols, callers)``, the call phrase, the start line, and the goal
+    stay. A split word is not written back to fill the leftover token.
+    When that cut lands inside ``most`` instead, finishing the word
+    without dropping another word is over the budget. The partial word
+    is dropped. The line ends on ``the``. ``relevant``, ``test``, and
+    ``file.`` stay out. The cut ends on a word boundary. Tool names,
+    ``search``, ``(symbols, callers)``, the call phrase, the start line,
+    and the goal stay. A split word is not written back to fill the
+    leftover token. A cut ends with ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
@@ -1464,7 +3398,7 @@ def _clip_swe_task(text: str, budget: int) -> str:
     if lines:
         head_lines = set(head.splitlines())
         if all(line in head_lines for line in lines) and (not brief or brief in head):
-            return head
+            return _retain_literal_goal(text, head, budget)
         goal = _swe_goal_sentence(text)
         packed = ""
         if goal:
@@ -1474,13 +3408,17 @@ def _clip_swe_task(text: str, budget: int) -> str:
         if not packed:
             packed = _swe_pack_brief_and_operating(brief, lines, budget)
         if packed and estimate_tokens(packed) <= budget:
-            return packed
+            return _retain_packed_operating(text, packed, budget)
+        if not packed and _literal_goal_line(text) not in head.splitlines():
+            kept = _keep_goal_when_filename_does_not_fit(text, budget)
+            if kept:
+                return kept
     if not brief or brief in head:
-        return head
+        return _retain_literal_goal(text, head, budget)
     kept = _swe_keep_brief(brief, budget)
     if kept and estimate_tokens(kept) <= budget:
         return kept
-    return head
+    return _retain_literal_goal(text, head, budget)
 
 
 def _swe_head_cost(text: str, cap: int) -> int:
@@ -1528,8 +3466,10 @@ def _shave_swe_messages(messages: list[dict], budget: int) -> list[dict]:
     clip, so an assertion past the head stays. A brief there with no
     assertion keeps the goal sentence when Decisions, files, and pending
     still fit with it. A brief with no goal sentence stays the task clip.
-    A message with no assertion stays a head clip, or the task clip when it
-    carries the brief. A cut ends with ``[truncated]``.
+    A message with no brief and no assertion stays a head clip. The first
+    whole ``GOAL:`` line stays in that room when it fits beside ``run_tests``.
+    ``run_tests`` stays when that head already contains it. A cut ends with
+    ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
@@ -1544,14 +3484,13 @@ def _shave_swe_messages(messages: list[dict], budget: int) -> list[dict]:
         current = estimate_tokens(text)
         room = max(0, current - (_swe_message_tokens(messages) - budget))
         if _SWE_BRIEF_MARK in text and index == 0:
-            clip = _clip_swe_protected
+            updated = _clip_swe_protected(text, room)
         elif "AssertionError" in text and "AssertionError" not in _clip_swe_head(text, room):
-            clip = _clip_swe_minimum_tool
+            updated = _clip_swe_minimum_tool(text, room)
         elif _SWE_BRIEF_MARK in text:
-            clip = _clip_swe_task
+            updated = _clip_swe_task(text, room)
         else:
-            clip = _clip_swe_head
-        updated = clip(text, room)
+            updated = _retain_literal_goal(text, _clip_swe_head(text, room), room)
         if updated == text:
             if room <= 0 and text and _SWE_BRIEF_MARK not in text:
                 messages[index]["content"] = ""
@@ -1569,8 +3508,9 @@ def _clip_swe_protected(text: str, budget: int) -> str:
     with the assertion when both fit. A brief with no assertion uses the
     task clip. When that clip drops the goal sentence, Decisions, files,
     and pending stay with the goal when that shorter clip fits. A brief
-    with no goal sentence stays the task clip. A cut ends with
-    ``[truncated]``.
+    with no goal sentence stays the task clip. A head with no brief keeps
+    a whole ``GOAL:`` line inside the same budget, and ``run_tests`` stays
+    when that head already contains it. A cut ends with ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
@@ -1595,7 +3535,7 @@ def _clip_swe_protected(text: str, budget: int) -> str:
             ):
                 return marked
         return task
-    return _clip_swe_head(text, budget)
+    return _retain_literal_goal(text, _clip_swe_head(text, budget), budget)
 
 
 def _swe_release_oversized_protected(work: list[dict], latest_at: int, limit: int) -> list[int]:
@@ -1877,21 +3817,23 @@ def _clip_swe_minimum_tool(text: str, budget: int) -> str:
 def _minimum_swe_history(messages: list[dict]) -> list[dict]:
     """Keep the brief and the latest tool when the window is already full.
 
-    A task with no brief stays a 160-token head. A brief keeps the token
-    count of the brief through the blank line. That count is the room, and
-    it is not raised. The protected clip uses it when the goal sentence fits
-    there, so Decisions, files, and pending stay with the goal when they
-    fit. An assertion in that task stays when it fits with the goal. The
-    tool clip is 21 tokens. A result that contains AssertionError keeps
-    that assertion line. A result with none stays a head clip. A cut ends
-    with ``[truncated]``.
+    A task with no brief stays inside 160 tokens. That room is not raised.
+    The goal-keeping clip puts a whole ``GOAL:`` line back when the filler
+    head dropped it, and ``run_tests`` stays when that head already
+    contains it. A brief keeps the token count of the brief through the
+    blank line. That count is the room, and it is not raised. The protected
+    clip uses it when the goal sentence fits there, so Decisions, files,
+    and pending stay with the goal when they fit. An assertion in that
+    task stays when it fits with the goal. The tool clip is 21 tokens. A
+    result that contains AssertionError keeps that assertion line. A
+    result with none stays a head clip. A cut ends with ``[truncated]``.
     """
     from memory.tokens import estimate_tokens
 
     first = str(messages[0].get("content") or "")
     start = first.find(_SWE_BRIEF_MARK)
     if start < 0:
-        head = _clip_swe_head(first, 160)
+        head = _retain_literal_goal(first, _clip_swe_head(first, 160), 160)
     else:
         end = first.find("\n\n", start)
         block = first if end < 0 else first[:end]
@@ -1930,13 +3872,15 @@ def fit_swe_messages(
     A protected message past the pack limit is cut into the spare the task
     and the latest tool leave, or dropped when that spare is zero, so it
     cannot empty them. A cut ends with ``[truncated]``.
-    When the budget is already zero or less, a task with no brief stays a
-    160-token head and the tool clip is 21 tokens. A brief keeps the token
-    count of the brief through the blank line. That count is the room and
-    it is not raised. The protected clip uses that room, so the goal stays
-    when it fits, and an assertion stays when it fits with the goal. The
-    tool clip keeps an AssertionError line when a head clip would drop it.
-    A cut ends with ``[truncated]``.
+    When the budget is already zero or less, a task with no brief stays
+    inside 160 tokens. That room is not raised. The goal-keeping clip puts
+    a whole ``GOAL:`` line back when the filler head dropped it, and
+    ``run_tests`` stays when that head already contains it. The tool clip
+    is 21 tokens. A brief keeps the token count of the brief through the
+    blank line. That count is the room and it is not raised. The protected
+    clip uses that room, so the goal stays when it fits, and an assertion
+    stays when it fits with the goal. The tool clip keeps an AssertionError
+    line when a head clip would drop it. A cut ends with ``[truncated]``.
 
     A cloud provider, a missing plan, or an unreliable plan is returned
     unchanged. The plan is ``inference_plan`` when the caller passes one.

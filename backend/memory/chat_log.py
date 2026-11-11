@@ -1074,18 +1074,57 @@ def _prefix_is_dialogue(prefix: bytes) -> bool:
     return match.group(1) in (b"user", b"assistant")
 
 
-def _read_capped_line(handle, limit: int) -> Optional[tuple[bytes, bool]]:
-    """One line, keeping at most `limit` bytes. The rest of a longer line is discarded."""
+def _read_capped_head(handle, limit: int) -> Optional[tuple[bytes, bool]]:
+    """At most `limit` bytes of the next line. The remainder stays unread."""
     chunk = handle.readline(limit)
     if not chunk:
         return None
     truncated = len(chunk) >= limit and not chunk.endswith((b"\n", b"\r"))
-    if truncated:
-        while True:
-            more = handle.readline(limit)
-            if not more or more.endswith((b"\n", b"\r")):
-                break
     return chunk, truncated
+
+
+def _skip_line_remainder(handle, limit: int) -> None:
+    """Discard the unread tail of a line. Each read stays within `limit` bytes."""
+    while True:
+        more = handle.readline(limit)
+        if not more or more.endswith((b"\n", b"\r")):
+            break
+
+
+def _read_capped_line(handle, limit: int) -> Optional[tuple[bytes, bool]]:
+    """One line, keeping at most `limit` bytes. The rest of a longer line is discarded."""
+    got = _read_capped_head(handle, limit)
+    if got is None:
+        return None
+    chunk, truncated = got
+    if truncated:
+        _skip_line_remainder(handle, limit)
+    return chunk, truncated
+
+
+def _capped_message_text(chunk: bytes) -> str:
+    """Content still visible when a JSONL line is cut at the read cap.
+
+    A closed string is decoded. A cut that lands inside the content string
+    keeps the opened prefix. The rest of that line is not read.
+    """
+    text = chunk.decode("utf-8", errors="replace")
+    closed = _json_string_field(text, "content")
+    if closed:
+        return closed.replace("\n", " ").strip()
+    match = re.search(r'"content"\s*:\s*"', text)
+    if not match:
+        return ""
+    raw = text[match.end() :].replace("\n", " ")
+    if (len(raw) - len(raw.rstrip("\\"))) % 2 == 1:
+        raw = raw[:-1]
+    try:
+        decoded = json.loads('"' + raw + '"')
+    except json.JSONDecodeError:
+        decoded = raw
+    if not isinstance(decoded, str):
+        return ""
+    return decoded.replace("\n", " ").strip()
 
 
 def _checkpoint_from(header: dict) -> Optional[dict]:
@@ -1335,10 +1374,14 @@ def _prefix_clip(text: str, limit: int = 180) -> str:
     same `limit`. When that sentence ends at or before `limit` and the message
     runs past `limit`, a last word that is not already in the head stays with
     the whole sentence inside the same `limit`, and the middle is dropped.
-    When that last word is already in the head, or the message does not extend
-    past `limit`, the line stays ``text[:limit]``. When the marker sits past
-    the cut, a sentence that fits in `limit` stays ``text[mark:mark + limit]``.
-    A longer sentence keeps its opening and its last word. Callers that omit
+    When ``GOAL:`` plus that whole word is longer than `limit`, the clip keeps
+    the goal opening and the end of the word inside the same `limit` when the
+    opening fits beside that end, and otherwise ``GOAL:`` and that end. A last
+    word that already fits beside ``GOAL:`` inside `limit` stays whole. When
+    that last word is already in the head, or the message does not extend past
+    `limit`, the line stays ``text[:limit]``. When the marker sits past the
+    cut, a sentence that fits in `limit` stays ``text[mark:mark + limit]``. A
+    longer sentence keeps its opening and its last word. Callers that omit
     `limit` stay on 180 characters.
     """
     head = text[:limit]
@@ -1347,7 +1390,10 @@ def _prefix_clip(text: str, limit: int = 180) -> str:
     from memory.compaction import (
         _clip_goal_sentence_and_later_word,
         _clip_goal_sentence_ends,
+        _clip_overlong_last_word,
+        _goal_opening_text,
         _goal_sentence,
+        _last_word,
     )
 
     mark = text.find("GOAL:")
@@ -1361,33 +1407,144 @@ def _prefix_clip(text: str, limit: int = 180) -> str:
             kept = _clip_goal_sentence_and_later_word(text, sentence, limit)
             if kept is not None:
                 return kept
+            last = _last_word(text)
+            if last and last not in head.split():
+                overlong = _clip_overlong_last_word(
+                    _goal_opening_text(sentence), last, limit
+                )
+                if overlong:
+                    return overlong
         return head
     if len(sentence) <= limit:
         return tail[:limit]
     return _clip_goal_sentence_ends(sentence, limit)
 
 
+def _goal_body_in_next_window(handle, limit: int, carry: bytes = b"") -> str:
+    """One more `limit`-byte window of the current line.
+
+    `carry` is the tail of the previous window. The scan keeps the last
+    ``len(b"GOAL:") - 1`` bytes of that tail, so the windows overlap and a
+    marker that crosses the boundary is visible. When the overlapped span
+    contains ``GOAL:``, the result is the prefix clip of that sentence, at
+    most 180 characters. Bytes before the marker are not stored. The rest of
+    the line is discarded and is not returned. A goal that starts after this
+    window is discarded with the remainder.
+    """
+    window = handle.readline(limit)
+    if window and len(window) >= limit and not window.endswith((b"\n", b"\r")):
+        _skip_line_remainder(handle, limit)
+    overlap = len(b"GOAL:") - 1
+    if overlap and carry:
+        window = carry[-overlap:] + (window or b"")
+    if not window or b"GOAL:" not in window:
+        return ""
+    text = window.decode("utf-8", errors="replace").replace("\r", " ").replace("\n", " ")
+    mark = text.find("GOAL:")
+    if mark < 0:
+        return ""
+    body = _prefix_clip(text[mark:])
+    if "GOAL:" not in body:
+        return ""
+    return body
+
+
+def _finish_truncated_line(handle, chunk: bytes, *, past_cap: bool) -> str:
+    """Consume the rest of a truncated line. Maybe return one goal sentence.
+
+    Past the cap, a first window with no ``GOAL:`` yields the prefix clip of
+    a goal in the next window. That window overlaps the first by
+    ``len(b"GOAL:") - 1`` bytes, so a marker split across the boundary is
+    visible. The capped chunk is not stored with that sentence. Inside the
+    cap, or when the capped text already holds ``GOAL:``, the remainder is
+    discarded the same way an ordinary capped read discards it.
+    """
+    text = _capped_message_text(chunk) if past_cap else ""
+    if past_cap and "GOAL:" not in text:
+        overlap = len(b"GOAL:") - 1
+        carry = chunk[-overlap:] if chunk and overlap else b""
+        return _goal_body_in_next_window(handle, _TAIL_LINE_MAX, carry)
+    _skip_line_remainder(handle, _TAIL_LINE_MAX)
+    if "GOAL:" not in text:
+        return ""
+    return _prefix_clip(text)
+
+
+def _replace_trailing_fillers(lines: list[str], goals: list[str]) -> None:
+    """Replace fillers with distinct omitted goals. The line cap stays put.
+
+    ``goals`` is oldest first. The newest kept goal ends up closest to the end.
+    A line that already contains ``GOAL:`` is not replaced. A later goal whose
+    ``GOAL:`` text is already contained in a kept line is left omitted. The
+    filler may sit anywhere in the kept lines, including ahead of a kept goal.
+    The new goals are placed at the end, in encounter order, so a kept goal
+    stays ahead of them. Fewer fillers than goals keeps the earlier goals and
+    leaves the rest omitted. No filler at all leaves the later goals omitted.
+    """
+    if not lines or not goals:
+        return
+    pending: list[str] = []
+    for goal in goals:
+        mark = goal.find("GOAL:")
+        if mark < 0:
+            continue
+        text = goal[mark:]
+        if any(text in line for line in lines):
+            continue
+        pending.append(goal)
+    if not pending:
+        return
+    filler_at = [index for index, line in enumerate(lines) if "GOAL:" not in line]
+    take = min(len(pending), len(filler_at))
+    if not take:
+        return
+    drop = set(filler_at[-take:])
+    kept = [line for index, line in enumerate(lines) if index not in drop]
+    lines[:] = [*kept, *pending[:take]]
+
+
 def _prefix_from_messages(messages: list, keep_recent: int, max_lines: int) -> tuple[int, str]:
+    """Older dialogue lines. Later omitted ``GOAL:`` rows replace fillers.
+
+    The content cap stays `max_lines`. A later omitted row whose ``GOAL:``
+    text is not already contained in a kept line replaces one filler anywhere
+    in the kept lines. The new goals are placed at the end. A kept line that
+    contains ``GOAL:`` is not removed. The newest kept goal stays closest to
+    the end. The omitted count is still `older_count - max_lines` when that
+    is positive, so every displaced filler remains in the count.
+    """
     count = sum(1 for m in messages if isinstance(m, dict) and (m.get("role") or "") in ("user", "assistant"))
     if count <= keep_recent + 8:
         return 0, ""
     older_count = count - keep_recent
     lines: list[str] = []
     seen = 0
+    goals: list[str] = []
+    seen_goals: set[str] = set()
     for message in messages:
         if not isinstance(message, dict):
             continue
         role = message.get("role") or ""
         if role not in ("user", "assistant"):
             continue
-        if seen >= max_lines:
-            break
-        text = (message.get("content") or "").replace("\n", " ").strip()
-        if text:
-            lines.append(f"- {role}: {_prefix_clip(text)}")
-        seen += 1
         if seen >= older_count:
             break
+        text = (message.get("content") or "").replace("\n", " ").strip()
+        if seen < max_lines:
+            if text:
+                lines.append(f"- {role}: {_prefix_clip(text)}")
+            seen += 1
+            continue
+        seen += 1
+        if not text or "GOAL:" not in text:
+            continue
+        body = _prefix_clip(text)
+        if "GOAL:" not in body or body in seen_goals:
+            continue
+        seen_goals.add(body)
+        goals.append(f"- {role}: {body}")
+    if goals and lines:
+        _replace_trailing_fillers(lines, goals)
     extra = older_count - max_lines
     if extra > 0:
         lines.append(f"- … {extra} older lines omitted")
@@ -1397,31 +1554,60 @@ def _prefix_from_messages(messages: list, keep_recent: int, max_lines: int) -> t
 
 
 def _prefix_from_jsonl(path: Path, keep_recent: int, max_lines: int) -> Optional[tuple[int, str]]:
-    """Older-dialogue excerpt for a cold JSONL log. Later message text is not kept."""
+    """Older-dialogue excerpt for a cold JSONL log.
+
+    At most `max_lines` content lines are kept. A later omitted older row
+    whose ``GOAL:`` text is not already contained in a kept line replaces one
+    filler anywhere in those lines. The new goals are placed at the end. A
+    kept line that contains ``GOAL:`` is not removed. The newest kept goal
+    stays closest to the end. The omitted count stays
+    `older_count - max_lines` when that is positive. Other later message text
+    is not kept. A truncated line inside the cap returns None. A truncated
+    line past the cap can still supply an omitted goal from the capped text.
+    When that capped text has no ``GOAL:``, one more window of the same line
+    can supply the goal sentence. That window overlaps the first by
+    ``len(b"GOAL:") - 1`` bytes, so a marker split across the boundary is
+    visible. The rest of that line is discarded. A goal that starts after
+    the second window stays discarded.
+    """
     if _jsonl_header(path) is None:
         return None
     dialogue = 0
     excerpts: list[str] = []
+    goals: list[tuple[int, str]] = []
+    seen_goals: set[str] = set()
     try:
         with path.open("rb") as handle:
             handle.readline(_PEEK_MAX)
             while True:
-                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+                got = _read_capped_head(handle, _TAIL_LINE_MAX)
                 if got is None:
                     break
                 chunk, truncated = got
                 if not chunk.strip():
+                    if truncated:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                     continue
                 stripped = chunk.lstrip()
                 if not stripped.startswith(b"{"):
+                    if truncated:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                     continue
                 if truncated:
                     role = _prefix_role(stripped)
                     if role not in ("user", "assistant"):
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                         continue
                     dialogue += 1
                     if len(excerpts) < max_lines:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                         return None
+                    index = dialogue - 1
+                    body = _finish_truncated_line(handle, chunk, past_cap=True)
+                    if "GOAL:" not in body or body in seen_goals:
+                        continue
+                    seen_goals.add(body)
+                    goals.append((index, f"- {role}: {body}"))
                     continue
                 try:
                     message = json.loads(chunk)
@@ -1433,9 +1619,20 @@ def _prefix_from_jsonl(path: Path, keep_recent: int, max_lines: int) -> Optional
                 if role not in ("user", "assistant"):
                     continue
                 dialogue += 1
+                index = dialogue - 1
                 if len(excerpts) < max_lines:
                     text = (message.get("content") or "").replace("\n", " ").strip()
-                    excerpts.append(f"- {role}: {_prefix_clip(text)}" if text else "")
+                    line = f"- {role}: {_prefix_clip(text)}" if text else ""
+                    excerpts.append(line)
+                    continue
+                text = (message.get("content") or "").replace("\n", " ").strip()
+                if not text or "GOAL:" not in text:
+                    continue
+                body = _prefix_clip(text)
+                if "GOAL:" not in body or body in seen_goals:
+                    continue
+                seen_goals.add(body)
+                goals.append((index, f"- {role}: {body}"))
     except OSError:
         return None
     if dialogue <= keep_recent + 8:
@@ -1443,6 +1640,9 @@ def _prefix_from_jsonl(path: Path, keep_recent: int, max_lines: int) -> Optional
     older_count = dialogue - keep_recent
     lines = [line for line in excerpts[:older_count] if line]
     extra = older_count - max_lines
+    usable = [line for index, line in goals if index < older_count]
+    if extra > 0 and lines and usable:
+        _replace_trailing_fillers(lines, usable)
     if extra > 0:
         lines.append(f"- … {extra} older lines omitted")
     if not lines:
@@ -1781,17 +1981,26 @@ def _compact_from_messages(messages: list, keep_recent: int) -> dict[str, Any]:
     recent = rows[-keep:] if keep else rows
     older_lines: list[str] = []
     condensed = 0
-    omitted = 0
+    goals: list[str] = []
+    seen_goals: set[str] = set()
     for message in older:
         role = message.get("role") or "user"
         text = (message.get("content") or "").replace("\n", " ").strip()
         if not text or role == "tool":
             continue
-        older_lines.append(f"- **{role}:** {_prefix_clip(text)}")
-        condensed += 1
-        if condensed >= 40:
-            omitted = len(older) - condensed
-            break
+        body = _prefix_clip(text)
+        line = f"- **{role}:** {body}"
+        if condensed < 40:
+            older_lines.append(line)
+            condensed += 1
+            continue
+        if "GOAL:" not in text or "GOAL:" not in body or body in seen_goals:
+            continue
+        seen_goals.add(body)
+        goals.append(line)
+    if goals and older_lines:
+        _replace_trailing_fillers(older_lines, goals)
+    omitted = len(older) - condensed if condensed >= 40 else 0
     recent_rows: list[tuple[str, str]] = []
     for message in recent:
         role = message.get("role") or "user"
@@ -1811,7 +2020,20 @@ def _compact_from_messages(messages: list, keep_recent: int) -> dict[str, Any]:
 
 
 def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]]:
-    """Older excerpts and the recent tail. The middle of a cold log is not kept."""
+    """Older excerpts and the recent tail. The middle of a cold log is not kept.
+
+    A later omitted row whose ``GOAL:`` text is not already contained in a
+    kept line replaces one filler anywhere in the kept lines. The new goals
+    are placed at the end. A kept line that contains ``GOAL:`` is not
+    removed. The newest kept goal stays closest to the end. The omitted
+    count stays `older_count - condensed`. A truncated line inside the first
+    40 content lines returns None. A truncated line past that cap can still
+    supply an omitted goal from the capped text. When that capped text has
+    no ``GOAL:``, one more window of the same line can supply the goal
+    sentence. That window overlaps the first by ``len(b"GOAL:") - 1`` bytes,
+    so a marker split across the boundary is visible. The rest of that line
+    is discarded. A goal that starts after the second window stays discarded.
+    """
     scanned = _jsonl_scan(path)
     if scanned is None:
         return None
@@ -1826,21 +2048,40 @@ def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]
     older_lines: list[str] = []
     seen = 0
     condensed = 0
+    goals: list[str] = []
+    seen_goals: set[str] = set()
     try:
         with path.open("rb") as handle:
             handle.readline(_PEEK_MAX)
-            while seen < older_count and condensed < 40:
-                got = _read_capped_line(handle, _TAIL_LINE_MAX)
+            while seen < older_count:
+                got = _read_capped_head(handle, _TAIL_LINE_MAX)
                 if got is None:
                     break
                 chunk, truncated = got
                 if not chunk.strip():
+                    if truncated:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                     continue
                 stripped = chunk.lstrip()
                 if not stripped.startswith(b"{"):
+                    if truncated:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
                     continue
                 if truncated:
-                    return None
+                    if condensed < 40:
+                        _finish_truncated_line(handle, chunk, past_cap=False)
+                        return None
+                    seen += 1
+                    role = _prefix_role(stripped) or "user"
+                    if role == "tool":
+                        _finish_truncated_line(handle, chunk, past_cap=False)
+                        continue
+                    body = _finish_truncated_line(handle, chunk, past_cap=True)
+                    if "GOAL:" not in body or body in seen_goals:
+                        continue
+                    seen_goals.add(body)
+                    goals.append(f"- **{role}:** {body}")
+                    continue
                 try:
                     message = json.loads(chunk)
                 except (UnicodeDecodeError, json.JSONDecodeError):
@@ -1852,10 +2093,20 @@ def _compact_from_jsonl(path: Path, keep_recent: int) -> Optional[dict[str, Any]
                 text = (message.get("content") or "").replace("\n", " ").strip()
                 if not text or role == "tool":
                     continue
-                older_lines.append(f"- **{role}:** {_prefix_clip(text)}")
-                condensed += 1
+                body = _prefix_clip(text)
+                line = f"- **{role}:** {body}"
+                if condensed < 40:
+                    older_lines.append(line)
+                    condensed += 1
+                    continue
+                if "GOAL:" not in text or "GOAL:" not in body or body in seen_goals:
+                    continue
+                seen_goals.add(body)
+                goals.append(line)
     except OSError:
         return None
+    if goals and older_lines:
+        _replace_trailing_fillers(older_lines, goals)
     recent_rows: list[tuple[str, str]] = []
     for message in tail:
         role = message.get("role") or "user"

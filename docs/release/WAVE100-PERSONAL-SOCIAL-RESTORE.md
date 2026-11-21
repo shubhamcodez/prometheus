@@ -9,6 +9,8 @@
 | Item | Value |
 | --- | --- |
 | Restore SHA | `9bd5cfe` |
+| Evidence tip | `3f37e70` |
+| Green run | [44952487384](https://github.com/shubhamcodez/prometheus/actions/runs/44952487384) — **success** (all jobs, social suite on) |
 | Local suite | `tests/test_personal_social.py` + `tests/test_unattended_ceiling.py` — **18 passed** |
 | CI ignore | Removed `--ignore=tests/test_personal_social.py` from fail-closed pytest |
 | F07 grants | Unchanged — ambient / agent posts still require `publish_with_grant` |
@@ -29,13 +31,13 @@ The 0.2.0 leap shipped F07 grant APIs in `personal/publish.py` but dropped the i
 
 | Gate | Verdict |
 | --- | --- |
-| Actions remote green + deliberate-red | Prior Wave99 evidence stands; this push must stay green with social suite on |
+| Actions remote green + deliberate-red | Wave100 green [44952487384](https://github.com/shubhamcodez/prometheus/actions/runs/44952487384); Wave99 deliberate-red still stands |
 | F13 / F24 | **Partial** (live ignored OK) |
 | S0–S5 | **Not Go** (aggregator forced; Spec labs / S5 x64 / human attest open) |
 | Tag `v0.2.0` | **Not created** |
 
 ## Next residual
 
-1. Confirm Actions green on this push (social suite included).  
-2. Prefer checklist/evidence honesty + any remaining CI flake cleanup.  
-3. Do **not** treat F13/F24 lab Partials or fake S0–S5 attest as Wave100 follow-ups.
+1. Prefer checklist/evidence honesty + any remaining CI flake/disable cleanup (F13/F24 live ignores stay Partial OK).  
+2. Toward S0–S5 Spec: clean-lab / S5 x64 / shipping product-on / human attest — not fake Go.  
+3. Delete disposable branch `wave99-deliberate-red` when finished reviewing the canary run.

@@ -4,57 +4,55 @@
 **Tree:** `D:\JARVIS` · branch `main`  
 **Kind:** Fix root causes for Windows Actions reds after leap follow-ups.
 
-## Prior Actions (Wave97 / early Wave98)
+## Named Wave97 clusters — status
 
-| Item | Value |
+| Cluster | Status |
 | --- | --- |
-| Run | [`44870028529`](https://github.com/shubhamcodez/prometheus/actions/runs/44870028529) on `d996a6b` |
-| Follow-ups | `d6be88b` → [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862); `572a564`; `e27bdf0` → [`44927514987`](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) |
-| Early Wave98 greens | S0 aggregator, Frontend lint, Rust check (from `e27bdf0`) |
-| Still red on `e27bdf0` | Backend unit (Ask default, short/long path asserts, Ask script host_exec), Offline eval (sandbox AppContainer copy + reparse) |
+| Sandbox PermissionError / short–long TEMP | **Fixed in tree** (dual scratch keys, CreateFile→read_blocked, soft interpreter, reparse fail-closed, in-place arm when `PROMETHEUS_SANDBOX=1`) |
+| Playwright Sync + asyncio.closeout | **Mitigated** (`tests/_async_compat.py` + suite `asyncio.run` patch; F13/F24 live **ignored** in CI — Partial accepted) |
+| Harness-goal `rg` abs paths | **Fixed** (relativize under project) |
+| Rust check | **Green on Actions** |
 
-## Root causes (honest)
+## Root causes closed this wave
 
 | Cluster | Root cause | Fix |
 | --- | --- | --- |
-| Sandbox PermissionError / short–long TEMP | `RUNNER~1` vs `runneradmin`; GetFinalPathName vs abspath; CreateFile interpreter reads | Dual scratch keys; Path.resolve membership fallback; soft interpreter module reads; CreateFile → `read_blocked` |
-| Playwright / asyncio closeout | Sync Playwright + `asyncio.run` under a running loop | `tests/_async_compat.py` |
-| Harness-goal `rg` abs paths | Windows `rg` prints absolute paths | Relativize under project root in `_rg_refs` |
-| Rust check | Missing `externalBin` sidecar (+ later chromium resource) | CI stubs |
-| Ask default on CI | Checkout has no Agent config; product default Ask | Autouse conftest seeds Agent; tests that assert Ask still patch |
-| Ask script host_exec | `fix …` took `iterate_script` because `may_write=harness_live` even in Ask — no `harness_script_scope` | Repair only when `policy.modify_live_repo`; always wrap script runs in `harness_script_scope` |
-| Offline security (9) | Snippet sandbox did a second `prometheus-script-` copy; planted absolute paths looked outside; unresolved junctions fell back to lexical scratch paths | Arm in place when `PROMETHEUS_SANDBOX=1`; fail-closed on unresolved reparse points; oracle lists include worker; AppContainer `\\?\Global\` readlink normalize |
-
-## Local repro (this host)
-
-| Check | Result |
-| --- | --- |
-| `test_harness_goal_security` + coding Ask/scope/park | **92 passed** |
-| `python -m benchmarks.harness_goal.runner --runs 1` | **`passed: true`** (security + coding + coding_pair) |
+| Ask script host_exec | `fix …` took `iterate_script` without `harness_script_scope` | Repair only when `modify_live_repo`; always wrap script runs |
+| Ask default on CI | No Agent config in checkout | Autouse conftest seeds Agent |
+| AppContainer second copy | Planted abs paths looked outside | Arm in place when `PROMETHEUS_SANDBOX=1` |
+| `gui_is_armed` always Off | `parse_desktop_arm(armed=…)` missing required `raw` | Pass `""` |
+| asyncio.run recursion | Compat called patched `asyncio.run` | Keep `_REAL_ASYNCIO_RUN` |
 
 ## Post-push Actions
 
 | SHA | Run | Result |
 | --- | --- | --- |
-| `d6be88b` | [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862) | failure (partial) |
-| `572a564` / `e27bdf0` | [`44927514987`](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) | failure — rust/lint/S0 green; backend + offline still red |
-| `b75d509` | [`44929244056`](https://github.com/shubhamcodez/prometheus/actions/runs/44929244056) | failure — rust/lint/S0 green; offline security still 9-red; backend 818 pass / F13–F24 + Ask GUI + park residual |
-| *(follow-up)* | *(fill after push)* | pending — relative sandbox oracles, `gui_is_armed` raw arg, CI ignores F13/F24 Partial live, admission asyncio_run |
+| `e27bdf0` | [44927514987](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) | rust/lint/S0 green |
+| `b75d509` | [44929244056](https://github.com/shubhamcodez/prometheus/actions/runs/44929244056) | Ask/AppContainer landing |
+| `1090f42` | [44930611925](https://github.com/shubhamcodez/prometheus/actions/runs/44930611925) | F13/F24 CI ignore |
+| `21c91c2` | [44931694908](https://github.com/shubhamcodez/prometheus/actions/runs/44931694908) | path stamps (asyncio recursion bug) |
+| `b2b8357` | [44932808439](https://github.com/shubhamcodez/prometheus/actions/runs/44932808439) | **1218 passed** / maxfail 20; offline security **4** left |
+| `1a5dc15` | *(park fingerprint + evidence)* | pending |
+
+## Latest Actions snapshot (`b2b8357`)
+
+| Job | Conclusion |
+| --- | --- |
+| S0 / lint / rust | **success** |
+| Backend unit | **failure** (1218 pass, 20 fail cut) |
+| Offline eval | **failure** (coding green; security 4 red) |
 
 ## Gate honesty
 
-| 75d509 / 1090f42 / 21c91c2 / 2b8357 | see Post-push | iterative; rust/lint/S0 green; backend+offline still red |
-
 | Gate | Verdict |
 | --- | --- |
-| Actions remote green + deliberate-red | **Not Go** until a green run + deliberate-red URL |
-| F13 / F24 | **Partial** (accepted; no clean-lab busywork) |
+| Actions remote green + deliberate-red | **Not Go** (main not green; deliberate-red **not run**) |
+| F13 / F24 | **Partial** |
 | S0–S5 | **All Not Go** |
 | Tag `v0.2.0` | **Not created** |
 
-## Next
+## Next residual
 
-1. Push this commit; watch Actions until green or document remaining blockers.  
-2. If green: disposable-branch deliberate-red (`workflow_dispatch` `break_canary=true`).  
-3. Record URLs under `docs/release/f20-ci-evidence/POST-LEAP-ACTIONS-URLS.md`.  
-4. Labs / human attest remain out-of-band.
+1. Offline security 4→0 (AppContainer CreateJunction positive-control edges).  
+2. Backend residuals: workspace park, F28 cargo, G0/G6 packaging canary, harness-goal architecture/cancel/fit.  
+3. When main green: disposable-branch deliberate-red.  

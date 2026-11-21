@@ -201,11 +201,15 @@ def _node_extra(extra: list[str] | None) -> list[str]:
 
 
 def _windows_path_forms(path: Path) -> list[str]:
-    """Long + 8.3 forms so Node ``--allow-fs-*`` matches AppContainer cwd.
+    """Long, mixed-TEMP, and 8.3 forms so Node ``--allow-fs-*`` matches cwd.
 
     ``Path.resolve()`` expands 8.3 TEMP (``RUNNER~1``) to the long name, but
-    the child cwd and Node's permission resource often stay short. Granting
-    only the long form then denies ``mkdirSync`` / writes inside the jail.
+    the child cwd often keeps the short profile segment with a long leaf
+    (``...\\RUNNER~1\\...\\prometheus-sandbox-...``). ``GetShortPathNameW``
+    alone shortens every component (``PROMET~1``), so Node still denies
+    ``mkdirSync`` / writes. Remount only the jail leaf under each TEMP/TMP
+    spelling and add the ``\\?\\`` extended forms Node reports in
+    ``ERR_ACCESS_DENIED``. Never grant TEMP itself.
     """
     forms: list[str] = []
     seen: set[str] = set()
@@ -220,29 +224,84 @@ def _windows_path_forms(path: Path) -> list[str]:
         seen.add(key)
         forms.append(text)
 
-    add(str(path))
-    try:
-        add(str(Path(path).resolve()))
-    except OSError:
-        pass
-    if os.name == "nt":
+    def short_long(candidate: str) -> list[str]:
+        out: list[str] = []
+        if os.name != "nt":
+            return out
         try:
             get_short = ctypes.windll.kernel32.GetShortPathNameW
             get_long = ctypes.windll.kernel32.GetLongPathNameW
         except AttributeError:
-            get_short = None
-            get_long = None
-        for candidate in list(forms):
-            if get_short is not None:
-                buf = ctypes.create_unicode_buffer(512)
-                n = int(get_short(candidate, buf, 512) or 0)
-                if n:
-                    add(buf.value)
-            if get_long is not None:
-                buf = ctypes.create_unicode_buffer(1024)
-                n = int(get_long(candidate, buf, 1024) or 0)
-                if n:
-                    add(buf.value)
+            return out
+        buf = ctypes.create_unicode_buffer(512)
+        n = int(get_short(candidate, buf, 512) or 0)
+        if n:
+            out.append(buf.value)
+        buf = ctypes.create_unicode_buffer(1024)
+        n = int(get_long(candidate, buf, 1024) or 0)
+        if n:
+            out.append(buf.value)
+        return out
+
+    add(str(path))
+    resolved: Path | None = None
+    try:
+        resolved = Path(path).resolve()
+        add(str(resolved))
+    except OSError:
+        resolved = None
+    for candidate in list(forms):
+        for alt in short_long(candidate):
+            add(alt)
+
+    if os.name == "nt":
+        target = resolved if resolved is not None else Path(path)
+        root_forms: list[Path] = []
+        root_seen: set[str] = set()
+
+        def add_root(raw: str) -> None:
+            text = (raw or "").strip()
+            if not text:
+                return
+            key = os.path.normcase(text)
+            if key in root_seen:
+                return
+            root_seen.add(key)
+            root_forms.append(Path(text))
+
+        for key in ("TEMP", "TMP"):
+            raw = (os.environ.get(key) or "").strip()
+            if not raw:
+                continue
+            add_root(raw)
+            try:
+                add_root(str(Path(raw).resolve()))
+            except OSError:
+                pass
+            for alt in short_long(raw):
+                add_root(alt)
+        for root in root_forms:
+            try:
+                root_res = root.resolve()
+            except OSError:
+                root_res = root
+            rel = None
+            for base in (root_res, root):
+                try:
+                    rel = target.relative_to(base)
+                    break
+                except ValueError:
+                    continue
+            if rel is None:
+                continue
+            # Jail leaf only — never add the TEMP root itself.
+            add(str(root / rel))
+            add(str(root_res / rel))
+
+        for form in list(forms):
+            if form.startswith("\\\\?\\") or form.startswith("\\\\"):
+                continue
+            add("\\\\?\\" + form)
     return forms
 
 

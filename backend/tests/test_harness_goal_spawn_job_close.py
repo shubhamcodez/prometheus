@@ -70,6 +70,8 @@ class SpawnJobCloseTests(unittest.TestCase):
         def wrapped(held: object) -> None:
             close_job(held, order)
 
+        raised: BaseException | None = None
+        result = None
         with (
             patch("tools.code_exec._open_kill_job", return_value=job),
             patch("tools.code_exec._assign_job", return_value=True),
@@ -79,33 +81,34 @@ class SpawnJobCloseTests(unittest.TestCase):
             patch("tools.code_exec._close_job", side_effect=wrapped),
             patch("tools.code_exec._kernel32.CloseHandle", side_effect=close_handle),
         ):
-            result = spawn_limited(
-                ["harness-not-a-shell"],
-                cwd=Path("."),
-                env={},
-                timeout_sec=2,
-                run_id="harness-254",
-            )
-        return result, order, closed, job
+            try:
+                result = spawn_limited(
+                    ["harness-not-a-shell"],
+                    cwd=Path("."),
+                    env={},
+                    timeout_sec=2,
+                    run_id="harness-254",
+                )
+            except BaseException as exc:
+                raised = exc
+        return result, raised, order, closed, job
 
     def test_failed_spawn_job_close_still_closes_the_handle(self):
         # _release_job used to set the only handle to None and then call
         # _close_job. When that call raises before CloseHandle, the finally
         # close sees an empty handle. The original handle is still closed
-        # once, and the kill is still recorded before the pipes.
+        # once, child teardown still runs, then spawn_limited re-raises.
         def fail_close(held: object, order: list[str]) -> None:
             if not held:
                 return
             order.append("close-job")
             raise RuntimeError("job close failed")
 
-        result, order, closed, job = self._spawn_cancelled(fail_close)
+        result, raised, order, closed, job = self._spawn_cancelled(fail_close)
+        self.assertIsNone(result)
+        self.assertIsInstance(raised, RuntimeError, f"{type(raised).__name__}: {raised}")
+        self.assertIn("job close failed", str(raised))
         self.assertEqual(closed, [job])
-        self.assertFalse(result.get("ok"), result)
-        self.assertTrue(result.get("cancelled"), result)
-        self.assertFalse(result.get("timed_out"), result)
-        self.assertEqual(result.get("error"), "Stopped by user.")
-        self.assertEqual(result.get("containment"), "job")
         self.assertEqual(
             order,
             [
@@ -131,7 +134,8 @@ class SpawnJobCloseTests(unittest.TestCase):
 
             _kernel32.CloseHandle(held)
 
-        result, order, closed, job = self._spawn_cancelled(ok_close)
+        result, raised, order, closed, job = self._spawn_cancelled(ok_close)
+        self.assertIsNone(raised, f"{type(raised).__name__}: {raised}; order={order}")
         self.assertEqual(closed, [job])
         self.assertFalse(result.get("ok"), result)
         self.assertTrue(result.get("cancelled"), result)

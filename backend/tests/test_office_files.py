@@ -375,7 +375,7 @@ class OfficeSizeTests(unittest.TestCase):
                 saved[name] = data
                 return {"ok": True, "path": name}
 
-        def fake_run(language, code, timeout_sec=20.0, office_dest=None):
+        def fake_run(language, code, timeout_sec=20.0, office_dest=None, **_kwargs):
             folder = Path(office_dest)
             (folder / "notes.docx").write_bytes(b"KEEP" + (b"A" * 80) + b"SECRET-TAIL")
             (folder / "small.txt").write_bytes(b"KEEP")

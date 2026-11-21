@@ -1651,14 +1651,15 @@ class MemoryStore:
             mat = None
             if count and self._mat is not None:
                 mat = self._mat[:count].copy()
+        # One embedding list at a time: convert, mirror, dump, then drop.
         mirror_rows: list[dict[str, Any]] = []
-        for index, fields in enumerate(embedded):
-            embedding = _embedding_list(mat[index]) if mat is not None else None
-            mirror_rows.append(_record_from_fields(fields, embedding))
-        for fields in plain_rows:
-            mirror_rows.append(_record_from_fields(fields, None))
         # Wave60: JSONL-off skips items.jsonl; SQLite remains the durable write.
         if _memory_jsonl_off_active():
+            for index, fields in enumerate(embedded):
+                embedding = _embedding_list(mat[index]) if mat is not None else None
+                mirror_rows.append(_record_from_fields(fields, embedding))
+            for fields in plain_rows:
+                mirror_rows.append(_record_from_fields(fields, None))
             stale = False
             with self._lock:
                 if self._gen != gen:
@@ -1674,8 +1675,10 @@ class MemoryStore:
             with tmp.open("w", encoding="utf-8") as handle:
                 for index, fields in enumerate(embedded):
                     embedding = _embedding_list(mat[index]) if mat is not None else None
+                    mirror_rows.append(_record_from_fields(fields, embedding))
                     handle.write(_persist_line(fields, embedding))
                 for fields in plain_rows:
+                    mirror_rows.append(_record_from_fields(fields, None))
                     handle.write(_persist_line(fields, None))
                 handle.flush()
                 try:

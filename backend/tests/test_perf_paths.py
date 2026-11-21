@@ -347,8 +347,10 @@ class GrepTests(unittest.TestCase):
             self.assertIn("Hello", snippets)
             self.assertIn("nested", snippets)
             self.assertTrue(any(str(hit["path"]).endswith("nested.txt") for hit in matches))
-            root_s = str(root).lower()
-            self.assertTrue(all(root_s in str(hit["path"]).lower() for hit in matches))
+            root_s = str(root.resolve()).lower()
+            self.assertTrue(
+                all(root_s in str(Path(hit["path"]).resolve()).lower() for hit in matches)
+            )
 
 
 class SnapshotTests(unittest.TestCase):
@@ -4607,7 +4609,10 @@ class ShellSessionBoundTests(unittest.TestCase):
     def test_a_long_command_keeps_only_the_output_cap(self):
         from tools.shell_runner import run_shell_command
 
-        with patch.dict("os.environ", {"PROMETHEUS_SHELL_MAX_OUTPUT": "40"}):
+        with patch.dict(
+            "os.environ",
+            {"PROMETHEUS_SHELL_MAX_OUTPUT": "40", "PROMETHEUS_SHELL": "powershell"},
+        ):
             short = run_shell_command("Write-Output 'hello-shell'")
             long = run_shell_command("Write-Output ('A' * 300 + 'SECRET-TAIL')")
         self.assertTrue(short["ok"], short)
@@ -4621,7 +4626,10 @@ class ShellSessionBoundTests(unittest.TestCase):
     def test_a_timed_out_shell_runs_under_a_job(self):
         from tools.shell_runner import run_shell_command
 
-        with patch.dict("os.environ", {"PROMETHEUS_SHELL_TIMEOUT": "1"}):
+        with patch.dict(
+            "os.environ",
+            {"PROMETHEUS_SHELL_TIMEOUT": "1", "PROMETHEUS_SHELL": "powershell"},
+        ):
             result = run_shell_command("Start-Sleep -Seconds 30")
         self.assertFalse(result.get("ok"), result)
         self.assertIn("timeout", (result.get("error") or "").lower())

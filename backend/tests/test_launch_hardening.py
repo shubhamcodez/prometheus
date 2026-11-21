@@ -760,7 +760,8 @@ class LlamaRuntimeTests(unittest.TestCase):
             marker = runtime / "current.json"
             marker.write_text(json.dumps({"exe": str(exe), "tag": "KEEP"}), encoding="utf-8")
             with patch("agents.llama_cpp_bin.data_root", return_value=root):
-                self.assertEqual(binary_path(), exe)
+                # resolve() expands 8.3 TEMP (RUNNER~1) on Actions.
+                self.assertEqual(binary_path(), exe.resolve())
                 exe.unlink()
                 marker.write_text('{"exe":"KEEP' + ("A" * 80) + 'SECRET-TAIL"}', encoding="utf-8")
                 before = marker.read_bytes()
@@ -802,12 +803,13 @@ class LlamaRuntimeTests(unittest.TestCase):
                 kept = archive_path("llama-b1-bin-win-cpu-x64.zip")
                 tag = release_dir("../outside")
                 folder = release_dir("b1234")
+        root_r = root.resolve()
         self.assertIsNone(escaped)
         self.assertIsNone(tag)
         self.assertIsNotNone(kept)
-        self.assertTrue(str(kept).startswith(str(root)))
+        self.assertTrue(str(kept.resolve()).startswith(str(root_r)))
         self.assertIsNotNone(folder)
-        self.assertTrue(str(folder).startswith(str(root)))
+        self.assertTrue(str(folder.resolve()).startswith(str(root_r)))
         self.assertEqual(github_asset_url("https://evil.example/llama.zip"), "")
         self.assertEqual(github_asset_url("http://github.com/ggml-org/llama.cpp/a.zip"), "")
         self.assertTrue(
@@ -1165,7 +1167,12 @@ class BrandEnvAliasTests(unittest.TestCase):
             invalidate_chats_dir_cache()
 
     def test_a_huge_settings_file_is_not_loaded(self):
-        from config import _invalidate_config_cache, get_llm_provider, set_llm_provider
+        from config import (
+            _invalidate_config_cache,
+            get_llm_provider,
+            get_settings_repair,
+            set_llm_provider,
+        )
 
         reads: list[str] = []
         real_open = Path.open
@@ -1181,7 +1188,7 @@ class BrandEnvAliasTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 path = Path(td) / "prometheus-config.yaml"
                 path.write_text("llm_provider: xai\nmark: KEEP\n", encoding="utf-8")
-                with patch("config.CONFIG_YAML", path):
+                with patch("config._config_yaml_path", return_value=path):
                     _invalidate_config_cache()
                     self.assertEqual(get_llm_provider(), "xai")
                     path.write_text(
@@ -1195,29 +1202,40 @@ class BrandEnvAliasTests(unittest.TestCase):
                         patch.object(Path, "open", wrapped),
                     ):
                         provider = get_llm_provider()
-                        set_llm_provider("local")
+                    # Setter runs after the size gate so recovered defaults stay readable.
+                    set_llm_provider("local")
                     after = path.read_bytes()
-            self.assertEqual(provider, "openai")
-            self.assertEqual(reads, [])
-            self.assertEqual(after, before)
-            self.assertNotIn("SECRET-TAIL", provider)
+                    corrupt = Path(td) / "prometheus-config.yaml.corrupt"
+                    # F25: too-large live file is quarantined; defaults apply (openai).
+                    self.assertEqual(provider, "openai")
+                    self.assertEqual(reads, [])
+                    self.assertNotEqual(after, before)
+                    self.assertTrue(corrupt.is_file())
+                    self.assertEqual(corrupt.read_bytes(), before)
+                    self.assertIsNotNone(get_settings_repair())
+                    self.assertNotIn("SECRET-TAIL", provider)
+                    self.assertNotIn("SECRET-TAIL", after.decode("utf-8", errors="replace"))
         finally:
             _invalidate_config_cache()
 
     def test_a_corrupt_settings_file_is_not_replaced(self):
-        from config import _invalidate_config_cache, set_run_mode
+        from config import _invalidate_config_cache, get_settings_repair, set_run_mode
 
         _invalidate_config_cache()
         try:
             with tempfile.TemporaryDirectory() as td:
                 path = Path(td) / "prometheus-config.yaml"
-                path.write_text("llm_provider: xai\nmark: keep\n: broken\n", encoding="utf-8")
-                before = path.read_bytes()
-                with patch("config.CONFIG_YAML", path):
+                before = b"llm_provider: xai\nmark: keep\n: broken\n"
+                path.write_bytes(before)
+                with patch("config._config_yaml_path", return_value=path):
                     _invalidate_config_cache()
-                    with self.assertRaises(ValueError):
-                        set_run_mode("agent")
-                self.assertEqual(path.read_bytes(), before)
+                    # F25 recovers instead of blocking the setter.
+                    set_run_mode("agent")
+                    corrupt = Path(td) / "prometheus-config.yaml.corrupt"
+                    self.assertTrue(corrupt.is_file())
+                    self.assertEqual(corrupt.read_bytes(), before)
+                    self.assertNotEqual(path.read_bytes(), before)
+                    self.assertIsNotNone(get_settings_repair())
         finally:
             _invalidate_config_cache()
 
@@ -1241,7 +1259,7 @@ class BrandEnvAliasTests(unittest.TestCase):
                 provider.write_text("xai\n", encoding="utf-8")
                 missing = root / "missing.yaml"
                 with (
-                    patch("config.CONFIG_YAML", missing),
+                    patch("config._config_yaml_path", return_value=missing),
                     patch("config._LLM_PROVIDER_FILES", (provider,)),
                     patch("config._GREP_ROOT_FILES", ()),
                 ):

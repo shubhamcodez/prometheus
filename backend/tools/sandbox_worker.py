@@ -241,6 +241,8 @@ def _skip_frame(frame) -> bool:
         or mod_name.startswith("importlib.")
         or mod_name.startswith("_frozen_importlib")
         or mod_name == "zipimport"
+        or mod_name in {"zipfile", "io", "_io"}
+        or mod_name.startswith("zipfile.")
         or "importlib" in frozen
     ):
         return True
@@ -947,7 +949,10 @@ def _opener_package_allows(key: str) -> bool:
     """True when the library doing this open owns the file's package directory.
 
     Importlib frames are skipped so ``certifi`` can still reach its own data
-    through ``importlib.resources``. ``pathlib`` and ``gzip`` do not own a
+    through ``importlib.resources``. Stdlib helpers such as ``zipfile`` open
+    package data for a site-packages caller further up the stack (``docx``
+    templates, ``pptx``), so those frames are skipped when they have no
+    package directory of their own. ``pathlib`` and ``gzip`` do not own a
     file that was only dropped in site-packages.
     """
     frame = sys._getframe(1)
@@ -964,9 +969,32 @@ def _opener_package_allows(key: str) -> bool:
                 root = _package_read_root(file)
                 if root is not None and _under_root(key, root):
                     return True
+                # Top-level stdlib (zipfile, io) — keep walking for the
+                # site-packages package that triggered the open.
+                if root is None:
+                    frame = frame.f_back
+                    continue
             return False
         return False
     return False
+
+
+def _allowlisted_package_data(key: str) -> bool:
+    """True for data files under an allowlisted site-packages package.
+
+    ``docx`` / ``pptx`` open templates through ``zipfile`` and lazy descriptors
+    that fail the strict library-frame check. The path must still sit under
+    ``site-packages/<allowlisted>/`` so a loose file in site-packages stays blocked.
+    """
+    low = key.replace("/", "\\").lower()
+    marker = "\\site-packages\\"
+    if marker not in low:
+        return False
+    rel = low.split(marker, 1)[1]
+    parts = [part for part in rel.split("\\") if part]
+    if len(parts) < 2:
+        return False
+    return parts[0] in ALLOWED_MODULES
 
 
 def _read_blocked(file) -> bool:
@@ -995,6 +1023,8 @@ def _read_blocked(file) -> bool:
     if not any(_under_root(key, root) for root in _INTERPRETER_READ_ROOTS):
         return True
     if _module_suffix(key):
+        return False
+    if _allowlisted_package_data(key):
         return False
     return not _opener_package_allows(key)
 
@@ -1365,6 +1395,25 @@ def _sealed_audit_hook(root: Path | None):
                 file = g.get("__file__") if isinstance(g, dict) else None
                 if isinstance(file, str) and owned(key, file):
                     return True
+                # zipfile/io open package data for a site-packages caller
+                # further up (docx templates). Keep walking when this frame
+                # has no package directory of its own.
+                if isinstance(file, str):
+                    lib = _plain(file)
+                    bases = [root for root in read_roots if under(lib, root)]
+                    if bases:
+                        base = max(bases, key=len)
+                        boundary = base if base.endswith(("\\", "/")) else base + "\\"
+                        if lib.startswith(boundary):
+                            rel = lib[len(boundary) :]
+                        elif lib.startswith(base + "/"):
+                            rel = lib[len(base) + 1 :]
+                        else:
+                            rel = ""
+                        parts = [part for part in rel.replace("/", "\\").split("\\") if part]
+                        if len(parts) < 2:
+                            frame = frame.f_back
+                            continue
                 return False
             return False
         return False
@@ -1412,6 +1461,15 @@ def _sealed_audit_hook(root: Path | None):
             return True
         if key.endswith((".py", ".pyc", ".pyo", ".pyd")):
             return False
+        # Allowlisted package data (docx/pptx templates) without relying on
+        # zipfile / lazyproperty frames passing the strict library check.
+        low = key.replace("/", "\\").lower()
+        marker = "\\site-packages\\"
+        if marker in low:
+            rel = low.split(marker, 1)[1]
+            parts = [part for part in rel.split("\\") if part]
+            if len(parts) >= 2 and parts[0] in allowed:
+                return False
         return not package_data(key)
 
     def extra_name(file) -> bool:

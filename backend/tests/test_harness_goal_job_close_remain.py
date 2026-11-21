@@ -256,9 +256,9 @@ class SpawnNormalExitJobCloseTests(unittest.TestCase):
         return result, raised, order, closed, job
 
     def test_normal_exit_still_closes_the_handle_when_close_job_raises(self):
-        # The child has already exited, so the finally is the only close.
-        # A raising _close_job must still CloseHandle once, after the pipes,
-        # and that error still leaves spawn_limited.
+        # The child has already exited. Job closes before pipes so a shell
+        # grandchild cannot keep stdout open. A raising _close_job must still
+        # CloseHandle once, and that error still leaves spawn_limited.
         _result, raised, order, closed, job = self._spawn(_fail_close)
         self.assertIsInstance(raised, RuntimeError, f"{type(raised).__name__}: {raised}; order={order}")
         self.assertIn("job close failed", str(raised))
@@ -269,11 +269,11 @@ class SpawnNormalExitJobCloseTests(unittest.TestCase):
             order,
             [
                 "poll",
+                "close-job",
+                "CloseHandle",
                 "close-stdout",
                 "close-stderr",
                 "close-stdin",
-                "close-job",
-                "CloseHandle",
             ],
         )
 
@@ -292,11 +292,11 @@ class SpawnNormalExitJobCloseTests(unittest.TestCase):
             order,
             [
                 "poll",
+                "close-job",
+                "CloseHandle",
                 "close-stdout",
                 "close-stderr",
                 "close-stdin",
-                "close-job",
-                "CloseHandle",
             ],
         )
 

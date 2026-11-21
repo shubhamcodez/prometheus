@@ -10,26 +10,35 @@
     "backend_note": "1230 passed, 20 failed (maxfail)",
     "offline_note": "coding green; security failures=4"
   },
+  "mid_wave_run": {
+    "sha": "5f66508",
+    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44939104653",
+    "conclusion": "failure",
+    "offline_note": "security still failures=4; mixed TEMP leaf + \\\\?\\ forms missing",
+    "backend_note": "prior maxfail cleared; new cluster exposed"
+  },
   "fixes": [
     "node_argv_short_long_path_forms",
+    "node_argv_temp_remount_and_extended_path_forms",
     "f28_cargo_stub_binaries",
     "g0_merged_config_ask",
     "g6_sig_inventory_plus_0_2_0_sigs",
     "swe_fake_dispatch_real_apply_patch",
     "spawn_limited_job_close_first",
+    "job_close_oracle_order_and_reraise",
     "pre_spawn_stop_cancelled",
     "peer_prompt_only_header",
     "shell_fit_clip_system_first",
     "critic_soft_apply_in_unit_oracles",
     "cancel_child_appcontainer_skip",
-    "pipe_stop_timing_widen"
+    "pipe_stop_timing_widen",
+    "brand_env_alias_f25_quarantine_oracles",
+    "llama_resolve_path_compare",
+    "office_fake_run_kwargs_and_package_data_allow",
+    "persist_one_embedding_at_a_time",
+    "shell_bound_force_powershell",
+    "grep_resolve_path_assert"
   ],
-  "delivery": {
-    "local_sha": "c1c1d65",
-    "remote_branch": "wave99-ci-fixes",
-    "pr_new_url": "https://github.com/shubhamcodez/prometheus/pull/new/wave99-ci-fixes",
-    "origin_main_push": "blocked_in_session_protected_main_approval_ui_failed"
-  },
   "gates": {
     "actions_green_deliberate_red": "Not Go",
     "deliberate_red": "not_run_main_not_green",

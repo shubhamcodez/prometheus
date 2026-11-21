@@ -508,7 +508,15 @@ class TestSweLoopSignals(unittest.TestCase):
                 return dict(failure)
             if tool == "apply_patch":
                 dispatched.append(("apply_patch", str(payload.get("path") or "")))
-                return {"ok": True, "path": str(payload.get("path") or "")}
+                # Bytes must change so the loop clears the failed-command count.
+                path = str(payload.get("path") or "")
+                old = str(payload.get("old") or "")
+                new = str(payload.get("new") or "")
+                if path and new:
+                    patched = _ws.apply_patch(path, old, new)
+                    if not patched.get("ok"):
+                        return {"ok": False, "path": path, "error": patched.get("error")}
+                return {"ok": True, "path": path}
             dispatched.append((str(tool), ""))
             return {"ok": True, "summary": "ok"}
 
@@ -635,7 +643,14 @@ class TestSweLoopSignals(unittest.TestCase):
                 return dict(failure)
             if tool == "apply_patch":
                 dispatched.append(("apply_patch", str(payload.get("path") or "")))
-                return {"ok": True, "path": str(payload.get("path") or "")}
+                path = str(payload.get("path") or "")
+                old = str(payload.get("old") or "")
+                new = str(payload.get("new") or "")
+                if path and new:
+                    patched = _ws.apply_patch(path, old, new)
+                    if not patched.get("ok"):
+                        return {"ok": False, "path": path, "error": patched.get("error")}
+                return {"ok": True, "path": path}
             dispatched.append((str(tool), ""))
             return {"ok": True, "summary": "ok"}
 
@@ -722,7 +737,8 @@ class TestSweLoopSignals(unittest.TestCase):
                 self.assertEqual(_run_tests_command_key({"path": "Tests/test_pkg.py"}), command_key)
             else:
                 self.assertNotEqual(_run_tests_command_key({"path": "Tests/test_pkg.py"}), command_key)
-            self.assertEqual((root / "policy.py").read_text(encoding="utf-8"), "def limit():\n    return 1\n")
+            # Substantive apply_patch lands so the failed-command count clears.
+            self.assertEqual((root / "policy.py").read_text(encoding="utf-8"), "def limit():\n    return 2\n")
             self.assertFalse(tool.get("verified"), tool)
             self.assertTrue(tool.get("critic_passed"), tool)
         finally:
@@ -2159,6 +2175,11 @@ class TestSweLoopSignals(unittest.TestCase):
                     stack.enter_context(harness_write_scope(True))
                     stack.enter_context(patch("agents.execution_policy.get_run_mode", return_value="agent"))
                     stack.enter_context(patch("agents.run_control.record_checkpoint", return_value=None))
+                    # F11 soft-apply override so critic-retry signaling can land
+                    # the overlay (product default still holds without this).
+                    stack.enter_context(
+                        patch("agents.swe_loop.critic_soft_apply_allowed", return_value=True)
+                    )
                     self._enter(
                         stack,
                         patch("agents.swe_loop._llm_json", side_effect=fake_llm),

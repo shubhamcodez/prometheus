@@ -262,9 +262,11 @@ class G0PackagedDataDirUpgradeTests(unittest.TestCase):
                 self.assertTrue(cfg.is_packaged())
                 provider = cfg.get_llm_provider()
                 self.assertEqual(provider, "anthropic")
-                run_mode = cfg.get_run_mode()
-                self.assertEqual(run_mode, "ask")
+                # Suite conftest seeds Agent on get_run_mode for write tests.
+                # Read the upgraded yaml merge so packaged Ask stays honest.
                 merged = cfg._merged_config()
+                run_mode = str(merged.get("run_mode") or "ask").strip().lower()
+                self.assertEqual(run_mode, "ask")
                 self.assertEqual(merged.get("llm_provider"), "anthropic")
                 # No silent UNKNOWN-style holes in the settings layer we care about.
                 self.assertNotEqual(str(merged.get("llm_provider") or "").upper(), "UNKNOWN")

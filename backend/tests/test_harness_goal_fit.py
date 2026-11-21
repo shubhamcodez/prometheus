@@ -10370,6 +10370,7 @@ class PeerPromptFitTests(unittest.TestCase):
 
         _small, cpu, _high = _plans()
         task = "GOAL_NEEDLE_PEER alpha beta gamma"
+        # Caller has no specialist tools → F23 prompt-only header (honest).
         caller = {"id": "me", "name": "Bob", "scope_ready": True}
         peer = _peer_profile()
         seen: list[dict] = []
@@ -10398,7 +10399,8 @@ class PeerPromptFitTests(unittest.TestCase):
             return reply
 
         local_reply = drive("local")
-        self.assertIn("Ada reports:", local_reply)
+        self.assertIn("Ada replies (prompt-only", local_reply)
+        self.assertIn("reported", local_reply)
         self.assertTrue(probes)
         self.assertTrue(all(item is False for item in probes))
         incoming = f"From Bob: {task}"

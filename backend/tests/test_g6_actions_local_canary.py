@@ -150,14 +150,17 @@ class G6ActionsLocalCanaryTests(unittest.TestCase):
     def test_s0_packaging_inventory_releases_and_post_leap_head(self):
         self.assertTrue(RELEASES.is_dir(), RELEASES)
         names = sorted(p.name for p in RELEASES.iterdir() if p.is_file())
-        self.assertTrue(
-            any(n.startswith("Prometheus_0.2.0_arm64-setup") and n.endswith(".exe") for n in names),
-            names,
-        )
-        self.assertTrue(
-            any(n.startswith("Prometheus_0.1.6_arm64-setup") and n.endswith(".exe") for n in names),
-            names,
-        )
+        # Installer .exe blobs are gitignored; tracked .sig rows are the
+        # Actions inventory when the binary is not present on the runner.
+        def has_setup(prefix: str) -> bool:
+            return any(
+                n.startswith(prefix)
+                and (n.endswith(".exe") or n.endswith(".exe.sig"))
+                for n in names
+            )
+
+        self.assertTrue(has_setup("Prometheus_0.2.0_arm64-setup"), names)
+        self.assertTrue(has_setup("Prometheus_0.1.6_arm64-setup"), names)
         # x64 ship still absent on this ARM64 host inventory.
         self.assertFalse(
             any("_x64-setup" in n for n in names),

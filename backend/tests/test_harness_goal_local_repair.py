@@ -168,6 +168,10 @@ class LocalScriptedAddRepairTests(unittest.TestCase):
             "tools.github_issues.fetch_issue", return_value={"ok": False}
         ), patch(
             "agents.run_control.record_checkpoint", return_value=None
+        ), patch(
+            "agents.swe_loop.critic_soft_apply_allowed", return_value=True
+        ), patch(
+            "config.coding_engine_v2_enabled", return_value=False
         ), patch("agents.swe_loop._llm_json", side_effect=llm), patch(
             "agents.swe_loop.fit_swe_messages", side_effect=fitting
         ), patch(

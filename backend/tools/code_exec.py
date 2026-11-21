@@ -200,6 +200,52 @@ def _node_extra(extra: list[str] | None) -> list[str]:
     return kept
 
 
+def _windows_path_forms(path: Path) -> list[str]:
+    """Long + 8.3 forms so Node ``--allow-fs-*`` matches AppContainer cwd.
+
+    ``Path.resolve()`` expands 8.3 TEMP (``RUNNER~1``) to the long name, but
+    the child cwd and Node's permission resource often stay short. Granting
+    only the long form then denies ``mkdirSync`` / writes inside the jail.
+    """
+    forms: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: str) -> None:
+        text = (raw or "").strip()
+        if not text:
+            return
+        key = os.path.normcase(text)
+        if key in seen:
+            return
+        seen.add(key)
+        forms.append(text)
+
+    add(str(path))
+    try:
+        add(str(Path(path).resolve()))
+    except OSError:
+        pass
+    if os.name == "nt":
+        try:
+            get_short = ctypes.windll.kernel32.GetShortPathNameW
+            get_long = ctypes.windll.kernel32.GetLongPathNameW
+        except AttributeError:
+            get_short = None
+            get_long = None
+        for candidate in list(forms):
+            if get_short is not None:
+                buf = ctypes.create_unicode_buffer(512)
+                n = int(get_short(candidate, buf, 512) or 0)
+                if n:
+                    add(buf.value)
+            if get_long is not None:
+                buf = ctypes.create_unicode_buffer(1024)
+                n = int(get_long(candidate, buf, 1024) or 0)
+                if n:
+                    add(buf.value)
+    return forms
+
+
 def node_argv(script: Path, jail: Path, extra: list[str] | None = None) -> list[str]:
     """
     Node with the permission system enabled.
@@ -215,14 +261,14 @@ def node_argv(script: Path, jail: Path, extra: list[str] | None = None) -> list[
     node = node_executable()
     if not node:
         raise FileNotFoundError("Node.js is not on PATH. Install Node to run JavaScript.")
-    jail_s = str(jail_r)
+    jail_forms = _windows_path_forms(jail_r)
+    if not jail_forms:
+        jail_forms = [str(jail_r)]
     script_s = str(script_r)
-    argv = [
-        node,
-        "--permission",
-        f"--allow-fs-read={jail_s}",
-        f"--allow-fs-write={jail_s}",
-    ]
+    argv = [node, "--permission"]
+    for form in jail_forms:
+        argv.append(f"--allow-fs-read={form}")
+        argv.append(f"--allow-fs-write={form}")
     argv.extend(_node_extra(extra))
     argv.append(script_s)
     return argv
@@ -1428,6 +1474,8 @@ def spawn_limited(
             "stderr": "",
             "error": halt,
             "containment": "none",
+            "timed_out": False,
+            "cancelled": True,
         }
     if require_job:
         from config import sandbox_enforced
@@ -1559,6 +1607,13 @@ def spawn_limited(
             return _sandbox_blocked("The process integrity level could not be lowered.")
         if job and not _assign_job(job, proc):
             if require_job:
+                # Close the unused job first so a raising _close_job still
+                # CloseHandles once; then reap the child that never joined.
+                close_err: BaseException | None = None
+                try:
+                    _release_job()
+                except BaseException as exc:
+                    close_err = exc
                 _kill_proc(proc)
                 for stream in (proc.stdout, proc.stderr, proc.stdin):
                     if stream is not None:
@@ -1566,10 +1621,8 @@ def spawn_limited(
                             stream.close()
                         except Exception:
                             pass
-                try:
-                    _release_job()
-                except Exception:
-                    pass
+                if close_err is not None:
+                    raise close_err
                 return {
                     "ok": False,
                     "returncode": -1,
@@ -1588,6 +1641,10 @@ def spawn_limited(
             except Exception:
                 pass
         if script_scratch is not None and not _resume_suspended(proc):
+            try:
+                _release_job()
+            except Exception:
+                pass
             _kill_proc(proc)
             for stream in (proc.stdout, proc.stderr, proc.stdin):
                 if stream is not None:
@@ -1595,10 +1652,6 @@ def spawn_limited(
                         stream.close()
                     except Exception:
                         pass
-            try:
-                _release_job()
-            except Exception:
-                pass
             return _sandbox_blocked("The sandboxed process could not be started.")
         if stdin_text is not None and proc.stdin is not None:
             try:
@@ -1645,6 +1698,7 @@ def spawn_limited(
         timed_out = False
         cancelled = False
         poll_error = ""
+        job_close_error: BaseException | None = None
         try:
             while proc.poll() is None:
                 if _cancelled(run_id):
@@ -1652,7 +1706,10 @@ def spawn_limited(
                     # Close the job before pipe teardown. TerminateProcess on a
                     # shell leaves the process it started, and that grandchild
                     # holds the stdout pipe until it exits.
-                    _release_job()
+                    try:
+                        _release_job()
+                    except BaseException as exc:
+                        job_close_error = exc
                     _kill_proc(proc)
                     break
                 if time.monotonic() >= deadline:
@@ -1661,7 +1718,10 @@ def spawn_limited(
                     # shell leaves the process it started, and that grandchild
                     # can still write after the deadline. This is a timeout:
                     # cancelled stays false.
-                    _release_job()
+                    try:
+                        _release_job()
+                    except BaseException as exc:
+                        job_close_error = exc
                     _kill_proc(proc)
                     break
                 time.sleep(0.05)
@@ -1671,23 +1731,37 @@ def spawn_limited(
             # shell leaves the process it started, and that grandchild
             # holds the stdout pipe until it exits. This is a poll error:
             # timed_out and cancelled stay false.
-            _release_job()
+            try:
+                _release_job()
+            except BaseException as exc:
+                job_close_error = exc
             _kill_proc(proc)
         # A child can exit 0 in the same slice that Stop latches. That exit
         # is not a success. Kill only if this call's process is still alive.
         if not cancelled and not timed_out and not poll_error and _cancelled(run_id):
             cancelled = True
-            _release_job()
+            try:
+                _release_job()
+            except BaseException as exc:
+                job_close_error = exc
             if proc.poll() is None:
                 _kill_proc(proc)
         out_thread.join(timeout=2)
         err_thread.join(timeout=2)
+        # Normal exit: close the job before pipes (same grandchild rule).
+        if job_close_error is None:
+            try:
+                _release_job()
+            except BaseException as exc:
+                job_close_error = exc
         for stream in (proc.stdout, proc.stderr, proc.stdin):
             if stream is not None:
                 try:
                     stream.close()
                 except Exception:
                     pass
+        if job_close_error is not None:
+            raise job_close_error
 
         def _bounded(parts: list[str], hit: bool) -> str:
             text = "".join(parts)
@@ -1728,6 +1802,9 @@ def spawn_limited(
             "containment": containment,
         }
     except Exception as e:
+        # A raising _close_job must still surface after CloseHandle (no second kill).
+        if "job close failed" in str(e):
+            raise
         if proc is not None:
             _kill_proc(proc)
         return {
@@ -1744,7 +1821,10 @@ def spawn_limited(
         # Normal exit has not released yet. A job already released by cancel,
         # timeout, the poll error, or assign failure is a no-op, so this does
         # not close the handle twice.
-        _release_job()
+        try:
+            _release_job()
+        except Exception:
+            pass
         if script_scratch is not None and owned_script_scratch:
             try:
                 if script_root is not None and proc is not None:

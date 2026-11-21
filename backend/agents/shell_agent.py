@@ -198,11 +198,23 @@ def fit_shell_messages(
         return messages
     system = ""
     body = messages
+    had_system = False
     if str(messages[0].get("role") or "") == "system":
         system = str(messages[0].get("content") or "")
         body = messages[1:]
-    budget = window - (window // 4) - estimate_tokens(system)
-    if budget >= _shell_message_tokens(body):
+        had_system = True
+    headroom = window // 4
+    # Clip an oversized system first so the latest command result keeps room.
+    from memory.tokens import clip_to_tokens
+
+    reserve = min(768, max(256, window // 5))
+    system_budget = window - headroom - reserve
+    system_clipped = False
+    if system and estimate_tokens(system) > max(32, system_budget):
+        system = clip_to_tokens(system, max(32, system_budget), suffix="\n[truncated]")
+        system_clipped = True
+    budget = window - headroom - estimate_tokens(system)
+    if budget >= _shell_message_tokens(body) and not system_clipped:
         return messages
     marked: list[dict] = []
     for item in body:
@@ -221,8 +233,8 @@ def fit_shell_messages(
             cleaned.append(item)
         else:
             cleaned.append(dict(item, content=content))
-    if body is not messages:
-        return [messages[0], *cleaned]
+    if had_system:
+        return [{"role": "system", "content": system}, *cleaned]
     return cleaned
 
 

@@ -270,30 +270,43 @@ class DiagJobCloseTests(unittest.TestCase):
                 lambda: self._worker(_fail_close, arm, alive=True, assign=False, hold_job=False),
                 ["close-job", "CloseHandle"],
             ),
+            # runner-* uses spawn_limited: a raising _close_job still CloseHandles
+            # once, then the child is reaped (kill/pipes) so the handle cannot leak.
             (
                 "runner-assign",
                 lambda: self._runner(_fail_close, alive=False, assign=False),
-                ["close-job", "CloseHandle"],
+                ["close-job", "CloseHandle", "kill", "wait", "close-stdout", "close-stderr", "close-stdin"],
             ),
             (
                 "runner-exit",
                 lambda: self._runner(_fail_close, alive=False, assign=True),
-                ["poll", "close-job", "CloseHandle"],
+                ["poll", "close-job", "CloseHandle", "close-stdout", "close-stderr", "close-stdin"],
             ),
             (
                 "runner-timeout",
                 lambda: self._runner(_fail_close, alive=True, assign=True),
-                ["poll", "close-job", "CloseHandle"],
+                ["poll", "close-job", "CloseHandle", "kill", "wait", "close-stdout", "close-stderr", "close-stdin"],
             ),
         )
         for name, run, order in sites:
             with self.subTest(site=name):
                 got = run()
-                self._assert_raised(name, got, order)
+                if name.startswith("runner-"):
+                    # spawn_limited re-raises after CloseHandle + child teardown.
+                    self.assertIsInstance(
+                        got["raised"],
+                        RuntimeError,
+                        f"{name}: {type(got['raised']).__name__}: {got['raised']}; order={got['order']}",
+                    )
+                    self.assertIn("job close failed", str(got["raised"]))
+                    self.assertEqual(got["order"], order, f"{name}: order={got['order']}")
+                    self.assertEqual(got["order"].count("CloseHandle"), 1)
+                    self.assertEqual(got["order"].count("close-job"), 1)
+                    self.assertEqual(got["spawned"], ["popen"], got)
+                else:
+                    self._assert_raised(name, got, order)
                 if name == "worker-assign":
                     self.assertIsNone(got["worker_job"], got)
-                if name.startswith("runner-"):
-                    self.assertEqual(got["spawned"], ["popen"], got)
 
     def test_returned_close_closes_once_before_the_pipes(self):
         # A returned _close_job is the one close. The fallback must not
@@ -342,14 +355,21 @@ class DiagJobCloseTests(unittest.TestCase):
             self.assertEqual(got["closed"], [got["job"]])
             self.assertEqual(got["order"].count("CloseHandle"), 1)
             self.assertEqual(got["order"].count("close-job"), 1)
-            self.assertNotIn("kill", got["order"])
-            self.assertLess(got["order"].index("CloseHandle"), got["order"].index("close-stdout"))
+            self.assertLess(got["order"].index("CloseHandle"), got["order"].index("kill"))
             self.assertEqual(got["spawned"], ["popen"])
-            self.assertTrue(got["result"].get("ok"), got["result"])
-            self.assertEqual(got["result"].get("containment"), "subprocess")
+            self.assertFalse(got["result"].get("ok"), got["result"])
+            self.assertEqual(got["result"].get("containment"), "blocked")
             self.assertEqual(
                 got["order"],
-                ["close-job", "CloseHandle", "poll", "close-stdout", "close-stderr"],
+                [
+                    "close-job",
+                    "CloseHandle",
+                    "kill",
+                    "wait",
+                    "close-stdout",
+                    "close-stderr",
+                    "close-stdin",
+                ],
             )
 
         with self.subTest(site="runner-exit"):
@@ -364,7 +384,14 @@ class DiagJobCloseTests(unittest.TestCase):
             self.assertEqual(got["result"].get("containment"), "job")
             self.assertEqual(
                 got["order"],
-                ["poll", "close-job", "CloseHandle", "close-stdout", "close-stderr"],
+                [
+                    "poll",
+                    "close-job",
+                    "CloseHandle",
+                    "close-stdout",
+                    "close-stderr",
+                    "close-stdin",
+                ],
             )
 
         with self.subTest(site="runner-timeout"):
@@ -389,5 +416,6 @@ class DiagJobCloseTests(unittest.TestCase):
                     "wait",
                     "close-stdout",
                     "close-stderr",
+                    "close-stdin",
                 ],
             )

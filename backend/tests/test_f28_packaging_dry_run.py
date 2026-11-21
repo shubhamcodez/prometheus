@@ -91,6 +91,22 @@ class F28PackagingDryRunTests(unittest.TestCase):
             "on",
         }:
             self.skipTest("PROMETHEUS_SKIP_CARGO_CHECK set")
+        # Match ci.yml rust job: tauri-build requires externalBin + chromium
+        # resource paths to exist; placeholders are not executed.
+        bin_dir = SRC_TAURI / "binaries"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for stub_name in (
+            "prometheus-backend-x86_64-pc-windows-msvc.exe",
+            "prometheus-backend-aarch64-pc-windows-msvc.exe",
+        ):
+            stub = bin_dir / stub_name
+            if not stub.is_file():
+                stub.write_bytes(b"MZ")
+        chromium = SRC_TAURI / "resources" / "browsers" / "chromium"
+        chromium.mkdir(parents=True, exist_ok=True)
+        marker = chromium / ".ci-stub"
+        if not marker.is_file():
+            marker.write_text("prometheus-ci-chromium-stub", encoding="utf-8")
         proc = subprocess.run(
             ["cargo", "check", "--manifest-path", str(SRC_TAURI / "Cargo.toml"), "-q"],
             cwd=str(ROOT),

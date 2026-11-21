@@ -228,8 +228,11 @@ class NodeAndSandboxTests(unittest.TestCase):
             reads = [arg for arg in argv if arg.startswith("--allow-fs-read=")]
             writes = [arg for arg in argv if arg.startswith("--allow-fs-write=")]
             jail = str(root.resolve())
-            self.assertEqual(reads, [f"--allow-fs-read={jail}"])
-            self.assertEqual(writes, [f"--allow-fs-write={jail}"])
+            self.assertTrue(reads, argv)
+            self.assertTrue(writes, argv)
+            self.assertIn(f"--allow-fs-read={jail}", reads)
+            self.assertIn(f"--allow-fs-write={jail}", writes)
+            self.assertEqual(len(reads), len(writes), argv)
             for flag in ("--allow-net", "--allow-child-process", "--allow-worker"):
                 self.assertFalse(any(arg == flag or arg.startswith(flag + "=") for arg in argv), argv)
             with self.assertRaises(ValueError):

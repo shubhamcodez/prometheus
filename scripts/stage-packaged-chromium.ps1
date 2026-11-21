@@ -16,16 +16,30 @@ $Dest = Join-Path $Root "src-tauri\resources\browsers\chromium"
 function Find-PlaywrightChromeWin {
   Push-Location (Join-Path $Root "backend")
   try {
+    # Prefer a repo-local browsers cache when present so Cursor sandbox
+    # PLAYWRIGHT_BROWSERS_PATH stubs do not win over a real chrome.exe.
+    $repoBrowsers = Join-Path $Root ".tools\ms-playwright"
+    if (-not $env:PLAYWRIGHT_BROWSERS_PATH -and (Test-Path -LiteralPath $repoBrowsers)) {
+      $env:PLAYWRIGHT_BROWSERS_PATH = $repoBrowsers
+    }
     $py = 'from pathlib import Path; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); exe=Path(p.chromium.executable_path); p.stop(); assert exe.is_file(); print(exe.parent)'
+    # Poetry / Playwright may write warnings to stderr. With $ErrorActionPreference
+    # Stop, PowerShell turns those into terminating NativeCommandError before we
+    # can inspect $LASTEXITCODE (same pattern as PyInstaller in build-windows.ps1).
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $out = & poetry run python -c $py 2>&1
-    if ($LASTEXITCODE -ne 0) {
-      Write-Host "    playwright discover failed: $out"
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($code -ne 0) {
+      Write-Host "    playwright discover failed (exit $code): $out"
       return $null
     }
     $line = @($out) | Where-Object { $_ -match '^[A-Za-z]:\\' } | Select-Object -Last 1
     if (-not $line) { $line = ("$out" | Select-Object -Last 1) }
     $line = ("$line").Trim()
     if ($line -and (Test-Path -LiteralPath $line)) { return $line }
+    Write-Host "    playwright discover returned no chrome dir: $out"
     return $null
   } finally {
     Pop-Location

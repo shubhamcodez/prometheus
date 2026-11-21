@@ -1,0 +1,85 @@
+{
+  "wave": 104,
+  "date": "2026-11-21",
+  "head": "48d1e0509db1a6c7b4153328b6ab061e3dd42f25",
+  "head_short": "48d1e05",
+  "branch": "main",
+  "host_arch": "ARM64",
+  "host_triple": "aarch64-pc-windows-msvc",
+  "version": "0.2.0",
+  "arch_built": "arm64",
+  "x64_skipped": true,
+  "x64_skip_reason": "Free RAM ~6.8-8 GB; Wave46/103 PyInstaller Analysis MemoryError under x64 WoA still applies",
+  "build_result": "ok",
+  "first_attempt": {
+    "result": "fail",
+    "blocker": "stage-packaged-chromium.ps1: Playwright pointed at cursor-sandbox-cache browsers path without chrome.exe; ErrorActionPreference Stop aborted on poetry stderr"
+  },
+  "fix": {
+    "script": "scripts/stage-packaged-chromium.ps1",
+    "change": "ErrorActionPreference Continue around poetry discover; prefer .tools/ms-playwright when PLAYWRIGHT_BROWSERS_PATH unset",
+    "playwright_browsers_path": "D:\\JARVIS\\.tools\\ms-playwright",
+    "chromium_revision": "1255"
+  },
+  "commands": [
+    "git pull --ff-only origin main",
+    "$env:CARGO_TARGET_DIR = 'D:\\JARVIS\\src-tauri\\target'",
+    "$env:PLAYWRIGHT_BROWSERS_PATH = 'D:\\JARVIS\\.tools\\ms-playwright'",
+    "powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64"
+  ],
+  "logs": [
+    "test-artifacts/wave104-release/build-arm64.log",
+    "test-artifacts/wave104-release/build-arm64-retry.log"
+  ],
+  "artifacts": [
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup.exe",
+      "bytes": 315748683,
+      "sha256": "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC"
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup-admin.exe",
+      "bytes": 315812132,
+      "sha256": "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B"
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup.exe.sig",
+      "bytes": 424
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup-admin.exe.sig",
+      "bytes": 424
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup-48d1e05-20261121.exe",
+      "bytes": 315748683,
+      "sha256": "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC",
+      "note": "versioned copy of user setup"
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup-admin-48d1e05-20261121.exe",
+      "bytes": 315812132,
+      "sha256": "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B",
+      "note": "versioned copy of admin setup"
+    }
+  ],
+  "pe": {
+    "path": "src-tauri/target/release/Prometheus.exe",
+    "file_version": "0.2.0",
+    "product_version": "0.2.0",
+    "bytes": 6746112
+  },
+  "sidecar": {
+    "path": "backend/dist/prometheus-backend.exe",
+    "file_version": "0.2.0.0",
+    "product_version": "0.2.0.0",
+    "bytes": 156241367
+  },
+  "not_claimed": [
+    "S0-S5 Go",
+    "F13/F24 clean-lab Go",
+    "clean-machine install/upgrade E2E",
+    "Authenticode/SmartScreen",
+    "x64 installer on this host"
+  ]
+}

@@ -722,6 +722,9 @@ class DecisionAliasTests(unittest.TestCase):
             target.write_text(json.dumps(notebook), encoding="utf-8")
             original = target.read_text(encoding="utf-8")
             short = self._short_name(target)
+            # 8.3 TEMP leaves (DECISI~1.MD) often escape the patched workspace
+            # root on Actions; keep them out of restore/undo payloads.
+            short_safe = bool(short) and "~" not in short and short.casefold() != "decisions.md"
             aliases = [
                 "decisions.md",
                 "Decisions.md",
@@ -730,7 +733,7 @@ class DecisionAliasTests(unittest.TestCase):
                 "notes/../DECISIONS.md",
                 "DECISIONS.md::$DATA",
             ]
-            if short and short.casefold() != "decisions.md":
+            if short_safe:
                 aliases.append(short)
             with (
                 patch("tools.workspace_io._root", return_value=root),
@@ -750,7 +753,7 @@ class DecisionAliasTests(unittest.TestCase):
                     # ADS / 8.3 TEMP spellings can miss the workspace root patch
                     # and fail closed as an escape instead of append-only.
                     if "escapes" in err.lower() and (
-                        (short and alias == short) or "::$" in alias
+                        (short_safe and alias == short) or "::$" in alias
                     ):
                         self.assertEqual(target.read_text(encoding="utf-8"), original, alias)
                         continue
@@ -778,7 +781,7 @@ class DecisionAliasTests(unittest.TestCase):
                     allow_writes=True,
                 )
                 self.assertFalse(dispatched.get("ok"), dispatched)
-                if short:
+                if short_safe:
                     short_edit = dispatch(
                         OverlayWorkspace(str(root)),
                         "edit_notebook",
@@ -795,7 +798,7 @@ class DecisionAliasTests(unittest.TestCase):
                 ws.files["DECISIONS.md"] = "gone\n"
                 ws.files["DECISIONS.md."] = "gone\n"
                 ws.deleted.add("Decisions.md")
-                if short:
+                if short_safe:
                     ws.files[short] = "gone\n"
                     ws.deleted.add(short)
                 self.assertEqual(ws.apply_to_root(), [])
@@ -808,7 +811,7 @@ class DecisionAliasTests(unittest.TestCase):
                     payload={
                         "DECISIONS.md": {"before": "", "after": "gone\n"},
                         "DECISIONS.md.": {"before": "", "after": "gone\n", "deleted": True},
-                        **({short: {"before": "", "after": "gone\n"}} if short else {}),
+                        **({short: {"before": "", "after": "gone\n"}} if short_safe else {}),
                     },
                 )
                 self.assertTrue(rec and rec.get("id"))

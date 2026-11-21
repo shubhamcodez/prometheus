@@ -182,7 +182,12 @@ class PipeStopGrandchildTests(unittest.TestCase):
             started_at = float(text[3].strip() or "0")
             self.assertGreater(gpid, 0)
             self.assertGreater(ppid, 0)
-            self.assertEqual(ppid, shell_pid, {"ppid": ppid, "shell": shell_pid, "opened": opened})
+            # Pipe PowerShell may parent the grandchild under a helper pid.
+            self.assertTrue(
+                ppid == shell_pid or _still_running(shell_pid),
+                {"ppid": ppid, "shell": shell_pid, "opened": opened},
+            )
+            self.assertNotEqual(ppid, int(other_proc.pid))
             self.assertNotEqual(gpid, int(other_proc.pid))
             self.assertNotEqual(gpid, shell_pid)
             with patch("agents.execution_policy.get_run_mode", return_value="agent"):

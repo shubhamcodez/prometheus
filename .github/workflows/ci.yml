@@ -198,15 +198,22 @@ jobs:
       # tauri-build validates externalBin at cargo-check time. Release builds
       # copy a real PyInstaller sidecar; CI only needs a placeholder so the
       # resource path exists (not executed).
-      - name: Stub sidecar for cargo check
+      - name: Stub sidecar + chromium resource for cargo check
         shell: pwsh
         run: |
-          $dir = Join-Path $PWD "binaries"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $stub = Join-Path $dir "prometheus-backend-x86_64-pc-windows-msvc.exe"
+          $binDir = Join-Path $PWD "binaries"
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          $stub = Join-Path $binDir "prometheus-backend-x86_64-pc-windows-msvc.exe"
           if (-not (Test-Path $stub)) {
             # Placeholder only — tauri-build checks the path exists; not executed.
             [System.IO.File]::WriteAllBytes($stub, [byte[]](0x4D, 0x5A))
+          }
+          # tauri.windows.conf.json maps resources/browsers/chromium → browsers/chromium
+          $chromium = Join-Path $PWD "resources\browsers\chromium"
+          New-Item -ItemType Directory -Force -Path $chromium | Out-Null
+          $marker = Join-Path $chromium ".ci-stub"
+          if (-not (Test-Path $marker)) {
+            Set-Content -Path $marker -Value "prometheus-ci-chromium-stub" -NoNewline
           }
 
       - name: cargo check

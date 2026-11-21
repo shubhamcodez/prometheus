@@ -187,6 +187,16 @@ class HarnessRouteTests(unittest.TestCase):
 
 
 class DemoEditTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # CI settings default to Ask; overlay commit / host_exec need Agent.
+        # Tests that assert Ask behavior patch get_run_mode back to ask locally.
+        self._agent_mode = patch("agents.execution_policy.get_run_mode", return_value="agent")
+        self._agent_mode.start()
+        self.addCleanup(self._agent_mode.stop)
+        self._agent_cfg = patch("config.get_run_mode", return_value="agent")
+        self._agent_cfg.start()
+        self.addCleanup(self._agent_cfg.stop)
+
     def test_open_file_and_grep_then_edit_every_format(self) -> None:
         from agents.swe_tools import dispatch
         from tools.coding_harness import harness_context, locate_mentions

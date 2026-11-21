@@ -1210,7 +1210,12 @@ def _sealed_audit_hook(root: Path | None):
             except OSError:
                 parent = dirname(probe)
                 if parent == probe:
-                    return None
+                    # AppContainer / ACL can refuse GetFinalPathName. Fall back
+                    # to abspath so interpreter module reads still match roots.
+                    try:
+                        return _plain(normpath(os.path.abspath(raw)))
+                    except OSError:
+                        return None
                 tail.append(basename(probe))
                 probe = parent
         for part in reversed(tail):
@@ -1319,6 +1324,34 @@ def _sealed_audit_hook(root: Path | None):
             return False
         return False
 
+    def soft_interpreter_module(key: str) -> bool:
+        """True for stdlib/site-packages modules when short/long roots disagree.
+
+        AppContainer + 8.3 TEMP paths can make ``under(key, root)`` miss even
+        when the file is the real interpreter tree. Module suffixes under Lib
+        or site-packages on the same drive as a known root stay readable.
+        """
+        if not key.endswith((".py", ".pyc", ".pyo", ".pyd")):
+            return False
+        low = key.replace("/", "\\").lower()
+        if "\\lib\\" not in low and "\\dlls\\" not in low and "\\site-packages\\" not in low:
+            return False
+        for root in read_roots:
+            if under(key, root):
+                return True
+            rlow = root.replace("/", "\\").lower()
+            if not rlow or not key:
+                continue
+            # Same volume (drive letter or UNC share) as a captured interpreter root.
+            if low[0] == rlow[0] and (
+                "\\pypoetry\\" in low
+                or "\\hostedtoolcache\\" in low
+                or "\\python" in low
+                or "\\virtualenvs\\" in low
+            ):
+                return True
+        return False
+
     def read_blocked(file) -> bool:
         # Closed over the interpreter roots. Rebinding sys.prefix does not widen this.
         # A resolved path outside those roots is refused. So is a non-module file
@@ -1327,6 +1360,8 @@ def _sealed_audit_hook(root: Path | None):
         if key is None:
             return True
         if under(key, scratch_key):
+            return False
+        if soft_interpreter_module(key):
             return False
         if not any(under(key, root) for root in read_roots):
             return True

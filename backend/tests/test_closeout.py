@@ -593,7 +593,11 @@ class CloseoutTests(unittest.TestCase):
         from tools.remaining import approve_mcp_tool
 
         # CI defaults to Ask; approval flow is an Agent-mode gate.
-        with patch("config.get_run_mode", return_value="agent"):
+        # Patch the imported name mode_label() uses (from config import get_run_mode).
+        with (
+            patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            patch("config.get_run_mode", return_value="agent"),
+        ):
             with tempfile.TemporaryDirectory() as td:
                 ws = OverlayWorkspace(td)
                 blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])

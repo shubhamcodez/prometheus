@@ -341,11 +341,24 @@ def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> l
             pass
     raw = grep_files(root, needle, max_results=cap, fixed_string=not regex, ignore_case=not word)
     out = []
+    root_resolved = Path(root).resolve()
     for m in raw.get("matches") or []:
         try:
-            rel = str(Path(m["path"]).resolve().relative_to(root)).replace("\\", "/")
+            rel = str(Path(m["path"]).resolve().relative_to(root_resolved)).replace("\\", "/")
         except Exception:
-            rel = str(m.get("path") or "")
+            # Windows short/long TEMP mismatch: resolve both, then basename fallback.
+            try:
+                hit = Path(str(m.get("path") or "")).resolve()
+                rel = str(hit.relative_to(root_resolved)).replace("\\", "/")
+            except Exception:
+                raw_path = str(m.get("path") or "").replace("\\", "/")
+                if raw_path.startswith("./"):
+                    raw_path = raw_path[2:]
+                prefix = str(root_resolved).replace("\\", "/").rstrip("/") + "/"
+                if raw_path.lower().startswith(prefix.lower()):
+                    rel = raw_path[len(prefix) :]
+                else:
+                    rel = Path(raw_path).name if raw_path else ""
         snip = str(m.get("snippet") or "")
         if word and not re.search(r"(?<![\w$])" + re.escape(needle) + r"(?![\w$])", snip):
             continue

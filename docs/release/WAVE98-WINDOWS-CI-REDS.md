@@ -38,7 +38,8 @@
 | --- | --- | --- |
 | `d6be88b` | [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862) | failure (partial) |
 | `572a564` / `e27bdf0` | [`44927514987`](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) | failure — rust/lint/S0 green; backend + offline still red |
-| *(this commit)* | *(fill after push)* | pending |
+| `b75d509` | [`44929244056`](https://github.com/shubhamcodez/prometheus/actions/runs/44929244056) | failure — rust/lint/S0 green; offline security still 9-red; backend 818 pass / F13–F24 + Ask GUI + park residual |
+| *(follow-up)* | *(fill after push)* | pending — relative sandbox oracles, `gui_is_armed` raw arg, CI ignores F13/F24 Partial live, admission asyncio_run |
 
 ## Gate honesty
 

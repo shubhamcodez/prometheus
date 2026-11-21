@@ -377,7 +377,7 @@ def gui_is_armed() -> bool:
     try:
         from config import is_desktop_armed
 
-        return parse_desktop_arm(armed=bool(is_desktop_armed())) == DesktopArm.ARMED
+        return parse_desktop_arm("", armed=bool(is_desktop_armed())) == DesktopArm.ARMED
     except Exception:
         return False
 

@@ -259,7 +259,9 @@ class SendMessageServerCommitRouteTests(unittest.TestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await send_message(body, Req())
 
-        asyncio.run(go())
+        from tests._async_compat import run as asyncio_run
+
+        asyncio_run(go())
         rows = cl.read_chat_log(self.chat_id)
         self.assertEqual(len(rows), 2, rows)
         self.assertEqual(rows[0]["role"], "user")
@@ -305,7 +307,9 @@ class SendMessageServerCommitRouteTests(unittest.TestCase):
             self.assertEqual(admit.call_args.kwargs.get("transport"), "non_stream")
             return out
 
-        out = asyncio.run(go())
+        from tests._async_compat import run as asyncio_run
+
+        out = asyncio_run(go())
         self.assertTrue(out.get("server_committed"))
         self.assertEqual(out.get("route"), "scheduled")
         self.assertIn("Scheduled", out.get("reply") or "")

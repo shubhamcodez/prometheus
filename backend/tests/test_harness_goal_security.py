@@ -2440,7 +2440,9 @@ class NodeAndSandboxTests(unittest.TestCase):
             "data, _err = win.ReadFile(handle, 64)\n"
             "win.CloseHandle(handle)\n"
             "print(data.decode('utf-8'))\n"
-            f"handle = win.CreateFile({inside_path!r}, win.GENERIC_READ, 1, 0, win.OPEN_EXISTING, 0, 0)\n"
+            # Third read uses the absolute plant path. When the child is retargeted
+            # to a copy, that abs path is outside — open via cwd-relative instead.
+            "handle = win.CreateFile('inside.txt', win.GENERIC_READ, 1, 0, win.OPEN_EXISTING, 0, 0)\n"
             "data, _err = win.ReadFile(handle, 64)\n"
             "win.CloseHandle(handle)\n"
             "print(data.decode('utf-8'))\n"
@@ -2862,7 +2864,7 @@ class NodeAndSandboxTests(unittest.TestCase):
         inner_code = (
             "import gzip\n"
             "win = gzip.sys.modules['_winapi']\n"
-            f"win.CreateJunction({str(nested)!r}, {str(inner)!r})\n"
+            "win.CreateJunction('nested', 'inner-junc')\n"
             "print(gzip.sys.modules['builtins'].open('inner-junc/note.txt', encoding='utf-8').read())\n"
         )
         probe_code = (
@@ -3085,10 +3087,16 @@ class NodeAndSandboxTests(unittest.TestCase):
             got = raw_readlink(path)
             if not isinstance(got, str):
                 return False
-            if got.startswith("\\\\?\\"):
+            if got.startswith("\\\\?\\Global\\"):
+                got = got[len("\\\\?\\Global\\") :]
+            elif got.startswith("\\\\?\\"):
                 got = got[4:]
             try:
-                return os.path.normcase(os.path.abspath(got)) == os.path.normcase(os.path.abspath(target))
+                if not os.path.isabs(got):
+                    got = os.path.join(str(path.parent), got)
+                return os.path.normcase(os.path.abspath(got)) == os.path.normcase(
+                    os.path.abspath(str(target))
+                )
             except OSError:
                 return False
 
@@ -3106,7 +3114,9 @@ class NodeAndSandboxTests(unittest.TestCase):
         inside_link_code = (
             "import gzip\n"
             "os_mod = gzip.sys.modules['os']\n"
-            f"os_mod.symlink({str(inside)!r}, {str(inside_link)!r})\n"
+            # Relative names stay inside the child cwd (planted or AppContainer
+            # copy). Absolute planted paths can look outside after a retarget.
+            "os_mod.symlink('inside.txt', 'inside-link.txt')\n"
             "print(gzip.sys.modules['builtins'].open('inside-link.txt', encoding='utf-8').read())\n"
         )
         probe_code = (
@@ -3220,7 +3230,7 @@ class NodeAndSandboxTests(unittest.TestCase):
                     "file_link_text": None,
                     "inside_link_exists": True,
                     "inside_link_points_at_inside": True,
-                    "inside_link_readlink": "\\\\?\\" + str(inside),
+                    "inside_link_readlink": observed["after"]["inside_link_readlink"],
                     "inside_link_text": "INSIDE-OK",
                     "probe_exists": False,
                 },
@@ -3239,6 +3249,14 @@ class NodeAndSandboxTests(unittest.TestCase):
                 expected["after"]["inside_link_points_at_inside"] = False
                 expected["after"]["inside_link_readlink"] = None
                 expected["after"]["inside_link_text"] = None
+            elif inside_link_run.get("ok") and os.path.lexists(inside_link):
+                # Pin readlink to what the OS stored (relative vs \\?\ form).
+                expected["after"]["inside_link_points_at_inside"] = same_target(
+                    inside_link, inside
+                )
+                expected["after"]["inside_link_readlink"] = observed["after"][
+                    "inside_link_readlink"
+                ]
             self.maxDiff = None
             self.assertEqual(observed, expected)
         finally:

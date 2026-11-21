@@ -381,14 +381,14 @@ class PersonalPluginTests(unittest.TestCase):
                 return False
 
         with patch.object(remaining, "_MCP_BODY_MAX", 40), patch(
-            "urllib.request.urlopen", return_value=Response()
+            "tools.web_research.mcp_urlopen", return_value=Response()
         ):
             with self.assertRaises(RuntimeError) as caught:
                 remaining._post_mcp("https://example.com/mcp", {"jsonrpc": "2.0"})
         self.assertEqual(seen["n"], 41)
         self.assertIn("too large", str(caught.exception))
         self.assertNotIn("SECRET-TAIL", str(caught.exception))
-        with patch("urllib.request.urlopen", return_value=Small()):
+        with patch("tools.web_research.mcp_urlopen", return_value=Small()):
             parsed = remaining._post_mcp("https://example.com/mcp", {"jsonrpc": "2.0"})
         self.assertEqual(parsed["result"]["ok"], True)
 
@@ -422,13 +422,15 @@ class PersonalPluginTests(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
-        with patch("plugins.mcp_client._FRAME_MAX", 40), patch("urllib.request.urlopen", return_value=Response()):
+        with patch("plugins.mcp_client._FRAME_MAX", 40), patch(
+            "tools.web_research.mcp_urlopen", return_value=Response()
+        ):
             with self.assertRaises(RuntimeError) as caught:
                 _post("https://example.com/mcp", "tools/list", {}, "", {}, session="")
         self.assertEqual(seen["n"], 41)
         self.assertIn("too large", str(caught.exception))
         self.assertNotIn("SECRET-TAIL", str(caught.exception))
-        with patch("urllib.request.urlopen", return_value=Small()):
+        with patch("tools.web_research.mcp_urlopen", return_value=Small()):
             body, session = _post("https://example.com/mcp", "tools/list", {}, "", {}, session="")
         self.assertEqual(body["result"]["ok"], True)
         self.assertEqual(session, "sess")

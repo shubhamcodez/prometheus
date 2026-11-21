@@ -249,7 +249,13 @@ class RemainingTests(unittest.TestCase):
         self.assertTrue((Path(copies[0]) / "a.py").is_file())
         self.assertEqual(len(events), 1)
         self.assertIn("a.py", events[0]["stamp"])
-        self.assertEqual(drain_events()[0]["root"], str(root))
+        import os
+
+        # Actions TEMP may be 8.3 (RUNNER~1) while drain_events stores resolve().
+        self.assertEqual(
+            os.path.normcase(str(Path(drain_events()[0]["root"]).resolve())),
+            os.path.normcase(str(root.resolve())),
+        )
         self.assertEqual(denied, [])
 
     def test_workspace_watch_keeps_the_newest_roots(self):
@@ -266,9 +272,12 @@ class RemainingTests(unittest.TestCase):
                     (root / "a.py").write_text("print(1)\n", encoding="utf-8")
                     remaining.watch_workspace(root)
                     roots.append(root)
+                import os
+
                 self.assertEqual(len(remaining._STAMPS), remaining._STAMP_MAX)
-                self.assertNotIn(str(roots[0]), remaining._STAMPS)
-                self.assertIn(str(roots[-1]), remaining._STAMPS)
+                stamp_keys = {os.path.normcase(str(Path(k).resolve())) for k in remaining._STAMPS}
+                self.assertNotIn(os.path.normcase(str(roots[0].resolve())), stamp_keys)
+                self.assertIn(os.path.normcase(str(roots[-1].resolve())), stamp_keys)
                 (roots[-1] / "a.py").write_text("print(2)\n\n", encoding="utf-8")
                 seen = remaining.watch_workspace(roots[-1])
                 (roots[0] / "a.py").write_text("print(3)\n\n\n", encoding="utf-8")

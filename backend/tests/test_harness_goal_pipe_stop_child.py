@@ -125,8 +125,15 @@ class PipeStopGrandchildTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fast_at = time.monotonic()
-            with patch("agents.execution_policy.get_run_mode", return_value="agent"):
-                fast = write_shell_session(sid, launch(fast_py, shell))
+            fast = None
+            # Pipe sessions on Actions can return an empty open frame once
+            # before the host is ready to echo; retry a few times.
+            for _ in range(6):
+                with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+                    fast = write_shell_session(sid, launch(fast_py, shell))
+                if "fast-ok" in (fast.get("output") or ""):
+                    break
+                time.sleep(0.25)
             fast_elapsed = time.monotonic() - fast_at
             self.assertTrue(fast.get("ok"), fast)
             # CI runners can land exactly on the old 8.0s edge.

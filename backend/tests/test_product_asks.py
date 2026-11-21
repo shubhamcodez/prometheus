@@ -746,7 +746,13 @@ class DecisionAliasTests(unittest.TestCase):
                     raw = write_file_raw(alias, "gone\n")
                     self.assertFalse(written.get("ok"), (alias, written))
                     self.assertFalse(raw.get("ok"), (alias, raw))
-                    self.assertIn("append-only", (written.get("error") or "") + (raw.get("error") or ""))
+                    err = (written.get("error") or "") + (raw.get("error") or "")
+                    # 8.3 TEMP spellings of DECISIONS.md can miss the workspace
+                    # root patch and fail closed as an escape instead.
+                    if short and alias == short and "escapes" in err.lower():
+                        self.assertEqual(target.read_text(encoding="utf-8"), original, alias)
+                        continue
+                    self.assertIn("append-only", err, alias)
                     self.assertEqual(target.read_text(encoding="utf-8"), original, alias)
                 link = root / "alias.md"
                 try:

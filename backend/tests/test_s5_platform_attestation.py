@@ -230,14 +230,15 @@ class S5Win32HostProbeTests(unittest.TestCase):
 
         host_id = detect_host_platform_id()
         self.assertTrue(host_id.startswith("windows-"), host_id)
-        # This checkout is Qualcomm ARM64 — do not fake windows-x64.
-        self.assertEqual(host_id, "windows-arm64")
+        # CI is windows-2022 x64; local Qualcomm checkouts are arm64. Use the
+        # detected host — never hard-code one arch.
+        self.assertIn(host_id, {"windows-x64", "windows-arm64"}, host_id)
         result = run_host_capability_probes(platform_id=host_id)
         self.assertTrue(result["ok"], result)
         self.assertGreaterEqual(result["probe_count"], 3)
         report = platform_capabilities_report(run_probes=True)
         self.assertIs(report["s5_os_go"], False)
-        self.assertEqual(report["host_platform_id"], "windows-arm64")
+        self.assertEqual(report["host_platform_id"], host_id)
         self.assertTrue(report["host_probes"]["ok"], report["host_probes"])
         self.assertIn("file_sandbox", report["host_attested_surface_ids"])
         self.assertIn("secrets_store", report["host_attested_surface_ids"])
@@ -245,10 +246,15 @@ class S5Win32HostProbeTests(unittest.TestCase):
         self.assertNotIn("updater", report["host_attested_surface_ids"])
 
     def test_refuse_non_host_platform_attestation(self):
-        from release_gates.platform_capabilities import run_host_capability_probes
+        from release_gates.platform_capabilities import (
+            detect_host_platform_id,
+            run_host_capability_probes,
+        )
 
+        host_id = detect_host_platform_id()
+        sibling = "windows-arm64" if host_id == "windows-x64" else "windows-x64"
         # Refuse attesting macOS or the unproven sibling arch from this host.
-        for other in ("macos-arm64", "windows-x64"):
+        for other in ("macos-arm64", sibling):
             result = run_host_capability_probes(platform_id=other)
             self.assertFalse(result["ok"], other)
             self.assertEqual(result["reason_code"], "HOST_PLATFORM_MISMATCH", other)

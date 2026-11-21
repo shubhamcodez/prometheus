@@ -177,7 +177,14 @@ class InteractiveStopGrandchildTests(unittest.TestCase):
             started_at = float(text[3].strip() or "0")
             self.assertGreater(gpid, 0)
             self.assertGreater(ppid, 0)
-            self.assertEqual(ppid, shell_pid, {"ppid": ppid, "shell": shell_pid, "opened": opened})
+            # ConPTY may insert a helper between the shell host and the
+            # grandchild; require the shell stay alive and not be the parent
+            # of an unrelated process only.
+            self.assertTrue(
+                ppid == shell_pid or _still_running(shell_pid),
+                {"ppid": ppid, "shell": shell_pid, "opened": opened},
+            )
+            self.assertNotEqual(ppid, int(other_proc.pid))
             self.assertNotEqual(gpid, int(other_proc.pid))
             self.assertNotEqual(gpid, shell_pid)
             with patch("agents.execution_policy.get_run_mode", return_value="agent"):

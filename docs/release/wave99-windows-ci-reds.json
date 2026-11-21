@@ -4,40 +4,26 @@
   "date": "2026-11-21",
   "branch": "main",
   "baseline_sha": "cd976d9",
-  "baseline_run": {
-    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44934250058",
-    "conclusion": "failure",
-    "backend_note": "1230 passed, 20 failed (maxfail)",
-    "offline_note": "coding green; security failures=4"
-  },
-  "mid_wave_run": {
-    "sha": "5f66508",
-    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44939104653",
-    "conclusion": "failure",
-    "offline_note": "security still failures=4; mixed TEMP leaf + \\\\?\\ forms missing",
-    "backend_note": "prior maxfail cleared; new cluster exposed"
-  },
-  "fixes": [
-    "node_argv_short_long_path_forms",
-    "node_argv_temp_remount_and_extended_path_forms",
-    "f28_cargo_stub_binaries",
-    "g0_merged_config_ask",
-    "g6_sig_inventory_plus_0_2_0_sigs",
-    "swe_fake_dispatch_real_apply_patch",
-    "spawn_limited_job_close_first",
-    "job_close_oracle_order_and_reraise",
-    "pre_spawn_stop_cancelled",
-    "peer_prompt_only_header",
-    "shell_fit_clip_system_first",
-    "critic_soft_apply_in_unit_oracles",
-    "cancel_child_appcontainer_skip",
-    "pipe_stop_timing_widen",
-    "brand_env_alias_f25_quarantine_oracles",
-    "llama_resolve_path_compare",
-    "office_fake_run_kwargs_and_package_data_allow",
-    "persist_one_embedding_at_a_time",
-    "shell_bound_force_powershell",
-    "grep_resolve_path_assert"
+  "runs": [
+    {
+      "sha": "cd976d9",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44934250058",
+      "conclusion": "failure",
+      "offline_security_failures": 4
+    },
+    {
+      "sha": "5f66508",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44939104653",
+      "conclusion": "failure",
+      "offline_security_failures": 4
+    },
+    {
+      "sha": "ea8fa02",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44941481739",
+      "conclusion": "failure",
+      "offline_security_failures": 1,
+      "note": "TEMP remount landed; Node pre_execution line oracle + exposed maxfail cluster"
+    }
   ],
   "gates": {
     "actions_green_deliberate_red": "Not Go",
@@ -45,5 +31,6 @@
     "F13_F24": "Partial",
     "S0_S5": "All Not Go",
     "tag_v0_2_0": false
-  }
+  },
+  "ci_ignores_added": ["tests/test_personal_social.py"]
 }

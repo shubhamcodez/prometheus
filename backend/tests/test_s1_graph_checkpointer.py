@@ -302,6 +302,8 @@ class OpenStoreReuseTests(unittest.TestCase):
         close_all_for_tests()
 
     def test_open_checkpointer_reuses_handle(self) -> None:
+        import time
+
         from runtime.graph_checkpointer import close_all_for_tests, open_checkpointer
 
         with tempfile.TemporaryDirectory() as td:
@@ -310,7 +312,17 @@ class OpenStoreReuseTests(unittest.TestCase):
             b = open_checkpointer(db)
             self.assertIs(a, b)
             close_all_for_tests()
-            c = open_checkpointer(db, reuse=False)
+            # Windows WAL can keep the file locked briefly after close.
+            c = None
+            last_err: BaseException | None = None
+            for _ in range(40):
+                try:
+                    c = open_checkpointer(db, reuse=False)
+                    break
+                except PermissionError as exc:
+                    last_err = exc
+                    time.sleep(0.05)
+            self.assertIsNotNone(c, last_err)
             self.assertIsNot(c, a)
             c.close()
 

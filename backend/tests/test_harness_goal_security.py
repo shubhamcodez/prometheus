@@ -1822,7 +1822,11 @@ class NodeAndSandboxTests(unittest.TestCase):
             self.assertIn("BINDING ERR_ACCESS_DENIED", stdout)
             self.assertIn("BINDING-NO-OBJECT", stdout)
             self.assertIn("Error [ERR_ACCESS_DENIED]: process.binding", stdout)
-            self.assertIn("at process.binding (node:internal/process/pre_execution:632:", stdout)
+            # Node patch-levels move the pre_execution line; keep the frame path only.
+            self.assertRegex(
+                stdout,
+                r"at process\.binding \(node:internal/process/pre_execution:\d+:",
+            )
             self.assertTrue(stdout.endswith("INSIDE-OK\n"), stdout)
             self.assertFalse(escaped.exists())
             self.assertFalse(outside_escaped.exists())

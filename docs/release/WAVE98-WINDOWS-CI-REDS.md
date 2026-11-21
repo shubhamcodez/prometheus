@@ -33,18 +33,25 @@
 | Hard-link code-search + abs-path normalize sim | **OK** |
 | `_async_compat` under a running loop | **OK** |
 
+## Post-push Actions
+
+| SHA | Run | Result |
+| --- | --- | --- |
+| `d6be88b` | [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862) | **failure** — asyncio/Playwright/fan/shell fixed; remaining: sandbox soft-path, rg Python fallback abs paths (`rg_path_set:false`), chromium resource stub, Ask DemoEdit, mcp patch target, workspace park |
+| `572a564` | (follow-up harden) | pending |
+
 ## Gate honesty
 
 | Gate | Verdict |
 | --- | --- |
-| Actions remote green + deliberate-red | **Not Go** until post-push run proves it |
+| Actions remote green + deliberate-red | **Not Go** until a green run + deliberate-red URL |
 | F13 / F24 | **Partial** (unchanged; no clean-lab claim) |
 | S0–S5 | **All Not Go** |
 | Tag `v0.2.0` | **Not created** |
 
 ## Next
 
-1. Push Wave98 fixes; wait for Actions on `main`.  
+1. Wait for Actions on `572a564`.  
 2. If green: disposable-branch deliberate-red (`workflow_dispatch` `break_canary=true`).  
 3. Record URLs under `docs/release/f20-ci-evidence/POST-LEAP-ACTIONS-URLS.md`.  
 4. Labs / human attest remain out-of-band.

@@ -1,0 +1,43 @@
+{
+  "wave": 100,
+  "title": "Personal social create_post restore",
+  "date": "2026-11-21",
+  "branch": "main",
+  "restore_sha": "9bd5cfe496eadcbf5fa682670b3d75e8b95f03b8",
+  "local_tests": {
+    "modules": [
+      "tests.test_personal_social",
+      "tests.test_unattended_ceiling"
+    ],
+    "passed": 18,
+    "failed": 0
+  },
+  "ci_ignore_removed": ["tests/test_personal_social.py"],
+  "f07_grants_intact": true,
+  "s0_local_readiness": {
+    "json": "docs/release/wave100-s0-local-readiness.json",
+    "pinned_head": "9bd5cfe496eadcbf5fa682670b3d75e8b95f03b8",
+    "local_ok": true,
+    "overall_s0_s5": "all Not Go",
+    "any_gate_go": false,
+    "fake_go": false,
+    "skip_unittest": true
+  },
+  "gates": {
+    "actions_green_deliberate_red": "Wave99 evidenced; Wave100 push must reconfirm with social suite on",
+    "F13_F24": "Partial",
+    "S0_S5": "Not Go",
+    "tag_v0_2_0": false
+  },
+  "prior_actions": {
+    "main_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44945175171",
+    "main_reconfirm": "https://github.com/shubhamcodez/prometheus/actions/runs/44950552240",
+    "deliberate_red": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407"
+  },
+  "evidence": [
+    "docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md",
+    "docs/release/wave100-personal-social-restore.json",
+    "docs/release/wave100-s0-local-readiness.json"
+  ],
+  "next_residual": "Confirm Actions green with test_personal_social enabled; keep S0–S5 Not Go; prefer honesty/CI flake cleanup over F13/F24 lab or fake attest"
+}

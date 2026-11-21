@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-11-20 (Wave97 leap committed `3a9c590` / **0.2.0** + push; Actions Not Go pending green+deliberate-red; Wave96 inventory retained; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · Actions remote now **#1**
+**As of:** 2026-11-21 (Wave100 personal `create_post` restore on `9bd5cfe`; Wave99 Actions green + deliberate-red evidenced; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
 
 ### Tick legend
 
@@ -46,7 +46,7 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [x] | F04 | Done (tree) | Ask/Architect host_exec gates |
 | [x] | F05 | Done (tree) | Autonomy tiers truthful |
 | [x] | F06 | Done (tree) | Unattended ceiling at effect site |
-| [x] | F07 | Done (tree) | Social/schedule publish grants |
+| [x] | F07 | Done (tree) | Social grants + interactive create_post (Wave100) |
 | [x] | F08 | Done (tree) | Admission parity (flags default off) |
 | [x] | F09 | Done (tree) | Server-owned chat commit/seq |
 | [x] | F10 | Done (tree) | Durable task machine foundations |
@@ -85,7 +85,7 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [x] | Version strings `0.2.0` in tree | Done (tree) — **not** leap-committed / tagged |
 | [x] | Docs / S0–S5 evidence files | Done (tree) — does **not** claim vertical Go |
 | [~] | G0 Baseline reproducibility | **Not Go** (Partial) — Wave49 inventory/canary deepen; clean-lab / Actions residual |
-| [ ] | S0 Safe baseline | **Not Go** — leap (#1) + Actions (#2; Wave95/96: `ci.yml` + aggregator Done tree+staged; Wave96 `local_ok` ≠ Go; remote still Not Go / success_count=0); Wave50–51 F16 encrypt/vault ≠ S0 Go |
+| [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99 Actions green + deliberate-red evidenced (CI unblock ≠ S0 Go); Wave100 `local_ok` on `9bd5cfe` ≠ Go; clean-lab / Spec labs open |
 | [ ] | G1 Authorization | **Not Go** |
 | [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions open |
 | [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions + live Google open |
@@ -149,7 +149,9 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 **Wave93:** Registry pin + verify vs tree (starters non-exhaustive; 9 learning/assistance surfaces merged; fail-closed verifier) — see [`docs/release/WAVE93-REGISTRY-PIN-VERIFY.md`](../docs/release/WAVE93-REGISTRY-PIN-VERIFY.md).  
 **Wave94:** S0 local readiness aggregator (local proofs + forced Not Go for S0–S5 / Actions / leap / labs / human attest) — see [`docs/release/WAVE94-S0-LOCAL-READINESS.md`](../docs/release/WAVE94-S0-LOCAL-READINESS.md).  
 **Wave95:** Wire S0 local readiness into CI (`s0-local-readiness` job + Wave49 canary lock; remote success_count honesty 0) — see [`docs/release/WAVE95-S0-CI-WIRE.md`](../docs/release/WAVE95-S0-CI-WIRE.md).  
-**Wave96:** Release-gate + full S0 re-verify + Spec §20.2 criteria inventory (forced Not Go) — see [`docs/release/WAVE96-RELEASE-GATE-REVERIFY.md`](../docs/release/WAVE96-RELEASE-GATE-REVERIFY.md).
+**Wave96:** Release-gate + full S0 re-verify + Spec §20.2 criteria inventory (forced Not Go) — see [`docs/release/WAVE96-RELEASE-GATE-REVERIFY.md`](../docs/release/WAVE96-RELEASE-GATE-REVERIFY.md).  
+**Wave99:** Windows CI reds → Actions green + deliberate-red — see [`docs/release/WAVE99-WINDOWS-CI-REDS.md`](../docs/release/WAVE99-WINDOWS-CI-REDS.md).  
+**Wave100:** Personal social `create_post` restore + S0 re-pin Not Go — see [`docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md`](../docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md).
 
 ---
 

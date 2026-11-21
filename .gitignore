@@ -77,5 +77,6 @@ prometheus-artifacts/
 
 # Third-party RL env clones + local worktrees (first-party envs/runners stay tracked)
 /rl-envs/swe-gym/
+/rl-envs/rl-env-use/
 /rl-envs/work/
 /rl-envs/**/__pycache__/

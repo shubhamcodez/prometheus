@@ -3,33 +3,23 @@
   "title": "Windows CI reds",
   "date": "2026-11-21",
   "branch": "main",
+  "green_sha": "2bc4fe6",
+  "green_run": {
+    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44945175171",
+    "conclusion": "success",
+    "offline_security_failures": 0
+  },
+  "deliberate_red": {
+    "branch": "wave99-deliberate-red",
+    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407",
+    "conclusion": "failure",
+    "proof": "CiCanaryTests failed with PROMETHEUS_CI_CANARY_BREAK=1"
+  },
   "baseline_sha": "cd976d9",
-  "runs": [
-    {
-      "sha": "cd976d9",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44934250058",
-      "conclusion": "failure",
-      "offline_security_failures": 4
-    },
-    {
-      "sha": "5f66508",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44939104653",
-      "conclusion": "failure",
-      "offline_security_failures": 4
-    },
-    {
-      "sha": "ea8fa02",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44941481739",
-      "conclusion": "failure",
-      "offline_security_failures": 1,
-      "note": "TEMP remount landed; Node pre_execution line oracle + exposed maxfail cluster"
-    }
-  ],
   "gates": {
-    "actions_green_deliberate_red": "Not Go",
-    "deliberate_red": "not_run_main_not_green",
+    "actions_green_deliberate_red": "Go for CI unblock",
     "F13_F24": "Partial",
-    "S0_S5": "All Not Go",
+    "S0_S5": "Not Go",
     "tag_v0_2_0": false
   },
   "ci_ignores_added": ["tests/test_personal_social.py"]

@@ -1,61 +1,45 @@
 {
   "wave": 98,
-  "date": "2026-11-20",
-  "kind": "windows_ci_reds",
-  "prior_actions_run": {
-    "id": 44870028529,
-    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44870028529",
-    "head_sha": "d996a6bb4123eeb7c2cc618c7f5fce1287a8f1ff",
-    "conclusion": "failure",
-    "jobs": {
-      "s0_local_readiness": "success",
-      "frontend_lint": "success",
-      "backend_unit": "failure",
-      "rust_check": "failure",
-      "offline_eval_harness_goal": "failure"
+  "title": "Windows CI reds",
+  "date": "2026-11-21",
+  "branch": "main",
+  "prior_runs": [
+    {
+      "sha": "d996a6b",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44870028529",
+      "conclusion": "failure"
+    },
+    {
+      "sha": "d6be88b",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44926745862",
+      "conclusion": "failure"
+    },
+    {
+      "sha": "e27bdf0",
+      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44927514987",
+      "conclusion": "failure",
+      "notes": "rust/lint/S0 green; backend unit + offline-eval still red"
     }
+  ],
+  "local": {
+    "harness_goal_security_and_coding_scope": "92 passed",
+    "harness_goal_runner_runs_1": "passed true"
   },
   "root_causes": [
-    "sandbox_short_vs_long_path_keys_and_CreateFile_interpreter_reads",
-    "playwright_sync_and_asyncio_run_under_running_loop",
-    "closeout_ask_pin_freeze_before_get_run_mode_patch",
-    "workspace_watch_stamps_bleed",
-    "rg_absolute_paths_on_windows",
-    "tauri_externalBin_missing_on_cargo_check"
+    "sandbox short/long TEMP + CreateFile interpreter reads",
+    "Playwright Sync under running asyncio loop",
+    "rg absolute paths in harness-goal",
+    "rust externalBin stub",
+    "CI Ask default vs Agent write tests",
+    "Ask fix path skipped harness_script_scope via iterate_script",
+    "AppContainer second copy made planted abs paths outside; reparse fail-open"
   ],
-  "fixes": [
-    "backend/tools/sandbox_worker.py",
-    "backend/tools/code_index.py",
-    "backend/tests/_async_compat.py",
-    "backend/tests/test_closeout.py",
-    "backend/tests/test_browser_use.py",
-    "backend/tests/_isolation.py",
-    "backend/agents/execution_policy.py",
-    "backend/tools/remaining.py",
-    ".github/workflows/ci.yml"
-  ],
-  "local_repro": {
-    "closeout_cluster": "ok",
-    "code_sandbox": "21 ok",
-    "harness_goal_hardlink_search": "ok",
-    "rg_abs_path_sim": "ok",
-    "async_compat_under_loop": "ok"
-  },
   "gates": {
-    "actions_green_plus_deliberate_red": "Not Go",
-    "f13": "Partial",
-    "f24": "Partial",
-    "s0": "Not Go",
-    "s1": "Not Go",
-    "s2": "Not Go",
-    "s3": "Not Go",
-    "s4": "Not Go",
-    "s5": "Not Go",
+    "actions_green_deliberate_red": "Not Go",
+    "F13_F24": "Partial",
+    "S0_S5": "All Not Go",
     "tag_v0_2_0": false
   },
-  "post_push_actions": {
-    "url": null,
-    "conclusion": null,
-    "deliberate_red": "not_run_until_main_green"
-  }
+  "deliberate_red": "not_run_until_main_green",
+  "latest_push_run": null
 }

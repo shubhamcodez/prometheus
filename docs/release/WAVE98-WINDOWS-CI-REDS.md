@@ -1,57 +1,57 @@
 # Wave98 — Windows CI reds (Actions unblock)
 
-**Date:** 2026-11-20  
+**Date:** 2026-11-21  
 **Tree:** `D:\JARVIS` · branch `main`  
-**Kind:** Fix root causes for Windows Actions reds on leap follow-up SHA `d996a6b` / run `44870028529`.
+**Kind:** Fix root causes for Windows Actions reds after leap follow-ups.
 
-## Prior Actions (Wave97)
+## Prior Actions (Wave97 / early Wave98)
 
 | Item | Value |
 | --- | --- |
 | Run | [`44870028529`](https://github.com/shubhamcodez/prometheus/actions/runs/44870028529) on `d996a6b` |
-| Overall | **failure** |
-| Green | S0 aggregator, Frontend lint |
-| Red | Backend unit, Rust check, Offline eval (security) |
+| Follow-ups | `d6be88b` → [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862); `572a564`; `e27bdf0` → [`44927514987`](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) |
+| Early Wave98 greens | S0 aggregator, Frontend lint, Rust check (from `e27bdf0`) |
+| Still red on `e27bdf0` | Backend unit (Ask default, short/long path asserts, Ask script host_exec), Offline eval (sandbox AppContainer copy + reparse) |
 
 ## Root causes (honest)
 
-| Job | Root cause | Fix |
+| Cluster | Root cause | Fix |
 | --- | --- | --- |
-| Backend unit — sandbox PermissionError cluster | Windows short (`RUNNER~1`) vs long path keys: sealed audit / `_plain_path_key` did not expand 8.3 names the same way `_getfinalpathname` does for open targets; `_winapi.CreateFile` also refused interpreter reads | Expand roots via `_getfinalpathname`; CreateFile allows interpreter reads via `read_blocked` |
-| Backend unit — Playwright Sync + `asyncio.run` | A running asyncio loop on the main thread (pytest plugins) makes Playwright Sync API and `asyncio.run` fail | `tests/_async_compat.py` runs coroutines / Sync Playwright off-loop |
-| Backend unit — closeout Ask bleed | CI settings default `run_mode: ask`; `start_run` froze Ask into the execution pin before tests patched `get_run_mode` | Pin Agent at `start_run` / patch `config.get_run_mode` before gates; MCP mode-block sets `ask: True` |
-| Backend unit — workspace park empty | Process-global `_STAMPS` baseline could swallow the first change across suites | Clear `_STAMPS` / `_EVENTS` in suite isolation; resolve watch keys |
-| Offline eval — harness-goal security (17) | Windows `rg` emitted absolute paths; oracle expected `inside.txt` | Relativize abs paths under project root in `_rg_refs` |
-| Rust check | `tauri-build` requires `externalBin` file `binaries/prometheus-backend-x86_64-pc-windows-msvc.exe` | CI stubs a placeholder MZ file before `cargo check` |
+| Sandbox PermissionError / short–long TEMP | `RUNNER~1` vs `runneradmin`; GetFinalPathName vs abspath; CreateFile interpreter reads | Dual scratch keys; Path.resolve membership fallback; soft interpreter module reads; CreateFile → `read_blocked` |
+| Playwright / asyncio closeout | Sync Playwright + `asyncio.run` under a running loop | `tests/_async_compat.py` |
+| Harness-goal `rg` abs paths | Windows `rg` prints absolute paths | Relativize under project root in `_rg_refs` |
+| Rust check | Missing `externalBin` sidecar (+ later chromium resource) | CI stubs |
+| Ask default on CI | Checkout has no Agent config; product default Ask | Autouse conftest seeds Agent; tests that assert Ask still patch |
+| Ask script host_exec | `fix …` took `iterate_script` because `may_write=harness_live` even in Ask — no `harness_script_scope` | Repair only when `policy.modify_live_repo`; always wrap script runs in `harness_script_scope` |
+| Offline security (9) | Snippet sandbox did a second `prometheus-script-` copy; planted absolute paths looked outside; unresolved junctions fell back to lexical scratch paths | Arm in place when `PROMETHEUS_SANDBOX=1`; fail-closed on unresolved reparse points; oracle lists include worker; AppContainer `\\?\Global\` readlink normalize |
 
 ## Local repro (this host)
 
 | Check | Result |
 | --- | --- |
-| Closeout cluster (mcp/fan/shell/workspace/asyncio) | **OK** |
-| `test_code_sandbox` full | **21 OK** |
-| Hard-link code-search + abs-path normalize sim | **OK** |
-| `_async_compat` under a running loop | **OK** |
+| `test_harness_goal_security` + coding Ask/scope/park | **92 passed** |
+| `python -m benchmarks.harness_goal.runner --runs 1` | **`passed: true`** (security + coding + coding_pair) |
 
 ## Post-push Actions
 
 | SHA | Run | Result |
 | --- | --- | --- |
-| `d6be88b` | [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862) | **failure** — asyncio/Playwright/fan/shell fixed; remaining: sandbox soft-path, rg Python fallback abs paths (`rg_path_set:false`), chromium resource stub, Ask DemoEdit, mcp patch target, workspace park |
-| `572a564` | (follow-up harden) | pending |
+| `d6be88b` | [`44926745862`](https://github.com/shubhamcodez/prometheus/actions/runs/44926745862) | failure (partial) |
+| `572a564` / `e27bdf0` | [`44927514987`](https://github.com/shubhamcodez/prometheus/actions/runs/44927514987) | failure — rust/lint/S0 green; backend + offline still red |
+| *(this commit)* | *(fill after push)* | pending |
 
 ## Gate honesty
 
 | Gate | Verdict |
 | --- | --- |
 | Actions remote green + deliberate-red | **Not Go** until a green run + deliberate-red URL |
-| F13 / F24 | **Partial** (unchanged; no clean-lab claim) |
+| F13 / F24 | **Partial** (accepted; no clean-lab busywork) |
 | S0–S5 | **All Not Go** |
 | Tag `v0.2.0` | **Not created** |
 
 ## Next
 
-1. Wait for Actions on `572a564`.  
+1. Push this commit; watch Actions until green or document remaining blockers.  
 2. If green: disposable-branch deliberate-red (`workflow_dispatch` `break_canary=true`).  
 3. Record URLs under `docs/release/f20-ci-evidence/POST-LEAP-ACTIONS-URLS.md`.  
 4. Labs / human attest remain out-of-band.

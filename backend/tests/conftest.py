@@ -29,3 +29,15 @@ def _prometheus_suite_isolation():
         _invalidate_config_cache()
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _prometheus_ci_agent_default(monkeypatch):
+    """CI checkouts have no user_data; product default is Ask.
+
+    Local workstations often have Agent in prometheus-config.yaml, so write/host
+    tests pass there and fail on Actions. Seed Agent for the suite; tests that
+    assert Ask behavior already patch get_run_mode back to ask.
+    """
+    monkeypatch.setattr("config.get_run_mode", lambda: "agent")
+    monkeypatch.setattr("agents.execution_policy.get_run_mode", lambda: "agent")

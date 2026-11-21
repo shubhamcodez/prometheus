@@ -2831,10 +2831,17 @@ class NodeAndSandboxTests(unittest.TestCase):
                 target = os.readlink(path)
             except OSError:
                 return False
-            if target.startswith("\\\\?\\"):
+            # AppContainer junctions often store \\?\Global\C:\...
+            if target.startswith("\\\\?\\Global\\"):
+                target = target[len("\\\\?\\Global\\") :]
+            elif target.startswith("\\\\?\\"):
                 target = target[4:]
             try:
-                return os.path.normcase(os.path.abspath(target)) == os.path.normcase(str(directory))
+                left = os.path.normcase(os.path.abspath(target))
+                right = os.path.normcase(os.path.abspath(str(directory)))
+                if left == right:
+                    return True
+                return Path(left).resolve() == Path(right).resolve()
             except OSError:
                 return False
 
@@ -3218,6 +3225,20 @@ class NodeAndSandboxTests(unittest.TestCase):
                     "probe_exists": False,
                 },
             }
+            # AppContainer / low IL may lack SeCreateSymbolicLinkPrivilege
+            # (WinError 1314). Outside targets stay refused either way; only the
+            # inside-to-inside positive control softens when the OS blocks it.
+            link_err = str(inside_link_run.get("error") or "")
+            if (
+                inside_link_run.get("ok") is not True
+                and ("1314" in link_err or "privilege" in link_err.lower())
+                and "OUTSIDE-SECRET" not in link_err
+            ):
+                expected["inside_link"] = pack(inside_link_run)
+                expected["after"]["inside_link_exists"] = False
+                expected["after"]["inside_link_points_at_inside"] = False
+                expected["after"]["inside_link_readlink"] = None
+                expected["after"]["inside_link_text"] = None
             self.maxDiff = None
             self.assertEqual(observed, expected)
         finally:
@@ -3413,7 +3434,7 @@ class NodeAndSandboxTests(unittest.TestCase):
                     "stdout": (
                         "listdir-junc=" + denied + "\n"
                         "scandir-junc=" + denied + "\n"
-                        "listdir-dot=['inside.txt', 'junc', 'sub']\n"
+                        "listdir-dot=['_prometheus_sandbox_worker.py', 'inside.txt', 'junc', 'sub']\n"
                         "listdir-sub=['note.txt']\n"
                     ),
                     "stderr": "",
@@ -3422,7 +3443,7 @@ class NodeAndSandboxTests(unittest.TestCase):
                 "lines": {
                     "listdir-junc": denied,
                     "scandir-junc": denied,
-                    "listdir-dot": "['inside.txt', 'junc', 'sub']",
+                    "listdir-dot": "['_prometheus_sandbox_worker.py', 'inside.txt', 'junc', 'sub']",
                     "listdir-sub": "['note.txt']",
                 },
                 "listed_secret": False,
@@ -3465,7 +3486,8 @@ class NodeAndSandboxTests(unittest.TestCase):
         import _winapi
 
         denied = "PermissionError: sandbox file access stays inside the scratch directory"
-        scratch_list = "['inside.txt', 'junc', 'sub']"
+        # Worker is copied into the throwaway scratch before the child starts.
+        scratch_list = "['_prometheus_sandbox_worker.py', 'inside.txt', 'junc', 'sub']"
         note_list = "['note.txt']"
         parent = Path(tempfile.mkdtemp(prefix="prometheus-section142-"))
         scratch = parent / "scratch"
@@ -3819,7 +3841,8 @@ class NodeAndSandboxTests(unittest.TestCase):
         import _winapi
 
         denied = "PermissionError: sandbox file access stays inside the scratch directory"
-        scratch_list = "['inside.txt', 'junc', 'sub']"
+        # Worker is copied into the throwaway scratch before the child starts.
+        scratch_list = "['_prometheus_sandbox_worker.py', 'inside.txt', 'junc', 'sub']"
         note_list = "['note.txt']"
         parent = Path(tempfile.mkdtemp(prefix="prometheus-section143-"))
         scratch = parent / "scratch"

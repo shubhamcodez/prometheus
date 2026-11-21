@@ -1,41 +1,29 @@
 {
-  "runs": 3,
+  "runs": 1,
   "security": [
     {
       "ok": true,
       "returncode": 0,
-      "seconds": 4.6792,
-      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 4.339s\n\nOK\n"
-    },
-    {
-      "ok": true,
-      "returncode": 0,
-      "seconds": 3.7074,
-      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 3.409s\n\nOK\n"
-    },
-    {
-      "ok": true,
-      "returncode": 0,
-      "seconds": 3.8263,
-      "tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 3.429s\n\nOK\n"
+      "seconds": 12.2136,
+      "tail": "C:\\Users\\007sh\\AppData\\Local\\Temp\\cursor-sandbox-cache\\fcdd24549296a83c7e99e13f21b97bd9\\poetry\\virtualenvs\\prometheus-backend-9YLhkkdJ-py3.14\\Lib\\site-packages\\langchain_core\\utils\\pydantic.py:42: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.\n  from pydantic.v1 import BaseModel as BaseModelV1\n...................................................................\n----------------------------------------------------------------------\nRan 67 tests in 11.796s\n\nOK\n<sys>:0: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
     }
   ],
   "passed": true,
-  "median_seconds": 3.8263,
-  "spread_seconds": 0.9718,
+  "median_seconds": 12.2136,
+  "spread_seconds": 0.0,
   "optional": [
     {
       "module": "agents.hardware",
       "status": "passed",
       "symbol": "inference_budget",
       "slots": 1,
-      "context_tokens": 4096,
+      "context_tokens": 8192,
       "device": "cpu",
       "ram_mb": 32328,
       "headroom_mb": 8082,
-      "reference_gb": 2.0,
+      "reference_gb": 4.9,
       "runtime": "llama.cpp-cpu",
-      "notes": "Profile cpu_only. Designed size: a 3B-4B Q4 model. Context cap: 4096. Sequences: 1. RAM headroom: 8082 MB. Free RAM is 1290 MB, under the 3072 MB pressure line, so the plan stays on a small model, one sequence, and at most 4096 tokens. A Qualcomm NPU is visible and GenieX is not installed. Stock llama.cpp does not run Hexagon. Adreno graphics share system RAM. The OpenCL llama.cpp build is not selected; it fails to reserve multi-GB GGUF buffers. CPU KV keeps K at q8_0 and V at f16. Weights stay mmap'd; mlock is off. Context is the largest window in the 2k-32k ladder that fits this design. The training context stays in the GGUF header."
+      "notes": "Profile cpu_only. Designed size: a 7B-8B Q4 model. Context cap: 8192. Sequences: 1. RAM headroom: 8082 MB. A Qualcomm NPU is visible and GenieX is not installed. Stock llama.cpp does not run Hexagon. Adreno graphics share system RAM. The OpenCL llama.cpp build is not selected; it fails to reserve multi-GB GGUF buffers. CPU KV keeps K at q8_0 and V at f16. Weights stay mmap'd; mlock is off. Context is the largest window in the 2k-32k ladder that fits this design. The training context stays in the GGUF header."
     },
     {
       "module": "memory.task_brief",
@@ -62,7 +50,7 @@
     "module": "benchmarks.harness_goal.coding_case",
     "status": "passed",
     "symbol": "run_swe_loop",
-    "seconds": 7.9916,
+    "seconds": 6.983,
     "verified": true,
     "verification": "tests_passed",
     "critic_passed": null,
@@ -88,7 +76,7 @@
     "status": "passed",
     "symbol": "run_swe_loop",
     "case": "pair_limit",
-    "seconds": 7.6,
+    "seconds": 7.3134,
     "verified": true,
     "verification": "tests_passed",
     "phase": "finished",

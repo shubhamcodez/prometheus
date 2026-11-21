@@ -803,23 +803,25 @@ def run_coding_agent(
                     return halt, _payload({})
             for rel in targets:
                 # iterate_script writes the project file. Ask, Plan, Architect, and
-                # Draft may run the script, but they must not get that repair.
-                if fixing and may_write:
-                    outcome = iterate_script(Path(root), rel, run_id=run_id)
-                    runs.extend(outcome.get("runs") or [])
-                    repairs.extend(outcome.get("repairs") or [])
-                else:
-                    from coding_v2.commands import ScriptRequest, as_run_record, run_script
+                # Draft may run the script, but they must not get that repair —
+                # only Agent (modify_live_repo) may iterate. Always wrap the run
+                # so Ask host_exec is allowed for the named script only.
+                allow_repair = fixing and may_write and bool(policy.modify_live_repo)
+                with harness_script_scope(True):
+                    if allow_repair:
+                        outcome = iterate_script(Path(root), rel, run_id=run_id)
+                        runs.extend(outcome.get("runs") or [])
+                        repairs.extend(outcome.get("repairs") or [])
+                    else:
+                        from coding_v2.commands import ScriptRequest, as_run_record, run_script
 
-                    with harness_script_scope(True):
                         ran = run_script(
                             ScriptRequest(cwd=str(root), rel_path=rel, timeout_sec=45),
                             run_id=run_id,
                         )
-                    if ran.status == "blocked":
-                        blocked_script = True
-                    runs.append(as_run_record(ran)
-                    )
+                        if ran.status == "blocked":
+                            blocked_script = True
+                        runs.append(as_run_record(ran))
         run_names = {Path(rel).name.casefold() for rel in targets}
         if edited and edited.get("ok") and edited.get("wrote"):
             paths = edited.get("paths") or [edited.get("path") or ""]

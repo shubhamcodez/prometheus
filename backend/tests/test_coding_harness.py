@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import sys
 import tempfile
 import textwrap
@@ -912,8 +913,17 @@ class DemoEditTests(unittest.TestCase):
             ):
                 result = run_python_tests(OverlayWorkspace(str(root)))
             self.assertTrue(result.get("passed"), result)
-            self.assertEqual(seen["cmd"][0], str(scripts / "python.exe"))
-            self.assertIn(str(seen["dest"]), str(seen["env"].get("PYTHONPATH")))
+            # Windows CI may mix short (RUNNER~1) and long TEMP forms.
+            self.assertTrue(
+                Path(seen["cmd"][0]).resolve() == (scripts / "python.exe").resolve(),
+                (seen["cmd"][0], scripts / "python.exe"),
+            )
+            dest = Path(str(seen["dest"])).resolve()
+            py_path = str(seen["env"].get("PYTHONPATH") or "")
+            self.assertTrue(
+                any(Path(part).resolve() == dest for part in py_path.split(os.pathsep) if part),
+                (dest, py_path),
+            )
 
     def test_a_second_tool_call_is_kept_and_the_run_is_quoted(self) -> None:
         from agents.swe_loop import _parse_tool_call, run_swe_loop

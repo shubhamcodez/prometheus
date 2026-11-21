@@ -1453,6 +1453,7 @@ def spawn_limited(
     proc: subprocess.Popen | None = None
     script_scratch: Path | None = None
     script_root: Path | None = None
+    owned_script_scratch = False
 
     def _release_job() -> None:
         nonlocal job
@@ -1487,16 +1488,32 @@ def spawn_limited(
         # without elevation — keep the Job Object only for non-Python.
         if require_job and _argv_is_python(argv):
             script_root = Path(cwd).resolve()
-            script_scratch = _prepare_script_scratch(script_root)
+            # Snippet sandbox already owns a throwaway tree (PROMETHEUS_SANDBOX=1).
+            # Arm it in place: a second copy would make absolute paths under the
+            # planted scratch look outside the jail (hard-link / symlink oracles).
+            # Workspace Run still copies so the linked project is never labeled.
+            if str(env.get("PROMETHEUS_SANDBOX") or "") == "1":
+                script_scratch = script_root
+            else:
+                script_scratch = _prepare_script_scratch(script_root)
+                owned_script_scratch = script_scratch is not None
             if script_scratch is None or not _arm_low_workspace(script_scratch):
+                if owned_script_scratch:
+                    _discard_script_scratch(script_scratch)
                 return _sandbox_blocked("The workspace sandbox could not be armed.")
             container = _appcontainer_sid()
-            child_argv = _retarget_argv(argv, script_root, script_scratch)
+            child_argv = (
+                list(argv)
+                if not owned_script_scratch
+                else _retarget_argv(argv, script_root, script_scratch)
+            )
             if (
                 container is None
                 or not _grant_tree(script_scratch, container, _FILE_ALL_ACCESS)
                 or not _grant_python_runtime(container, child_argv)
             ):
+                if owned_script_scratch:
+                    _discard_script_scratch(script_scratch)
                 return _sandbox_blocked("The network sandbox could not be armed.")
             child_cwd = script_scratch
             env = dict(env)
@@ -1728,7 +1745,7 @@ def spawn_limited(
         # timeout, the poll error, or assign failure is a no-op, so this does
         # not close the handle twice.
         _release_job()
-        if script_scratch is not None:
+        if script_scratch is not None and owned_script_scratch:
             try:
                 if script_root is not None and proc is not None:
                     _sync_scratch_writes(script_scratch, script_root)

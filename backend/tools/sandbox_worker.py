@@ -1191,6 +1191,26 @@ def _sealed_audit_hook(root: Path | None):
         return norm(normpath(text))
 
     scratch_key = _plain(root_key)
+    # Short (RUNNER~1) and long forms of the same TEMP folder must both count
+    # as inside. Capture abspath alongside finalpathname when they differ.
+    scratch_keys = [scratch_key]
+    if root_text:
+        try:
+            alt = _plain(normpath(os.path.abspath(root_text)))
+        except OSError:
+            alt = ""
+        if alt and alt not in scratch_keys:
+            scratch_keys.append(alt)
+
+    def _is_reparse(path: str) -> bool:
+        # Junctions and symlinks. Walking up after GetFinalPathName fails would
+        # rebuild a lexical name under scratch and treat an outside target as inside.
+        try:
+            info = lstat(path)
+        except OSError:
+            return False
+        attrs = getattr(info, "st_file_attributes", 0)
+        return bool(attrs & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
     def resolved_key(file) -> str | None:
         if isinstance(file, int) or not isinstance(file, (str, bytes, os.PathLike)):
@@ -1208,6 +1228,10 @@ def _sealed_audit_hook(root: Path | None):
                 resolved = final(probe) if final else probe
                 break
             except OSError:
+                # Unresolved reparse point → outside (fail closed). Do not fall
+                # back to a lexical scratch path for junctions/symlinks.
+                if not tail and _is_reparse(probe):
+                    return None
                 parent = dirname(probe)
                 if parent == probe:
                     # AppContainer / ACL can refuse GetFinalPathName. Fall back
@@ -1216,6 +1240,8 @@ def _sealed_audit_hook(root: Path | None):
                         return _plain(normpath(os.path.abspath(raw)))
                     except OSError:
                         return None
+                if _is_reparse(probe):
+                    return None
                 tail.append(basename(probe))
                 probe = parent
         for part in reversed(tail):
@@ -1228,18 +1254,37 @@ def _sealed_audit_hook(root: Path | None):
         prefix = root if root.endswith(("\\", "/")) else root + "\\"
         return key.startswith(prefix) or key.startswith(root + "/")
 
+    def under_scratch(key: str) -> bool:
+        return any(under(key, base) for base in scratch_keys)
+
     def outside(file) -> bool:
         key = resolved_key(file)
         if key is None:
             return True
-        return not under(key, scratch_key)
+        if under_scratch(key):
+            return False
+        # Short (RUNNER~1) vs long path: finalpathname can disagree with the
+        # captured scratch keys. Fall back to Path.resolve membership.
+        # Symlinks to outside still resolve outside the scratch tree.
+        if isinstance(file, (str, bytes, os.PathLike)) and root_text:
+            try:
+                raw = fsdecode(file)
+                if raw and not isabs(raw):
+                    raw = join(root_text, raw)
+                target = Path(raw).resolve()
+                base = Path(root_text).resolve()
+                if target == base or base in target.parents:
+                    return False
+            except (OSError, ValueError, TypeError):
+                pass
+        return True
 
     def outside_key(key: str | None) -> bool:
         # Interpreter roots stay reachable so importlib can read the stdlib
         # while it loads an allowlisted module. Every other final path is outside.
         if key is None:
             return True
-        if under(key, scratch_key):
+        if under_scratch(key):
             return False
         return not any(under(key, root) for root in read_roots)
 
@@ -1359,7 +1404,7 @@ def _sealed_audit_hook(root: Path | None):
         key = resolved_key(file)
         if key is None:
             return True
-        if under(key, scratch_key):
+        if under_scratch(key):
             return False
         if soft_interpreter_module(key):
             return False

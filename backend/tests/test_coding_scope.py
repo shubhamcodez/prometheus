@@ -180,7 +180,10 @@ class CodingScopeTests(unittest.TestCase):
             ):
                 relative = run_shell_command("Set-Content -Path notes.txt -Value hi")
                 outside = run_shell_command(f"Set-Content -Path {other / 'note.txt'} -Value hi")
-            self.assertEqual(seen.get("cwd"), str(root))
+            self.assertTrue(
+                Path(str(seen.get("cwd") or "")).resolve() == root.resolve(),
+                (seen.get("cwd"), root),
+            )
             self.assertIn("shell not found", relative.get("error") or "")
             self.assertIn("open folder", outside.get("error") or "")
             self.assertFalse((other / "note.txt").exists())

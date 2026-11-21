@@ -3578,7 +3578,7 @@ class NodeAndSandboxTests(unittest.TestCase):
             elif folded.startswith("\\\\?\\"):
                 text = text[4:]
             try:
-                return os.path.normcase(os.path.normpath(os.path.abspath(text)))
+                return os.path.normcase(str(Path(text).resolve()))
             except OSError:
                 return os.path.normcase(os.path.normpath(text))
 
@@ -3933,7 +3933,7 @@ class NodeAndSandboxTests(unittest.TestCase):
             elif folded.startswith("\\\\?\\"):
                 text = text[4:]
             try:
-                return os.path.normcase(os.path.normpath(os.path.abspath(text)))
+                return os.path.normcase(str(Path(text).resolve()))
             except OSError:
                 return os.path.normcase(os.path.normpath(text))
 

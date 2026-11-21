@@ -1,6 +1,7 @@
 """Pytest hooks: reset shared process state between tests (suite isolation)."""
 from __future__ import annotations
 
+import asyncio
 import os
 
 import pytest
@@ -41,3 +42,14 @@ def _prometheus_ci_agent_default(monkeypatch):
     """
     monkeypatch.setattr("config.get_run_mode", lambda: "agent")
     monkeypatch.setattr("agents.execution_policy.get_run_mode", lambda: "agent")
+
+
+@pytest.fixture(autouse=True)
+def _prometheus_asyncio_run_compat(monkeypatch):
+    """Windows CI plugins leave a running loop; sync tests that call asyncio.run fail.
+
+    Route the stdlib name through tests._async_compat.run for the whole suite.
+    """
+    from tests._async_compat import run as safe_run
+
+    monkeypatch.setattr(asyncio, "run", safe_run)

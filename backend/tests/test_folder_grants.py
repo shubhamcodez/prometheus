@@ -547,10 +547,19 @@ class GrantTests(unittest.TestCase):
                 names = [item["name"] for item in listed["entries"]]
                 self.assertEqual(names, ["trips", "note.txt"])
                 self.assertEqual(listed["entries"][0]["kind"], "dir")
-                self.assertEqual(listed["entries"][0]["path"], str(grant / "trips"))
-                self.assertEqual(listed["entries"][1]["path"], str(grant / "note.txt"))
+                self.assertEqual(
+                    Path(listed["entries"][0]["path"]).resolve(),
+                    (grant / "trips").resolve(),
+                )
+                self.assertEqual(
+                    Path(listed["entries"][1]["path"]).resolve(),
+                    (grant / "note.txt").resolve(),
+                )
                 nested = list_granted_dir(str(grant / "trips"))
-                self.assertEqual(nested["entries"][0]["path"], str(grant / "trips" / "passport.txt"))
+                self.assertEqual(
+                    Path(nested["entries"][0]["path"]).resolve(),
+                    (grant / "trips" / "passport.txt").resolve(),
+                )
                 self.assertFalse(list_granted_dir(str(grant / "docs"))["ok"])
                 self.assertFalse(list_granted_dir(str(outside))["ok"])
                 not_dir = list_granted_dir(str(grant / "note.txt"))
@@ -605,9 +614,12 @@ class GrantTests(unittest.TestCase):
             with patch("config.get_folder_grants", get), patch("config.set_folder_grants", set_):
                 self.assertTrue(add_grant(str(root), "read_write")["ok"])
                 first = fresh_save_path(str(root / "new.txt"))
-                self.assertEqual(first["path"], str(root / "new.txt"))
+                self.assertEqual(Path(first["path"]).resolve(), (root / "new.txt").resolve())
                 taken = fresh_save_path(str(root / "PB-1001.txt"))
-                self.assertEqual(taken["path"], str(root / "PB-1001 (3).txt"))
+                self.assertEqual(
+                    Path(taken["path"]).resolve(),
+                    (root / "PB-1001 (3).txt").resolve(),
+                )
                 self.assertEqual((root / "PB-1001.txt").read_text(encoding="utf-8"), "keep this")
                 self.assertEqual((root / "PB-1001 (2).txt").read_text(encoding="utf-8"), "also keep")
                 outside = fresh_save_path(str(root.parent / "PB-1001.txt"))

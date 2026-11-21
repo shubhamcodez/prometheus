@@ -487,9 +487,10 @@ def watch_workspace(root: Path | str) -> list[dict[str, str]]:
     """Record an event naming the files that changed. The first look only sets a baseline."""
     base = Path(root)
     try:
-        key = str(base.resolve())
+        # Case-fold so Windows RUNNER~1 vs runneradmin do not split the stamp map.
+        key = os.path.normcase(str(base.resolve()))
     except OSError:
-        key = str(base)
+        key = os.path.normcase(str(base))
     current = _workspace_snapshot(base)
     previous = _STAMPS.get(key)
     _STAMPS[key] = current

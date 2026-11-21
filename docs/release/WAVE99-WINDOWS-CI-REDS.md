@@ -55,3 +55,9 @@
 1. Restore personal `create_post` / re-enable `test_personal_social.py`.  
 2. Keep S0–S5 honest — do not advertise Go from this CI-only wave.  
 3. Delete disposable branch `wave99-deliberate-red` when finished reviewing the canary run.
+
+## Deliberate-red honesty
+
+Run [44946111407](https://github.com/shubhamcodez/prometheus/actions/runs/44946111407): backend failed with **3** failures — required canary (CiCanaryTests / PROMETHEUS_CI_CANARY_BREAK=1) plus two flakes (PipeStopGrandchildTests, ChatListCacheTests) that are green on main. Canary fail-closed still holds.
+
+Latest main reconfirm: [44950552240](https://github.com/shubhamcodez/prometheus/actions/runs/44950552240) @ 7e62261 — **success**.

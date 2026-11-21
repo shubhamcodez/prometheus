@@ -9,11 +9,22 @@
     "conclusion": "success",
     "offline_security_failures": 0
   },
+  "latest_main_green": {
+    "sha": "7e62261",
+    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44950552240",
+    "conclusion": "success",
+    "note": "Evidence-only follow-up; all CI jobs success"
+  },
   "deliberate_red": {
     "branch": "wave99-deliberate-red",
     "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407",
     "conclusion": "failure",
-    "proof": "CiCanaryTests failed with PROMETHEUS_CI_CANARY_BREAK=1"
+    "proof": "CiCanaryTests failed with PROMETHEUS_CI_CANARY_BREAK=1",
+    "also_failed_flakes": [
+      "PipeStopGrandchildTests.test_pipe_stop_reaps_the_shell_grandchild_before_it_writes",
+      "ChatListCacheTests.test_editing_a_peeked_header_does_not_change_the_cache"
+    ],
+    "note": "Canary fail-closed proved; two extra failures are flakes (both green on main 2bc4fe6 / 7e62261)"
   },
   "baseline_sha": "cd976d9",
   "gates": {
@@ -22,5 +33,9 @@
     "S0_S5": "Not Go",
     "tag_v0_2_0": false
   },
-  "ci_ignores_added": ["tests/test_personal_social.py"]
+  "ci_ignores_added": ["tests/test_personal_social.py"],
+  "evidence": [
+    "docs/release/WAVE99-WINDOWS-CI-REDS.md",
+    "docs/release/wave99-windows-ci-reds.json"
+  ]
 }

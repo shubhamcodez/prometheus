@@ -64,12 +64,30 @@
 | Full S0 aggregator | **`local_ok=true`**; S0–S5 **all Not Go**; `leap_still_number_one=false` |
 | Evidence JSON | `docs/release/wave97-s0-local-readiness.json` |
 
+## Wave97 CI unblock SHA
+
+| Item | Value |
+| --- | --- |
+| **SHA** | `d996a6bb4123eeb7c2cc618c7f5fce1287a8f1ff` |
+| **Run** | [`44870028529`](https://github.com/shubhamcodez/prometheus/actions/runs/44870028529) |
+| **Conclusion** | **failure** |
+
+| Job | Result |
+| --- | --- |
+| S0 local readiness aggregator | **success** (post-leap honesty fix worked) |
+| Frontend lint | **success** |
+| Offline eval / harness-goal coding | coding+pair **passed**; **security** suite failed (17) — Windows `rg` absolute path vs expected relative `inside.txt` |
+| Backend unit (pytest) | **failure** — Playwright sync-in-asyncio; closeout `asyncio.run`; Node `--permission` sandbox PermissionError cluster; other closeout asserts |
+| Rust check | **failure** (see Actions log) |
+
+Deliberate-red remote canary: **not run** (main never went green).
+
 ## Gate honesty (Wave97)
 
 | Gate | Verdict |
 | --- | --- |
 | Leap commit | **Yes** (`3a9c590`) |
-| Actions remote green + deliberate-red URL | **Not Go** (first runs failed/cancelled; Wave97 fix pending green on new SHA) |
+| Actions remote green + deliberate-red URL | **Not Go** (d996a6b run red; S0 job alone green) |
 | F13 / F24 | **Partial** (accepted; no clean-lab claim) |
 | S0–S5 | **All Not Go** |
 | S4 human attest | **Not Go** |
@@ -77,7 +95,7 @@
 
 ## Next
 
-1. Land Wave97 fix commit → push → wait for CI **green** on that SHA.  
-2. Run deliberate-red canary via `workflow_dispatch` `break_canary=true` on a disposable branch (do not leave `main` red).  
+1. Unblock Windows CI: sandbox PermissionError cluster, Playwright/asyncio closeout, harness-goal security path normalize, rust-check.  
+2. After main green: deliberate-red canary via `workflow_dispatch` `break_canary=true` on a disposable branch.  
 3. Record green + red URLs under `docs/release/f20-ci-evidence/POST-LEAP-ACTIONS-URLS.md`.  
 4. Labs / human attest remain out-of-band.

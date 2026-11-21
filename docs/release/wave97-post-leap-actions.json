@@ -47,6 +47,20 @@
         "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44869327256",
         "conclusion": "cancelled",
         "note": "superseded by competing leap-SHA rerun"
+      },
+      {
+        "id": 44870028529,
+        "head_sha": "d996a6bb4123eeb7c2cc618c7f5fce1287a8f1ff",
+        "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44870028529",
+        "conclusion": "failure",
+        "jobs": {
+          "s0_local_readiness": "success",
+          "frontend_lint": "success",
+          "offline_eval": "failure",
+          "backend_unit": "failure",
+          "rust_check": "failure"
+        },
+        "note": "Wave97 honesty fix: S0 job green; coding stalls green; remaining Windows CI reds (sandbox PermissionError, asyncio/playwright, rg abs path, rust)"
       }
     ],
     "green_url": null,
@@ -77,9 +91,11 @@
   },
   "fake_go": false,
   "next": [
-    "push_wave97_ci_unblock",
-    "wait_actions_green",
-    "deliberate_red_canary_disposable_branch",
+    "windows_ci_sandbox_permissionerror_cluster",
+    "closeout_asyncio_playwright_fixes",
+    "harness_goal_security_rg_path_normalize",
+    "rust_check_failure",
+    "then_deliberate_red_canary_disposable_branch",
     "labs_and_human_attest_remain_open"
   ]
 }

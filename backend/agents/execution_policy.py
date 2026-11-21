@@ -341,6 +341,9 @@ def evaluate_mcp_call() -> Optional[dict[str, Any]]:
         return {
             "ok": False,
             "blocked": True,
+            # Match call_mcp_tool's approval shape so callers that key on ``ask``
+            # still see a refusal under Ask/Plan/Architect (CI default is Ask).
+            "ask": True,
             "run_mode": mode.value,
             "error": _BLOCK_MSG[mode].format(kind="call plugins"),
         }

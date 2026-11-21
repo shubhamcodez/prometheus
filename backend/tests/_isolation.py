@@ -57,6 +57,19 @@ def reset_process_test_state(*, cwd: Optional[str] = None) -> None:
         _invalidate_config_cache()
     except Exception:
         pass
+    # Workspace watch stamps are process-global; a prior suite's baseline must
+    # not swallow the first change event of the next TemporaryDirectory path.
+    try:
+        from tools import remaining as _remaining
+
+        stamps = getattr(_remaining, "_STAMPS", None)
+        if stamps is not None:
+            stamps.clear()
+        events = getattr(_remaining, "_EVENTS", None)
+        if isinstance(events, list):
+            events.clear()
+    except Exception:
+        pass
     target = cwd if cwd is not None else _BASE_CWD
     try:
         if target and os.path.isdir(target) and os.getcwd() != target:

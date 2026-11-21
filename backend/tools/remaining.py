@@ -486,7 +486,10 @@ def _workspace_snapshot(base: Path) -> dict[str, str]:
 def watch_workspace(root: Path | str) -> list[dict[str, str]]:
     """Record an event naming the files that changed. The first look only sets a baseline."""
     base = Path(root)
-    key = str(base)
+    try:
+        key = str(base.resolve())
+    except OSError:
+        key = str(base)
     current = _workspace_snapshot(base)
     previous = _STAMPS.get(key)
     _STAMPS[key] = current

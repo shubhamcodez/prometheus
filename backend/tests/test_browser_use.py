@@ -5737,16 +5737,26 @@ class FindCapTests(unittest.TestCase):
         except Exception as exc:
             self.skipTest(str(exc))
         fixture = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures" / "find.html"
-        try:
-            session = PlaywrightSession()
-        except RuntimeError as exc:
-            self.skipTest(str(exc))
-        try:
-            session.open_fixture(fixture)
-            found = session.find("KEEP")
-            missed = session.find("SECRET-TAIL")
-        finally:
-            session.close()
+
+        def _run():
+            try:
+                session = PlaywrightSession()
+            except RuntimeError as exc:
+                return ("skip", str(exc), None)
+            try:
+                session.open_fixture(fixture)
+                found = session.find("KEEP")
+                missed = session.find("SECRET-TAIL")
+            finally:
+                session.close()
+            return ("ok", found, missed)
+
+        # Playwright Sync API refuses a running asyncio loop (CI plugins can leave one).
+        from tests._async_compat import call_sync
+
+        status, found, missed = call_sync(_run)
+        if status == "skip":
+            self.skipTest(found)
         self.assertIn("keep", found.lower())
         self.assertNotIn("SECRET-TAIL", found)
         self.assertEqual(missed, "Nothing on this page matches that text")

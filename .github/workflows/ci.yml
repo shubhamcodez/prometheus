@@ -195,5 +195,19 @@ jobs:
         with:
           workspaces: src-tauri
 
+      # tauri-build validates externalBin at cargo-check time. Release builds
+      # copy a real PyInstaller sidecar; CI only needs a placeholder so the
+      # resource path exists (not executed).
+      - name: Stub sidecar for cargo check
+        shell: pwsh
+        run: |
+          $dir = Join-Path $PWD "binaries"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $stub = Join-Path $dir "prometheus-backend-x86_64-pc-windows-msvc.exe"
+          if (-not (Test-Path $stub)) {
+            # Placeholder only — tauri-build checks the path exists; not executed.
+            [System.IO.File]::WriteAllBytes($stub, [byte[]](0x4D, 0x5A))
+          }
+
       - name: cargo check
         run: cargo check --locked

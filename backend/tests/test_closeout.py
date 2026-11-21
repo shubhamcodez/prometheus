@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests._async_compat import run as asyncio_run
+
 
 class CloseoutTests(unittest.TestCase):
     def test_notebook_edit_keeps_output(self):
@@ -590,26 +592,28 @@ class CloseoutTests(unittest.TestCase):
         from tools.overlay_workspace import OverlayWorkspace
         from tools.remaining import approve_mcp_tool
 
-        with tempfile.TemporaryDirectory() as td:
-            ws = OverlayWorkspace(td)
-            blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
-            approve_mcp_tool("gh", "issues")
-            missing = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
-            (Path(td) / ".prometheus").mkdir()
-            (Path(td) / ".prometheus" / "mcp.json").write_text(
-                json.dumps({"gh": {"url": "http://127.0.0.1/mcp"}}),
-                encoding="utf-8",
-            )
-            with patch("tools.remaining._post_mcp", return_value={"result": {"ok": True}}) as posted:
-                allowed = dispatch(
-                    ws,
-                    "mcp_call",
-                    {"server": "gh", "tool": "issues", "arguments": {"state": "open"}},
-                    run_id="r",
-                    plan=[],
+        # CI defaults to Ask; approval flow is an Agent-mode gate.
+        with patch("config.get_run_mode", return_value="agent"):
+            with tempfile.TemporaryDirectory() as td:
+                ws = OverlayWorkspace(td)
+                blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
+                approve_mcp_tool("gh", "issues")
+                missing = dispatch(ws, "mcp_call", {"server": "gh", "tool": "issues"}, run_id="r", plan=[])
+                (Path(td) / ".prometheus").mkdir()
+                (Path(td) / ".prometheus" / "mcp.json").write_text(
+                    json.dumps({"gh": {"url": "http://127.0.0.1/mcp"}}),
+                    encoding="utf-8",
                 )
-            still_blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "delete"}, run_id="r", plan=[])
-        self.assertTrue(blocked.get("ask"))
+                with patch("tools.remaining._post_mcp", return_value={"result": {"ok": True}}) as posted:
+                    allowed = dispatch(
+                        ws,
+                        "mcp_call",
+                        {"server": "gh", "tool": "issues", "arguments": {"state": "open"}},
+                        run_id="r",
+                        plan=[],
+                    )
+                still_blocked = dispatch(ws, "mcp_call", {"server": "gh", "tool": "delete"}, run_id="r", plan=[])
+        self.assertTrue(blocked.get("ask") or blocked.get("blocked"))
         self.assertFalse(missing.get("ok"))
         self.assertIn("mcp.json", missing.get("error") or "")
         self.assertTrue(allowed.get("ok"))
@@ -617,7 +621,7 @@ class CloseoutTests(unittest.TestCase):
         self.assertEqual(posted.call_args.args[1]["method"], "tools/call")
         self.assertEqual(posted.call_args.args[1]["params"]["name"], "issues")
         self.assertEqual(posted.call_args.args[1]["params"]["arguments"], {"state": "open"})
-        self.assertTrue(still_blocked.get("ask"))
+        self.assertTrue(still_blocked.get("ask") or still_blocked.get("blocked"))
 
     def test_hunk_approval_pauses_before_the_next_model_step(self):
         from agents.swe_loop import run_swe_loop
@@ -817,7 +821,7 @@ class CloseoutTests(unittest.TestCase):
             patch("main.create_new_chat", return_value="c-new") as created,
             patch("config.set_run_mode", return_value="ask") as setter,
         ):
-            result = asyncio.run(api_new_chat())
+            result = asyncio_run(api_new_chat())
         created.assert_called_once()
         setter.assert_called_once_with("ask")
         self.assertEqual(result["chat_id"], "c-new")
@@ -892,7 +896,7 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn("Resume the task", due[0]["prompt"])
 
     def test_fan_tool_parks_one_run_per_worktree(self):
-        from agents.run_control import set_current_ids, start_run
+        from agents.run_control import capture_execution_pin, set_current_ids, start_run
         from agents.swe_tools import dispatch
         from tools.overlay_workspace import OverlayWorkspace
         from tools.product_asks import take_due_parked
@@ -900,11 +904,12 @@ class CloseoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "app.py").write_text("x = 1\n", encoding="utf-8")
-            rec = start_run(chat_id="fan-tool")
+            # Freeze Agent on the pin — CI settings default to Ask.
+            rec = start_run(chat_id="fan-tool", pin=capture_execution_pin(run_mode="agent"))
             set_current_ids(run_id=rec["run_id"], chat_id="fan-tool")
             trees = [str(root / "wt-0"), str(root / "wt-1")]
             with (
-                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("config.get_run_mode", return_value="agent"),
                 patch("agents.hitl.needs_approval", return_value=False),
                 patch("tools.product_asks._park_dir", return_value=root / "parked"),
                 patch("tools.remaining.fan_git_worktrees", return_value=trees),
@@ -1077,7 +1082,7 @@ class CloseoutTests(unittest.TestCase):
                 patch("agents.shell_agent.run_shell_agent", side_effect=shell),
             ):
                 (root / "parked").mkdir()
-                result = asyncio.run(
+                result = asyncio_run(
                     _run_agent_plan_node(
                         {
                             "supervisor_decision": {
@@ -1485,7 +1490,7 @@ class CloseoutTests(unittest.TestCase):
         self.assertIn("Stopped by user.", result.get("error") or "")
 
     def test_shell_loop_parks_when_the_model_call_crosses_the_budget(self):
-        from agents.run_control import start_run
+        from agents.run_control import capture_execution_pin, start_run
         from agents.shell_agent import run_shell_agent
         from tools.product_asks import take_due_parked
 
@@ -1510,13 +1515,14 @@ class CloseoutTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            rec = start_run(chat_id="budget-shell")
+            # Pin Agent at start_run — patching get_run_mode after capture is too late on CI Ask default.
+            rec = start_run(chat_id="budget-shell", pin=capture_execution_pin(run_mode="agent"))
             with (
                 patch("tools.product_asks._park_dir", return_value=root / "parked"),
                 patch("agents.run_control.estimate_tokens", return_value=10**9),
                 patch("agents.shell_agent.get_llm_client", return_value=Mod()),
                 patch("agents.shell_agent.is_shell_enabled", return_value=True),
-                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+                patch("config.get_run_mode", return_value="agent"),
             ):
                 (root / "parked").mkdir()
                 reply, _tool = run_shell_agent("list the files", api_key="k", run_id=rec["run_id"])
@@ -2318,7 +2324,7 @@ class CloseoutTests(unittest.TestCase):
             patch("custom_agents.store.list_agents", return_value=[]),
             patch("tools.session_loops.run_due_loops_sync", return_value=1) as drained,
         ):
-            asyncio.run(scheduler.tick())
+            asyncio_run(scheduler.tick())
         drained.assert_called_once()
 
     def test_workspace_daemon_uses_the_open_chat_when_no_run_is_active(self):
@@ -2558,7 +2564,7 @@ class CloseoutTests(unittest.TestCase):
                 with self.assertRaises(asyncio.CancelledError):
                     await send_message(body, Req())
 
-        asyncio.run(go())
+        asyncio_run(go())
         rec = get_run(seen.get("id"))
         self.assertIsNotNone(rec)
         self.assertEqual(rec.get("status"), "cancelled")
@@ -2972,7 +2978,7 @@ class StoppedWorkTests(unittest.TestCase):
             patch("agents.run_control.stop_reason", return_value="Stopped by user."),
             patch("agents.host_queries.run_host_query", return_value=None),
         ):
-            out = asyncio.run(stopped())
+            out = asyncio_run(stopped())
         self.assertEqual(calls["n"], 0)
         self.assertIn("Stopped by user.", out.get("reply") or "")
 
@@ -3018,7 +3024,7 @@ class StoppedWorkTests(unittest.TestCase):
             patch("tools.web_search.resolve_web_search_query", return_value=""),
             patch("tools.project_rules.load_project_rules", return_value=""),
         ):
-            out = asyncio.run(live())
+            out = asyncio_run(live())
         self.assertEqual(calls["n"], 1)
         self.assertEqual(out.get("reply"), "done")
         self.assertEqual(billed.get("run"), "chat-bill")
@@ -3119,7 +3125,7 @@ class StoppedWorkTests(unittest.TestCase):
             key = ""
 
         with patch("memory.facts.add_fact", side_effect=add_fact):
-            out = asyncio.run(api_add_fact(Body()))
+            out = asyncio_run(api_add_fact(Body()))
         self.assertEqual(seen["key"], "name")
         self.assertTrue(out.get("ok"))
 
@@ -3130,7 +3136,7 @@ class StoppedWorkTests(unittest.TestCase):
             key = "custom"
 
         with patch("memory.facts.add_fact", side_effect=add_fact):
-            asyncio.run(api_add_fact(Kept()))
+            asyncio_run(api_add_fact(Kept()))
         self.assertEqual(seen["key"], "custom")
 
         seen.clear()

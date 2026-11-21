@@ -320,11 +320,18 @@ def _rg_refs(root: Path, needle: str, *, word: bool, regex: bool, cap: int) -> l
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             out = []
+            root_resolved = Path(root).resolve()
             for line in proc.stdout.splitlines():
                 m = re.match(r"^(.*?):(\d+):(.*)$", line)
                 if m:
                     rel = m.group(1).replace("\\", "/")
                     rel = rel[2:] if rel.startswith("./") else rel
+                    # Windows rg may emit absolute paths even with cwd=root.
+                    if os.path.isabs(rel) or (len(rel) > 1 and rel[1] == ":"):
+                        try:
+                            rel = str(Path(rel).resolve().relative_to(root_resolved)).replace("\\", "/")
+                        except Exception:
+                            pass
                     if not _extra_link(rel):
                         out.append({"path": rel, "line": int(m.group(2)), "snippet": m.group(3).strip()[:200]})
                 if len(out) >= cap:

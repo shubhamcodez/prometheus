@@ -820,14 +820,41 @@ def _open_is_write(mode, flags) -> bool:
     return isinstance(flags, int) and bool(flags & _WRITE_FLAGS)
 
 
-def _plain_path_key(text: str) -> str:
-    """Compare paths with the ``\\\\?\\`` prefix removed and the case folded."""
-    key = os.path.normcase(os.path.abspath(text))
+def _strip_extended_path(key: str) -> str:
+    """Drop a ``\\\\?\\`` / ``\\\\?\\UNC\\`` prefix after case-folding."""
     folded = key.lower() if os.name == "nt" else key
     if folded.startswith("\\\\?\\unc\\"):
-        key = os.path.normcase("\\\\" + key[8:])
-    elif folded.startswith("\\\\?\\"):
-        key = os.path.normcase(key[4:])
+        return os.path.normcase("\\\\" + key[8:])
+    if folded.startswith("\\\\?\\"):
+        return os.path.normcase(key[4:])
+    return key
+
+
+def _plain_path_key(text: str) -> str:
+    """Compare paths with ``\\\\?\\`` removed, 8.3 names expanded, case folded.
+
+    Windows CI often mixes ``RUNNER~1`` short TEMP paths with long
+    ``runneradmin`` Poetry venv paths. ``nt._getfinalpathname`` expands both
+    so interpreter read roots match the paths importlib opens.
+    """
+    raw = os.path.abspath(text)
+    if os.name == "nt":
+        nt = sys.modules.get("nt")
+        final = getattr(nt, "_getfinalpathname", None) if nt is not None else None
+        if final is not None:
+            probe = raw
+            while True:
+                try:
+                    raw = final(probe)
+                    break
+                except OSError:
+                    parent = os.path.dirname(probe)
+                    if parent == probe:
+                        break
+                    probe = parent
+    key = _strip_extended_path(os.path.normcase(raw))
+    if os.name == "nt":
+        key = os.path.normcase(os.path.normpath(key))
     return key
 
 
@@ -857,6 +884,15 @@ def _interpreter_read_roots() -> tuple[str, ...]:
             continue
         if key and key not in roots:
             roots.append(key)
+        # Also keep the non-final abspath form when it differs (short vs long).
+        try:
+            alt = _strip_extended_path(os.path.normcase(os.path.abspath(raw)))
+            if os.name == "nt":
+                alt = os.path.normcase(os.path.normpath(alt))
+        except OSError:
+            alt = ""
+        if alt and alt not in roots:
+            roots.append(alt)
     return tuple(roots)
 
 
@@ -1351,11 +1387,20 @@ def _sealed_audit_hook(root: Path | None):
         if event == "_winapi.CreateProcess":
             raise PermissionError("process launch is not allowed in the sandbox")
         if event == "_winapi.CreateFile":
-            # A sibling path is already outside(). extra_name returns false
-            # before os.lstat, so a read used to return and the file was read.
-            if len(args) < 1 or outside(args[0]):
+            # CreateFile is the Windows path for many opens (including importlib).
+            # Writes still stay inside the scratch directory. Reads may use the
+            # interpreter roots the same way the ``open`` audit event does.
+            if len(args) < 1:
                 raise PermissionError("sandbox file access stays inside the scratch directory")
-            if args and extra_name(args[0]):
+            path = args[0]
+            access = args[1] if len(args) > 1 and isinstance(args[1], int) else 0
+            # GENERIC_WRITE|GENERIC_ALL|WRITE_DATA|APPEND|WRITE_EA|WRITE_ATTRIBUTES|DELETE
+            writing = bool(access & (0x40000000 | 0x10000000 | 0x0002 | 0x0004 | 0x0010 | 0x0100 | 0x00010000))
+            if writing and outside(path):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            if not writing and read_blocked(path):
+                raise PermissionError("sandbox file access stays inside the scratch directory")
+            if extra_name(path):
                 raise PermissionError("sandbox file access stays inside the scratch directory")
             return
         if event == "_winapi.CopyFile2":

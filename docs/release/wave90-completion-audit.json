@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "kind": "completion_audit_exact_go_blocker_matrix_plus_leap_dry_run_refresh",
+  "wave": "Wave90",
+  "as_of": "2026-11-20",
+  "launch_ready": false,
+  "closable_in_repo_p0_code_found": false,
+  "closable_evidence_integrity_slice": "leap_dry_run_refresh_staged_484_to_688",
+  "fake_go": false,
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "exact_next_user_action": "yes, commit the leap",
+  "head_committed": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+  "head_short": "e0ef7f3",
+  "product_baseline_committed": "0.1.6",
+  "product_version_tree": "0.2.0",
+  "version_pins_aligned": true,
+  "staged_path_count_wave45": 484,
+  "staged_path_count_pre_wave90_docs": 686,
+  "staged_path_count_now": 688,
+  "staged_drift": 204,
+  "porcelain_short_count": 703,
+  "unstaged_modified": [
+    "backend/benchmarks/harness_goal/last_result.json",
+    "docs/release/wave47-f13-authenticode.json"
+  ],
+  "untracked_file_count": 155,
+  "secrets_scan_index": "pass",
+  "tag_v0_2_0": "absent",
+  "describe": "v0.1.6-4-ge0ef7f3",
+  "leave_out_logical_count": 8,
+  "store_cutover_launch_slice": "done_tree",
+  "dual_write_chain": "exhausted_wave87_88",
+  "s4_attested_pilot_prep": "done_tree_wave89",
+  "s4_human_attestation": "open",
+  "f13_status": "partial",
+  "f24_status": "partial",
+  "findings_done_tree": 28,
+  "findings_partial": 2,
+  "tests_this_wave": "n/a_evidence_only",
+  "gates": {
+    "S0": "not_go",
+    "S1": "not_go",
+    "S2": "not_go",
+    "S3": "not_go",
+    "S4": "not_go",
+    "S5": "not_go",
+    "G0": "partial_not_go",
+    "G1": "not_go",
+    "G2-G6": "not_go"
+  },
+  "go_blockers": [
+    {
+      "rank": 1,
+      "id": "leap_commit",
+      "blocks": ["S0", "all_release_evidence"],
+      "class": "blocked_on_leap_phrase",
+      "unblock": "yes, commit the leap"
+    },
+    {
+      "rank": 2,
+      "id": "actions_remote",
+      "blocks": ["S0", "G0", "G6", "F20"],
+      "class": "blocked_on_actions_remote",
+      "unblock": "post_leap push + CI green + deliberate-red canary"
+    },
+    {
+      "rank": 3,
+      "id": "operator_product_on",
+      "blocks": ["S1", "S2"],
+      "class": "blocked_on_human_attestation_operator_product_on",
+      "unblock": "operator product-default-on soak"
+    },
+    {
+      "rank": 4,
+      "id": "s4_human_attested_pilot",
+      "blocks": ["S4"],
+      "class": "blocked_on_human_attestation_operator_product_on",
+      "unblock": "human-attested pilot + claim-eligibility"
+    },
+    {
+      "rank": 5,
+      "id": "f13_clean_lab_x64",
+      "blocks": ["S0", "S3", "S5", "G0", "G6"],
+      "class": "blocked_on_clean_lab_elevated_hyperv_x64_oom",
+      "unblock": "true clean-machine VM + native x64 builder"
+    },
+    {
+      "rank": 6,
+      "id": "f24_elevated_landlock_seatbelt",
+      "blocks": ["S0", "S3"],
+      "class": "blocked_on_clean_lab_elevated_hyperv_x64_oom",
+      "unblock": "live elevated arm+prove + Landlock Linux + Seatbelt macOS"
+    },
+    {
+      "rank": 7,
+      "id": "s3_live_labs",
+      "blocks": ["S3"],
+      "class": "blocked_on_human_attestation_operator_product_on",
+      "unblock": "live Playwright / desktop VM / live Google"
+    },
+    {
+      "rank": 8,
+      "id": "s5_advertise_signed_g6_a11y",
+      "blocks": ["S5"],
+      "class": "blocked_on_clean_lab_elevated_hyperv_x64_oom",
+      "unblock": "advertised OS + signed G6 + SRAT/Armed/packaged a11y"
+    },
+    {
+      "rank": 9,
+      "id": "production_ev_ov_authenticode",
+      "blocks": ["G0", "G6", "F13_ship"],
+      "class": "blocked_on_clean_lab_elevated_hyperv_x64_oom",
+      "unblock": "production EV/OV code-signing (test-signed already Done)"
+    }
+  ],
+  "classification_summary": {
+    "closable_in_repo_now": ["leap_dry_run_ready_inventory_refresh"],
+    "blocked_on_leap_phrase": ["S0_release_sha", "version_baseline_commit", "PR04_PR05_gate_go"],
+    "blocked_on_actions_remote": ["F20_actions", "S0_ci_proof", "G0_G6_actions"],
+    "blocked_on_clean_lab_elevated_hyperv_x64_oom": ["F13", "F24", "S5_signed_g6", "G0_clean_lab"],
+    "blocked_on_human_attestation_operator_product_on": ["S1_S2_product_on", "S4_pilot", "S3_live_labs"]
+  },
+  "proposed_commit_message": "Leap product version 0.1.6 → 0.2.0 and land the V5 launch-prep tree (runtimes, gates, Wave evidence).\n\nPins the staged 0.2.0 working tree so CI and clean-checkout smoke can run against a real SHA instead of dirty-main landings.",
+  "evidence_doc": "docs/release/WAVE90-COMPLETION-AUDIT.md",
+  "ready_pack": "docs/release/v0.2.0-leap-commit-READY.md",
+  "wave45_dry_run_superseded_counts": true,
+  "canonical_registry_untouched": true
+}

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "s0_local_readiness_ci_wire",
+  "wave": 95,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "head_committed": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+  "product_baseline": "0.1.6",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "preference_order": {
+    "1_closable_f0_p0_residual": {
+      "result": "none_closable",
+      "board": "28 Done (tree) / 2 Partial (F13, F24)",
+      "excluded": ["F13_clean_lab_hyperv_x64_oom", "F24_elevated_landlock_seatbelt"],
+      "note": "security/admission/transport/secrets/HITL launch-slice already Done (tree); no new Partial to close in-repo"
+    },
+    "2_wire_s0_local_readiness_into_ci": {
+      "result": "done_tree",
+      "ci_job_id": "s0-local-readiness",
+      "aggregator": "docs/release/s0_local_readiness.py",
+      "aggregator_flags": ["--skip-unittest"],
+      "unit_tests": "tests.test_s0_local_readiness",
+      "artifact": "s0-local-readiness-last.json"
+    },
+    "3_honest_stop_line": "n/a_preference_2_closed"
+  },
+  "f0_status_delta": {
+    "F01_F12_F14_F23_F25_F30": "unchanged_done_tree",
+    "F13": "unchanged_partial",
+    "F24": "unchanged_partial",
+    "F20": "deepened_ci_aggregator_job_remote_still_not_go",
+    "partial_to_done_flips": 0
+  },
+  "changes": [
+    ".github/workflows/ci.yml — add s0-local-readiness job",
+    "backend/tests/test_g6_actions_local_canary.py — REQUIRED_JOBS + test_ci_yml_runs_s0_local_readiness_aggregator",
+    "docs/release/s0_local_readiness.py — structural ci.yml s0 job probe + remote honesty fields"
+  ],
+  "tests": {
+    "test_g6_actions_local_canary": 8,
+    "test_s0_local_readiness": 7,
+    "focused_batch_ok": 15
+  },
+  "aggregator_structural_recheck": {
+    "local_ok": true,
+    "overall_s0_s5": "all Not Go",
+    "any_gate_go": false,
+    "fake_go": false,
+    "ci_yml_s0_local_readiness_job": true
+  },
+  "remote_actions": {
+    "verdict": "Not Go",
+    "success_count_honesty": 0,
+    "probe_file": "wave95-remote-actions-probe.json",
+    "probe_note": "gh/GCM unavailable this host; Wave49/91 success_count=0 and ci.yml remote-absent until leap+push stand",
+    "ci_yml_on_remote": false
+  },
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "staged_path_count_after_wave95": 708,
+  "staged_path_count_wave94": 705,
+  "exact_next_user_action": "yes, commit the leap",
+  "next_residual": "leap_number_one__actions_remote_green_red_including_s0_local_readiness_job__shipping_product_defaults_on__human_attested_s4_pilot__f13_f24_clean_lab"
+}

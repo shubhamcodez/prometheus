@@ -13,22 +13,6 @@ import {
 import { Icon } from './icons'
 import { PluginFormMode, parsePluginFormMode, setPluginFormMode } from './pluginsLifecycle'
 
-const SURFACES = { chatgpt: 'ChatGPT', claude: 'Claude', grok: 'Grok' }
-
-function surfaceLabel(surfaces) {
-  const names = (surfaces || []).map((item) => SURFACES[item] || item).filter(Boolean)
-  return names.join(' · ')
-}
-
-function PluginMark({ name }) {
-  const letter = (name || '?').trim().charAt(0).toUpperCase() || '?'
-  return (
-    <span className="plugin-mark" aria-hidden="true">
-      {letter}
-    </span>
-  )
-}
-
 function TokenField({ name, disabled, onSave }) {
   const [value, setValue] = useState('')
   return (
@@ -180,7 +164,6 @@ export function PluginsPage() {
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const [query, setQuery] = useState('')
-  const [surface, setSurface] = useState('all')
   const fileRef = useRef(null)
   const menuRef = useRef(null)
 
@@ -223,7 +206,6 @@ export function PluginsPage() {
   const installed = new Map(plugins.filter((row) => row.catalog_id).map((row) => [row.catalog_id, row]))
   const needle = query.trim().toLowerCase()
   const visibleCatalog = catalog.filter((row) => {
-    if (surface !== 'all' && !(row.surfaces || []).includes(surface)) return false
     if (!needle) return true
     const hay = `${row.name} ${row.description} ${row.category} ${row.publisher}`.toLowerCase()
     return hay.includes(needle)
@@ -352,24 +334,6 @@ export function PluginsPage() {
               {catalog.filter((item) => item.url).length} with an address
             </span>
           </h2>
-          <div className="plugins-filters" role="group" aria-label="Which assistant lists the connector">
-            {[
-              ['all', 'All'],
-              ['chatgpt', 'ChatGPT'],
-              ['claude', 'Claude'],
-              ['grok', 'Grok'],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`ui-btn ui-btn--ghost ui-btn--sm${surface === id ? ' is-on' : ''}`}
-                aria-pressed={surface === id}
-                onClick={() => setSurface(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
         <input
           className="ui-input"
@@ -384,7 +348,7 @@ export function PluginsPage() {
           <p className="plugins-empty">
             {catalog.length === 0
               ? 'No connectors are available from the backend yet.'
-              : 'No connector matches that filter.'}
+              : 'No connector matches that search.'}
           </p>
         ) : (
           <div className="plugins-grid">
@@ -392,14 +356,15 @@ export function PluginsPage() {
               const owned = installed.get(row.id)
               return (
                 <article key={row.id} className="plugin-row">
-                  <PluginMark name={row.name} />
                   <div className="plugin-row__text">
                     <span className="plugin-row__name">{row.name}</span>
                     <span className="plugin-row__desc">{row.description || row.note || 'Listed without a sentence on the source page.'}</span>
                     <span className="plugin-row__meta">
-                      {surfaceLabel(row.surfaces)}
-                      {row.url ? '' : row.installable === false ? ' · built in' : ' · no public address'}
-                      {(row.tools || []).length ? ` · ${row.tools.length} tools listed` : ''}
+                      {[
+                        row.category,
+                        row.url ? '' : row.installable === false ? 'built in' : 'no public address',
+                        (row.tools || []).length ? `${row.tools.length} tools listed` : '',
+                      ].filter(Boolean).join(' · ')}
                     </span>
                     {typeof row.source === 'string' && /^https?:\/\//.test(row.source) ? (
                       <a className="plugin-row__source" href={row.source} target="_blank" rel="noreferrer">
@@ -453,7 +418,6 @@ export function PluginsPage() {
           <div className="plugins-grid">
             {plugins.map((row) => (
               <article key={row.id} className="plugin-row">
-                <PluginMark name={row.name} />
                 <div className="plugin-row__text">
                   <span className="plugin-row__name">{row.name}</span>
                   <span className="plugin-row__desc">{row.description || row.url || row.command || 'Personal plugin'}</span>

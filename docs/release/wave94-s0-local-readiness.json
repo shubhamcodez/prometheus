@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "kind": "s0_s5_local_readiness",
+  "generated_at": "2026-11-21T04:33:26Z",
+  "wave": 94,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "pin": {
+    "head": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "product_baseline_expected": "0.1.6",
+    "tree_version_expected": "0.2.0",
+    "pre_leap_pin": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "staged_path_count_at_run": 701,
+    "dirty": true
+  },
+  "preference1_registry_gaps": {
+    "rechecked": true,
+    "static_introspection_ok": true,
+    "missing_from_yaml": [],
+    "closable_live_yaml_misses": [],
+    "note": "Wave93 closed 9-route drift; Wave94 recheck found no remaining closable static gaps"
+  },
+  "local_proofs": {
+    "version_pins": {
+      "ok": true,
+      "tree_versions": {
+        "package.json": "0.2.0",
+        "frontend/package.json": "0.2.0",
+        "backend/pyproject.toml": "0.2.0",
+        "src-tauri/Cargo.toml": "0.2.0",
+        "src-tauri/tauri.conf.json": "0.2.0"
+      },
+      "tree_aligned_0_2_0": true,
+      "pe_version_ok": true,
+      "head": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+      "head_matches_pre_leap_pin": true,
+      "committed_package_version": "0.1.6",
+      "committed_baseline_0_1_6": true,
+      "errors": [],
+      "note": "tree pins 0.2.0; HEAD product baseline still 0.1.6 until leap"
+    },
+    "registry_pin_verify": {
+      "ok": true,
+      "surface_count": 331,
+      "missing_from_yaml": [],
+      "introspection_static_ok": true,
+      "error_count": 0,
+      "errors_sample": [],
+      "verifier": "docs/release/verify_registry_pin.py"
+    },
+    "admission_gateway_tests": {
+      "ok": true,
+      "modules": [
+        "tests.test_pr05_capability_gateway",
+        "tests.test_s1_transport_enrollment",
+        "tests.test_s1_admission_outbox"
+      ],
+      "tests_run": 41,
+      "failures": [],
+      "failure_count": 0,
+      "load_errors": [],
+      "output_tail": "----------------------------------------------------------------------\nRan 41 tests in 1.281s\n\nOK\n",
+      "skipped": false
+    },
+    "release_gate_subset": {
+      "ok": true,
+      "errors": [],
+      "a11y": {
+        "s5_a11y_go": false,
+        "all_flows_ready": false,
+        "ready_count": 5,
+        "flow_count": 7,
+        "default_ready": false
+      },
+      "platform": {
+        "host_platform_id": "windows-arm64",
+        "advertise_ok": false,
+        "advertise_reason": "UNTESTED_PLATFORM",
+        "advertised_ids": [],
+        "s5_os_go_implied": false
+      },
+      "claims": {
+        "default_decision": "deny",
+        "unknown_claim_ok": false,
+        "unknown_reason": "CLAIM_UNKNOWN",
+        "sample_public_claim_id": "learning_measurable_improvement",
+        "sample_public_decision": {
+          "ok": false,
+          "reason_code": "CLAIM_INELIGIBLE",
+          "claim_id": "learning_measurable_improvement"
+        }
+      },
+      "note": "subset proves fail-closed foundations; never S5/G6 Go"
+    },
+    "g6_local_canary": {
+      "ok": true,
+      "modules": [
+        "tests.test_g6_actions_local_canary"
+      ],
+      "tests_run": 7,
+      "failures": [],
+      "failure_count": 0,
+      "load_errors": [],
+      "output_tail": "----------------------------------------------------------------------\nRan 7 tests in 1.054s\n\nOK\n",
+      "skipped": false,
+      "remote_actions_go": false,
+      "note": "local canary/packaging inventory only; remote Actions Not Go"
+    },
+    "product_flag_soak_defaults_off": {
+      "ok": true,
+      "errors": [],
+      "pair_count": 16,
+      "defaults_off_ok": true,
+      "product_defaults_flipped": false,
+      "gates_go_claimed": false,
+      "soak_ok": true,
+      "soak_code": "product_flag_soak_ok",
+      "shipping_defaults_on": false,
+      "note": "defaults-off proven; shipping product-on decision still open"
+    }
+  },
+  "local_ok": true,
+  "gates": {
+    "S0": {
+      "verdict": "Not Go",
+      "blockers": [
+        "leap_uncommitted_awaiting_yes_commit_the_leap",
+        "actions_remote_green_and_deliberate_red_unproven",
+        "clean_lab_installer_e2e_open"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S1": {
+      "verdict": "Not Go",
+      "blockers": [
+        "leap_and_actions_open",
+        "shipping_product_defaults_on_decision_open",
+        "store_cutover_flags_default_off"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S2": {
+      "verdict": "Not Go",
+      "blockers": [
+        "leap_and_actions_open",
+        "shipping_product_defaults_on_decision_open",
+        "live_google_always_on_residual"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S3": {
+      "verdict": "Not Go",
+      "blockers": [
+        "cross_modal_live_playwright_desktop_vm_open",
+        "f13_f24_partials_accepted"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S4": {
+      "verdict": "Not Go",
+      "blockers": [
+        "human_attested_pilot_open",
+        "results_attested_false"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S5": {
+      "verdict": "Not Go",
+      "blockers": [
+        "os_matrix_advertise_closed",
+        "a11y_claim_eligibility_unattested",
+        "x64_and_non_windows_labs_open"
+      ],
+      "local_proofs_do_not_flip_go": true
+    }
+  },
+  "remote_actions": {
+    "verdict": "Not Go",
+    "blockers": [
+      "ci_yml_done_tree_but_remote_success_count_0",
+      "deliberate_red_canary_requires_leap_then_post_leap_actions"
+    ]
+  },
+  "leap": {
+    "verdict": "Not Go",
+    "leap_committed": false,
+    "leap_still_number_one": true,
+    "awaiting": "yes, commit the leap"
+  },
+  "labs": {
+    "verdict": "Not Go",
+    "blockers": [
+      "f13_true_clean_machine_vm",
+      "f13_native_x64_builder",
+      "f24_live_elevated_arm_prove",
+      "f24_landlock_linux_seatbelt_macos"
+    ]
+  },
+  "human_attest": {
+    "verdict": "Not Go",
+    "blockers": [
+      "s4_attested_pilot_results_attested_false",
+      "s5_claim_eligibility_evidence_unattested"
+    ]
+  },
+  "overall_s0_s5": "all Not Go",
+  "any_gate_go": false,
+  "fake_go": false,
+  "skip_unittest": false,
+  "honesty": "local_ok means local proofs passed; it does not mean S0\u2013S5 Go. Remote Actions, leap, labs, and human attest remain Not Go."
+}

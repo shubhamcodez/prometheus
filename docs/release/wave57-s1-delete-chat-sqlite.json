@@ -1,0 +1,59 @@
+{
+  "wave": 57,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_delete_chat_chat_exists_sqlite_only_crud",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo"
+  ],
+  "audit_choice": "S1 delete_chat / chat_exists SQLite-only CRUD under chat JSONL-off (opt-in; default off)",
+  "closed": [
+    "MigrationStore.delete_chat_messages",
+    "chat_exists True for SQLite-only when chat_log_jsonl_off armed",
+    "delete_chat removes SQLite rows under jsonl_off",
+    "dual-write file delete purges SQLite mirror",
+    "default path unchanged when jsonl_off off",
+    "inventory chats note delete_chat/chat_exists SQLite-only honesty",
+    "test_s1_delete_chat_sqlite 8 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s1_delete_chat_sqlite",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave56": {"module": "tests.test_s1_list_chats_sqlite", "ok": 7},
+      "wave54": {"module": "tests.test_s1_conversation_outbox_chat_jsonl_off", "ok": 10},
+      "wave55": {"module": "tests.test_s1_approvals_json_off", "ok": 8}
+    },
+    "combined_ok": 33
+  },
+  "s1": {
+    "delete_chat_chat_exists_sqlite_only_crud": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

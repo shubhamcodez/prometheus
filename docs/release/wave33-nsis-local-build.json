@@ -1,0 +1,47 @@
+{
+    "wave":  33,
+    "date":  "2026-11-19",
+    "host_arch":  "ARM64",
+    "host_triple":  "aarch64-pc-windows-msvc",
+    "version":  "0.2.0",
+    "build_result":  "ok",
+    "sandbox_blocker_first_attempt":  "CARGO_TARGET_DIR under cursor-sandbox-cache caused makensis path-not-found; retry with CARGO_TARGET_DIR=D:\\JARVIS\\src-tauri\\target succeeded",
+    "artifacts":  [
+                      {
+                          "path":  "releases/Prometheus_0.2.0_arm64-setup.exe",
+                          "sha256":  "251AA405E74F7C1EAB0317FFB04BB9F37AE0115C7DA57F847001FFF7FACC9B47",
+                          "bytes":  118324798
+                      },
+                      {
+                          "path":  "releases/Prometheus_0.2.0_arm64-setup-admin.exe",
+                          "sha256":  "A8BA539E12123959B0508766E7F84EDBBFF82A7B2F06EB02B2C8017B0D8CA0F9",
+                          "bytes":  118324194
+                      },
+                      {
+                          "bytes":  424,
+                          "path":  "releases/Prometheus_0.2.0_arm64-setup.exe.sig"
+                      },
+                      {
+                          "bytes":  424,
+                          "path":  "releases/Prometheus_0.2.0_arm64-setup-admin.exe.sig"
+                      }
+                  ],
+    "pe":  {
+               "path":  "src-tauri/target/release/Prometheus.exe",
+               "product_version":  "0.2.0",
+               "product_name":  "Prometheus",
+               "file_version":  "0.2.0"
+           },
+    "residual":  [
+                     "No clean-machine install of setup.exe",
+                     "No upgrade over prior real %APPDATA%\\Prometheus",
+                     "No signed Authenticode / SmartScreen attestation",
+                     "Upgrade E2E still Not Go"
+                 ],
+    "gates":  {
+                  "G0":  "Partial",
+                  "G6":  "Not Go",
+                  "F28_installer_E2E":  "Not Go",
+                  "leap":  "#1 awaiting user yes"
+              }
+}

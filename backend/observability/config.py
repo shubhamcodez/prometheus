@@ -89,8 +89,19 @@ def read_jsonl_records(*relative: str, limit: int = 200) -> list[dict]:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(rec, dict):
-                rows.append(rec)
+            if not isinstance(rec, dict):
+                continue
+            try:
+                from .secure_persist import decode_line_obj, is_sealed_envelope
+
+                if is_sealed_envelope(rec):
+                    opened = decode_line_obj(rec)
+                    if isinstance(opened, dict):
+                        rows.append(opened)
+                    continue
+            except Exception:
+                pass
+            rows.append(rec)
     rows.sort(key=lambda r: float(r.get("ts") or 0))
     return rows[-max(1, limit) :]
 

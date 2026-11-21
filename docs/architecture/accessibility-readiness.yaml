@@ -1,0 +1,97 @@
+# Master Spec §9 / §16 / §20.2 S5 — accessibility readiness contract (fail-closed).
+# Keyboard / screen-reader workflows must not be marketed until flow evidence is attested.
+
+schema_version: "1"
+spec_refs:
+  - "Master Spec §9 Desktop environment, control and accessibility"
+  - "Master Spec §16 Frontend, onboarding, accessibility"
+  - "Master Spec §20.2 S5 Go (end-to-end accessibility flows tested)"
+  - "Appendix A TC-0481..TC-0490 / CG-089..CG-098"
+default_ready: false
+generated_for: "0.2.0-launch-foundations"
+wave31_note: >
+  Wave31 closed three more keyboard_only fixture flows (mode / first-run / sidecar)
+  with Playwright+axe on the documented launch-critical surface — same pattern as
+  Wave29 composer/approval. task_status_screen_reader stays automated_partial
+  (needs NVDA/VoiceOver). desktop_human_takeover stays untested (Armed/packaged).
+  Claim a11y_e2e_flows_tested stays unattested; s5_a11y_go stays false.
+wave29_note: >
+  Wave29 closed the maximum automated Playwright+axe slice on the documented
+  launch-critical fixture (tests/fixtures/a11y). Aria labels alone are still
+  not S5 a11y Go. Screen-reader flows need a real AT oracle on the packaged app.
+  Claim a11y_e2e_flows_tested stays unattested; s5_a11y_go stays false.
+note: >
+  Aria labels alone are not S5 a11y Go. Each flow stays not_ready until an independent
+  oracle records keyboard reachability and/or screen-reader announcement success.
+  keyboard_only fixture readiness is not packaged-app AT Go.
+
+flows:
+  - id: composer_send_keyboard
+    description: "Keyboard-only user can focus composer and send without pointer"
+    personas: [keyboard_only]
+    evidence_status: tested
+    ready: true
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_composer_send_keyboard_reachability"
+    residual: >
+      Proven on documented launch-critical fixture (Playwright keyboard oracle + axe).
+      Live packaged React/Tauri composer parity still open for full S5 Go.
+
+  - id: approval_confirm_keyboard
+    description: "Keyboard-only user can Confirm/Deny an exact pending effect"
+    personas: [keyboard_only]
+    evidence_status: tested
+    ready: true
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_approval_confirm_deny_keyboard"
+    residual: >
+      TC-0483 keyboard path proven on launch-critical HITL fixture. Packaged app
+      pending-approval card parity still open.
+
+  - id: task_status_screen_reader
+    description: "Screen reader announces task status and uncertainty"
+    personas: [screen_reader]
+    evidence_status: automated_partial
+    ready: false
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_task_status_aria_live_smoke_not_sr_oracle"
+    residual: >
+      aria-live smoke only. TC-0484 still requires independent AT oracle
+      (NVDA/VoiceOver) on packaged UI — not attested. Not closable as keyboard_only.
+
+  - id: mode_switch_while_running
+    description: "Global mode switch while agent running does not silently change pinned run mode"
+    personas: [keyboard_only]
+    evidence_status: tested
+    ready: true
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_mode_switch_while_running_keeps_pinned_mode"
+    residual: >
+      TC-0485 keyboard_only path + Escape/ArrowDown + pinned-mode oracle + axe green
+      on fixture (Wave31). Screen-reader announcement of unchanged pin and live
+      React ControlPlane parity still open for full S5 Go.
+
+  - id: desktop_human_takeover
+    description: "Human takeover during desktop task stops inputs and surfaces ownership"
+    personas: [keyboard_only, screen_reader]
+    evidence_status: untested
+    ready: false
+    residual: >
+      Fixture stub only. TC-0486 needs Armed desktop / packaged shell input-stop
+      proof — not closable without installer or live desktop session.
+
+  - id: first_run_no_model
+    description: "First run with no provider/model remains usable with alternate path"
+    personas: [keyboard_only]
+    evidence_status: tested
+    ready: true
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_first_run_no_model_alternate_path_keyboard"
+    residual: >
+      TC-0481 keyboard_only Tab order to Download / Not now proven on SetupPrompt-
+      shaped fixture (Wave31). Screen-reader + live first-run wizard parity open.
+
+  - id: sidecar_unavailable
+    description: "Sidecar unavailable shows actionable retry, not a blank inaccessible panel"
+    personas: [keyboard_only]
+    evidence_status: tested
+    ready: true
+    evidence_ref: "tests.test_s5_a11y_e2e.S5A11yE2ETests.test_sidecar_unavailable_retry_keyboard"
+    residual: >
+      TC-0489 Retry via Enter/Space + alert role + axe green on fixture (Wave31).
+      Live Tauri sidecar-failure panel in packaged app still residual.

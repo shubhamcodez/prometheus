@@ -6,6 +6,26 @@ export const GHOST_COMPLETE_DEBOUNCE_MS = 300
 const MAX_PREFIX_CHARS = 6000
 const MAX_SUFFIX_CHARS = 2000
 
+/**
+ * A completion may be inserted only for the same generation, cursor, and document
+ * that were current when the request was sent.
+ */
+export function acceptGhostCompletion({
+  sentVersion,
+  currentVersion,
+  sentHead,
+  currentHead,
+  sentDocLength,
+  currentDocLength,
+  text,
+}) {
+  if (!text) return false
+  if (sentVersion !== currentVersion) return false
+  if (sentHead !== currentHead) return false
+  if (sentDocLength !== currentDocLength) return false
+  return true
+}
+
 /** Ghost completion is on unless the stored value is exactly '0'. */
 export function readGhostCompleteEnabled() {
   try {
@@ -142,6 +162,7 @@ export function createGhostCompleteExtension({ enabled = true, getContext, fetch
         const prefix = doc.sliceString(Math.max(0, head - MAX_PREFIX_CHARS), head)
         if (!prefix.trim()) return
         const suffix = doc.sliceString(head, Math.min(doc.length, head + MAX_SUFFIX_CHARS))
+        const sentDocLength = doc.length
         let ctx = {}
         try {
           ctx = (getContext && getContext()) || {}
@@ -156,9 +177,22 @@ export function createGhostCompleteExtension({ enabled = true, getContext, fetch
             path: ctx.path,
             language: ctx.language,
           })
-          if (controller.signal.aborted || myVersion !== this.version) return
           const text = typeof res === 'string' ? res : res && res.ok !== false ? res.completion : ''
-          if (!text || view.state.selection.main.head !== head) return
+          const current = view.state
+          if (
+            controller.signal.aborted ||
+            !acceptGhostCompletion({
+              sentVersion: myVersion,
+              currentVersion: this.version,
+              sentHead: head,
+              currentHead: current.selection.main.head,
+              sentDocLength,
+              currentDocLength: current.doc.length,
+              text,
+            })
+          ) {
+            return
+          }
           view.dispatch({ effects: setGhost.of({ pos: head, text }) })
         } catch {
           /* aborted or network error: no ghost */

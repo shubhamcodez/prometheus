@@ -18,7 +18,7 @@ The **provider** (`openai`, `xai`, or `local`) and **API key** come from Setting
 
 **Run mode** in the composer menu is Ask, Agent, Plan, Architect, or Draft (`frontend/src/ControlPlane.jsx`). The menu loads `GET /settings/runtime` at startup, before the first send. Config default is `ask` (`_DEFAULTS["run_mode"]`, `get_run_mode`). Ask and Plan empty the specialist plan, including a `resume_task_id`, and do not mark that task active. They block shell, workspace writes, Google writes, desktop input, and browser actions. Agent, Draft, and Architect replace the plan with the leftover task, then the custom-agent allow-list filters it. Architect uses the write gate and does **not** clear the plan; the SWE loop still writes `.prometheus/architect-proposal.md` and does not copy the overlay onto the project. Draft still routes, but those writes wait for confirmation. Agent follows the autonomy setting. Desktop GUI control must be Armed, and that is not enough to start a click: Ask, Plan, and Architect refuse first; Draft and gated autonomy wait for approval.
 
-Loopback routes expect the per-install token from `auth/local_token.py` (`<data>/secrets/prometheus-api-token`). Vite and Tauri attach it. The token is not served over HTTP.
+Loopback routes expect the per-install token from `auth/local_token.py` (`<data>/secrets/prometheus-api-token`). Vite and Tauri attach it. The token is not served over HTTP. Empty or weak tokens are rejected and reminted (64 hex chars). To regenerate: call `auth.local_token.rotate_token()`, or delete that file and restart the backend, then restart the Vite proxy / Tauri window so they re-read the file.
 
 ---
 

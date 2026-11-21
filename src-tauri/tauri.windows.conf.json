@@ -2,6 +2,9 @@
   "bundle": {
     "targets": ["nsis"],
     "licenseFile": "windows/license.txt",
+    "resources": {
+      "resources/browsers/chromium": "browsers/chromium"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

@@ -270,15 +270,20 @@ class StopReasonTests(unittest.TestCase):
     def test_finished_run_keeps_a_published_cost(self):
         from agents.run_control import add_tokens, finish_run, recent_costs, start_run
 
-        with patch("agents.tasks.update_task") as updated:
+        with (
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.models.effort.capability", return_value={"model": "gpt-5.4"}),
+            patch("agents.tasks.update_task") as updated,
+        ):
             rec = start_run(chat_id="cost-chat", task_id="task-1")
             add_tokens(rec["run_id"], 1_000_000, 0)
             done = finish_run(rec["run_id"], "complete")
         self.assertEqual(done.get("status"), "error")
-        self.assertEqual(done.get("usd"), 0.5)
-        self.assertEqual(recent_costs()[-1]["usd"], 0.5)
+        # F18: gpt-5.4 list rate is $2.50/M in (not the legacy flat $0.50).
+        self.assertEqual(done.get("usd"), 2.5)
+        self.assertEqual(recent_costs()[-1]["usd"], 2.5)
         self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
-        self.assertEqual(updated.call_args.kwargs["cost_usd"], 0.5)
+        self.assertEqual(updated.call_args.kwargs["cost_usd"], 2.5)
         self.assertEqual(updated.call_args.args[0], "task-1")
 
     def test_profile_switch_tells_the_ui_to_reload(self):
@@ -1034,6 +1039,7 @@ class BrandEnvAliasTests(unittest.TestCase):
         self.assertFalse(route_skips_api_token("/remote", "GET"))
         self.assertFalse(route_skips_api_token("/remote/send", "POST"))
         self.assertTrue(route_skips_api_token("/health", "GET"))
+        self.assertFalse(route_skips_api_token("/ready", "GET"))
         self.assertTrue(route_skips_api_token("/auth/google/callback", "GET"))
 
     def test_remote_page_keeps_the_token_out_of_the_html(self):

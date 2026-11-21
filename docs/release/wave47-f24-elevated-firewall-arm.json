@@ -1,0 +1,13 @@
+﻿{
+  "wave": 47,
+  "finding": "F24",
+  "kind": "elevated_firewall_arm",
+  "elevated": false,
+  "exe": "D:\\JARVIS\\src-tauri\\target\\release\\browsers\\chromium\\chrome.exe",
+  "dry_run": true,
+  "disarm": false,
+  "armed": false,
+  "detail": "dry-run only; would arm PrometheusF24BrowserEgress-Lab-block / PrometheusF24BrowserEgress-Lab-loopback for chrome.exe (elevated=False); exit=3 fail-closed",
+  "live_arm": false,
+  "arm_script": "scripts/arm-f24-elevated-firewall.ps1"
+}

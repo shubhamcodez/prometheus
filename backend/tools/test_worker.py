@@ -26,7 +26,14 @@ sys.dont_write_bytecode = True
 _BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if not getattr(sys, "frozen", False) and _BACKEND_ROOT not in sys.path:
     sys.path.insert(0, _BACKEND_ROOT)
-from tools.workspace_io import walk_tree as _walk_tree
+try:
+    from tools.workspace_io import walk_tree as _walk_tree
+except Exception:
+    def _walk_tree(start):
+        """Scratch copies already skip junctions, so a plain walk stays inside that tree."""
+        for dirpath, dirnames, filenames in os.walk(start):
+            dirnames[:] = [name for name in dirnames if name != "__pycache__" and not name.startswith(".")]
+            yield dirpath, dirnames, filenames
 
 
 def _base_sys_path() -> list[str]:

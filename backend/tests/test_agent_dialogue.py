@@ -59,7 +59,7 @@ class AgentDialogueTests(unittest.TestCase):
             self.assertIn("ready", ready.lower())
             self.assertTrue(get_agent(agent["id"])["scope_ready"])
 
-    def test_ask_peer_returns_the_report(self):
+    def test_ask_peer_without_shared_grants_is_prompt_only(self):
         from custom_agents.dialogue import agent_preamble
 
         tmp, root = _root()
@@ -79,22 +79,66 @@ class AgentDialogueTests(unittest.TestCase):
             patch("memory.chat_log.append_chat_log"),
             patch("agents.models.get_llm_client", return_value=Client()),
         ):
-            from custom_agents.store import create_agent, set_scope
+            from custom_agents.store import create_agent, set_scope, update_agent
 
             caller = create_agent(name="Lead")
             peer = create_agent(name="Inbox")
             set_scope(caller["id"], ready=True, scope={"outcome": "coordinate"})
             set_scope(peer["id"], ready=True, scope={"outcome": "sort mail"})
-            caller = {**caller, "scope_ready": True}
+            # No shared specialist grants → honest prompt-only path (F23).
+            update_agent(caller["id"], {"tools": ["coding"]})
+            update_agent(peer["id"], {"tools": ["google"]})
+            caller = {**caller, "scope_ready": True, "tools": ["coding"]}
             reply = agent_preamble(
                 caller,
                 "Ask Inbox to draft the morning summary",
                 api_key="k",
                 provider="openai",
             )
-        self.assertIn("Inbox reports:", reply)
+        self.assertIn("prompt-only", reply.lower())
+        self.assertIn("not tool-executed", reply.lower())
         self.assertIn("Three messages need a reply.", reply)
         self.assertIn("From Lead:", calls["message"])
+
+    def test_ask_peer_with_shared_grants_runs_typed_child(self):
+        from custom_agents.dialogue import agent_preamble
+
+        tmp, root = _root()
+        self.addCleanup(tmp.cleanup)
+        captured = {}
+
+        class Graph:
+            async def ainvoke(self, state, config=None):
+                captured["state"] = dict(state)
+                return {"reply": "Patched the failing test."}
+
+        with (
+            patch("custom_agents.store.data_root", return_value=root),
+            patch("memory.chat_log.create_new_chat", side_effect=["c1", "c2"]),
+            patch("memory.chat_log.rename_chat"),
+            patch("memory.chat_log.append_chat_log"),
+            patch("agents.router.create_router_graph", return_value=Graph()),
+        ):
+            from custom_agents.store import create_agent, set_scope, update_agent
+
+            caller = create_agent(name="Lead")
+            peer = create_agent(name="Coder")
+            set_scope(caller["id"], ready=True, scope={"outcome": "coordinate"})
+            set_scope(peer["id"], ready=True, scope={"outcome": "fix bugs"})
+            update_agent(caller["id"], {"tools": ["coding", "finance"]})
+            update_agent(peer["id"], {"tools": ["coding", "shell"]})
+            caller = {**caller, "scope_ready": True, "tools": ["coding", "finance"]}
+            reply = agent_preamble(
+                caller,
+                "Ask Coder to fix the failing test",
+                api_key="k",
+                provider="openai",
+            )
+        self.assertIn("Coder reports (tools: coding):", reply)
+        self.assertIn("Patched the failing test.", reply)
+        self.assertEqual(captured["state"].get("custom_agent_tools"), ["coding"])
+        self.assertTrue(captured["state"].get("orchestrator_fire"))
+        self.assertIn("From Lead:", captured["state"].get("message") or "")
 
     def test_agent_profile_is_read_once_until_the_file_changes(self):
         import json
@@ -223,7 +267,7 @@ class ScheduledPromptTests(unittest.TestCase):
             def __init__(self):
                 self.state = None
 
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 self.state = state
                 return {"reply": "ok"}
 

@@ -1,4 +1,14 @@
-"""Persistent AgentState — source of truth outside the model context window."""
+"""Persistent AgentState — source of truth outside the model context window.
+
+Default product path: ``chats/agent-state/<chat_id>.json``.
+
+Opt-in SQLite dual-write via ``PROMETHEUS_AGENT_STATE_SQLITE`` / ``agent_state_sqlite``
+(Wave63; default **off**) mirrors ``save_state`` into MigrationStore
+``legacy_agent_state``. Opt-in JSON-off via ``PROMETHEUS_AGENT_STATE_JSON_OFF`` /
+``agent_state_json_off`` (Wave64; default **off**; fail-closed without sqlite)
+skips the JSON file and reloads from SQLite. Does **not** claim S1 Go, flip
+product defaults, or delete existing JSON.
+"""
 from __future__ import annotations
 
 import json
@@ -86,6 +96,76 @@ def _remember_state(chat_id: str, state: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
+def _agent_state_sqlite_enabled() -> bool:
+    try:
+        from config import agent_state_sqlite_enabled
+
+        return bool(agent_state_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _agent_state_json_off_active() -> bool:
+    try:
+        from config import agent_state_json_off_enabled
+
+        return bool(agent_state_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_state_to_sqlite(state: dict[str, Any]) -> None:
+    if not _agent_state_sqlite_enabled():
+        return
+    try:
+        from runtime.store_migration import mirror_product_agent_state
+
+        mirror_product_agent_state(state)
+    except Exception:
+        return
+
+
+def _purge_state_from_sqlite(chat_id: str) -> bool:
+    if not _agent_state_sqlite_enabled():
+        return False
+    try:
+        from runtime.store_migration import purge_product_agent_state
+
+        result = purge_product_agent_state(chat_id)
+        return bool((result or {}).get("deleted"))
+    except Exception:
+        return False
+
+
+def _load_from_sqlite(chat_id: str) -> Optional[dict[str, Any]]:
+    """Seed one agent-state blob from legacy_agent_state (Wave64 JSON-off)."""
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        row = store.get_agent_state(chat_id)
+    except Exception:
+        return None
+    if not isinstance(row, dict):
+        return None
+    clean = {k: v for k, v in row.items() if not str(k).startswith("_")}
+    if not str(clean.get("chat_id") or "").strip():
+        clean["chat_id"] = chat_id
+    return clean
+
+
+def clear_agent_state_for_tests() -> None:
+    """Drop in-process agent-state cache (Wave63/64 dual-write / JSON-off oracles)."""
+    with _STATE_LOCK:
+        _STATE_MEM.clear()
+    try:
+        from runtime.store_migration import close_all_for_tests
+
+        close_all_for_tests()
+    except Exception:
+        pass
+
+
 def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, Any]:
     return {
         "chat_id": chat_id or "",
@@ -99,7 +179,13 @@ def empty_state(chat_id: str = "", run_id: Optional[str] = None) -> dict[str, An
         "artifacts": [],
         "errors": [],
         "unresolved": [],
-        "budget": {"max_steps": 20, "max_specialists": 5, "steps_used": 0, "replans": 0},
+        "budget": {
+            "max_steps": 20,
+            "max_specialists": 5,
+            "steps_used": 0,
+            "replans": 0,
+            "max_replans": 2,
+        },
         "hitl": [],
         "action_signatures": [],
         "task_id": "",
@@ -125,6 +211,15 @@ def load_state(chat_id: Optional[str]) -> dict[str, Any]:
         if cached is not None:
             _STATE_MEM.move_to_end(chat_id)
             return _detach_state(cached)
+        # Wave64: when JSON-off is armed, SQLite is product-authoritative.
+        if _agent_state_json_off_active():
+            row = _load_from_sqlite(chat_id)
+            if isinstance(row, dict):
+                base = empty_state(chat_id)
+                base.update(row)
+                base["chat_id"] = chat_id
+                return _detach_state(_remember_state(chat_id, base))
+            return _detach_state(_remember_state(chat_id, empty_state(chat_id)))
         path = _path_for(chat_id)
         if not path.is_file():
             return _detach_state(_remember_state(chat_id, empty_state(chat_id)))
@@ -174,6 +269,12 @@ def save_state(state: dict[str, Any]) -> None:
     if not chat_id:
         return
     state["updated_at"] = time.time()
+    # Wave64: JSON-off skips agent-state JSON; SQLite remains the durable write.
+    if _agent_state_json_off_active():
+        with _STATE_LOCK:
+            _remember_state(chat_id, state)
+        _mirror_state_to_sqlite(state)
+        return
     path = _path_for(chat_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -184,6 +285,38 @@ def save_state(state: dict[str, Any]) -> None:
         tmp.write_text(payload, encoding="utf-8")
         tmp.replace(path)
         _remember_state(chat_id, state)
+    _mirror_state_to_sqlite(state)
+
+
+def delete_state(chat_id: Optional[str]) -> bool:
+    """Remove one agent-state blob (JSON and/or SQLite mirror; Wave63/64)."""
+    cid = (chat_id or "").strip()
+    if not cid:
+        return False
+    path = _path_for(cid)
+    json_off = _agent_state_json_off_active()
+    removed = False
+    with _STATE_LOCK:
+        _STATE_MEM.pop(cid, None)
+        if not json_off:
+            try:
+                if path.is_file():
+                    path.unlink()
+                    removed = True
+                elif path.exists():
+                    path.unlink(missing_ok=True)
+                    removed = True
+            except OSError:
+                removed = False
+            for leftover in (path.with_suffix(".tmp"),):
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    purged = _purge_state_from_sqlite(cid)
+    if json_off:
+        return bool(purged)
+    return removed
 
 
 def begin_run(
@@ -205,11 +338,12 @@ def begin_run(
         st.get("constraints"),
         (task_spec or {}).get("constraints"),
     )
-    budget = dict(st.get("budget") or {})
-    spec_budget = (task_spec or {}).get("budget") or {}
-    budget.update({k: spec_budget[k] for k in spec_budget})
+    from agents.task_machine import MAX_REPLAN_DEPTH, merge_budget
+
+    budget = merge_budget(st.get("budget") or {}, (task_spec or {}).get("budget") or {})
     budget["steps_used"] = 0
     budget["replans"] = 0
+    budget.setdefault("max_replans", MAX_REPLAN_DEPTH)
     st["budget"] = budget
     st["errors"] = []
     st["action_signatures"] = []
@@ -288,6 +422,19 @@ def resume_run(
     st["status"] = set_thread_status(st.get("status"), AgentThreadStatus.ACTIVE).value
     st["owner"] = task.get("owner") or "prometheus"
     st["next_action"] = task.get("next_action") or ""
+    # Crash/resume must not reset spent step/replan counters (TC-0089 adjacency).
+    if isinstance(task.get("budget"), dict):
+        from agents.task_machine import normalize_budget
+
+        live = normalize_budget(st.get("budget")).as_dict()
+        frozen = normalize_budget(task.get("budget")).as_dict()
+        st["budget"] = {
+            "max_steps": max(int(live["max_steps"]), int(frozen["max_steps"])),
+            "max_specialists": max(int(live["max_specialists"]), int(frozen["max_specialists"])),
+            "max_replans": max(int(live["max_replans"]), int(frozen["max_replans"])),
+            "steps_used": max(int(live["steps_used"]), int(frozen["steps_used"])),
+            "replans": max(int(live["replans"]), int(frozen["replans"])),
+        }
     for step in st["plan"]:
         if step.get("status") == PlanStepStatus.ERROR.value:
             step["status"] = set_step_status(
@@ -345,9 +492,13 @@ def record_action_signature(state: dict[str, Any], signature: str) -> dict[str, 
     sigs = list(state.get("action_signatures") or [])
     sigs.append((signature or "")[:300])
     state["action_signatures"] = sigs[-80:]
-    budget = dict(state.get("budget") or {})
-    budget["steps_used"] = int(budget.get("steps_used") or 0) + 1
-    state["budget"] = budget
+    # F10: consume through the task-machine gate — never silently exceed max_steps.
+    from agents.task_machine import BudgetExhausted, consume_step, normalize_budget
+
+    try:
+        state["budget"] = consume_step(state.get("budget") or {})
+    except BudgetExhausted:
+        state["budget"] = normalize_budget(state.get("budget")).as_dict()
     save_state(state)
     return state
 

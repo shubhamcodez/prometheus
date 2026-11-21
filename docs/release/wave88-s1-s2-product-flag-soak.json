@@ -1,0 +1,78 @@
+{
+  "wave": 88,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_s2_s4_product_flag_soak",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave87_redo",
+    "s4_attested_pilot_claim_eligibility",
+    "operator_product_default_on",
+    "leap_commit"
+  ],
+  "audit_choice": "Product dual-write→off flag soak foundations after Wave87 exhausted inventoried JSON cutover chain (16 pairs; defaults-off + fail-closed + both-on + multi-store smoke; defaults stay off)",
+  "closed": [
+    "runtime/product_flag_soak.py catalog of 16 cutover pairs",
+    "probe_defaults_off for all pairs",
+    "probe_fail_closed for all pairs",
+    "probe_both_on for all pairs",
+    "multi-store smoke bookmarks+approvals+schedule_offers JSON skip + SQLite hold",
+    "soak report honesty fields product_defaults_flipped/gates_go/operator_product_on false",
+    "test_s1_s2_product_flag_soak 8 OK"
+  ],
+  "deferred": [
+    "operator_product_default_on",
+    "s4_attested_pilot",
+    "leap_commit",
+    "actions_remote"
+  ],
+  "tests": {
+    "module": "tests.test_s1_s2_product_flag_soak",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "bookmarks_json_off": {"module": "tests.test_s1_bookmarks_json_off", "ok": 8},
+      "approvals_json_off": {"module": "tests.test_s1_approvals_json_off", "ok": 8},
+      "schedule_offers_json_off": {"module": "tests.test_s2_schedule_offers_json_off", "ok": 8},
+      "schedule_offers_sqlite": {"module": "tests.test_s2_schedule_offers_sqlite", "ok": 8},
+      "s2_effect_ledger_jsonl_off": {"module": "tests.test_s2_effect_ledger_jsonl_off", "ok": 9}
+    },
+    "combined_ok": 49
+  },
+  "pair_count": 16,
+  "store_cutover_launch_slice": "done_tree_dual_write_to_off_exhausted_wave87",
+  "product_flag_soak_foundations": "done_tree",
+  "product_defaults": "off",
+  "s1": {
+    "product_flag_soak": "done_tree",
+    "gate": "Not Go"
+  },
+  "s2": {
+    "product_flag_soak": "done_tree",
+    "gate": "Not Go"
+  },
+  "s4": {
+    "pairs_in_catalog": ["learning", "learning_consent"],
+    "attested_pilot": "open",
+    "gate": "Not Go"
+  },
+  "flags_default": "off",
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "next_residual": "leap #1 / Actions remote / operator product-default-on / S4 attested pilot / F13-F24 clean-lab — no further inventoried dual-write pairs; soak foundations Done (tree) without claiming operator product-on",
+  "note": "env-armed soak only; yaml product defaults unchanged; S0-S5 remain Not Go"
+}

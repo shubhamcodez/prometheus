@@ -1,0 +1,56 @@
+# Master Spec §15.8 / §20.2 S4 / Gate G5 — preregistered usability pilot protocol.
+# Normative foundations only. results.attested stays false until a real pilot lands.
+# Do NOT flip eligibility from unit tests alone.
+
+schema_version: "1"
+spec_refs:
+  - "Master Spec §15.8 Product experiment / go-no-go"
+  - "Master Spec §20.2 S4 Go (usability pilot meets precommitted criteria)"
+  - "Gate G5"
+  - "PR-30 Voluntary preregistered coaching/retention experiment"
+generated_for: "0.2.0-launch-foundations"
+default_decision: deny
+note: >
+  Foundations package for S4 pilot/UI. Precommitted endpoints and thresholds are
+  recorded here so claim-eligibility can reference a stable protocol id. No pilot
+  has run; results.attested must remain false; public skill-improvement claims stay denied.
+
+protocol:
+  protocol_id: coding_coach_usability_v1
+  domain: coding
+  voluntary: true
+  arms:
+    - do
+    - collaborate
+    - coach
+  allocation: fair_task_allocation
+  primary_endpoints:
+    - id: heldout_independent_performance_delta
+      description: "Change in held-out independently graded task performance"
+      direction: improve
+    - id: delayed_retention
+      description: "Delayed retention on comparable held-out items"
+      direction: improve
+  secondary_endpoints:
+    - id: time_to_task
+    - id: frustration_agency
+    - id: voluntary_continuation
+    - id: accessibility_success
+    - id: privacy_trust
+  precommitted_thresholds:
+    smallest_meaningful_improvement: 0.10
+    failure_threshold: -0.05
+    min_completers_per_arm: 12
+    max_attrition_rate: 0.35
+  forbidden_claims_until_attested:
+    - bloom_like_gains
+    - causal_prometheus_improved_skills
+    - public_mastery_percentage_without_uncertainty
+
+results:
+  attested: false
+  completers_per_arm: {}
+  primary_deltas: {}
+  attrition_rate: null
+  evidence_ids: []
+  notes: "No pilot executed on this tree. Gate G5 / S4 Go remain Not Go."

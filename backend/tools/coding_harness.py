@@ -6,6 +6,7 @@ with run or train executes that file and returns its output.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -438,34 +439,111 @@ def _repair_name_error(root: Path, stderr: str) -> str:
     replaced, count = re.subn(rf"\b{re.escape(bad)}\b", good, text, count=1)
     if count != 1:
         return ""
-    target.write_text(replaced, encoding="utf-8")
     rel = str(target.relative_to(base)).replace("\\", "/")
+    payload = replaced.encode("utf-8")
+    if os.linesep != "\n":
+        payload = replaced.replace("\n", os.linesep).encode("utf-8")
+    from coding_v2.patches import commit, stage
+    from coding_v2.verify import live_verification_report
+
+    try:
+        expected = hashlib.sha256(target.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+    staged = stage(base, rel, payload, expected, text_patch=True)
+    if staged.get("status") != "staged":
+        return ""
+    report = live_verification_report(base, staged)
+    done = commit(
+        staged,
+        live_write=True,
+        digest=str(staged.get("new_hash") or ""),
+        report=report,
+    )
+    if done.get("status") != "committed":
+        return ""
     return f"Replaced `{bad}` with `{good}` in `{rel}`."
 
 
+_TASK_FINGERPRINTS: dict[str, dict[str, int]] = {}
+
+
+def failure_fingerprint(result: dict[str, Any]) -> str:
+    """Command, exit code, and the first error line (or the stderr tail)."""
+    command = str(result.get("display") or result.get("path") or "")
+    code = result.get("returncode")
+    text = str(result.get("stderr") or result.get("error") or "")
+    line = ""
+    for row in text.splitlines():
+        stripped = row.strip()
+        if "Error" in stripped:
+            line = stripped
+            break
+    if not line:
+        rows = [row.strip() for row in text.splitlines() if row.strip()]
+        line = rows[-1] if rows else text[-180:]
+    return f"{command}|{code}|{line}"
+
+
+def _bound_task_id() -> str:
+    try:
+        from coding_v2.orchestrator import current_task
+
+        task = current_task()
+    except Exception:
+        return ""
+    return str(getattr(task, "id", "") or "")
+
+
 def iterate_script(root: Path, rel: str, *, max_tries: int = 3, run_id: str | None = None) -> dict[str, Any]:
-    """Run a project script. On a single close NameError, patch that name and run again."""
-    from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
+    """Run a project script. On a new failure, patch one close NameError and run again.
+
+    The same fingerprint twice for one task stops the loop. That failure is not
+    patched again. A different failure can still be tried, up to `max_tries`.
+    """
+    from coding_v2.commands import ScriptRequest, as_run_record, run_script
 
     base = Path(root)
     runs: list[dict[str, Any]] = []
     repairs: list[str] = []
-    for _ in range(max(1, max_tries)):
-        result = run_tree_file(
-            base,
-            rel,
-            timeout_sec=45,
-            suffixes=AGENT_SCRIPT_SUFFIXES,
-            run_id=run_id,
+    task_id = _bound_task_id()
+    seen = _TASK_FINGERPRINTS.setdefault(task_id, {}) if task_id else {}
+    repeated = False
+    cap = max(1, max_tries)
+    for index in range(cap):
+        result = as_run_record(
+            run_script(ScriptRequest(cwd=str(base), rel_path=rel, timeout_sec=45), run_id=run_id)
         )
         runs.append(result)
         if result.get("ok"):
+            break
+        fingerprint = failure_fingerprint(result)
+        seen[fingerprint] = seen.get(fingerprint, 0) + 1
+        if seen[fingerprint] >= 2:
+            repeated = True
+            break
+        if index + 1 >= cap:
+            break
+        from coding_v2.orchestrator import admit_task_action, current_task
+
+        if not admit_task_action("repair"):
+            bound = current_task()
+            if bound is not None and bound.view.outcome == "failed":
+                repeated = True
             break
         note = _repair_name_error(base, f"{result.get('stderr') or ''}\n{result.get('error') or ''}")
         if not note:
             break
         repairs.append(note)
-    return {"runs": runs, "repairs": repairs}
+    outcome = "failed" if repeated else ""
+    if repeated and task_id:
+        try:
+            from coding_v2.orchestrator import note_outcome
+
+            note_outcome("failed")
+        except Exception:
+            pass
+    return {"runs": runs, "repairs": repairs, "outcome": outcome, "repeated_failure": repeated}
 
 
 _TERM_STDOUT = 700
@@ -646,19 +724,32 @@ def locate_mentions(message: str, root: str | Path | None) -> list[dict[str, Any
 
 def harness_context(message: str, active: Any = None, root: str | Path | None = None) -> str:
     parts: list[str] = []
-    opened = active_file_block(normalize_active_file(active))
+    file = normalize_active_file(active)
+    opened = active_file_block(file)
     if opened:
         parts.append(opened)
-    mentions = locate_mentions(message, root)
-    if mentions:
-        lines = ["Mentioned files. Located by filename and grep. Read these, then edit the one the user asked to change."]
-        for item in mentions:
-            extra = ""
-            if len(item["paths"]) > 1:
-                extra = " also " + ", ".join(item["paths"][1:4])
-            lines.append(f"- {item['path']} ({item['via']}) from {item['token']}{extra}")
-            lines.extend(f"  {snip}" for snip in item["snippets"])
-        parts.append("\n".join(lines))
+    use_evidence = False
+    try:
+        from config import coding_engine_v2_enabled
+
+        use_evidence = coding_engine_v2_enabled()
+    except Exception:
+        use_evidence = False
+    if use_evidence:
+        evidence = _evidence_block(message, root, file)
+        if evidence:
+            parts.append(evidence)
+    else:
+        mentions = locate_mentions(message, root)
+        if mentions:
+            lines = ["Mentioned files. Located by filename and grep. Read these, then edit the one the user asked to change."]
+            for item in mentions:
+                extra = ""
+                if len(item["paths"]) > 1:
+                    extra = " also " + ", ".join(item["paths"][1:4])
+                lines.append(f"- {item['path']} ({item['via']}) from {item['token']}{extra}")
+                lines.extend(f"  {snip}" for snip in item["snippets"])
+            parts.append("\n".join(lines))
     if not parts:
         return ""
     return (
@@ -666,6 +757,61 @@ def harness_context(message: str, active: Any = None, root: str | Path | None = 
         + "\n\n".join(parts)
         + "\n\nEdit only when the user asked to change something. A question is read-only."
     )
+
+
+def _buffer_specs(file: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Dirty tabs the search must prefer, including a truncated open buffer."""
+    if not file:
+        return []
+    specs: list[dict[str, Any]] = []
+    if file.get("kind") != "image" and file.get("path"):
+        specs.append(
+            {
+                "path": file["path"],
+                "text": str(file.get("text") or ""),
+                "dirty": bool(file.get("dirty")),
+                "truncated": bool(file.get("truncated")),
+            }
+        )
+    for tab in file.get("open_tabs") or []:
+        if tab.get("kind") == "image" or not tab.get("path"):
+            continue
+        specs.append(
+            {
+                "path": tab["path"],
+                "text": str(tab.get("text") or ""),
+                "dirty": bool(tab.get("dirty")),
+                "truncated": bool(tab.get("truncated")),
+            }
+        )
+    return specs
+
+
+def _evidence_block(message: str, root: str | Path | None, file: Optional[dict[str, Any]]) -> str:
+    """Cite path, line span, and hash. Disk hits stay when the open buffer is short."""
+    try:
+        from coding_v2.search import evidence_for_message
+    except Exception:
+        return ""
+    try:
+        hits = evidence_for_message(root, message, buffers=_buffer_specs(file))
+    except Exception:
+        return ""
+    if not hits:
+        return ""
+    open_rel = str((file or {}).get("path") or "").replace("\\", "/")
+    lines = [
+        "Mentioned files. Each hit is a path, a line span, and the SHA-256 of that file. "
+        "The open editor buffer is the hint for the file already on screen."
+    ]
+    for hit in hits:
+        lines.append(
+            f"- {hit['path']} sha256={hit['sha256']} lines {hit['line_start']}-{hit['line_end']}"
+        )
+        snippet = str(hit.get("snippet") or "")
+        if snippet and hit.get("path") != open_rel:
+            lines.append(f"  {snippet}")
+    return "\n".join(lines)
 
 
 def _seed_text(workspace, path: str, text: str) -> None:
@@ -796,6 +942,11 @@ def direct_edit(
     spec = parse_direct_edit(message)
     if spec is None:
         return None
+    if write:
+        from agents.execution_policy import get_run_mode
+
+        if str(get_run_mode() or "").strip().lower() == "draft":
+            write = False
     try:
         base = Path(root or "").expanduser().resolve()
     except OSError:
@@ -850,6 +1001,10 @@ def direct_edit(
         except (ValueError, UnicodeError) as exc:
             errors.append(f"{rel}: {exc}")
             continue
+        previous_hash = ""
+        new_hash = ""
+        proposal = None
+        commit_result = None
         if write:
             from tools.product_asks import resolved_decisions_reason
 
@@ -857,12 +1012,76 @@ def direct_edit(
             if reason:
                 errors.append(f"{rel}: {reason}")
                 continue
-            try:
-                target.write_bytes(updated)
-            except OSError as exc:
-                errors.append(f"{rel}: {exc}")
+            from coding_v2.patches import commit, stage
+            from coding_v2.verify import live_verification_report
+
+            # coding_v2 commit requires a dirty buffer to match the staged
+            # bytes (post-edit). Passing the pre-edit editor text always
+            # conflicted. Binary/office payloads skip the buffer pin.
+            buffer = None
+            if opened and opened.get("dirty") and str(opened.get("path") or "") == rel:
+                try:
+                    post = updated.decode("utf-8")
+                except UnicodeDecodeError:
+                    post = None
+                if post is not None:
+                    buffer = {"path": rel, "text": post, "dirty": True}
+            staged = stage(
+                base,
+                rel,
+                updated,
+                None,
+                text_patch=spec.get("kind") != "stamp",
+                buffer=buffer,
+            )
+            if staged.get("status") != "staged":
+                errors.append(f"{rel}: {staged.get('status') or 'rejected'}")
                 continue
-        written.append({"path": rel, "via": via, "bytes": len(updated), "snippets": snippets[:4]})
+            report = live_verification_report(base, staged)
+            from coding_v2.orchestrator import current_task
+            from coding_v2.verify import outcome_for_report
+
+            task = current_task()
+            attempt = None
+            if task is not None:
+                attempt = task.store.prepare_commit(task.id, str(staged.get("new_hash") or ""))
+                task.refresh()
+            done = commit(
+                staged,
+                live_write=True,
+                digest=str(staged.get("new_hash") or ""),
+                report=report,
+                buffer=buffer,
+                task_id=task.id if task is not None else None,
+                attempt_id=attempt,
+            )
+            if task is not None and attempt:
+                task.view = task.store.observe_commit(
+                    task.id,
+                    attempt,
+                    str(done.get("status") or ""),
+                    str(staged.get("new_hash") or ""),
+                    outcome=outcome_for_report(report),
+                )
+            if done.get("status") != "committed":
+                errors.append(f"{rel}: {done.get('status') or 'failed'}")
+                continue
+            previous_hash = str(done.get("previous_hash") or "")
+            new_hash = str(done.get("new_hash") or "")
+            proposal = done.get("proposal")
+            commit_result = done.get("commit_result")
+        written.append(
+            {
+                "path": rel,
+                "via": via,
+                "bytes": len(updated),
+                "snippets": snippets[:4],
+                "previous_hash": previous_hash,
+                "new_hash": new_hash,
+                "proposal": proposal,
+                "commit_result": commit_result,
+            }
+        )
     if not written:
         return {"ok": False, "error": errors[0] if errors else "Could not edit that file.", "errors": errors}
     return {
@@ -875,6 +1094,11 @@ def direct_edit(
         "snippets": written[0]["snippets"],
         "wrote": bool(write),
         "errors": errors,
+        "previous_hash": written[0].get("previous_hash") or "",
+        "new_hash": written[0].get("new_hash") or "",
+        "proposal": written[0].get("proposal"),
+        "commit_result": written[0].get("commit_result"),
+        "outcome": "unverified" if write else "",
     }
 
 

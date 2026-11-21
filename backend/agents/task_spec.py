@@ -31,12 +31,22 @@ def build_task_spec(
     success: list[str] = []
 
     if coding_mode:
-        constraints.append(
-            "Keep every file change inside the linked workspace unless the user names another location"
-        )
+        from tools.coding_scope import outside_write_clause
+
+        stay = "Keep every file change inside the linked workspace unless the user names another location"
+        chosen = outside_write_clause(stay)
+        if chosen == stay:
+            constraints.append(stay)
+        else:
+            constraints.append("Keep every file change inside the linked workspace. " + chosen)
         if workspace_root:
             constraints.append(f"Workspace root: {workspace_root}")
-        success.append("File changes stay inside the workspace unless the user named another location")
+        stayed = "File changes stay inside the workspace unless the user named another location"
+        chosen_ok = outside_write_clause(stayed)
+        if chosen_ok == stayed:
+            success.append(stayed)
+        else:
+            success.append("File changes stay inside the workspace. " + chosen_ok)
     if "desktop" in agent_names:
         constraints.append("GUI control requires an armed desktop session")
         success.append("User-visible desktop goal completed or user was told why it stopped")
@@ -68,6 +78,7 @@ def build_task_spec(
         "budget": {
             "max_steps": 25,
             "max_specialists": 5,
+            "max_replans": 2,
         },
         "seed_agents": [{"agent": a.get("agent"), "goal": a.get("goal")} for a in agents],
     }

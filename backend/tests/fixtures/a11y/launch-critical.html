@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prometheus launch-critical a11y harness</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --fg: #111;
+        --bg: #fff;
+        --muted: #333;
+        --line: #555;
+        --focus: #005fcc;
+        --warn-bg: #fff8e6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 16px/1.45 system-ui, sans-serif;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      header, main { padding: 1rem 1.25rem; }
+      h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
+      nav[aria-label="Harness surfaces"] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+      }
+      button, textarea, input {
+        font: inherit;
+        color: inherit;
+      }
+      button, [role="option"] {
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: #f4f4f4;
+        padding: 0.4rem 0.7rem;
+        border-radius: 4px;
+      }
+      button:focus-visible,
+      textarea:focus-visible,
+      input:focus-visible,
+      [role="option"]:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+      .ui-btn--primary { background: #0b57d0; color: #fff; border-color: #0b57d0; }
+      .hitl-card, .sidecar-panel, .setup-prompt, .desktop-panel {
+        border: 1px solid var(--line);
+        padding: 1rem;
+        border-radius: 6px;
+        background: var(--warn-bg);
+        max-width: 36rem;
+      }
+      .chat-input-composer { display: grid; gap: 0.5rem; max-width: 36rem; }
+      #chat-input { width: 100%; min-height: 4.5rem; padding: 0.5rem; }
+      .mode-menu { position: relative; display: inline-block; }
+      .mode-menu__pop {
+        position: absolute;
+        z-index: 2;
+        margin-top: 0.25rem;
+        border: 1px solid var(--line);
+        background: #fff;
+        min-width: 14rem;
+        padding: 0.35rem;
+      }
+      .oracle {
+        margin-top: 0.75rem;
+        font-family: ui-monospace, monospace;
+        color: var(--muted);
+      }
+      [aria-current="true"] { font-weight: 700; border-color: var(--focus); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Prometheus launch-critical a11y harness</h1>
+      <p>
+        Documented S5 surface for keyboard / axe oracles. Not a packaged app.
+        See <code>tests/fixtures/a11y/README.md</code>.
+      </p>
+      <nav aria-label="Harness surfaces">
+        <button type="button" data-surface-nav="composer">Composer</button>
+        <button type="button" data-surface-nav="approval">Approvals</button>
+        <button type="button" data-surface-nav="task">Task status</button>
+        <button type="button" data-surface-nav="mode">Mode switch</button>
+        <button type="button" data-surface-nav="setup">First run</button>
+        <button type="button" data-surface-nav="sidecar">Sidecar</button>
+        <button type="button" data-surface-nav="desktop">Desktop takeover</button>
+      </nav>
+    </header>
+
+    <main>
+      <section data-surface="composer" aria-labelledby="composer-title">
+        <h2 id="composer-title">Composer send (keyboard)</h2>
+        <div class="chat-input-composer">
+          <label class="sr-only" for="chat-input">Message</label>
+          <textarea id="chat-input" rows="3" placeholder="Ask anything…"></textarea>
+          <div>
+            <button type="button" id="chat-send" class="ui-btn ui-btn--primary" aria-label="Send">Send</button>
+          </div>
+        </div>
+        <p id="send-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+
+      <section data-surface="approval" hidden aria-labelledby="approval-title">
+        <h2 id="approval-title">Approval Confirm / Deny (keyboard)</h2>
+        <div id="hitl-stack" class="hitl-stack" role="region" aria-label="Pending approvals">
+          <div class="hitl-card">
+            <div class="hitl-card__head">Needs your approval</div>
+            <p>Run shell: echo hello (exact pending effect)</p>
+            <div class="hitl-card__actions">
+              <button type="button" id="approval-deny" class="ui-btn">Deny</button>
+              <button type="button" id="approval-confirm" class="ui-btn ui-btn--primary">Confirm</button>
+            </div>
+          </div>
+        </div>
+        <p id="approval-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+
+      <section data-surface="task" hidden aria-labelledby="task-title">
+        <h2 id="task-title">Task status (screen-reader live region)</h2>
+        <div class="control-plane" role="region" aria-label="Run control">
+          <span id="task-status-chip" class="ui-chip">Running</span>
+          <div id="task-status-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+          <button type="button" id="task-status-advance">Advance to needs approval</button>
+        </div>
+      </section>
+
+      <section data-surface="mode" hidden aria-labelledby="mode-title">
+        <h2 id="mode-title">Mode switch while agent running</h2>
+        <p>
+          Pinned run mode:
+          <strong id="pinned-mode" data-pinned-mode="agent">agent</strong>
+          (must not change silently while running).
+        </p>
+        <div class="mode-menu">
+          <button
+            type="button"
+            id="mode-trigger"
+            class="mode-menu__trigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-label="Run mode: Agent. Ask mode answers without changing files"
+          >
+            Agent
+          </button>
+          <div id="mode-list" class="mode-menu__pop" role="listbox" aria-label="Run mode" hidden>
+            <button type="button" role="option" data-mode="ask" aria-selected="false">Ask</button>
+            <button type="button" role="option" data-mode="agent" aria-selected="true">Agent</button>
+            <button type="button" role="option" data-mode="plan" aria-selected="false">Plan</button>
+            <button type="button" role="option" data-mode="draft" aria-selected="false">Draft</button>
+          </div>
+        </div>
+        <p id="mode-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+
+      <section data-surface="setup" hidden aria-labelledby="setup-title">
+        <h2 id="setup-title">First run with no model</h2>
+        <div
+          id="setup-dialog"
+          class="setup-prompt"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="setup-dialog-title"
+          aria-describedby="setup-dialog-lead"
+        >
+          <h3 id="setup-dialog-title">Add a model to start</h3>
+          <p id="setup-dialog-lead">
+            Prometheus needs a cloud API key or a model downloaded on this computer. One of those is enough.
+          </p>
+          <form id="setup-form">
+            <label for="setup-key">OpenAI API key</label>
+            <input id="setup-key" name="openai" type="password" autocomplete="off" />
+            <p>or download a model — alternate path without a cloud key</p>
+            <button type="button" id="setup-download">Download</button>
+            <button type="button" id="setup-dismiss">Not now</button>
+            <button type="submit" class="ui-btn ui-btn--primary">Save key</button>
+          </form>
+        </div>
+        <p id="setup-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+
+      <section data-surface="sidecar" hidden aria-labelledby="sidecar-title">
+        <h2 id="sidecar-title">Sidecar unavailable</h2>
+        <div class="sidecar-panel" role="alert" aria-labelledby="sidecar-status">
+          <p id="sidecar-status">Sidecar unavailable after launch. The local API did not answer.</p>
+          <button type="button" id="sidecar-retry" class="ui-btn ui-btn--primary">Retry connection</button>
+        </div>
+        <p id="sidecar-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+
+      <section data-surface="desktop" hidden aria-labelledby="desktop-title">
+        <h2 id="desktop-title">Desktop human takeover (fixture stub)</h2>
+        <div class="desktop-panel">
+          <p>Stub only — packaged Armed desktop / input stop is residual for S5.</p>
+          <button type="button" id="desktop-takeover-stop">Take over / stop desktop inputs</button>
+          <p id="desktop-ownership" role="status" aria-live="assertive" hidden></p>
+        </div>
+        <p id="takeover-oracle" class="oracle" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <script src="./axe.min.js"></script>
+    <script src="./harness.js"></script>
+  </body>
+</html>

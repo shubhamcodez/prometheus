@@ -58,6 +58,7 @@ class SandboxSession:
         from agents.lifecycles.sandbox_page import SandboxPage
 
         self.page = SandboxPage.DIRECTORY.value
+        self.practice_site = True
         self.version = 1
         self.form = {"from": "", "to": "", "date": "", "return": "", "cabin": "", "name": "", "email": "", "phone": ""}
         self.query: dict[str, str] | None = None
@@ -83,9 +84,31 @@ class SandboxSession:
             self.version, f"sandbox://{self.page}", self._title(), self._elements(), texts=texts
         )
 
+    def get_independent_state(self) -> dict:
+        """Hidden booking / page DB for graders (F12). Not derived from the agent trace."""
+        return {
+            "page": self.page,
+            "confirmation": self.confirmation,
+            "booked": self.booked,
+            "agreed": self.agreed,
+            "depart": self.depart,
+            "form": dict(self.form),
+            "query": dict(self.query) if isinstance(self.query, dict) else self.query,
+            "version": self.version,
+            "passenger_note": self.passenger_note,
+            "search_note": self.search_note,
+        }
+
     def goto(self, url: str) -> str:
         from agents.lifecycles.sandbox_page import SandboxPage
 
+        box = getattr(self, "sandbox", None)
+        if box is not None:
+            shown = url if "://" in (url or "").lower() else f"sandbox://{url}"
+            allowed = box.commit_navigation(shown)
+            if not allowed:
+                return "Refusing that URL"
+            url = allowed
         name = (url or "").strip().lower()
         if "://" in name:
             name = name.split("://", 1)[1]
@@ -1134,7 +1157,13 @@ def run_sandbox_check(task: str = "book") -> str:
     ):
         goal = f"Book a flight from SFO to JFK on {_practice_day()} for Ada Lovelace ada@example.com"
     session = SandboxSession()
-    return run_browser_loop(goal, session, planner=scripted_planner, max_steps=8)
+    from .session import BrowserSandbox
+
+    box = BrowserSandbox.attach(session, goal, owns=True)
+    try:
+        return run_browser_loop(goal, session, planner=scripted_planner, max_steps=8)
+    finally:
+        box.close()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,15 @@
+﻿{
+  "wave": 48,
+  "finding": "F24",
+  "kind": "elevated_firewall_arm",
+  "elevated": false,
+  "integrity": "Medium",
+  "live_arm": false,
+  "proved": false,
+  "armed": false,
+  "uac_block": "Start-Process -Verb RunAs launched but UAC consent not granted within 45s (Administrators deny-only / Medium IL). Register-ScheduledTask RunLevel Highest: Access is denied (0x80070005).",
+  "detail": "live elevated arm blocked — UAC pending/dismissed; scheduled-task Highest denied",
+  "arm_script": "scripts/arm-f24-elevated-firewall.ps1",
+  "dev_admin_path": "scripts/arm-f24-elevated-firewall.ps1 -DevAdmin -Prove (exit 3 when not elevated)",
+  "timestamp": "2026-11-20T12:09:01-08:00"
+}

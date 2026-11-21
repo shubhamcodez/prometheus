@@ -1,25 +1,15 @@
 import { getWorkspaceStatus, linkWorkspace } from './api.js'
+import { workspaceWriteErrorMessage } from './codingSaveKind.js'
 import { pushWorkspaceEdit } from './workspaceUndoHistory.js'
 
-function browserWindow() {
-  return typeof window === 'undefined' ? null : window
-}
-
-/**
- * Coding saves should prefer the backend in Tauri because it writes directly to
- * the linked project directory. Keep this check aligned with api.js.
- */
-export function isCodingDesktop(windowLike = browserWindow()) {
-  return Boolean(windowLike?.__TAURI_INTERNALS__ || windowLike?.__TAURI__)
-}
-
-/**
- * A desktop session or a known disk-backed project should use /workspace/file
- * before browser handles or the IndexedDB preview cache.
- */
-export function preferBackendWorkspaceWrite(diskPath = '', windowLike = browserWindow()) {
-  return isCodingDesktop(windowLike) || Boolean(String(diskPath || '').trim())
-}
+export {
+  isCodingDesktop,
+  isDurableDiskSave,
+  preferBackendWorkspaceWrite,
+  saveResultKind,
+  workspaceSaveKind,
+  workspaceWriteErrorMessage,
+} from './codingSaveKind.js'
 
 function normalizedDiskPath(path) {
   const raw = String(path || '')
@@ -64,25 +54,6 @@ export async function ensureWorkspaceLinked(diskPath) {
       error: workspaceWriteErrorMessage(error, path),
     }
   }
-}
-
-/** Turn a backend write/link failure into an actionable coding-IDE message. */
-export function workspaceWriteErrorMessage(errorOrResult, diskPath = '') {
-  const raw = String(
-    errorOrResult?.error || errorOrResult?.message || errorOrResult || '',
-  ).trim()
-  const path = String(diskPath || '').trim()
-  if (/no workspace folder is linked|workspace.+not linked/i.test(raw)) {
-    return path
-      ? `Prometheus is no longer linked to ${path}. Reopen the project folder and try saving again.`
-      : 'No project folder is linked. Open the project folder and try saving again.'
-  }
-  if (raw) {
-    return path ? `Could not save to ${path}: ${raw}` : `Could not save the project file: ${raw}`
-  }
-  return path
-    ? `Could not save to ${path}. Reopen the project folder and try again.`
-    : 'Could not save the project file. Open the project folder and try again.'
 }
 
 /** Record one undo entry only when a persisted file actually changed. */

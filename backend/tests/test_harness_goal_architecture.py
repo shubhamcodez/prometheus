@@ -1499,6 +1499,7 @@ class TestSweLoopSignals(unittest.TestCase):
 
             with ExitStack() as stack:
                 stack.enter_context(harness_write_scope(True))
+                stack.enter_context(patch("agents.execution_policy.get_run_mode", return_value="agent"))
                 self._enter(
                     stack,
                     patch("agents.swe_loop._llm_json", side_effect=fake_llm),

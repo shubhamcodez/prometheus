@@ -18,6 +18,23 @@ const MODES = [
   { id: 'draft', label: 'Draft', hint: 'Asks before it changes files, mail, or the screen', icon: 'draft' },
 ]
 
+/** Assistance preference — orthogonal to Ask/Agent security run modes (S4 / §15.1). */
+const ASSISTANCE_MODES = [
+  { id: 'do', label: 'Do', hint: 'Complete the task; does not mark your skill improved', icon: 'do' },
+  {
+    id: 'collaborate',
+    label: 'Collaborate',
+    hint: 'Assist on request; preserves your authorship where observable',
+    icon: 'collaborate',
+  },
+  {
+    id: 'coach',
+    label: 'Coach',
+    hint: 'Hints on request after learning opt-in; never forces a quiz',
+    icon: 'coach',
+  },
+]
+
 export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
   const [open, setOpen] = useState(false)
   const [revealed, setRevealed] = useState(false)
@@ -120,6 +137,109 @@ export function ModeMenu({ runMode, onRunMode, showAllModes = false }) {
                   <span className="mode-menu__item-text">
                     <span className="mode-menu__item-label">{m.label}</span>
                     <span className="mode-menu__hint">{m.hint}</span>
+                  </span>
+                  {on ? ICON_CHECK : <span className="mode-menu__check" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function AssistanceModeMenu({
+  assistanceMode = 'do',
+  learningEnrolled = false,
+  onAssistanceMode,
+  onEnroll,
+}) {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef(null)
+  const triggerRef = useRef(null)
+  const listRef = useRef(null)
+  const current = ASSISTANCE_MODES.find((m) => m.id === assistanceMode) || ASSISTANCE_MODES[0]
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onDoc = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open])
+
+  const onMenuKeyDown = (e) => {
+    if (!open) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      setOpen(false)
+      triggerRef.current?.focus()
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const options = [...(listRef.current?.querySelectorAll('[role="option"]') || [])]
+    if (!options.length) return
+    e.preventDefault()
+    const at = options.indexOf(document.activeElement)
+    const step = e.key === 'ArrowDown' ? 1 : -1
+    const next = at < 0 ? (step > 0 ? 0 : options.length - 1) : (at + step + options.length) % options.length
+    options[next].focus()
+  }
+
+  return (
+    <div className="mode-menu mode-menu--assist" ref={wrapRef} onKeyDown={onMenuKeyDown}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`mode-menu__trigger${current.id !== 'do' ? ' mode-menu__trigger--active' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Assistance: ${current.label}. ${current.hint}. Orthogonal to run mode.`}
+        title={`Assistance ${current.label}: ${current.hint}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name={current.icon} className="mode-menu__icon" />
+        <span className="mode-menu__label">{current.label}</span>
+        {ICON_CHEVRON}
+      </button>
+      {open ? (
+        <div className="mode-menu__pop">
+          <div className="mode-menu__pop-head" aria-hidden="true">
+            Assistance
+          </div>
+          <div ref={listRef} role="listbox" aria-label="Assistance mode">
+            {ASSISTANCE_MODES.map((m) => {
+              const on = m.id === current.id
+              const needsEnroll = m.id === 'coach' && !learningEnrolled
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  className={`mode-menu__item${on ? ' mode-menu__item--on' : ''}`}
+                  onClick={async () => {
+                    if (needsEnroll && onEnroll) {
+                      const ok = await onEnroll()
+                      if (!ok) {
+                        setOpen(false)
+                        return
+                      }
+                    }
+                    onAssistanceMode?.(m.id)
+                    setOpen(false)
+                  }}
+                >
+                  <span className="mode-menu__item-icon">
+                    <Icon name={m.icon} className="mode-menu__icon" />
+                  </span>
+                  <span className="mode-menu__item-text">
+                    <span className="mode-menu__item-label">{m.label}</span>
+                    <span className="mode-menu__hint">
+                      {needsEnroll ? `${m.hint} (opt-in required)` : m.hint}
+                    </span>
                   </span>
                   {on ? ICON_CHECK : <span className="mode-menu__check" aria-hidden="true" />}
                 </button>

@@ -1,0 +1,61 @@
+{
+  "wave": 47,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "f13_f24_partials_complete_as_far_as_machine_allows",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "host": {
+    "arch": "ARM64",
+    "elevated": false,
+    "integrity_level": "Medium",
+    "free_ram_gb_approx": 5.2,
+    "hyperv_get_vm": false
+  },
+  "f13": {
+    "status": "partial",
+    "closed_tree": [
+      "authenticode_pipeline_dry_run_fail_closed",
+      "clean_machine_isolation_deepen_beyond_wave38",
+      "wave46_x64_hard_stop_kept"
+    ],
+    "residual": "true clean-machine VM (Hyper-V unavailable) / Code Signing EKU cert or PFX (1.3.6.1.5.5.7.3.3) / native x64 builder",
+    "authenticode": {
+      "signtool_present": true,
+      "code_signing_certs": 0,
+      "signed": false,
+      "exact_missing": "no Code Signing EKU cert (1.3.6.1.5.5.7.3.3) with private key; no PROMETHEUS_AUTHENTICODE_THUMBPRINT / PROMETHEUS_AUTHENTICODE_PFX"
+    },
+    "x64_retry": false,
+    "x64_reason": "free RAM still ~5 GB WoA class — Wave46 hard-stop kept; no re-OOM"
+  },
+  "f24": {
+    "status": "partial",
+    "closed_tree": [
+      "always_on_elevated_firewall_product_path",
+      "require_always_on_fail_closed_with_arm_script_hint",
+      "one_shot_elevated_arm_script",
+      "platform_guarantees_landlock_seatbelt_windows_mapping",
+      "product_launch_job_firewall_wiring"
+    ],
+    "residual": "live elevated arm+prove on this agent (Medium IL; UAC script ready) / Landlock Linux + Seatbelt macOS not in tree",
+    "landlock_linux_done": false,
+    "seatbelt_macos_done": false,
+    "windows_equivalents_mapped": true,
+    "live_elevated_arm": false
+  },
+  "tests": {
+    "test_f24_elevated_firewall": "8 OK",
+    "test_f24_os_process_sandbox": "7 OK",
+    "test_f13_authenticode": "6 OK",
+    "test_f13_clean_machine_isolation": "5 OK + 1 skipped (Playwright Chromium missing)",
+    "combined_wave47_batch": "29 tests / 1 skipped / 0 failures"
+  },
+  "scripts": [
+    "scripts/arm-f24-elevated-firewall.ps1",
+    "scripts/sign-authenticode.ps1"
+  ]
+}

@@ -1,0 +1,599 @@
+{
+  "actions_remote_touched": false,
+  "both_on_under_isolation": [
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "task_store",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "conversation_outbox",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "chat_log",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "approvals",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "memory_items",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "memory_strength",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "bookmarks",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "agent_state",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "task_snapshots",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "task_events",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s1",
+      "kind": "prompts",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s4",
+      "kind": "learning",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s4",
+      "kind": "learning_consent",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s2",
+      "kind": "effect_ledger",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s2",
+      "kind": "orchestrator_schedules",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    },
+    {
+      "detail": "both_on_isolated",
+      "gate": "s2",
+      "kind": "schedule_offers",
+      "off_on": true,
+      "ok": true,
+      "sqlite_on": true
+    }
+  ],
+  "ci_yml_retouched": false,
+  "code": "operator_product_on_soak_ok",
+  "env_armed_count": 33,
+  "env_armed_keys": [
+    "PROMETHEUS_AGENT_STATE_JSON_OFF",
+    "PROMETHEUS_AGENT_STATE_SQLITE",
+    "PROMETHEUS_APPROVALS_JSON_OFF",
+    "PROMETHEUS_APPROVALS_SQLITE",
+    "PROMETHEUS_BOOKMARKS_JSON_OFF",
+    "PROMETHEUS_BOOKMARKS_SQLITE",
+    "PROMETHEUS_CHAT_LOG_JSONL_OFF",
+    "PROMETHEUS_CHAT_LOG_SQLITE",
+    "PROMETHEUS_CONVERSATION_OUTBOX_JSON_OFF",
+    "PROMETHEUS_CONVERSATION_OUTBOX_SQLITE",
+    "PROMETHEUS_DATA_DIR",
+    "PROMETHEUS_EFFECT_LEDGER_JSONL_OFF",
+    "PROMETHEUS_EFFECT_LEDGER_SQLITE",
+    "PROMETHEUS_LEARNING_CONSENT_JSON_OFF",
+    "PROMETHEUS_LEARNING_CONSENT_SQLITE",
+    "PROMETHEUS_LEARNING_JSONL_OFF",
+    "PROMETHEUS_LEARNING_SQLITE",
+    "PROMETHEUS_MEMORY_ITEMS_JSONL_OFF",
+    "PROMETHEUS_MEMORY_ITEMS_SQLITE",
+    "PROMETHEUS_MEMORY_STRENGTH_JSON_OFF",
+    "PROMETHEUS_MEMORY_STRENGTH_SQLITE",
+    "PROMETHEUS_ORCHESTRATOR_SCHEDULES_JSON_OFF",
+    "PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE",
+    "PROMETHEUS_PROMPTS_MD_OFF",
+    "PROMETHEUS_PROMPTS_SQLITE",
+    "PROMETHEUS_SCHEDULE_OFFERS_JSON_OFF",
+    "PROMETHEUS_SCHEDULE_OFFERS_SQLITE",
+    "PROMETHEUS_TASK_EVENTS_JSONL_OFF",
+    "PROMETHEUS_TASK_EVENTS_SQLITE",
+    "PROMETHEUS_TASK_SNAPSHOTS_JSON_OFF",
+    "PROMETHEUS_TASK_SNAPSHOTS_SQLITE",
+    "PROMETHEUS_TASK_STORE_JSON_OFF",
+    "PROMETHEUS_TASK_STORE_SQLITE"
+  ],
+  "errors": [],
+  "foundations": {
+    "both_on": [
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "task_store",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "conversation_outbox",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "chat_log",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "approvals",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "memory_items",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "memory_strength",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "bookmarks",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "agent_state",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "task_snapshots",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "task_events",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s1",
+        "kind": "prompts",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s4",
+        "kind": "learning",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s4",
+        "kind": "learning_consent",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s2",
+        "kind": "effect_ledger",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s2",
+        "kind": "orchestrator_schedules",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      },
+      {
+        "detail": "both_on",
+        "gate": "s2",
+        "kind": "schedule_offers",
+        "off_on": true,
+        "ok": true,
+        "sqlite_on": true
+      }
+    ],
+    "code": "product_flag_soak_ok",
+    "defaults_off": [
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "task_store",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "conversation_outbox",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "chat_log",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "approvals",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "memory_items",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "memory_strength",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "bookmarks",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "agent_state",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "task_snapshots",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "task_events",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s1",
+        "kind": "prompts",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s4",
+        "kind": "learning",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s4",
+        "kind": "learning_consent",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s2",
+        "kind": "effect_ledger",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s2",
+        "kind": "orchestrator_schedules",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "defaults_off",
+        "gate": "s2",
+        "kind": "schedule_offers",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      }
+    ],
+    "errors": [],
+    "fail_closed": [
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "task_store",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "conversation_outbox",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "chat_log",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "approvals",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "memory_items",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "memory_strength",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "bookmarks",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "agent_state",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "task_snapshots",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "task_events",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s1",
+        "kind": "prompts",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s4",
+        "kind": "learning",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s4",
+        "kind": "learning_consent",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s2",
+        "kind": "effect_ledger",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s2",
+        "kind": "orchestrator_schedules",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      },
+      {
+        "detail": "fail_closed",
+        "gate": "s2",
+        "kind": "schedule_offers",
+        "off_on": false,
+        "ok": true,
+        "sqlite_on": false
+      }
+    ],
+    "gates_go": false,
+    "leap_committed": false,
+    "multi_store": null,
+    "ok": true,
+    "operator_product_on": false,
+    "pair_count": 16,
+    "product_defaults_flipped": false,
+    "product_flag_soak": true,
+    "s0_s5_go": false
+  },
+  "gates_go": false,
+  "isolated_data_dir": "C:\\Users\\007sh\\AppData\\Local\\Temp\\prometheus-op-soak-s9uvc6a0",
+  "leap_committed": false,
+  "multi_store": {
+    "approval_id": "b139f1ed-db50-439f-930b-263a636f7d96",
+    "bookmark_id": "1795234400938-5100",
+    "errors": [],
+    "json_skipped_check": true,
+    "ok": true,
+    "product_defaults_flipped": false,
+    "stores": [
+      "bookmarks",
+      "approvals",
+      "schedule_offers"
+    ]
+  },
+  "note": "Isolated PROMETHEUS_DATA_DIR + env-armed soak only; product yaml defaults remain off; shipping product-on decision still open; Actions remote still Not Go.",
+  "ok": true,
+  "operator_product_on_decision": "open",
+  "operator_product_on_soak_runner": true,
+  "pair_count": 16,
+  "product_defaults_flipped": false,
+  "s0_s5_go": false,
+  "shipping_defaults_on": false
+}

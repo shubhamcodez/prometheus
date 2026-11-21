@@ -74,13 +74,13 @@ class PathGuardTests(unittest.TestCase):
             cmd = discover_test_command(Path(tmp), "../outside_tests")
         self.assertNotIn("../outside_tests", cmd)
 
-    def test_a_scheduled_custom_agent_drops_desktop_browser_and_mcp(self):
+    def test_a_scheduled_custom_agent_drops_write_tools_including_shell_coding(self):
         from agents.orchestrator_schedule import _fire_one
 
         seen = {}
 
         class Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 seen["tools"] = state.get("custom_agent_tools")
                 return {"reply": "ok"}
 
@@ -92,7 +92,7 @@ class PathGuardTests(unittest.TestCase):
                 patch("memory.chat_log.append_chat_log"),
                 patch(
                     "custom_agents.store.get_agent",
-                    return_value={"id": "a", "tools": ["coding", "desktop", "mcp"]},
+                    return_value={"id": "a", "tools": ["coding", "shell", "desktop", "mcp", "finance"]},
                 ),
                 patch("custom_agents.context.build_agent_system_prompt", return_value=""),
             ):
@@ -101,12 +101,21 @@ class PathGuardTests(unittest.TestCase):
                         "chat_id": "",
                         "task": "check the build",
                         "custom_agent_id": "a",
-                        "custom_agent_tools": ["coding", "desktop", "browser", "mcp", "send", "delete"],
+                        "custom_agent_tools": [
+                            "coding",
+                            "shell",
+                            "desktop",
+                            "browser",
+                            "mcp",
+                            "send",
+                            "delete",
+                            "finance",
+                        ],
                     }
                 )
 
         asyncio.run(fire())
-        self.assertEqual(seen["tools"], ["coding"])
+        self.assertEqual(seen["tools"], ["finance"])
 
     def test_a_scheduled_fire_waits_until_the_agent_scope_is_ready(self):
         from agents.orchestrator_schedule import _fire_one

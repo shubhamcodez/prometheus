@@ -255,8 +255,35 @@ def find_ai_comments(root: Path | str, *, limit: int = 40) -> list[dict[str, Any
     return found
 
 
-def task_cost(tokens_in: int, tokens_out: int, *, usd_per_million_in: float = 0.5, usd_per_million_out: float = 1.5) -> dict[str, float]:
-    cost = (max(0, tokens_in) * usd_per_million_in + max(0, tokens_out) * usd_per_million_out) / 1_000_000
+def task_cost(
+    tokens_in: int,
+    tokens_out: int,
+    *,
+    usd_per_million_in: float | None = None,
+    usd_per_million_out: float | None = None,
+    provider: str | None = None,
+    model_id: str | None = None,
+) -> dict[str, float]:
+    """Price tokens. Prefer explicit rates, else model-specific pricing (F18)."""
+    if usd_per_million_in is None or usd_per_million_out is None:
+        from agents.models.pricing import estimate_usd
+
+        priced = estimate_usd(
+            tokens_in,
+            tokens_out,
+            provider=provider,
+            model_id=model_id,
+        )
+        if usd_per_million_in is not None:
+            # Mixed override: recompute with the caller's input rate.
+            from agents.models.pricing import rates_for
+
+            rates = rates_for(provider, model_id)
+            out_rate = float(usd_per_million_out if usd_per_million_out is not None else rates["usd_per_million_out"])
+            cost = (max(0, tokens_in) * float(usd_per_million_in) + max(0, tokens_out) * out_rate) / 1_000_000
+            return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usd": round(cost, 6)}
+        return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usd": float(priced["usd"])}
+    cost = (max(0, tokens_in) * float(usd_per_million_in) + max(0, tokens_out) * float(usd_per_million_out)) / 1_000_000
     return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usd": round(cost, 6)}
 
 

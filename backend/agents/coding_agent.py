@@ -65,12 +65,24 @@ def coding_system(goal: str, root: str | None = None) -> str:
         pass
     return with_decisions(system_prompt)
 
-_CODING_LINKED_PROJECT_NOTE = """
-**Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).
-Sandbox code **cannot** modify those files on disk. File changes belong inside this folder unless the user names another location. When they ask you to fix, implement, or refactor **project** code,
-still output runnable JSON `{"language":"python","code":"..."}` here for any analysis or helpers; a dedicated step will emit full updated
-files for their UI diff/apply flow—do not try to put file contents inside JSON.
-"""
+def coding_linked_project_note() -> str:
+    """Sandbox note for a linked folder. The outside-write line follows the sandbox freeze."""
+    from tools.coding_scope import outside_write_clause
+
+    legacy = "File changes belong inside this folder unless the user names another location."
+    chosen = outside_write_clause(legacy)
+    if chosen == legacy:
+        outside = legacy
+    else:
+        outside = "File changes belong inside this folder. " + chosen
+    return (
+        "**Linked project folder:** The snapshot below lists real paths and file bodies from the user's open folder (read-only to you).\n"
+        "Sandbox code **cannot** modify those files on disk. "
+        + outside
+        + " When they ask you to fix, implement, or refactor **project** code, "
+        "still output runnable JSON `{\"language\":\"python\",\"code\":\"...\"}` here for any analysis or helpers; a dedicated step will emit full updated "
+        "files for their UI diff/apply flow—do not try to put file contents inside JSON.\n"
+    )
 
 
 def _likely_repo_edit_without_sandbox(goal: str) -> bool:
@@ -258,6 +270,11 @@ def _propose_workspace_file_fences(
     mod = get_llm_client(provider)
     client = mod._client(api_key)
     model = getattr(mod, "CHAT_MODEL", "gpt-4o")
+    from tools.coding_scope import outside_write_clause
+
+    folder_rule = outside_write_clause(
+        "Write outside that folder only when the user names the other location."
+    )
     system = (
         "You are Prometheus's **workspace file writer**. The user has a project folder open in the app. You receive a markdown "
         "snapshot that lists relative paths and the current contents of many text files (excerpts may be truncated).\n\n"
@@ -271,7 +288,7 @@ def _propose_workspace_file_fences(
         "- **Closing line**: ``` (three backticks) alone.\n\n"
         "**Rules:**\n"
         "- Prefer paths that **already appear** in the snapshot. If the user asks for a **new** file, pick a sensible path "
-        "next to related files, inside the open folder. Write outside that folder only when the user names the other location.\n"
+        "next to related files, inside the open folder. " + folder_rule + "\n"
         "- If the snapshot shows only part of a file, **reconstruct** a consistent full file: keep unchanged regions as they "
         "appear in the snapshot and integrate edits; do not leave placeholders like TODO unless the user asked for them.\n"
         "- Small, purely informational questions about the repo with **no** requested code change → reply exactly: NO_EDITS\n"
@@ -491,6 +508,23 @@ def _use_swe_loop(goal: str, workspace_root: str, project_context: str) -> bool:
     return True
 
 
+def _sandbox_did_not_start(result: dict) -> bool:
+    """True when the sandbox process never started. A finished snippet is not this."""
+    if str(result.get("containment") or "") == "blocked":
+        return True
+    err = str(result.get("error") or "").lower()
+    return any(
+        phrase in err
+        for phrase in (
+            "was not started",
+            "could not be armed",
+            "could not be started",
+            "could not be lowered",
+            "sandbox is off",
+        )
+    )
+
+
 def _coding_completion(*, executed: bool, verified: bool, verification: str) -> dict:
     """Same completion fields the SWE loop puts on its result object."""
     if verified:
@@ -545,12 +579,36 @@ def run_coding_agent(
     if not goal:
         return "No task provided.", {}
 
-    ctx_full = (project_context or "").strip()
-    if len(ctx_full) > _MAX_PROJECT_CONTEXT_CHARS:
-        ctx_full = ctx_full[: _MAX_PROJECT_CONTEXT_CHARS].rstrip() + "\n\n…"
+    user_goal = goal
+    chat_id = ""
+    try:
+        from agents.run_control import current_chat_id
+
+        chat_id = (current_chat_id() or "").strip()
+    except Exception:
+        chat_id = ""
+    if chat_id:
+        from coding_v2.orchestrator import has_open_coding_task, queue_follow_up
+
+        if has_open_coding_task(chat_id):
+            queued = queue_follow_up(chat_id, user_goal)
+            return (
+                "That follow-up is queued until the current coding task finishes.",
+                {
+                    "name": "coding_harness",
+                    "outcome": "unverified",
+                    "verified": False,
+                    "follow_ups": queued,
+                },
+            )
+    from agents.execution_policy import get_run_mode
+    from coding_v2.policy import begin_coding_turn
+
+    # Mode decides the policy. Clipping the message and snapshot happens after.
+    policy, goal, ctx_full = begin_coding_turn(get_run_mode(), goal, project_context or "")
+    clipped_goal = goal
 
     root = _swe_workspace_root(workspace_root)
-    user_goal = goal
     retarget_note = ""
     named = named_repo_root(user_goal, root)
     if named:
@@ -559,17 +617,162 @@ def run_coding_agent(
             + (f" (the linked folder is `{root}`; use `/cd` to switch it permanently)._\n\n" if root else "._\n\n")
         )
         root = named
+    from agents.execution_policy import harness_script_scope, harness_write_scope
+
+    # Coding desktop may direct-edit the open folder and run named scripts even
+    # in Ask (composer writes stay mode-gated; SWE apply still needs Agent).
+    harness_live = bool(coding_mode) and bool(root)
+    may_write = harness_live
+    swe_live = harness_live and bool(policy.modify_live_repo)
+    task = None
+    task_token = None
+    blocked_script = False
+
+    def _ensure_task() -> None:
+        """Open the chat's coding task once. A later snippet joins this same record."""
+        nonlocal task, task_token
+        if task is not None:
+            return
+        try:
+            from config import coding_engine_v2_enabled
+
+            if not coding_engine_v2_enabled() or not root:
+                return
+            from coding_v2.orchestrator import bind_task, start_turn
+
+            task = start_turn(user_goal, str(root), chat_id=chat_id, policy=policy)
+            task.view = task.store.transition(
+                task.id,
+                "CLASSIFIED",
+                attempt_id="classify",
+                expected_seq=task.view.seq,
+            )
+            task.view = task.store.transition(
+                task.id,
+                "AUTHORIZED",
+                attempt_id="authorize",
+                expected_seq=task.view.seq,
+            )
+            task_token = bind_task(task)
+        except Exception:
+            task = None
+            task_token = None
+
+    if coding_mode and root:
+        _ensure_task()
     try:
         from tools.coding_harness import harness_context
 
         prefix = harness_context(user_goal, active_file, root or None)
     except Exception:
         prefix = ""
+    if task is not None:
+        try:
+            task.refresh()
+        except Exception:
+            pass
     if prefix:
         goal = prefix + "\n\nUser request:\n" + goal
-    from agents.execution_policy import coding_harness_may_write, harness_write_scope
+    if coding_mode and ctx_full:
+        try:
+            from config import coding_engine_v2_enabled
 
-    may_write = bool(coding_mode) and coding_harness_may_write() and bool(root)
+            if coding_engine_v2_enabled():
+                from coding_v2.search import omit_snapshot_file_body
+                from tools.coding_harness import normalize_active_file
+
+                opened = normalize_active_file(active_file)
+                rel = str((opened or {}).get("path") or "")
+                if rel:
+                    ctx_full = omit_snapshot_file_body(ctx_full, rel)
+        except Exception:
+            pass
+
+    def _attach_turn_contract(tool: dict) -> dict:
+        """Record the turn's spec. A candidate is present only after a commit."""
+        from coding_v2.contracts import Candidate, TaskSpec
+
+        out = dict(tool or {})
+        spec = TaskSpec(
+            goal=(clipped_goal or user_goal)[:4000],
+            requested_mode=str(policy.mode),
+            live_write=bool(policy.modify_live_repo),
+        )
+        out["task_spec"] = spec.model_dump()
+        result = out.get("commit_result") or {}
+        proposal = out.get("proposal") or {}
+        edits = proposal.get("edits") or []
+        if result.get("status") == "committed" and edits:
+            edit = edits[0]
+            out["candidate"] = Candidate(
+                path=str(edit.get("path") or ""),
+                id=str(proposal.get("id") or (task.id if task is not None else "")),
+                snapshot_id=str(proposal.get("snapshot_id") or ""),
+                digest=str(edit.get("write_hash") or ""),
+            ).model_dump()
+        return out
+
+    def _end_task() -> None:
+        if task is None:
+            return
+        try:
+            from coding_v2.orchestrator import _TERMINAL
+
+            task.refresh()
+            if task.view.state not in _TERMINAL:
+                if blocked_script:
+                    task.store.block(task.id)
+                else:
+                    task.store.finish_without_commit(task.id)
+        finally:
+            from coding_v2.orchestrator import reset_task
+
+            reset_task(task_token)
+
+    def _payload(tool: dict) -> dict:
+        """Attach the task outcome word. A conflict is never reported as verified."""
+        _end_task()
+        out = dict(tool or {})
+        if task is None:
+            return out
+        try:
+            from config import coding_engine_v2_enabled
+
+            if not coding_engine_v2_enabled():
+                return out
+        except Exception:
+            return out
+        try:
+            task.refresh()
+        except Exception:
+            out["outcome"] = "unverified"
+            out["verified"] = False
+            return _attach_turn_contract(out)
+        recorded = str(getattr(task.view, "outcome", "") or "")
+        state = str(task.view.state or "")
+        if state == "CONFLICT" or recorded == "conflict":
+            word = "conflict"
+        elif state == "BLOCKED" or recorded == "blocked":
+            word = "blocked"
+        elif state == "CANCELLED" or recorded == "cancelled":
+            word = "cancelled"
+        elif state == "FAILED" or recorded == "failed":
+            word = "failed"
+        elif state == "COMPLETED" and recorded == "verified":
+            word = "verified"
+        else:
+            word = "unverified"
+        out["outcome"] = word
+        if word != "verified":
+            out["verified"] = False
+        try:
+            out["task_id"] = task.id
+            out["events"] = task.store.events(task.id)
+        except Exception:
+            out["task_id"] = task.id
+            out["events"] = []
+        return _attach_turn_contract(out)
+
     if coding_mode and root:
         from pathlib import Path
 
@@ -582,8 +785,6 @@ def run_coding_agent(
             terminal_runs_json,
             wants_fix,
         )
-        from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
-
         targets = scripts_to_run(user_goal, active_file)
         fixing = wants_fix(user_goal)
         with harness_write_scope(may_write):
@@ -599,21 +800,25 @@ def run_coding_agent(
                 except Exception:
                     halt = None
                 if halt:
-                    return halt, {}
+                    return halt, _payload({})
             for rel in targets:
-                if fixing:
+                # iterate_script writes the project file. Ask, Plan, Architect, and
+                # Draft may run the script, but they must not get that repair.
+                if fixing and may_write:
                     outcome = iterate_script(Path(root), rel, run_id=run_id)
                     runs.extend(outcome.get("runs") or [])
                     repairs.extend(outcome.get("repairs") or [])
                 else:
-                    runs.append(
-                        run_tree_file(
-                            Path(root),
-                            rel,
-                            timeout_sec=45,
-                            suffixes=AGENT_SCRIPT_SUFFIXES,
+                    from coding_v2.commands import ScriptRequest, as_run_record, run_script
+
+                    with harness_script_scope(True):
+                        ran = run_script(
+                            ScriptRequest(cwd=str(root), rel_path=rel, timeout_sec=45),
                             run_id=run_id,
                         )
+                    if ran.status == "blocked":
+                        blocked_script = True
+                    runs.append(as_run_record(ran)
                     )
         run_names = {Path(rel).name.casefold() for rel in targets}
         if edited and edited.get("ok") and edited.get("wrote"):
@@ -654,27 +859,33 @@ def run_coding_agent(
                         screenshot_base64=None,
                     )
                 ran_ok = bool(runs) and all(item.get("ok") for item in runs)
+                word = str(edited.get("outcome") or "unverified")
                 payload = {
                     "name": "coding_harness",
                     "input": user_goal[:500],
                     "result": ", ".join(paths),
+                    "outcome": word,
                     **_coding_completion(
                         executed=True,
-                        verified=ran_ok and not still_failing,
+                        verified=word == "verified" and not still_failing,
                         verification="script_ok" if ran_ok and not still_failing else ("script_failed" if runs else "direct_edit"),
                     ),
                 }
                 if runs:
                     payload["runs"] = [terminal_record(item) for item in runs]
-                return reply, payload
+                if edited.get("proposal"):
+                    payload["proposal"] = edited.get("proposal")
+                if edited.get("commit_result"):
+                    payload["commit_result"] = edited.get("commit_result")
+                return reply, _payload(payload)
         if edited and not edited.get("ok"):
             reply = str(edited.get("error") or "Could not edit that file.")
-            return reply, {
+            return reply, _payload({
                 "name": "coding_harness",
                 "input": user_goal[:500],
                 "result": reply,
                 **_coding_completion(executed=False, verified=False, verification="edit_failed"),
-            }
+            })
         if runs:
             reply = "\n\n".join(format_script_run(item) for item in runs)
             if repairs:
@@ -696,7 +907,7 @@ def run_coding_agent(
                     on_step(1, reply[:500], "run", "run", terminal_runs_json(runs), True, screenshot_base64=None)
                 ran = ", ".join(str(item.get("path") or "") for item in runs)
                 ran_ok = all(item.get("ok") for item in runs)
-                return reply, {
+                return reply, _payload({
                     "name": "coding_harness",
                     "input": user_goal[:500],
                     "result": ran,
@@ -706,7 +917,7 @@ def run_coding_agent(
                         verified=ran_ok and not still_failing,
                         verification="script_ok" if ran_ok and not still_failing else "script_failed",
                     ),
-                }
+                })
     from agents.lifecycles.coding import CodingRoute, classify_coding_route
 
     # Route on the user's own words. The harness prefix says "edit the one the user asked to
@@ -716,22 +927,83 @@ def run_coding_agent(
         swe=_use_swe_loop(user_goal, root, ctx_full),
         workspace_propose=len(ctx_full) > 100 and _likely_repo_edit_without_sandbox(user_goal),
     )
+    if coding_route == CodingRoute.SNIPPET:
+        from tools.python_sandbox import extract_javascript_fences, extract_python_fences
+
+        py_blocks = extract_python_fences(user_goal)
+        js_blocks = [] if py_blocks else extract_javascript_fences(user_goal)
+        if py_blocks:
+            language, code = "python", "\n\n".join(py_blocks)
+        elif js_blocks:
+            language, code = "javascript", "\n\n".join(js_blocks)
+        else:
+            language, code = "", ""
+        _ensure_task()
+        if not code:
+            return "No snippet to run.", _payload({
+                "name": "python_sandbox",
+                "input": user_goal[:500],
+                "outcome": "unverified",
+                **_coding_completion(executed=False, verified=False, verification="no_code"),
+            })
+        from coding_v2.orchestrator import admit_task_action
+
+        if not admit_task_action("run_script"):
+            return "The task budget was exceeded.", _payload({
+                "name": "python_sandbox",
+                "input": code[:500],
+                "outcome": "failed",
+                **_coding_completion(executed=False, verified=False, verification="budget"),
+            })
+        from tools.code_exec import run_sandboxed_code
+
+        result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id)
+        if _sandbox_did_not_start(result):
+            blocked_script = True
+            word = "blocked"
+            verification = "sandbox_blocked"
+            reply = "The sandbox did not start, so the snippet was not run."
+        else:
+            word = "unverified"
+            verification = "sandbox_ran" if result.get("ok") else "sandbox_failed"
+            printed = (result.get("stdout") or "").strip()
+            reply = "The snippet ran in the sandbox.\n\n" + (printed or str(result.get("error") or ""))
+        snippet_tool = {
+            "name": "python_sandbox",
+            "input": code[:4000],
+            "result": (result.get("stdout") or result.get("error") or "")[:2000],
+            "outcome": word,
+            **_coding_completion(executed=word != "blocked", verified=False, verification=verification),
+        }
+        if word != "blocked" and result.get("ok"):
+            try:
+                from cross_modal.product_wire import attach_preview_candidate_to_tool
+
+                snippet_tool = attach_preview_candidate_to_tool(
+                    snippet_tool,
+                    task_id=(run_id or "coding"),
+                    run_id=run_id or "",
+                    stdout=(result.get("stdout") or ""),
+                )
+            except Exception:
+                pass
+        return reply, _payload(snippet_tool)
     if coding_route == CodingRoute.SWE:
         from agents.swe_loop import run_swe_loop
 
-        with harness_write_scope(may_write):
+        with harness_write_scope(swe_live):
             reply, tool_used = run_swe_loop(
                 goal,
                 root,
                 on_step=on_step,
                 api_key=api_key,
                 provider=provider,
-                apply_writes=apply_writes or may_write,
+                apply_writes=apply_writes or swe_live,
                 project_context=ctx_full,
                 control_run_id=run_id,
                 active_file=active_file,
             )
-            return retarget_note + (reply or ""), tool_used
+            return retarget_note + (reply or ""), _payload(tool_used or {})
 
     if coding_route == CodingRoute.WORKSPACE_PROPOSE:
         plan = (
@@ -765,7 +1037,7 @@ def run_coding_agent(
                 True,
                 screenshot_base64=None,
             )
-        return reply, {
+        return reply, _payload({
             "name": "workspace_file_proposal",
             "input": goal[:4000],
             "result": "prometheus-file proposals" if extra else "NO_EDITS",
@@ -774,7 +1046,7 @@ def run_coding_agent(
                 verified=False,
                 verification="proposal" if extra else "no_edits",
             ),
-        }
+        })
 
     mod = get_llm_client(provider)
     client = mod._client(api_key)
@@ -794,7 +1066,7 @@ def run_coding_agent(
     if ctx_full:
         user_msg += (
             f"Project repository snapshot (read-only; your code cannot open these paths):\n{ctx_full}\n\n"
-            f"{_CODING_LINKED_PROJECT_NOTE.strip()}\n\n"
+            f"{coding_linked_project_note().strip()}\n\n"
         )
     user_msg += 'Output ONLY JSON: {"language":"python","code":"..."}'
     system_prompt = coding_system(goal, root or None)
@@ -842,14 +1114,14 @@ def run_coding_agent(
 
             halt = charge_model_call(run_id, user_msg[:4000], raw or "")
             if halt:
-                return halt, {}
+                return halt, _payload({})
         except Exception:
             pass
     parsed = _parse_code_from_llm(raw)
     if not parsed:
         halt = _stopped()
         if halt:
-            return halt, {}
+            return halt, _payload({})
         raw_retry = call_llm(
             [
                 {"role": "assistant", "content": (raw or "")[:1500]},
@@ -868,7 +1140,7 @@ def run_coding_agent(
 
                 halt = charge_model_call(run_id, "code retry", raw_retry or "")
                 if halt:
-                    return halt, {}
+                    return halt, _payload({})
             except Exception:
                 pass
         parsed = _parse_code_from_llm(raw_retry)
@@ -897,7 +1169,7 @@ def run_coding_agent(
         err_step = 2 if len(ctx_full) >= _MIN_CTX_FOR_WORKSPACE_PROPOSE else 1
         if on_step:
             on_step(err_step, "Parse failed", "error", raw[:200], None, True, screenshot_base64=None)
-        return reply, tool_used
+        return reply, _payload(tool_used)
 
     language, code = parsed
     if on_step:
@@ -913,7 +1185,7 @@ def run_coding_agent(
 
     halt = _stopped()
     if halt:
-        return halt, {}
+        return halt, _payload({})
 
     import shutil
     import tempfile
@@ -921,13 +1193,34 @@ def run_coding_agent(
 
     from tools.code_exec import run_sandboxed_code
 
+    _ensure_task()
+    from coding_v2.orchestrator import admit_task_action
+
+    if not admit_task_action("run_script"):
+        return "The task budget was exceeded.", _payload({
+            "name": "python_sandbox",
+            "input": code[:500],
+            "outcome": "failed",
+            **_coding_completion(executed=False, verified=False, verification="budget"),
+        })
+
     office_dir = Path(tempfile.mkdtemp(prefix="prometheus-office-"))
     result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id, office_dest=office_dir)
+    if _sandbox_did_not_start(result):
+        blocked_script = True
+        shutil.rmtree(office_dir, ignore_errors=True)
+        return "The sandbox did not start.", _payload({
+            "name": "python_sandbox",
+            "input": code[:4000],
+            "result": str(result.get("error") or ""),
+            "outcome": "blocked",
+            **_coding_completion(executed=False, verified=False, verification="sandbox_blocked"),
+        })
     if not result.get("ok"):
         halt = _stopped()
         if halt:
             shutil.rmtree(office_dir, ignore_errors=True)
-            return halt, {}
+            return halt, _payload({})
         fix_msg = (
             "Your previous code failed in the sandbox. Fix it.\n\n"
             f"Language was: {language}\n"
@@ -948,7 +1241,7 @@ def run_coding_agent(
                 halt = charge_model_call(run_id, fix_msg[:4000], raw2 or "")
                 if halt:
                     shutil.rmtree(office_dir, ignore_errors=True)
-                    return halt, {}
+                    return halt, _payload({})
             except Exception:
                 pass
         parsed2 = _parse_code_from_llm(raw2)
@@ -956,12 +1249,22 @@ def run_coding_agent(
             halt = _stopped()
             if halt:
                 shutil.rmtree(office_dir, ignore_errors=True)
-                return halt, {}
+                return halt, _payload({})
             language, code = parsed2
+            if not admit_task_action("run_script"):
+                shutil.rmtree(office_dir, ignore_errors=True)
+                return "The task budget was exceeded.", _payload({
+                    "name": "python_sandbox",
+                    "input": code[:500],
+                    "outcome": "failed",
+                    **_coding_completion(executed=False, verified=False, verification="budget"),
+                })
             for child in office_dir.iterdir():
                 if child.is_file():
                     child.unlink()
             result = run_sandboxed_code(language, code, timeout_sec=45.0, run_id=run_id, office_dest=office_dir)
+            if _sandbox_did_not_start(result):
+                blocked_script = True
 
     tool_used = {
         "name": "python_sandbox",
@@ -1062,13 +1365,32 @@ def run_coding_agent(
     shutil.rmtree(office_dir, ignore_errors=True)
     if office_note:
         reply += office_note
-    verified = bool(result.get("ok")) and not office_failed
-    if verified:
-        verification = "sandbox_exit_0"
+    # A sandbox exit is not a baseline check of a project candidate.
+    if blocked_script:
+        verification = "sandbox_blocked"
+        word = "blocked"
     elif office_failed:
         verification = "office_failed"
+        word = "unverified"
+    elif result.get("ok"):
+        verification = "sandbox_exit_0"
+        word = "unverified"
     else:
         verification = "sandbox_failed"
-    tool_used.update(_coding_completion(executed=True, verified=verified, verification=verification))
+        word = "unverified"
+    tool_used["outcome"] = word
+    tool_used.update(_coding_completion(executed=not blocked_script, verified=False, verification=verification))
+    # S3 product wire: stamp preview candidate when sandbox emitted live-preview markup.
+    try:
+        from cross_modal.product_wire import attach_preview_candidate_to_tool
 
-    return reply, tool_used
+        tool_used = attach_preview_candidate_to_tool(
+            tool_used,
+            task_id=(run_id or "coding"),
+            run_id=run_id or "",
+            stdout=stdout if result.get("ok") else "",
+        )
+    except Exception:
+        pass
+
+    return reply, _payload(tool_used)

@@ -4,9 +4,11 @@ import {
   activeFilePayload,
   closeTab,
   markSaved,
+  markConflict,
   normalizeRelPath,
   pendingEditsByPathFromSession,
   tabFromPreview,
+  tabFromDiskAndCache,
   upsertTab,
   upsertTabContent,
   refreshTabFromWorkspaceRead,
@@ -50,6 +52,20 @@ test('dirty tracks draft vs body; images never dirty', () => {
   assert.equal(tabs[0].dirty, false)
   const img = upsertTab([], { relPath: 'p.png', kind: 'image', body: '', draft: 'zzz' })
   assert.equal(img[0].dirty, false)
+})
+
+test('a conflict save leaves the draft dirty', () => {
+  let tabs = upsertTab([], { relPath: 'a.js', body: 'one' })
+  tabs = upsertTabContent(tabs, 'a.js', 'draft text')
+  tabs = markConflict(tabs, './a.js')
+  assert.equal(tabs[0].draft, 'draft text')
+  assert.equal(tabs[0].body, 'one')
+  assert.equal(tabs[0].dirty, true)
+  assert.equal(tabs[0].conflict, true)
+  tabs = markSaved(tabs, 'a.js', 'draft text')
+  assert.equal(tabs[0].dirty, false)
+  assert.equal(tabs[0].conflict, false)
+  assert.equal(tabs[0].draft, 'draft text')
 })
 
 test('markSaved clears dirty and syncs body/draft', () => {
@@ -152,6 +168,31 @@ test('activeFilePayload carries the selection and the other open tabs', () => {
   )
   assert.equal(caret.selection.empty, true)
   assert.equal(caret.selection.start_line, 3)
+})
+
+test('disk and cache text choose the tab body and draft', () => {
+  const differ = tabFromDiskAndCache('src/a.js', 'disk line', 'cache line')
+  assert.equal(differ.body, 'disk line')
+  assert.equal(differ.draft, 'cache line')
+  assert.equal(differ.dirty, true)
+  assert.equal(differ.conflict, true)
+  assert.notEqual(differ.save_kind, 'durable_disk_write')
+  const tabs = upsertTab([], differ)
+  assert.equal(tabs[0].body, 'disk line')
+  assert.equal(tabs[0].draft, 'cache line')
+  assert.equal(tabs[0].dirty, true)
+  assert.equal(tabs[0].conflict, true)
+  const same = tabFromDiskAndCache('src/a.js', 'same', 'same')
+  assert.equal(same.body, 'same')
+  assert.equal(same.draft, 'same')
+  assert.equal(same.dirty, false)
+  assert.equal(same.conflict, false)
+  const diskOnly = tabFromDiskAndCache('src/a.js', 'from disk', null)
+  assert.equal(diskOnly.body, 'from disk')
+  assert.equal(diskOnly.draft, undefined)
+  assert.equal(diskOnly.source, 'workspace')
+  assert.equal(upsertTab([], diskOnly)[0].draft, 'from disk')
+  assert.equal(upsertTab([], diskOnly)[0].dirty, false)
 })
 
 test('a clean pdf, office, or image tab reloads from the workspace read', () => {

@@ -930,12 +930,21 @@ def _cost_fields(
     *,
     requests: int,
     finished: int,
+    provider: str | None = None,
+    model_id: str | None = None,
 ) -> dict[str, Any]:
-    """Published estimate: total USD and cost per finished successful turn."""
+    """Published estimate: total USD and cost per finished successful turn (F18)."""
+    from agents.models.pricing import rates_for
     from tools.product_wave2 import task_cost
 
-    priced = task_cost(_int(tokens_in), _int(tokens_out))
+    priced = task_cost(
+        _int(tokens_in),
+        _int(tokens_out),
+        provider=provider,
+        model_id=model_id,
+    )
     usd = float(priced.get("usd") or 0)
+    rates = rates_for(provider, model_id)
     req = max(0, _int(requests))
     done = max(0, _int(finished))
     return {
@@ -943,9 +952,10 @@ def _cost_fields(
         "cost_per_request_usd": None if req <= 0 else round(usd / req, 6),
         "cost_per_finished_task_usd": None if done <= 0 else round(usd / done, 6),
         "cost_rates": {
-            "usd_per_million_in": 0.5,
-            "usd_per_million_out": 1.5,
+            "usd_per_million_in": rates["usd_per_million_in"],
+            "usd_per_million_out": rates["usd_per_million_out"],
         },
+        "cost_basis": "estimated",
     }
 
 

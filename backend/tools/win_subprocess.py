@@ -22,5 +22,9 @@ def run_hidden(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
 
 
 def popen_hidden(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
-    kwargs.update(hidden_popen_kwargs())
+    extra = hidden_popen_kwargs()
+    flags = int(kwargs.get("creationflags") or 0) | int(extra.get("creationflags") or 0)
+    kwargs.update(extra)
+    if flags:
+        kwargs["creationflags"] = flags
     return subprocess.Popen(*args, **kwargs)

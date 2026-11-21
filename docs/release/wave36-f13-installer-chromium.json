@@ -1,0 +1,46 @@
+{
+  "wave": 36,
+  "finding": "F13",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "ship_path_wired": true,
+  "residual": "clean-lab / clean-machine-without-Edge / Authenticode / windows-x64",
+  "leap_still_number_one": true,
+  "proofs": {
+    "stage_script": "scripts/stage-packaged-chromium.ps1",
+    "build_wires_stage": true,
+    "tauri_resources_map": {
+      "resources/browsers/chromium": "browsers/chromium"
+    },
+    "install_relative_resolution": true,
+    "require_pin_no_edge_no_pw_cache": true,
+    "chromium_revision_staged": "1255",
+    "nsis_rebuild_with_chromium": true,
+    "nsis_setup_mb": 301.1,
+    "isolated_install_chrome_exe": true,
+    "isolated_require_pin_launch_ok": true,
+    "isolated_install_exit": 0
+  },
+  "gates": {
+    "F13": "Partial — ship path + local isolated NSIS Chromium Done (tree); clean-lab residual",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "artifacts": [
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup.exe",
+      "mb": 301.1
+    },
+    {
+      "path": "releases/Prometheus_0.2.0_arm64-setup-admin.exe",
+      "mb": 300.9
+    }
+  ],
+  "tests": {
+    "test_f13_installer_chromium_ship": "ok",
+    "test_f13_pin_path_chromium_smoke": "ok",
+    "test_browser_network_hardening": "ok",
+    "isolated_nsis_require_pin_launch": "ok"
+  }
+}

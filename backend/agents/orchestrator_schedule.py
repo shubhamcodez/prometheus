@@ -4,6 +4,22 @@ The supervisor model cannot invent a schedule. A clock in the user message,
 a yes to an offer, or `/schedule` creates a row. A standing check still runs,
 then the reply asks whether to repeat it. The lifespan tick runs due rows
 back through the router graph.
+
+Default product path: ``memory/orchestrator_schedules.json``.
+
+Opt-in SQLite dual-write via ``PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE`` /
+``orchestrator_schedules_sqlite`` (Wave84; default **off**) mirrors each
+``_save`` into MigrationStore ``legacy_orchestrator_schedules``. Opt-in
+JSON-off via ``PROMETHEUS_ORCHESTRATOR_SCHEDULES_JSON_OFF`` /
+``orchestrator_schedules_json_off`` (Wave85; default **off**; fail-closed
+without sqlite) skips the JSON file and seeds from SQLite. Opt-in
+schedule-offers dual-write via ``PROMETHEUS_SCHEDULE_OFFERS_SQLITE`` /
+``schedule_offers_sqlite`` (Wave86; default **off**) mirrors each
+``_write_offers`` into ``legacy_schedule_offers`` while JSON remains written.
+Opt-in offers JSON-off via ``PROMETHEUS_SCHEDULE_OFFERS_JSON_OFF`` /
+``schedule_offers_json_off`` (Wave87; default **off**; fail-closed without
+sqlite) skips ``schedule_offers.json`` and seeds from SQLite.
+Does **not** claim S2 Go, flip product defaults, or delete existing JSON.
 """
 from __future__ import annotations
 
@@ -23,6 +39,8 @@ _OFFER_MAX = 256_000
 _LOG = logging.getLogger("prometheus.schedule")
 _SCHEDULE_CACHE: tuple[str, int, int, list[dict[str, Any]]] | None = None
 _OFFER_CACHE: tuple[str, int, int, dict[str, Any]] | None = None
+_SQLITE_SCHEDULE_KEY = "__orchestrator_schedules_sqlite__"
+_SQLITE_OFFER_KEY = "__schedule_offers_sqlite__"
 _MIN_ONCE_SEC = 30
 _MAX_ONCE_SEC = 14 * 24 * 3600
 _MIN_INTERVAL_SEC = 5 * 60
@@ -180,6 +198,106 @@ def _path() -> Path:
     return data_root() / "memory" / "orchestrator_schedules.json"
 
 
+def _schedules_sqlite_enabled() -> bool:
+    try:
+        from config import orchestrator_schedules_sqlite_enabled
+
+        return bool(orchestrator_schedules_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _schedules_json_off_active() -> bool:
+    try:
+        from config import orchestrator_schedules_json_off_enabled
+
+        return bool(orchestrator_schedules_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_schedules_to_sqlite(items: list[dict[str, Any]]) -> None:
+    """Best-effort dual-write of the full schedule list (Wave84)."""
+    if not _schedules_sqlite_enabled():
+        return
+    try:
+        from runtime.store_migration import sync_product_orchestrator_schedules
+
+        sync_product_orchestrator_schedules(items)
+    except Exception:
+        return
+
+
+def _load_schedules_from_sqlite() -> list[dict[str, Any]]:
+    """Seed schedules from legacy_orchestrator_schedules (Wave85 JSON-off)."""
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        rows = store.list_product_orchestrator_schedules(limit=2000)
+    except Exception:
+        return []
+    return _copy_rows(rows)
+
+
+def clear_schedules_for_tests() -> None:
+    """Drop in-process schedule + offer caches (Wave84–87 dual-write / JSON-off)."""
+    global _SCHEDULE_CACHE, _OFFER_CACHE
+    with _LOCK:
+        _SCHEDULE_CACHE = None
+        _OFFER_CACHE = None
+    try:
+        from runtime.store_migration import close_all_for_tests
+
+        close_all_for_tests()
+    except Exception:
+        pass
+
+
+def _offers_sqlite_enabled() -> bool:
+    try:
+        from config import schedule_offers_sqlite_enabled
+
+        return bool(schedule_offers_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _offers_json_off_active() -> bool:
+    try:
+        from config import schedule_offers_json_off_enabled
+
+        return bool(schedule_offers_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_offers_to_sqlite(data: dict[str, Any]) -> None:
+    """Best-effort dual-write of the full offer map (Wave86)."""
+    if not _offers_sqlite_enabled():
+        return
+    try:
+        from runtime.store_migration import sync_product_schedule_offers
+
+        sync_product_schedule_offers(data)
+    except Exception:
+        return
+
+
+def _load_offers_from_sqlite() -> dict[str, Any]:
+    """Seed offers from legacy_schedule_offers (Wave87 JSON-off)."""
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        data = store.list_product_schedule_offers(limit=2000)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return _copy_offers(data)
+
+
 def _copy_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     copied: list[dict[str, Any]] = []
     for row in items:
@@ -194,6 +312,22 @@ def _copy_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _load() -> list[dict[str, Any]]:
     global _SCHEDULE_CACHE
+    # Wave85: when JSON-off is armed, SQLite is product-authoritative.
+    if _schedules_json_off_active():
+        if (
+            _SCHEDULE_CACHE is not None
+            and _SCHEDULE_CACHE[0] == _SQLITE_SCHEDULE_KEY
+        ):
+            return _copy_rows(_SCHEDULE_CACHE[3])
+        items = _load_schedules_from_sqlite()
+        _SCHEDULE_CACHE = (
+            _SQLITE_SCHEDULE_KEY,
+            len(items),
+            0,
+            _copy_rows(items),
+        )
+        return _copy_rows(items)
+
     path = _path()
     key = os.path.normcase(str(path))
     try:
@@ -259,6 +393,16 @@ def _replace_ok(path: Path) -> bool:
 def _save(items: list[dict[str, Any]]) -> bool:
     """Write the schedule file. Oversized or unreadable bytes stay on disk."""
     global _SCHEDULE_CACHE
+    # Wave85: JSON-off skips orchestrator_schedules.json; SQLite is durable.
+    if _schedules_json_off_active():
+        _SCHEDULE_CACHE = (
+            _SQLITE_SCHEDULE_KEY,
+            len(items),
+            0,
+            _copy_rows(items),
+        )
+        _mirror_schedules_to_sqlite(items)
+        return True
     path = _path()
     if not _replace_ok(path):
         return False
@@ -266,6 +410,7 @@ def _save(items: list[dict[str, Any]]) -> bool:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    _mirror_schedules_to_sqlite(items)
     try:
         st = path.stat()
     except OSError:
@@ -703,6 +848,22 @@ def _copy_offers(data: dict[str, Any]) -> dict[str, Any]:
 
 def _read_offers() -> dict[str, Any]:
     global _OFFER_CACHE
+    # Wave87: when JSON-off is armed, SQLite is product-authoritative.
+    if _offers_json_off_active():
+        if (
+            _OFFER_CACHE is not None
+            and _OFFER_CACHE[0] == _SQLITE_OFFER_KEY
+        ):
+            return _copy_offers(_OFFER_CACHE[3])
+        data = _load_offers_from_sqlite()
+        _OFFER_CACHE = (
+            _SQLITE_OFFER_KEY,
+            len(data),
+            0,
+            _copy_offers(data),
+        )
+        return _copy_offers(data)
+
     path = _offers_path()
     key = os.path.normcase(str(path))
     try:
@@ -761,7 +922,18 @@ def _offers_replace_ok(path: Path) -> bool:
 
 
 def _write_offers(data: dict[str, Any]) -> bool:
+    """Write the offer map. Oversized or unreadable bytes stay on disk."""
     global _OFFER_CACHE
+    # Wave87: JSON-off skips schedule_offers.json; SQLite is durable.
+    if _offers_json_off_active():
+        _OFFER_CACHE = (
+            _SQLITE_OFFER_KEY,
+            len(data),
+            0,
+            _copy_offers(data),
+        )
+        _mirror_offers_to_sqlite(data)
+        return True
     path = _offers_path()
     if not _offers_replace_ok(path):
         return False
@@ -769,6 +941,7 @@ def _write_offers(data: dict[str, Any]) -> bool:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    _mirror_offers_to_sqlite(data)
     try:
         st = path.stat()
     except OSError:
@@ -1130,6 +1303,41 @@ async def run_due(*, limit: int = 2) -> int:
             except Exception:
                 _LOG.warning("quiet-hours check failed", exc_info=True)
                 continue
+            # F26: apply trigger misfire before admitting the wake.
+            try:
+                from triggers.schedule_bridge import resolve_schedule_misfire
+
+                interval_sec = None
+                if str(row.get("kind") or "") == "interval":
+                    try:
+                        interval_sec = int(row.get("interval_sec") or _MIN_INTERVAL_SEC)
+                    except (TypeError, ValueError):
+                        interval_sec = _MIN_INTERVAL_SEC
+                decision = resolve_schedule_misfire(
+                    "orchestrator_schedule",
+                    due_at=when,
+                    now=now,
+                    interval_sec=interval_sec,
+                    misfire_policy=str(row.get("misfire_policy") or "") or None,
+                )
+                row["last_misfire"] = decision.as_dict()
+                if decision.fire_count <= 0:
+                    from agents.lifecycles.schedule import ScheduleFireStatus, set_fire_status
+
+                    row["last_status"] = set_fire_status(
+                        row.get("last_status") or ScheduleFireStatus.OK,
+                        ScheduleFireStatus.SKIPPED,
+                    ).value
+                    row["last_error"] = "misfire_skip"
+                    nxt = _next_from_record(row, after=now)
+                    held, quiet = _apply_quiet(nxt)
+                    row["next_run_at"] = held.astimezone(timezone.utc).isoformat()
+                    row["when_label"] = _label(held)
+                    row["held_for_quiet_hours"] = quiet
+                    changed = True
+                    continue
+            except Exception:
+                _LOG.warning("misfire policy failed", exc_info=True)
             due.append(dict(row))
         if changed:
             _save(items)
@@ -1141,12 +1349,14 @@ async def run_due(*, limit: int = 2) -> int:
 
 
 async def _fire_one(row: dict[str, Any]) -> None:
-    from agents.router import create_router_graph
+    from agents.admission import enroll_internal_transport, finish_enrolled_turn
+    from agents.graph_checkpoint import get_product_router_graph
     from config import get_llm_api_key, get_llm_provider
     from memory.chat_log import append_chat_log
 
     chat_id = str(row.get("chat_id") or "")
     task = str(row.get("task") or _DEFAULT_TASK)
+    fire_id = str(row.get("id") or "") or "orch"
     state: dict[str, Any] = {
         "message": task,
         "chat_id": chat_id,
@@ -1157,10 +1367,11 @@ async def _fire_one(row: dict[str, Any]) -> None:
         "orchestrator_fire": True,
         "google_session_id": row.get("google_session_id") or None,
     }
+    agent = {}
     agent_id = str(row.get("custom_agent_id") or "").strip()
     if agent_id:
         try:
-            from custom_agents.context import build_agent_system_prompt
+            from custom_agents.context import apply_unattended_tool_ceiling, build_agent_system_prompt
             from custom_agents.store import get_agent
 
             agent = get_agent(agent_id) or {}
@@ -1169,12 +1380,7 @@ async def _fire_one(row: dict[str, Any]) -> None:
             tools = row.get("custom_agent_tools")
             if not isinstance(tools, list):
                 tools = list(agent.get("tools") or [])
-            blocked = {"desktop", "browser", "send", "delete", "mcp"}
-            tools = [
-                name
-                for name in tools
-                if str(name).strip().lower() not in blocked
-            ]
+            tools = apply_unattended_tool_ceiling(tools)
             state["custom_agent_id"] = agent_id
             state["custom_agent_tools"] = list(tools)
             if agent:
@@ -1183,25 +1389,57 @@ async def _fire_one(row: dict[str, Any]) -> None:
                 state["custom_agent_system"] = build_agent_system_prompt(scheduled_agent, task)
         except Exception:
             _LOG.warning("scheduled custom-agent context failed", exc_info=True)
+    from agents.execution_policy import unattended_scope
     from agents.lifecycles.schedule import ScheduleFireStatus
 
+    # Stable run id keeps reconnect / duplicate fire commits idempotent (F09).
+    stable_run_id = f"orch-fire:{fire_id}:{row.get('next_run_at') or ''}"
+    enrolled = enroll_internal_transport(
+        transport="schedule_wake",
+        message=task,
+        chat_id=chat_id,
+        task_id=fire_id,
+        run_id=stable_run_id,
+        custom_profile=agent or None,
+    )
+    state = enrolled.apply_to_state(state)
     status = ScheduleFireStatus.OK
     error = ""
     reply = ""
     try:
-        graph = create_router_graph()
-        result = await graph.ainvoke(state)
+        graph = get_product_router_graph()
+        # Plain schedules and custom-agent clocks share the unattended ceiling (F06).
+        from agents.graph_checkpoint import ainvoke_with_config
+
+        with unattended_scope(True):
+            result = await ainvoke_with_config(graph, state)
         reply = ((result or {}).get("reply") or "").strip() or "No response."
     except Exception as exc:
         status = ScheduleFireStatus.ERROR
         error = str(exc)
         reply = f"Scheduled run failed: {error}"
+    finally:
+        finish_enrolled_turn(
+            enrolled,
+            status="complete" if status == ScheduleFireStatus.OK else "error",
+        )
     if chat_id:
         try:
-            append_chat_log("user", f"(scheduled) {task}", chat_id=chat_id)
-            append_chat_log("assistant", reply, chat_id=chat_id)
+            from memory.chat_log import commit_turn_pair
+
+            commit_turn_pair(
+                chat_id,
+                user_content=f"(scheduled) {task}",
+                assistant_content=reply,
+                run_id=enrolled.run_id
+                or f"orch-fire:{fire_id}:{row.get('next_run_at') or ''}",
+            )
         except Exception:
-            _LOG.warning("scheduled chat append failed", exc_info=True)
+            try:
+                append_chat_log("user", f"(scheduled) {task}", chat_id=chat_id)
+                append_chat_log("assistant", reply, chat_id=chat_id)
+            except Exception:
+                _LOG.warning("scheduled chat append failed", exc_info=True)
     try:
         _advance(str(row.get("id") or ""), status.value, error)
     except Exception:

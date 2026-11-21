@@ -7,6 +7,7 @@ export const ShellPanel = Object.freeze({
   ACTIVITY: 'activity',
   USAGE: 'usage',
   PLUGINS: 'plugins',
+  PERSONAL: 'personal',
   SETTINGS: 'settings',
 })
 

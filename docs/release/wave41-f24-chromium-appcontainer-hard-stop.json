@@ -1,0 +1,42 @@
+{
+  "wave": 41,
+  "finding": "F24",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "product_chromium_in_appcontainer": "hard_stop",
+  "appcontainer_for_chromium_product": false,
+  "hard_stop_reason": "crashpad CreateNamedPipe ACCESS_DENIED; CDP never listens",
+  "createprocess_appcontainer_ok": true,
+  "token_is_appcontainer": true,
+  "job_object_armed": true,
+  "cdp_listening": false,
+  "caps_clear_hard_stop_without_elevation": false,
+  "residual": "always-on elevated firewall / Landlock-Seatbelt / public hostile DNS",
+  "f13_x64_closed": false,
+  "f13_x64_reason": "host is ARM64; no honest x64 NSIS/Chromium ship evidence without leap/cross-build",
+  "leap_still_number_one": true,
+  "s0_s5": "all Not Go",
+  "proofs": {
+    "platform_guarantees_hard_stop": true,
+    "appcontainer_for_chromium_false": true,
+    "real_chromium_createprocess_in_ac": true,
+    "token_is_appcontainer": true,
+    "job_armed": true,
+    "crashpad_named_pipe_denied": true,
+    "cdp_dead": true,
+    "product_launch_outside_ac": true
+  },
+  "gates": {
+    "F24": "Partial — Wave41 product Chromium-in-AC hard stop Done (tree); always-on elevated / other-OS / public DNS residual",
+    "F13": "Partial — unchanged (true VM / Authenticode / x64)",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "tests": {
+    "test_f24_chromium_appcontainer_hard_stop": "2 OK",
+    "test_f24_appcontainer_browser_adjacency": "3 OK",
+    "test_f24_os_process_sandbox": "8 OK",
+    "combined": "13 OK"
+  }
+}

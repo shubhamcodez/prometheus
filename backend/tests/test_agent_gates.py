@@ -767,11 +767,13 @@ class SweGateTests(unittest.TestCase):
                     return_value={"passed": True, "score": 1, "issues": []},
                 ),
             ):
-                reply, _meta = run_swe_loop("change a", str(root), api_key="", apply_writes=True)
+                reply, meta = run_swe_loop("change a", str(root), api_key="", apply_writes=True)
             self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "x = 1\n")
             self.assertIn("Changed files: (none)", reply)
-            proposal = (root / ".prometheus" / "architect-proposal.md").read_text(encoding="utf-8")
+            self.assertFalse((root / ".prometheus" / "architect-proposal.md").exists())
+            proposal = str(meta.get("architect_proposal") or "")
         self.assertIn("Architect proposal", proposal)
+        self.assertIn("Architect proposal", reply)
         self.assertIn("architect proposal is saved", reply.lower())
 
 
@@ -929,6 +931,59 @@ class PendingFileTests(unittest.TestCase):
             hitl._LOADED = saved_loaded
             hitl._PENDING.clear()
             hitl._PENDING.update(saved_pending)
+
+
+class CodingHarnessMayWriteTests(unittest.TestCase):
+    def test_freeze_allows_the_fast_path_for_agent_only(self):
+        from agents.execution_policy import coding_harness_may_write
+
+        for mode in ("ask", "plan", "architect", "draft"):
+            with patch("agents.execution_policy.get_run_mode", return_value=mode):
+                self.assertFalse(coding_harness_may_write(), mode)
+        with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+            self.assertTrue(coding_harness_may_write())
+
+    def test_coding_freeze_flags_default_safe_and_env_overrides(self):
+        import os
+
+        from config import (
+            coding_engine_v2_enabled,
+            patch_pipeline_v2_enabled,
+            sandbox_enforced,
+            verification_v2_enabled,
+        )
+
+        self.assertTrue(coding_engine_v2_enabled())
+        self.assertTrue(patch_pipeline_v2_enabled())
+        self.assertTrue(sandbox_enforced())
+        self.assertTrue(verification_v2_enabled())
+        keys = {
+            "PROMETHEUS_CODING_ENGINE_V2": "1",
+            "PROMETHEUS_PATCH_PIPELINE_V2": "0",
+            "PROMETHEUS_SANDBOX_ENFORCED": "0",
+            "PROMETHEUS_VERIFICATION_V2": "0",
+        }
+        previous = {name: os.environ.get(name) for name in keys}
+        os.environ.update(keys)
+        try:
+            self.assertTrue(coding_engine_v2_enabled())
+            self.assertFalse(patch_pipeline_v2_enabled())
+            self.assertFalse(sandbox_enforced())
+            self.assertFalse(verification_v2_enabled())
+            from agents.execution_policy import coding_harness_may_write
+
+            with patch("agents.execution_policy.get_run_mode", return_value="ask"):
+                self.assertFalse(coding_harness_may_write())
+            with patch("agents.execution_policy.get_run_mode", return_value="plan"):
+                self.assertFalse(coding_harness_may_write())
+            with patch("agents.execution_policy.get_run_mode", return_value="draft"):
+                self.assertFalse(coding_harness_may_write())
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 class SimpleChatFastPathTests(unittest.TestCase):

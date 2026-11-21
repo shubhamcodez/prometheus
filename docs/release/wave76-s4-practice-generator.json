@@ -1,0 +1,66 @@
+{
+  "wave": 76,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_practice_generator_sandbox_grade",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave75_redo",
+    "s4_attested_pilot_fake_go",
+    "claim_eligibility_attestation_flip",
+    "live_historical_repo_mining_product_e2e",
+    "flag_product_on_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S4 coding practice generator foundations (sanitize / novelize / protected fixture / freeze / injectable sandbox grade) — explicit leftover after Wave75",
+  "closed": [
+    "learning/practice_generator.py PatternSource / refuse_unsafe / sanitize / novelize / generate / grade_in_sandbox",
+    "PracticeGenerator wires create_from_protected; practice never mastery_eligible",
+    "test_s4_practice_generator 8 OK",
+    "claim catalog heldout_grader_negatives remains attested:false"
+  ],
+  "deferred": [
+    "s4_attested_pilot",
+    "claim_eligibility_attestation",
+    "live_historical_repo_mining_product_e2e",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_practice_generator",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "protected_grader": {"module": "tests.test_s4_protected_grader", "ok": 8},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10}
+    },
+    "combined_ok": 39
+  },
+  "s4": {
+    "practice_generator_foundations": "done_tree",
+    "protected_grader_foundations": "done_tree_wave75",
+    "learning_jsonl_off": "done_tree_wave74",
+    "learning_sqlite": "done_tree_wave73",
+    "i08_lineage_deepen": "done_tree_wave72",
+    "attested_pilot": "open",
+    "heldout_grader_negatives_attested": false,
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "Does not claim attested pilot Go, claim-eligibility flip, or live historical-repo mining product E2E"
+}

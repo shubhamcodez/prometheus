@@ -1,0 +1,34 @@
+{
+  "wave": 40,
+  "finding": "F24",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "appcontainer_browser_adjacency_synthetic": true,
+  "process_jail_descendant_deepen": true,
+  "appcontainer_for_chromium_product": false,
+  "residual": "product Chromium-in-AppContainer / always-on elevated firewall / Landlock-Seatbelt / public hostile DNS",
+  "f13_x64_closed": false,
+  "f13_x64_reason": "host is ARM64; no honest x64 NSIS/Chromium ship evidence without leap/cross-build",
+  "leap_still_number_one": true,
+  "s0_s5": "all Not Go",
+  "proofs": {
+    "platform_guarantees_synthetic_probe": true,
+    "appcontainer_for_chromium_false": true,
+    "token_is_appcontainer_synthetic_child": true,
+    "outbound_tcp_denied_in_appcontainer": true,
+    "job_object_kills_appcontainer_child": true,
+    "expand_pids_with_descendants": true
+  },
+  "gates": {
+    "F24": "Partial — Wave40 AppContainer browser adjacency / process-jail deepen Done (tree); product Chromium-in-AC / always-on elevated / other-OS / public DNS residual",
+    "F13": "Partial — unchanged (true VM / Authenticode / x64)",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "tests": {
+    "test_f24_appcontainer_browser_adjacency": "3 OK",
+    "test_f24_os_process_sandbox": "8 OK",
+    "combined": "11 OK"
+  }
+}

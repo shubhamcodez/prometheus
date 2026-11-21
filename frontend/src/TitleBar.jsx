@@ -2,7 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { LogoMark } from './LogoMark'
 import { ShellIcon } from './ShellIcon'
 
-const PAGE_TITLES = { settings: 'Settings', activity: 'Activity', usage: 'Usage', plugins: 'Plugins' }
+const PAGE_TITLES = {
+  settings: 'Settings',
+  activity: 'Activity',
+  usage: 'Usage',
+  plugins: 'Plugins',
+  personal: 'Personal info',
+}
 
 function MenuShell({
   buttonClassName,

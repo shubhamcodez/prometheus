@@ -1,0 +1,74 @@
+{
+  "wave": 89,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_attested_pilot_prep",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave88_redo",
+    "another_dual_write_pair",
+    "operator_product_default_on",
+    "s4_attested_pilot_fake_go",
+    "claim_eligibility_attestation_flip",
+    "i08_go_claim",
+    "leap_commit"
+  ],
+  "audit_choice": "S4 attested-pilot prep (Waves 71-81 foundation checklist + consent/lineage dry-pack gates + Not-Go attestation report schema/writer; does not claim I-08/S4 Go)",
+  "closed": [
+    "learning/attested_pilot_prep.py checklist + report schema/writer",
+    "Waves 71-81 (+ Wave15 pilot/UI) foundation catalog import+evidence probe",
+    "consent gate for dry pilot pack (consent_required)",
+    "lineage gate register + owner export",
+    "gate_verdict Not Go forced; s4_go_claimed/i08_go_claimed/claims_allowed false",
+    "forged eligible protocol still human_attestation_required",
+    "test_s4_attested_pilot_prep 8 OK"
+  ],
+  "deferred": [
+    "human_attested_usability_pilot_results",
+    "claim_eligibility_attestation",
+    "operator_product_default_on",
+    "actions_remote",
+    "f13_f24_clean_lab",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_attested_pilot_prep",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "i08_lineage": {"module": "tests.test_s4_i08_lineage", "ok": 8},
+      "learning_consent_json_off": {"module": "tests.test_s4_learning_consent_json_off", "ok": 8},
+      "packaged_sandbox_soak": {"module": "tests.test_s4_packaged_sandbox_soak", "ok": 8}
+    },
+    "combined_ok": 55
+  },
+  "s4": {
+    "attested_pilot_prep_foundations": "done_tree",
+    "attested_pilot": "open",
+    "results_attested": false,
+    "claim_eligibility_attested": false,
+    "dry_pilot_pack_ready_means_go": false,
+    "i08_go_claimed": false,
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "next_residual": "leap #1 / Actions remote / operator product-default-on / human-attested S4 pilot / F13-F24 clean-lab — in-repo S4 prep checklist Done (tree) without claiming attested pilot",
+  "note": "dry_pilot_pack_ready != attested pilot / S4 Go; results.attested stays false; leap still #1"
+}

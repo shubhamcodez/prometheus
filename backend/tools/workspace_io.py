@@ -692,10 +692,10 @@ def _before_for_checkpoint(target: Path) -> tuple[str | None, bool]:
 
 
 def write_file(rel_path: str, content: str) -> dict[str, Any]:
-    from agents.execution_policy import deny_if_blocked
     from agents.run_control import record_checkpoint
+    from runtime.gateway import check_effect
 
-    blocked = deny_if_blocked("workspace_write")
+    blocked = check_effect("workspace_write", source="workspace_io.write_file")
     if blocked:
         return {**blocked, "path": rel_path}
     text = content if isinstance(content, str) else str(content or "")

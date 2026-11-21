@@ -23,12 +23,21 @@ class DreamingSettingsTests(unittest.TestCase):
                 patch("config._CONFIG_CACHE_STAMP", None),
             ):
                 defaults = get_dreaming_settings()
-                self.assertTrue(defaults["enabled"])
+                self.assertFalse(defaults["enabled"])
+                self.assertFalse(defaults["cloud_consent"])
                 self.assertEqual(defaults["hour_local"], 3)
-                saved = set_dreaming_settings(enabled=False, hour_local=27, lookback_hours=2)
-                self.assertFalse(saved["enabled"])
+                saved = set_dreaming_settings(
+                    enabled=True,
+                    cloud_consent=True,
+                    hour_local=27,
+                    lookback_hours=2,
+                )
+                self.assertTrue(saved["enabled"])
+                self.assertTrue(saved["cloud_consent"])
                 self.assertEqual(saved["hour_local"], 23)
                 self.assertEqual(saved["lookback_hours"], 6)
+                local_only = set_dreaming_settings(cloud_consent=False)
+                self.assertFalse(local_only["cloud_consent"])
 
 
 class HeuristicDreamTests(unittest.TestCase):
@@ -235,6 +244,51 @@ class CollectSessionsTests(unittest.TestCase):
                 rows = collect_recent_sessions(lookback_hours=48, max_chats=5, max_turns_per_chat=10)
             self.assertEqual(len(rows), 1)
             self.assertIn("pytest", rows[0]["excerpt"])
+
+
+class DreamingCloudConsentTests(unittest.TestCase):
+    def test_consent_off_skips_cloud_llm(self):
+        from memory.dreaming import propose_dream
+
+        sessions = [
+            {
+                "id": "c1",
+                "title": "prefs",
+                "excerpt": "user: I prefer dark mode in every editor\nassistant: Noted.",
+            }
+        ]
+        with patch("memory.dreaming._propose_with_llm") as cloud:
+            proposal = propose_dream(
+                sessions=sessions,
+                memory_md="",
+                facts=[],
+                cloud_consent=False,
+            )
+            cloud.assert_not_called()
+            self.assertEqual(proposal.get("mode"), "heuristic")
+
+    def test_consent_on_may_call_cloud_llm(self):
+        from memory.dreaming import propose_dream
+
+        sessions = [{"id": "c1", "title": "t", "excerpt": "user: hello\nassistant: hi"}]
+        with patch(
+            "memory.dreaming._propose_with_llm",
+            return_value={
+                "memory_md": "",
+                "add_facts": [],
+                "remove_fact_ids": [],
+                "summary": "cloud pass",
+            },
+        ) as cloud:
+            proposal = propose_dream(
+                sessions=sessions,
+                memory_md="",
+                facts=[],
+                cloud_consent=True,
+            )
+            cloud.assert_called_once()
+            self.assertEqual(proposal.get("mode"), "llm")
+            self.assertEqual(proposal.get("summary"), "cloud pass")
 
 
 if __name__ == "__main__":

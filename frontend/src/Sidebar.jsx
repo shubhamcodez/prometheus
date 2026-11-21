@@ -92,6 +92,7 @@ export function Sidebar({
   onOpenActivity,
   onOpenUsage,
   onOpenPlugins,
+  onOpenPersonal,
   onOpenSettings,
   userName,
   userDetail,
@@ -434,6 +435,16 @@ export function Sidebar({
         >
           <ShellIcon name="plugins" />
           <span className="app-sidebar__label">Plugins</span>
+        </button>
+        <button
+          type="button"
+          className="app-sidebar__item"
+          aria-current={panel === 'personal' ? 'page' : undefined}
+          title={collapsed ? 'Personal info' : undefined}
+          onClick={onOpenPersonal}
+        >
+          <ShellIcon name="user" />
+          <span className="app-sidebar__label">Personal info</span>
         </button>
       </nav>
 

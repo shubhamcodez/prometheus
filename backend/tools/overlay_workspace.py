@@ -1,6 +1,7 @@
 """Isolated workspace overlay: edits stay off the user's tree until apply/export."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -514,27 +515,111 @@ class OverlayWorkspace:
         return out
 
     def apply_to_root(self, *, skip: Optional[set[str]] = None) -> list[str]:
+        from coding_v2.patches import apply_files
+
+        if not _overlay_commit_allowed():
+            self.last_apply = {"status": "rejected", "path": "", "paths": []}
+            return []
         held = skip or set()
-        written: list[str] = []
+        items: list[dict[str, Any]] = []
         for rel in self.deleted:
             if rel in held or self._decisions_block(rel):
                 continue
             target = resolve_under(self.root, rel)
-            if target.is_file():
-                target.unlink()
-                written.append(rel)
+            if not target.is_file():
+                continue
+            items.append(
+                {
+                    "path": rel,
+                    "delete": True,
+                    "expected_hash": hashlib.sha256(target.read_bytes()).hexdigest(),
+                }
+            )
         for rel, content in self.files.items():
             if rel in held or self._decisions_block(rel):
                 continue
-            target = resolve_under(self.root, rel)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
-            written.append(rel)
+            items.append(self._apply_item(rel, self._text_bytes(content)))
         for rel, data in self.blobs.items():
             if rel in held or self._decisions_block(rel):
                 continue
-            target = resolve_under(self.root, rel)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            written.append(rel)
-        return written
+            items.append(self._apply_item(rel, data))
+        result = apply_files(self.root, items, live_write=True)
+        self.last_apply = {
+            "status": result.get("status") or "",
+            "path": result.get("path") or "",
+            "paths": list(result.get("paths") or []),
+        }
+        _record_overlay_outcome(result)
+        if result.get("status") != "committed":
+            return []
+        return list(result.get("paths") or [])
+
+    def _text_bytes(self, content: str) -> bytes:
+        text = content if isinstance(content, str) else str(content)
+        if os.linesep != "\n":
+            text = text.replace("\n", os.linesep)
+        return text.encode("utf-8")
+
+    def _apply_item(self, rel: str, payload: bytes) -> dict[str, Any]:
+        target = resolve_under(self.root, rel)
+        if target.is_file():
+            return {
+                "path": rel,
+                "new_bytes": payload,
+                "expected_hash": hashlib.sha256(target.read_bytes()).hexdigest(),
+            }
+        return {"path": rel, "new_bytes": payload, "create": True}
+
+
+def _mode_may_live_write() -> bool:
+    from agents.execution_policy import get_run_mode
+    from coding_v2.policy import permission_policy_for_mode
+
+    return bool(permission_policy_for_mode(get_run_mode()).modify_live_repo)
+
+
+def _overlay_commit_allowed() -> bool:
+    """A bound coding task may copy onto the project only while it is committing."""
+    from config import coding_engine_v2_enabled
+
+    if not coding_engine_v2_enabled():
+        return True
+    from coding_v2.orchestrator import current_task
+
+    task = current_task()
+    if task is None:
+        return True
+    try:
+        task.refresh()
+    except Exception:
+        return False
+    if str(task.view.state or "") != "COMMITTING":
+        return False
+    return _mode_may_live_write()
+
+
+def _record_overlay_outcome(result: dict[str, Any]) -> None:
+    from config import coding_engine_v2_enabled
+
+    if not coding_engine_v2_enabled():
+        return
+    from coding_v2.orchestrator import current_task
+
+    task = current_task()
+    if task is None:
+        return
+    try:
+        task.refresh()
+    except Exception:
+        return
+    status = str(result.get("status") or "")
+    attempt = f"overlay-apply:{task.view.seq}"
+    if status == "committed" and task.view.state == "COMMITTING":
+        task.view = task.store.observe_commit(
+            task.id,
+            attempt,
+            "committed",
+            outcome=str(result.get("outcome") or "unverified"),
+        )
+    elif status == "conflict" and task.view.state == "COMMITTING":
+        task.view = task.store.observe_commit(task.id, attempt, "conflict")

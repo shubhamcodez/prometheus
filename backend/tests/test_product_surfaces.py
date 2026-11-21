@@ -128,7 +128,7 @@ class ResumeAndRoutineTests(unittest.TestCase):
         captured = {}
 
         class _Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 captured["state"] = state
                 return {"reply": "checked"}
 
@@ -162,7 +162,7 @@ class ResumeAndRoutineTests(unittest.TestCase):
             out = asyncio.run(scheduler.execute_routine("a1", "r1"))
         self.assertEqual(out["status"], "ok")
         self.assertEqual(captured["state"]["chat_id"], "live-chat")
-        self.assertEqual(captured["state"]["custom_agent_tools"], ["google", "coding"])
+        self.assertEqual(captured["state"]["custom_agent_tools"], ["google"])
 
     def test_quiet_hours_hold_until_the_window_ends(self):
         from custom_agents import scheduler

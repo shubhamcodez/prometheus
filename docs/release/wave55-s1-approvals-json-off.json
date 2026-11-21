@@ -1,0 +1,58 @@
+{
+  "wave": 55,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_approvals_json_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "list_chats_sqlite_only_enumeration"
+  ],
+  "audit_choice": "S1 approvals JSON-off cutover foundations (opt-in; default off)",
+  "closed": [
+    "config.approvals_sqlite / PROMETHEUS_APPROVALS_SQLITE",
+    "config.approvals_json_off / PROMETHEUS_APPROVALS_JSON_OFF",
+    "fail-closed without approvals_sqlite",
+    "skip pending_approvals.json when json_off armed",
+    "MigrationStore.upsert_product_approval + list_pending_approvals",
+    "SQLite-primary reload + resolve status persist",
+    "inventory json_off honesty",
+    "test_s1_approvals_json_off 8 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s1_approvals_json_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave54": {"module": "tests.test_s1_conversation_outbox_chat_jsonl_off", "ok": 10},
+      "wave21": {"module": "tests.test_s1_chat_memory_outbox_migration", "ok": 10}
+    },
+    "combined_ok": 28
+  },
+  "s1": {
+    "approvals_json_off_cutover_foundations": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

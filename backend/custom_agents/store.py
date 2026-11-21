@@ -15,7 +15,9 @@ from typing import Any, Optional
 
 from config import data_root
 
-_LOCK = threading.Lock()
+# Re-entrant so a wake can hold this lock across get_agent and save_agent.
+# Those two take the same lock. A profile edit waits, then applies on top.
+_LOCK = threading.RLock()
 _MEMORY_MAX = 8_000
 _BRIEF_MAX = 8_000
 _FIELD_MAX = {
@@ -625,3 +627,17 @@ def delete_routine(agent_id: str, routine_id: str) -> Optional[dict[str, Any]]:
 def save_agent(agent: dict[str, Any]) -> dict[str, Any]:
     with _LOCK:
         return _write(agent)
+
+
+def mutate_agent(agent_id: str, mutator) -> Optional[dict[str, Any]]:
+    """Read, change, and write one agent without another save landing in between.
+
+    The mutator returns False when the loaded agent should stay on disk as it was.
+    """
+    with _LOCK:
+        agent = get_agent(agent_id)
+        if agent is None:
+            return None
+        if mutator(agent) is False:
+            return agent
+        return save_agent(agent)

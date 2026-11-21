@@ -1,0 +1,73 @@
+{
+  "wave": 68,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_task_events_jsonl_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo",
+    "wave57_delete_chat_sqlite_redo",
+    "wave58_rename_create_chat_sqlite_redo",
+    "wave59_memory_items_sqlite_redo",
+    "wave60_memory_items_jsonl_off_redo",
+    "wave61_bookmarks_sqlite_redo",
+    "wave62_bookmarks_json_off_redo",
+    "wave63_agent_state_sqlite_redo",
+    "wave64_agent_state_json_off_redo",
+    "wave65_task_snapshots_sqlite_redo",
+    "wave66_task_snapshots_json_off_redo",
+    "wave67_task_events_sqlite_redo"
+  ],
+  "audit_choice": "S1 task-events JSONL-off cutover foundations (opt-in; default off; fail-closed without sqlite; SQLite-primary list_task_events)",
+  "closed": [
+    "config.task_events_jsonl_off / PROMETHEUS_TASK_EVENTS_JSONL_OFF default off; fail-closed without task_events_sqlite",
+    "agents/task_machine.py skip memory/task-events/*.jsonl when jsonl_off armed",
+    "SQLite-primary list_task_events via list_product_task_events (ignores stale JSONL)",
+    "inventory task_events jsonl_off honesty note",
+    "test_s1_task_events_jsonl_off 8 OK"
+  ],
+  "deferred": [
+    "s1_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s1_task_events_jsonl_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave67": {"module": "tests.test_s1_task_events_sqlite", "ok": 8},
+      "wave66": {"module": "tests.test_s1_task_snapshots_json_off", "ok": 8}
+    },
+    "combined_ok": 24
+  },
+  "s1": {
+    "task_events_jsonl_off_cutover_foundations": "done_tree",
+    "task_events_sqlite": "done_tree_wave67",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "legacy_task_events is distinct from admission_store.task_events"
+}

@@ -128,7 +128,7 @@ class DelegationContextTests(unittest.TestCase):
             patch("agents.models.get_llm_client", return_value=Client()),
             patch("agents.skill_subagent.load_task_brief_text", return_value="PEER-BRIEF"),
         ):
-            from custom_agents.store import create_agent, set_scope
+            from custom_agents.store import create_agent, set_scope, update_agent
 
             caller = create_agent(name="Lead")
             peer = create_agent(name="Inbox")
@@ -138,13 +138,16 @@ class DelegationContextTests(unittest.TestCase):
                 ready=True,
                 scope={"outcome": "sort mail", "boundary": "Never send mail"},
             )
+            # Disjoint grants → prompt-only path still carries brief/boundary (F23).
+            update_agent(caller["id"], {"tools": ["coding"]})
+            update_agent(peer["id"], {"tools": ["google"]})
             reply = delegate_turn(
-                {**caller, "scope_ready": True},
+                {**caller, "scope_ready": True, "tools": ["coding"]},
                 "Ask Inbox to draft the morning summary",
                 api_key="k",
                 provider="openai",
             )
-        self.assertIn("Inbox reports:", reply)
+        self.assertIn("prompt-only", reply.lower())
         self.assertIn("Three messages need a reply.", reply)
         self.assertIn("From Lead:", calls["message"])
         self.assertIn("Completion criteria:", calls["system"])

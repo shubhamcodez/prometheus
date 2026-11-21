@@ -6,8 +6,11 @@ JavaScript goes through Node's permission model (filesystem jail, no network,
 no child processes). Other interpreters are rejected.
 
 On Windows the child is placed in a Job Object with KILL_ON_JOB_CLOSE so the
-process tree dies when the job handle closes. That is process lifetime, not
-a filesystem or network sandbox.
+process tree dies when the job handle closes. When the caller requires that
+job, the process is dropped to low integrity and runs in an AppContainer
+with no network capability. It uses a scratch copy. Only that copy is labeled
+low, and the copy is deleted before the spawn returns, so the linked project's
+security descriptor is not changed. Outbound TCP is denied by the AppContainer.
 """
 from __future__ import annotations
 
@@ -323,6 +326,972 @@ def _open_kill_job(*, active_process_limit: int | None = None, job_memory_bytes:
     return None
 
 
+_CREATE_SUSPENDED = 0x00000004
+_LOW_INTEGRITY = "S-1-16-4096"
+_MEDIUM_INTEGRITY = "S-1-16-8192"
+
+
+def _arm_low_workspace(root: Path) -> bool:
+    """Label ``root`` low so a low-integrity child may write inside it and not outside.
+
+    Returns False when the directory label cannot be set. The process must not start.
+    """
+    if _kernel32 is None or not root.is_dir():
+        return False
+    if root.is_symlink():
+        return False
+    if not _set_integrity_label(root, _LOW_INTEGRITY):
+        return False
+    for path in _integrity_paths(root):
+        if path == root:
+            continue
+        _set_integrity_label(path, _LOW_INTEGRITY)
+    return True
+
+
+def read_integrity_label(path: Path) -> str | None:
+    """The mandatory integrity SID on ``path``, or None when it has no label."""
+    if _kernel32 is None:
+        return None
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    descriptor = ctypes.c_void_p()
+    sacl = ctypes.c_void_p()
+    adv.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    adv.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    error = adv.GetNamedSecurityInfoW(
+        str(path), 1, 0x10, None, None, None, ctypes.byref(sacl), ctypes.byref(descriptor)
+    )
+    if error:
+        return None
+    try:
+        present = wintypes.BOOL()
+        defaulted = wintypes.BOOL()
+        sacl_out = ctypes.c_void_p()
+        adv.GetSecurityDescriptorSacl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.BOOL),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        adv.GetSecurityDescriptorSacl.restype = wintypes.BOOL
+        if not adv.GetSecurityDescriptorSacl(
+            descriptor, ctypes.byref(present), ctypes.byref(sacl_out), ctypes.byref(defaulted)
+        ):
+            return None
+        if not present.value or not sacl_out.value:
+            return None
+
+        class _AclHead(ctypes.Structure):
+            _fields_ = [
+                ("AclRevision", ctypes.c_ubyte),
+                ("Sbz1", ctypes.c_ubyte),
+                ("AclSize", wintypes.WORD),
+                ("AceCount", wintypes.WORD),
+                ("Sbz2", wintypes.WORD),
+            ]
+
+        count = ctypes.cast(sacl_out, ctypes.POINTER(_AclHead)).contents.AceCount
+        adv.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
+        adv.GetAce.restype = wintypes.BOOL
+        adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        adv.ConvertSidToStringSidW.restype = wintypes.BOOL
+        _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        _kernel32.LocalFree.restype = ctypes.c_void_p
+        for index in range(int(count)):
+            ace = ctypes.c_void_p()
+            if not adv.GetAce(sacl_out, index, ctypes.byref(ace)) or not ace.value:
+                continue
+            if ctypes.cast(ace, ctypes.POINTER(ctypes.c_ubyte)).contents.value != 0x11:
+                continue
+            text = ctypes.c_void_p()
+            if not adv.ConvertSidToStringSidW(ctypes.c_void_p(ace.value + 8), ctypes.byref(text)):
+                return None
+            try:
+                return ctypes.wstring_at(text.value) if text.value else None
+            finally:
+                _kernel32.LocalFree(text)
+        return None
+    finally:
+        if descriptor:
+            _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+            _kernel32.LocalFree.restype = ctypes.c_void_p
+            _kernel32.LocalFree(descriptor)
+
+
+def _prepare_script_scratch(root: Path) -> Path | None:
+    """Copy ``root`` to a temp directory. The copy is the only tree that gets a low label."""
+    if not root.is_dir() or root.is_symlink():
+        return None
+    try:
+        scratch = Path(tempfile.mkdtemp(prefix="prometheus-script-"))
+    except OSError:
+        return None
+    if not _copy_script_tree(root, scratch):
+        shutil.rmtree(scratch, ignore_errors=True)
+        return None
+    return scratch
+
+
+def _copy_script_tree(src: Path, dest: Path) -> bool:
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv", ".prometheus"}
+    try:
+        from tools.workspace_io import linked_dir
+    except Exception:
+        linked_dir = None
+    stack = [(src, dest)]
+    while stack:
+        current, out = stack.pop()
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            entries = list(os.scandir(current))
+        except OSError:
+            return False
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                target = out / entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name in skip:
+                        continue
+                    if linked_dir is not None and linked_dir(entry.path):
+                        continue
+                    stack.append((Path(entry.path), target))
+                    continue
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                return False
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
+            try:
+                shutil.copyfile(entry.path, target)
+            except OSError:
+                return False
+    return True
+
+
+def _sync_scratch_writes(scratch: Path, root: Path) -> None:
+    """Journal scratch edits back into the workspace when this mode may live-write.
+
+    Ask, Plan, and Architect do not copy changes back. A bound task is moved to
+    COMMITTING for the commit and is not left there. No task still uses the journal.
+    """
+    from agents.execution_policy import coding_harness_may_write
+
+    if not coding_harness_may_write():
+        return
+    from coding_v2.patches import commit, stage
+    from coding_v2.verify import live_verification_report
+
+    changes: list[tuple[str, bytes, bool]] = []
+    for path in _integrity_paths(scratch):
+        if not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(scratch).as_posix()
+            data = path.read_bytes()
+        except (OSError, ValueError):
+            continue
+        if not rel or rel.startswith(".prometheus/"):
+            continue
+        dest = root / rel
+        try:
+            if dest.is_symlink():
+                continue
+            if dest.is_file() and dest.read_bytes() == data:
+                continue
+        except OSError:
+            continue
+        changes.append((rel, data, not dest.exists()))
+    if not changes:
+        return
+
+    task = None
+    attempt = None
+    try:
+        from coding_v2.orchestrator import _TERMINAL, current_task
+
+        task = current_task()
+        if task is not None:
+            task.refresh()
+            if task.view.state in _TERMINAL:
+                return
+            attempt = task.store.prepare_commit(task.id, "")
+            task.refresh()
+    except Exception:
+        return
+
+    committed = False
+    conflict = False
+    for rel, data, creating in changes:
+        staged = stage(root, rel, data, None, allow_create=creating)
+        if staged.get("status") != "staged":
+            conflict = conflict or staged.get("status") == "conflict"
+            continue
+        report = live_verification_report(root, staged)
+        digest = str(staged.get("new_hash") or "")
+        if not report.passed or str(report.candidate_digest or "").lower() != digest.lower():
+            continue
+        done = commit(
+            staged,
+            live_write=True,
+            digest=digest,
+            report=report,
+            task_id=task.id if task is not None else None,
+            attempt_id=attempt,
+        )
+        if done.get("status") == "committed":
+            committed = True
+        elif done.get("status") == "conflict":
+            conflict = True
+    if task is None or not attempt:
+        return
+    if conflict and not committed:
+        status = "conflict"
+    elif committed:
+        status = "committed"
+    else:
+        status = "rejected"
+    try:
+        task.view = task.store.observe_commit(
+            task.id,
+            attempt,
+            status,
+            "",
+            outcome="unverified" if status == "committed" else "",
+        )
+    except Exception:
+        return
+
+
+def _discard_script_scratch(scratch: Path | None) -> None:
+    if scratch is None:
+        return
+    shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _retarget_argv(argv: list[str], root: Path, scratch: Path) -> list[str]:
+    base = root.resolve()
+    retargeted: list[str] = []
+    for arg in argv:
+        text = str(arg)
+        try:
+            path = Path(text)
+            rel = path.resolve().relative_to(base) if path.is_absolute() else None
+        except (OSError, ValueError):
+            rel = None
+        retargeted.append(str(scratch / rel) if rel is not None else text)
+    return retargeted
+
+
+_APPCONTAINER_NAME = "Prometheus.CodingSandbox"
+_FILE_GENERIC_READ_EXECUTE = 0x1200A9
+_FILE_ALL_ACCESS = 0x1F01FF
+_container_sid: ctypes.c_void_p | None = None
+
+
+def _appcontainer_sid() -> ctypes.c_void_p | None:
+    """The coding AppContainer SID. No network capabilities are attached to it."""
+    global _container_sid
+    if _container_sid is not None and _container_sid.value:
+        return _container_sid
+    if _kernel32 is None:
+        return None
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    userenv.CreateAppContainerProfile.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
+    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
+    sid = ctypes.c_void_p()
+    userenv.CreateAppContainerProfile(
+        _APPCONTAINER_NAME, _APPCONTAINER_NAME, _APPCONTAINER_NAME, None, 0, ctypes.byref(sid)
+    )
+    if not sid.value:
+        userenv.DeriveAppContainerSidFromAppContainerName(_APPCONTAINER_NAME, ctypes.byref(sid))
+    if not sid.value:
+        return None
+    _container_sid = sid
+    return sid
+
+
+def _sid_text(sid: ctypes.c_void_p) -> str:
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertSidToStringSidW.restype = wintypes.BOOL
+    _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    _kernel32.LocalFree.restype = ctypes.c_void_p
+    raw = ctypes.c_void_p()
+    if not adv.ConvertSidToStringSidW(sid, ctypes.byref(raw)) or not raw.value:
+        return ""
+    try:
+        return ctypes.wstring_at(raw.value)
+    finally:
+        _kernel32.LocalFree(raw)
+
+
+def _grant_container(path: Path, sid: ctypes.c_void_p, mask: int) -> bool:
+    """Add an allow ACE for the AppContainer. Existing ACEs stay in place."""
+    if _kernel32 is None or not path.exists():
+        return False
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    adv.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    adv.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    adv.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    adv.SetNamedSecurityInfoW.restype = wintypes.DWORD
+    dacl = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    error = adv.GetNamedSecurityInfoW(str(path), 1, 0x4, None, None, ctypes.byref(dacl), None, ctypes.byref(descriptor))
+    if error:
+        return False
+
+    class _AclHead(ctypes.Structure):
+        _fields_ = [
+            ("AclRevision", ctypes.c_ubyte),
+            ("Sbz1", ctypes.c_ubyte),
+            ("AclSize", wintypes.WORD),
+            ("AceCount", wintypes.WORD),
+            ("Sbz2", wintypes.WORD),
+        ]
+
+    try:
+        info = _AclHead()
+        if dacl.value:
+            info = ctypes.cast(dacl, ctypes.POINTER(_AclHead)).contents
+        buf = ctypes.create_string_buffer(max(int(info.AclSize), 8) + 128)
+        adv.InitializeAcl.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD]
+        adv.InitializeAcl.restype = wintypes.BOOL
+        adv.GetAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
+        adv.GetAce.restype = wintypes.BOOL
+        adv.AddAce.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        adv.AddAce.restype = wintypes.BOOL
+        adv.AddAccessAllowedAceEx.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ]
+        adv.AddAccessAllowedAceEx.restype = wintypes.BOOL
+        if not adv.InitializeAcl(buf, ctypes.sizeof(buf), 2):
+            return False
+        if dacl.value and info.AceCount:
+            first = ctypes.c_void_p()
+            if not adv.GetAce(dacl, 0, ctypes.byref(first)):
+                return False
+            if not adv.AddAce(buf, 2, 0, first, max(0, int(info.AclSize) - 8)):
+                return False
+        # OBJECT_INHERIT | CONTAINER_INHERIT so files created in this directory are included.
+        if not adv.AddAccessAllowedAceEx(buf, 2, 0x3, mask, sid):
+            return False
+        return adv.SetNamedSecurityInfoW(str(path), 1, 0x4, None, None, buf, None) == 0
+    finally:
+        if descriptor:
+            _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+            _kernel32.LocalFree.restype = ctypes.c_void_p
+            _kernel32.LocalFree(descriptor)
+
+
+def _grant_tree(root: Path, sid: ctypes.c_void_p, mask: int) -> bool:
+    if not _grant_container(root, sid, mask):
+        return False
+    for path in _integrity_paths(root):
+        if path == root:
+            continue
+        if not _grant_container(path, sid, mask):
+            return False
+    return True
+
+
+def _runtime_roots(argv: list[str]) -> list[Path]:
+    """Directories the AppContainer must read for argv[0] to start.
+
+    A venv ``python.exe`` lives under ``Scripts/`` (or ``bin/``) while
+    ``pyvenv.cfg`` sits on the venv root one level up. Granting only
+    ``Scripts/`` and the base ``home=`` interpreter left that cfg
+    unreadable → ``failed to locate pyvenv.cfg: Access is denied.``
+    """
+    exe = Path(argv[0]).resolve() if argv else Path(sys.executable).resolve()
+    roots = [exe.parent]
+    for cfg in (exe.parent / "pyvenv.cfg", exe.parent.parent / "pyvenv.cfg"):
+        try:
+            text = cfg.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        # Venv root (contains pyvenv.cfg + Lib/site-packages).
+        roots.append(cfg.parent)
+        for line in text.splitlines():
+            if line.lower().startswith("home"):
+                home = line.split("=", 1)[1].strip()
+                if home:
+                    roots.append(Path(home))
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        key = str(root).casefold()
+        if key not in seen and root.is_dir():
+            seen.add(key)
+            unique.append(root)
+    return unique
+
+
+def _argv_is_python(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    name = Path(str(argv[0])).name.lower()
+    return name in {
+        "python",
+        "python.exe",
+        "python3",
+        "python3.exe",
+        "pythonw",
+        "pythonw.exe",
+        "py",
+        "py.exe",
+    }
+
+
+def _grant_python_runtime(sid: ctypes.c_void_p, argv: list[str]) -> bool:
+    """Let the AppContainer read the interpreter. The linked project is not modified."""
+    text = _sid_text(sid)
+    roots = _runtime_roots(argv)
+    if not text or not roots:
+        return False
+    try:
+        from config import data_root
+
+        marker = data_root() / "coding_v2" / "appcontainer-runtime.txt"
+    except Exception:
+        marker = Path(tempfile.gettempdir()) / "prometheus-coding" / "appcontainer-runtime.txt"
+    token = text + "\n" + "\n".join(str(root) for root in roots)
+    try:
+        if marker.is_file() and marker.read_text(encoding="utf-8") == token:
+            return True
+    except OSError:
+        pass
+    for root in roots:
+        cmd = ["icacls", str(root), "/grant", f"*{text}:(OI)(CI)(RX)", "/T", "/C", "/Q"]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if done.returncode != 0:
+            return False
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(token, encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+class _ContainedProcess:
+    """A CreateProcess handle pair with the poll/kill/pipe surface spawn_limited uses."""
+
+    def __init__(self, process, thread, pid: int, stdout, stderr, stdin):
+        self._handle = process
+        self._main_thread = thread
+        self.pid = pid
+        self.stdout = stdout
+        self.stderr = stderr
+        self.stdin = stdin
+        self.returncode: int | None = None
+
+    def poll(self):
+        if self.returncode is not None:
+            return self.returncode
+        if _kernel32 is None:
+            return None
+        code = wintypes.DWORD()
+        _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        _kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        if not _kernel32.GetExitCodeProcess(self._handle, ctypes.byref(code)):
+            return None
+        if int(code.value) == 259:
+            return None
+        self.returncode = int(code.value)
+        return self.returncode
+
+    def kill(self) -> None:
+        if _kernel32 is None:
+            return
+        _kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        _kernel32.TerminateProcess.restype = wintypes.BOOL
+        _kernel32.TerminateProcess(self._handle, 1)
+        self.poll()
+
+    def wait(self, timeout: float | None = None):
+        if _kernel32 is None:
+            return None
+        millis = 0xFFFFFFFF if timeout is None else max(0, int(timeout * 1000))
+        _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        _kernel32.WaitForSingleObject(self._handle, millis)
+        return self.poll()
+
+
+def _as_handle_int(handle) -> int:
+    value = getattr(handle, "value", handle)
+    return int(value)
+
+
+def _pipe_text(handle, scratch: Path | None, root: Path | None, *, write: bool = False):
+    import io
+    import msvcrt
+
+    flag = os.O_WRONLY | os.O_BINARY if write else os.O_RDONLY | os.O_BINARY
+    fd = msvcrt.open_osfhandle(_as_handle_int(handle), flag)
+    stream = io.FileIO(fd, "w" if write else "r", closefd=True)
+    buffered = io.BufferedWriter(stream) if write else io.BufferedReader(stream)
+    raw = io.TextIOWrapper(buffered, encoding="utf-8", errors="replace")
+    if scratch is None or root is None:
+        return raw
+    return _RemappedText(raw, scratch, root)
+
+
+class _RemappedText:
+    """Show scratch paths as the real workspace so a traceback names the project file."""
+
+    def __init__(self, raw, scratch: Path, root: Path):
+        self._raw = raw
+        self._pairs = (
+            (str(scratch), str(root)),
+            (str(scratch).replace("\\", "/"), str(root).replace("\\", "/")),
+        )
+
+    def read(self, size: int = -1) -> str:
+        return self._remap(self._raw.read(size))
+
+    def write(self, text: str) -> int:
+        return self._raw.write(text)
+
+    def close(self) -> None:
+        self._raw.close()
+
+    def _remap(self, text: str) -> str:
+        for src, dest in self._pairs:
+            text = text.replace(src, dest)
+        return text
+
+
+def _inheritable_nul():
+    if _kernel32 is None:
+        return None
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.SetHandleInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD]
+    handle = _kernel32.CreateFileW("NUL", 0x80000000, 1, None, 3, 0, None)
+    if int(handle) == -1 or not handle:
+        return None
+    _kernel32.SetHandleInformation(handle, 1, 1)
+    return handle
+
+
+def _inheritable_pipe():
+    if _kernel32 is None:
+        return None, None
+    read_h = wintypes.HANDLE()
+    write_h = wintypes.HANDLE()
+
+    class _Security(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p), ("bInheritHandle", wintypes.BOOL)]
+
+    sec = _Security()
+    sec.nLength = ctypes.sizeof(_Security)
+    sec.bInheritHandle = 1
+    _kernel32.CreatePipe.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        ctypes.POINTER(wintypes.HANDLE),
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    _kernel32.CreatePipe.restype = wintypes.BOOL
+    if not _kernel32.CreatePipe(ctypes.byref(read_h), ctypes.byref(write_h), ctypes.byref(sec), 0):
+        return None, None
+    return read_h, write_h
+
+
+def _popen_appcontainer(argv: list[str], cwd: Path, env: dict[str, str], sid: ctypes.c_void_p, stdin_text: str | None, scratch: Path, root: Path):
+    """Start a suspended AppContainer process. None means the network block was not armed."""
+    if _kernel32 is None or not sid or not sid.value:
+        return None
+
+    class _SecurityCapabilities(ctypes.Structure):
+        _fields_ = [
+            ("AppContainerSid", ctypes.c_void_p),
+            ("Capabilities", ctypes.c_void_p),
+            ("CapabilityCount", wintypes.DWORD),
+            ("Reserved", wintypes.DWORD),
+        ]
+
+    class _StartupInfoW(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("lpReserved", wintypes.LPWSTR),
+            ("lpDesktop", wintypes.LPWSTR),
+            ("lpTitle", wintypes.LPWSTR),
+            ("dwX", wintypes.DWORD),
+            ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD),
+            ("dwYSize", wintypes.DWORD),
+            ("dwXCountChars", wintypes.DWORD),
+            ("dwYCountChars", wintypes.DWORD),
+            ("dwFillAttribute", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD),
+            ("cbReserved2", wintypes.WORD),
+            ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+            ("hStdInput", wintypes.HANDLE),
+            ("hStdOutput", wintypes.HANDLE),
+            ("hStdError", wintypes.HANDLE),
+        ]
+
+    class _StartupInfoExW(ctypes.Structure):
+        _fields_ = [("StartupInfo", _StartupInfoW), ("lpAttributeList", ctypes.c_void_p)]
+
+    class _ProcessInfo(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", wintypes.HANDLE),
+            ("hThread", wintypes.HANDLE),
+            ("dwProcessId", wintypes.DWORD),
+            ("dwThreadId", wintypes.DWORD),
+        ]
+
+    out_read, out_write = _inheritable_pipe()
+    err_read, err_write = _inheritable_pipe()
+    if stdin_text is None:
+        in_read = _inheritable_nul()
+        in_write = None
+    else:
+        in_read, in_write = _inheritable_pipe()
+    if not out_read or not err_read or not in_read:
+        return None
+    # The child inherits the write ends. The parent keeps the read ends.
+    _kernel32.SetHandleInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD]
+    _kernel32.SetHandleInformation(out_read, 1, 0)
+    _kernel32.SetHandleInformation(err_read, 1, 0)
+    if in_write:
+        _kernel32.SetHandleInformation(in_write, 1, 0)
+
+    size = ctypes.c_size_t(0)
+    _kernel32.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    _kernel32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    _kernel32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+    attributes = ctypes.create_string_buffer(size.value)
+    if not _kernel32.InitializeProcThreadAttributeList(attributes, 1, 0, ctypes.byref(size)):
+        return None
+    caps = _SecurityCapabilities()
+    caps.AppContainerSid = sid
+    caps.CapabilityCount = 0
+    _kernel32.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    _kernel32.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    if not _kernel32.UpdateProcThreadAttribute(
+        attributes, 0, 0x20009, ctypes.byref(caps), ctypes.sizeof(caps), None, None
+    ):
+        return None
+    startup = _StartupInfoExW()
+    startup.StartupInfo.cb = ctypes.sizeof(_StartupInfoExW)
+    startup.StartupInfo.dwFlags = 0x00000100
+    startup.StartupInfo.hStdInput = in_read
+    startup.StartupInfo.hStdOutput = out_write
+    startup.StartupInfo.hStdError = err_write
+    startup.lpAttributeList = ctypes.cast(attributes, ctypes.c_void_p)
+    info = _ProcessInfo()
+    command = ctypes.create_unicode_buffer(subprocess.list2cmdline([str(part) for part in argv]))
+    env_blob = "\0".join(f"{key}={value}" for key, value in env.items()) + "\0\0"
+    environment = ctypes.create_unicode_buffer(env_blob)
+    _kernel32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.BOOL,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.LPCWSTR,
+        ctypes.POINTER(_StartupInfoExW),
+        ctypes.POINTER(_ProcessInfo),
+    ]
+    _kernel32.CreateProcessW.restype = wintypes.BOOL
+    created = _kernel32.CreateProcessW(
+        None,
+        command,
+        None,
+        None,
+        True,
+        0x00080000 | 0x08000000 | 0x00000400 | _CREATE_SUSPENDED,
+        ctypes.cast(environment, ctypes.c_void_p),
+        str(cwd),
+        ctypes.byref(startup),
+        ctypes.byref(info),
+    )
+    _kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    _kernel32.DeleteProcThreadAttributeList(attributes)
+    _kernel32.CloseHandle(out_write)
+    _kernel32.CloseHandle(err_write)
+    _kernel32.CloseHandle(in_read)
+    if not created:
+        if in_write:
+            _kernel32.CloseHandle(in_write)
+        return None
+    return _ContainedProcess(
+        info.hProcess,
+        info.hThread,
+        int(info.dwProcessId),
+        _pipe_text(out_read, scratch, root),
+        _pipe_text(err_read, scratch, root),
+        _pipe_text(in_write, None, None, write=True) if in_write else None,
+    )
+
+
+def _integrity_paths(root: Path) -> list[Path]:
+    skip = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+    try:
+        from tools.workspace_io import linked_dir
+    except Exception:
+        linked_dir = None
+    paths = [root]
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name in skip:
+                        continue
+                    if linked_dir is not None and linked_dir(entry.path):
+                        continue
+                    child = Path(entry.path)
+                    stack.append(child)
+                    paths.append(child)
+                    continue
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+                continue
+            paths.append(Path(entry.path))
+    return paths
+
+
+def _set_integrity_label(path: Path, sid_text: str) -> bool:
+    if _kernel32 is None:
+        return False
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    label_sid = ctypes.c_void_p()
+    adv.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertStringSidToSidW.restype = wintypes.BOOL
+    if not adv.ConvertStringSidToSidW(sid_text, ctypes.byref(label_sid)):
+        return False
+    try:
+        acl = ctypes.create_string_buffer(256)
+        adv.InitializeAcl.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD]
+        adv.InitializeAcl.restype = wintypes.BOOL
+        adv.AddMandatoryAce.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ]
+        adv.AddMandatoryAce.restype = wintypes.BOOL
+        adv.SetNamedSecurityInfoW.argtypes = [
+            wintypes.LPWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        ]
+        adv.SetNamedSecurityInfoW.restype = wintypes.DWORD
+        if not adv.InitializeAcl(acl, ctypes.sizeof(acl), 2):
+            return False
+        # OBJECT_INHERIT | CONTAINER_INHERIT, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP.
+        if not adv.AddMandatoryAce(acl, 2, 0x3, 0x1, label_sid):
+            return False
+        error = adv.SetNamedSecurityInfoW(str(path), 1, 0x10, None, None, None, acl)
+        return error == 0
+    finally:
+        _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        _kernel32.LocalFree.restype = ctypes.c_void_p
+        _kernel32.LocalFree(label_sid)
+
+
+def _drop_integrity(proc: subprocess.Popen) -> bool:
+    """Lower a suspended process to low integrity. False means it must not be resumed."""
+    if _kernel32 is None:
+        return False
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    token = wintypes.HANDLE()
+    _kernel32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    _kernel32.OpenProcessToken.restype = wintypes.BOOL
+    handle = getattr(proc, "_handle", None)
+    if handle is None:
+        return False
+    if not _kernel32.OpenProcessToken(wintypes.HANDLE(_as_handle_int(handle)), 0x0080 | 0x0008, ctypes.byref(token)):
+        return False
+    label_sid = ctypes.c_void_p()
+    adv.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertStringSidToSidW.restype = wintypes.BOOL
+    if not adv.ConvertStringSidToSidW(_LOW_INTEGRITY, ctypes.byref(label_sid)):
+        _kernel32.CloseHandle(token)
+        return False
+
+    class _SidAttributes(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
+
+    class _MandatoryLabel(ctypes.Structure):
+        _fields_ = [("Label", _SidAttributes)]
+
+    try:
+        mandatory = _MandatoryLabel()
+        mandatory.Label.Sid = label_sid
+        mandatory.Label.Attributes = 0x20
+        adv.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        adv.SetTokenInformation.restype = wintypes.BOOL
+        return bool(adv.SetTokenInformation(token, 25, ctypes.byref(mandatory), ctypes.sizeof(mandatory)))
+    finally:
+        _kernel32.CloseHandle(token)
+        _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        _kernel32.LocalFree.restype = ctypes.c_void_p
+        _kernel32.LocalFree(label_sid)
+
+
+def _resume_suspended(proc) -> bool:
+    thread = getattr(proc, "_main_thread", None)
+    if thread and _kernel32 is not None:
+        _kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+        _kernel32.ResumeThread.restype = wintypes.DWORD
+        if _kernel32.ResumeThread(thread) != 0xFFFFFFFF:
+            return True
+    if _kernel32 is None or getattr(proc, "pid", None) is None:
+        return False
+    _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _kernel32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.OpenThread.restype = wintypes.HANDLE
+    _kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+    _kernel32.ResumeThread.restype = wintypes.DWORD
+
+    class _ThreadEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ThreadID", wintypes.DWORD),
+            ("th32OwnerProcessID", wintypes.DWORD),
+            ("tpBasePri", ctypes.c_long),
+            ("tpDeltaPri", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    _kernel32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]
+    _kernel32.Thread32First.restype = wintypes.BOOL
+    _kernel32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ThreadEntry)]
+    _kernel32.Thread32Next.restype = wintypes.BOOL
+    for _ in range(10):
+        snap = _kernel32.CreateToolhelp32Snapshot(0x4, 0)
+        if not snap:
+            time.sleep(0.01)
+            continue
+        entry = _ThreadEntry()
+        entry.dwSize = ctypes.sizeof(_ThreadEntry)
+        found = False
+        try:
+            if _kernel32.Thread32First(snap, ctypes.byref(entry)):
+                while True:
+                    if entry.th32OwnerProcessID == proc.pid:
+                        thread = _kernel32.OpenThread(0x0002, False, entry.th32ThreadID)
+                        if thread:
+                            previous = _kernel32.ResumeThread(thread)
+                            _kernel32.CloseHandle(thread)
+                            if previous != 0xFFFFFFFF:
+                                found = True
+                                break
+                    if not _kernel32.Thread32Next(snap, ctypes.byref(entry)):
+                        break
+        finally:
+            _kernel32.CloseHandle(snap)
+        if found:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _sandbox_blocked(message: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "returncode": -1,
+        "stdout": "",
+        "stderr": "",
+        "error": message,
+        "containment": "blocked",
+        "timed_out": False,
+        "cancelled": False,
+    }
+
+
 def _assign_job(job, proc: subprocess.Popen) -> bool:
     if not job or _kernel32 is None:
         return False
@@ -330,7 +1299,7 @@ def _assign_job(job, proc: subprocess.Popen) -> bool:
         handle = getattr(proc, "_handle", None)
         if handle is None:
             return False
-        return bool(_kernel32.AssignProcessToJobObject(job, wintypes.HANDLE(int(handle))))
+        return bool(_kernel32.AssignProcessToJobObject(job, wintypes.HANDLE(_as_handle_int(handle))))
     except Exception:
         return False
 
@@ -440,6 +1409,7 @@ def spawn_limited(
     max_output: int = 2_000_000,
     active_process_limit: int | None = None,
     job_memory_bytes: int | None = None,
+    require_job: bool = False,
 ) -> dict[str, Any]:
     """
     Run argv with cwd, a stripped env supplied by the caller, and a timeout.
@@ -459,12 +1429,30 @@ def spawn_limited(
             "error": halt,
             "containment": "none",
         }
+    if require_job:
+        from config import sandbox_enforced
+
+        if not sandbox_enforced():
+            return _sandbox_blocked("The sandbox is off, so the process was not started.")
     job = _open_kill_job(
         active_process_limit=active_process_limit,
         job_memory_bytes=job_memory_bytes,
     )
+    if require_job and not job:
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": "The process job could not be assigned.",
+            "containment": "blocked",
+            "timed_out": False,
+            "cancelled": False,
+        }
     containment = "job" if job else "subprocess"
     proc: subprocess.Popen | None = None
+    script_scratch: Path | None = None
+    script_root: Path | None = None
 
     def _release_job() -> None:
         nonlocal job
@@ -491,25 +1479,110 @@ def spawn_limited(
                 job = None
 
     try:
-        proc = popen_hidden(
-            argv,
-            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            cwd=str(cwd),
-        )
-        if job and not _assign_job(job, proc):
-            containment = "subprocess"
-            # The process is not in the job. Close the handle and keep
-            # running it. A raising _close_job still CloseHandles once.
+        child_argv = list(argv)
+        child_cwd = cwd
+        # AppContainer + ACL grants are for the Python interpreter (venv
+        # pyvenv.cfg / site-packages). Node already jails via --permission and
+        # typically lives under Program Files where AppContainer grants fail
+        # without elevation — keep the Job Object only for non-Python.
+        if require_job and _argv_is_python(argv):
+            script_root = Path(cwd).resolve()
+            script_scratch = _prepare_script_scratch(script_root)
+            if script_scratch is None or not _arm_low_workspace(script_scratch):
+                return _sandbox_blocked("The workspace sandbox could not be armed.")
+            container = _appcontainer_sid()
+            child_argv = _retarget_argv(argv, script_root, script_scratch)
+            if (
+                container is None
+                or not _grant_tree(script_scratch, container, _FILE_ALL_ACCESS)
+                or not _grant_python_runtime(container, child_argv)
+            ):
+                return _sandbox_blocked("The network sandbox could not be armed.")
+            child_cwd = script_scratch
+            env = dict(env)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            env["TEMP"] = str(script_scratch)
+            env["TMP"] = str(script_scratch)
+        if script_scratch is not None:
+            proc = _popen_appcontainer(
+                child_argv,
+                Path(child_cwd),
+                env,
+                _appcontainer_sid(),
+                stdin_text,
+                script_scratch,
+                script_root,
+            )
+            if proc is None:
+                return _sandbox_blocked("The network sandbox could not be armed.")
+        else:
+            proc = popen_hidden(
+                child_argv,
+                stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                cwd=str(child_cwd),
+            )
+        if script_scratch is not None and not _drop_integrity(proc):
+            _kill_proc(proc)
+            for stream in (proc.stdout, proc.stderr, proc.stdin):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
             try:
                 _release_job()
             except Exception:
                 pass
+            return _sandbox_blocked("The process integrity level could not be lowered.")
+        if job and not _assign_job(job, proc):
+            if require_job:
+                _kill_proc(proc)
+                for stream in (proc.stdout, proc.stderr, proc.stdin):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
+                try:
+                    _release_job()
+                except Exception:
+                    pass
+                return {
+                    "ok": False,
+                    "returncode": -1,
+                    "stdout": "",
+                    "stderr": "",
+                    "error": "The process job could not be assigned.",
+                    "containment": "blocked",
+                    "timed_out": False,
+                    "cancelled": False,
+                }
+            containment = "subprocess"
+            # Callers that do not require a job keep the child. A raising
+            # _close_job still CloseHandles once.
+            try:
+                _release_job()
+            except Exception:
+                pass
+        if script_scratch is not None and not _resume_suspended(proc):
+            _kill_proc(proc)
+            for stream in (proc.stdout, proc.stderr, proc.stdin):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+            try:
+                _release_job()
+            except Exception:
+                pass
+            return _sandbox_blocked("The sandboxed process could not be started.")
         if stdin_text is not None and proc.stdin is not None:
             try:
                 proc.stdin.write(stdin_text)
@@ -655,6 +1728,12 @@ def spawn_limited(
         # timeout, the poll error, or assign failure is a no-op, so this does
         # not close the handle twice.
         _release_job()
+        if script_scratch is not None:
+            try:
+                if script_root is not None and proc is not None:
+                    _sync_scratch_writes(script_scratch, script_root)
+            finally:
+                _discard_script_scratch(script_scratch)
 
 
 def _clip(text: str) -> str:
@@ -747,6 +1826,7 @@ def run_sandboxed_code(
             # Resource caps for one snippet. Not a filesystem or network sandbox.
             active_process_limit=8,
             job_memory_bytes=512 * 1024 * 1024,
+            require_job=True,
         )
         from tools.office_check import harvest_office_files
 

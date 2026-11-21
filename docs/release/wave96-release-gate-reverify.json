@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "kind": "release_gate_s0_reverify",
+  "wave": 96,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "head_committed": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+  "product_baseline": "0.1.6",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "failures_fixed": [],
+  "drift_from_waves_86_95": "none",
+  "s0_local_readiness_full": {
+    "command": "poetry run python ../docs/release/s0_local_readiness.py --json ../docs/release/wave96-s0-local-readiness.json",
+    "local_ok": true,
+    "overall_s0_s5": "all Not Go",
+    "any_gate_go": false,
+    "fake_go": false,
+    "admission_gateway_tests_run": 41,
+    "g6_local_canary_tests_run": 8,
+    "registry_surface_count": 331,
+    "ci_yml_s0_local_readiness_job": true,
+    "criteria_inventory_present": true,
+    "json": "docs/release/wave96-s0-local-readiness.json"
+  },
+  "release_gate_suite": {
+    "canary_green": {"exit": 0, "tests_ok": 10},
+    "canary_red": {"exit": 1, "expect_nonzero": true},
+    "gold": {"exit": 0, "n": 5, "pass_rate": 1.0, "ok": true},
+    "frontend_lint": {"exit": 0, "errors": 0, "warnings": 7},
+    "rust_check_host": {"exit": 0, "target": "host-aarch64"},
+    "workbench": "test-artifacts/wave96-release-gate/evidence/release-gate-suite.json"
+  },
+  "tests": {
+    "test_g6_actions_local_canary": 8,
+    "test_s0_local_readiness": 8,
+    "focused_batch_ok": 16,
+    "nested_admission_gateway": 41
+  },
+  "changes": [
+    "docs/release/s0_local_readiness.py — wave 96 + build_criteria_inventory Spec §20.2 map",
+    "backend/tests/test_s0_local_readiness.py — test_criteria_inventory_forces_not_go",
+    "docs/release/WAVE96-RELEASE-GATE-REVERIFY.md + wave96-*.json"
+  ],
+  "remote_actions": {
+    "verdict": "Not Go",
+    "success_count_honesty": 0
+  },
+  "labs": {"verdict": "Not Go"},
+  "human_attest": {"verdict": "Not Go"},
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "f13": "unchanged_partial",
+  "f24": "unchanged_partial",
+  "staged_path_count_wave95": 708,
+  "staged_path_count_after_wave96": 711,
+  "exact_next_user_action": "yes, commit the leap",
+  "next_residual": "leap_number_one__actions_remote_green_red_including_s0_local_readiness_job__shipping_product_defaults_on__human_attested_s4_pilot__f13_f24_clean_lab"
+}

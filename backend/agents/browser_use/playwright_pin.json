@@ -1,0 +1,8 @@
+{
+  "manifest_version": 1,
+  "note": "F13 packaged browser pin. Prefer PROMETHEUS_BROWSER_EXECUTABLE, then <data>/browsers/chromium, then <install>/browsers/chromium (NSIS Tauri resource from scripts/stage-packaged-chromium.ps1). Empty revision means accept any local binary at those paths. Default launch also tries Windows Edge and Playwright's browser cache. Set PROMETHEUS_BROWSER_REQUIRE_PIN=1 to fail closed without a pin/env/install binary (no Edge/cache). PROMETHEUS_BROWSER_EXECUTABLE set but missing never falls through.",
+  "browser": "chromium",
+  "revision": "",
+  "relative_dir": "browsers/chromium",
+  "exec_names": ["chrome.exe", "chromium.exe", "chrome", "chromium"]
+}

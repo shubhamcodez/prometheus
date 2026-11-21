@@ -249,13 +249,182 @@ _DEFAULTS: dict[str, Any] = {
             "kimi": {"effort": "max", "fast": False},
         },
     },
-    "autonomy": "gated",
+    "autonomy": "confirm",
     "desktop_armed": False,
     "shell_enabled": False,
+    # PR-05: typed capability gateway. Secure/product default ON for 0.2.0.
+    # Packaged installs seed this True. PROMETHEUS_CAPABILITY_GATEWAY=0 forces legacy off-path.
+    # Off restores deny_if_blocked_legacy parity; it does not widen Ask/Plan or unattended ceilings.
+    "capability_gateway": True,
+    # S1: opt-in durable LangGraph checkpointer for the product router graph.
+    # Default False keeps uncheckpointed dual-path. Env PROMETHEUS_GRAPH_CHECKPOINT
+    # overrides (1/true → on; 0/false → off). Bare create_router_graph() is unchanged.
+    "graph_checkpoint": False,
+    # S1 / §18.3: opt-in dual-write of product tasks.json rows into AdmissionStore
+    # (Master Spec new_task_store adjacency). Default False — JSON remains sole writer.
+    # Env PROMETHEUS_TASK_STORE_SQLITE overrides. Does not delete or stop JSON writes.
+    "task_store_sqlite": False,
+    # S1 JSON-off cutover (Wave52): when True *and* task_store_sqlite is on, product
+    # task reads/writes prefer AdmissionStore (legacy.product blob); tasks.json is
+    # not written. Default False. Env PROMETHEUS_TASK_STORE_JSON_OFF. Fail-closed
+    # when sqlite dual-write is off. Does not flip product defaults or claim S1 Go.
+    "task_store_json_off": False,
+    # S1 / PR-08: opt-in durable admit_task_spec on interactive stream/non_stream
+    # turns (Master Spec new_admission adjacency). Default False — enrollment wakes
+    # still persist; interactive preamble does not. Env PROMETHEUS_ADMIT_TASK_SPEC.
+    "admit_task_spec": False,
+    # S1/S2 / PR-08/PR-09: opt-in SQLite WAL conversation outbox dual-write.
+    # Default False — process-local deque remains sole product outbox.
+    # Env PROMETHEUS_CONVERSATION_OUTBOX_SQLITE overrides.
+    "conversation_outbox_sqlite": False,
+    # S1/S2 conversation-outbox JSON-off (Wave54): when True *and*
+    # conversation_outbox_sqlite is on, SQLite is product-authoritative for the
+    # outbox; the process-local deque is not written. Default False. Env
+    # PROMETHEUS_CONVERSATION_OUTBOX_JSON_OFF. Fail-closed without sqlite.
+    "conversation_outbox_json_off": False,
+    # S1 chat-log SQLite dual-write (Wave54): mirror committed chat messages into
+    # MigrationStore legacy_chat_messages. Default False. Env
+    # PROMETHEUS_CHAT_LOG_SQLITE. Does not stop chat JSONL writes alone.
+    "chat_log_sqlite": False,
+    # S1 chat JSONL-off cutover (Wave54): when True *and* chat_log_sqlite is on,
+    # product chat commits prefer SQLite; chat JSON/JSONL files are not written.
+    # Default False. Env PROMETHEUS_CHAT_LOG_JSONL_OFF. Fail-closed without sqlite.
+    "chat_log_jsonl_off": False,
+    # S1 approvals SQLite dual-write (Wave55): mirror pending approvals into
+    # MigrationStore legacy_approvals. Default False. Env PROMETHEUS_APPROVALS_SQLITE.
+    "approvals_sqlite": False,
+    # S1 approvals JSON-off cutover (Wave55): when True *and* approvals_sqlite is on,
+    # product pending approvals prefer SQLite; pending_approvals.json is not written.
+    # Default False. Env PROMETHEUS_APPROVALS_JSON_OFF. Fail-closed without sqlite.
+    "approvals_json_off": False,
+    # S1 memory-items SQLite dual-write (Wave59): mirror MemoryStore persist/delete into
+    # MigrationStore legacy_memory_items. Default False. Env
+    # PROMETHEUS_MEMORY_ITEMS_SQLITE. Does not stop items.jsonl writes or claim S1 Go.
+    "memory_items_sqlite": False,
+    # S1 memory-items JSONL-off cutover (Wave60): when True *and* memory_items_sqlite is on,
+    # product memory reads/writes prefer SQLite; items.jsonl is not written. Default False.
+    # Env PROMETHEUS_MEMORY_ITEMS_JSONL_OFF. Fail-closed without sqlite. Does not delete
+    # existing JSONL or claim S1 Go.
+    "memory_items_jsonl_off": False,
+    # S1 memory-strength SQLite dual-write (Wave82): mirror memory/strength.json into
+    # MigrationStore legacy_memory_strength. Default False. Env
+    # PROMETHEUS_MEMORY_STRENGTH_SQLITE. Does not stop JSON writes, flip JSON-off, or
+    # claim S1 Go. Separate from memory_items_sqlite (items.jsonl rows).
+    "memory_strength_sqlite": False,
+    # S1 memory-strength JSON-off cutover (Wave83): when True *and* memory_strength_sqlite
+    # is on, product strength overlay prefers SQLite; strength.json is not written.
+    # Default False. Env PROMETHEUS_MEMORY_STRENGTH_JSON_OFF. Fail-closed without sqlite.
+    # Does not delete existing JSON or claim S1 Go.
+    "memory_strength_json_off": False,
+    # S1 bookmarks SQLite dual-write (Wave61): mirror memory/bookmarks.json into
+    # MigrationStore legacy_bookmarks. Default False. Env PROMETHEUS_BOOKMARKS_SQLITE.
+    # Does not stop JSON writes, flip JSON-off, or claim S1 Go.
+    "bookmarks_sqlite": False,
+    # S1 bookmarks JSON-off cutover (Wave62): when True *and* bookmarks_sqlite is on,
+    # product bookmarks prefer SQLite; bookmarks.json is not written. Default False.
+    # Env PROMETHEUS_BOOKMARKS_JSON_OFF. Fail-closed without sqlite. Does not delete
+    # existing JSON or claim S1 Go.
+    "bookmarks_json_off": False,
+    # S1 agent-state SQLite dual-write (Wave63): mirror chats/agent-state/*.json into
+    # MigrationStore legacy_agent_state. Default False. Env
+    # PROMETHEUS_AGENT_STATE_SQLITE. Does not stop JSON writes, flip JSON-off, or
+    # claim S1 Go.
+    "agent_state_sqlite": False,
+    # S1 agent-state JSON-off cutover (Wave64): when True *and* agent_state_sqlite is on,
+    # product agent-state prefers SQLite; chats/agent-state/*.json are not written.
+    # Default False. Env PROMETHEUS_AGENT_STATE_JSON_OFF. Fail-closed without sqlite.
+    # Does not delete existing JSON or claim S1 Go.
+    "agent_state_json_off": False,
+    # S1 task-snapshots SQLite dual-write (Wave65): mirror memory/task-snapshots/*.json
+    # into MigrationStore legacy_task_snapshots. Default False. Env
+    # PROMETHEUS_TASK_SNAPSHOTS_SQLITE. Does not stop JSON writes, flip JSON-off, or
+    # claim S1 Go.
+    "task_snapshots_sqlite": False,
+    # S1 task-snapshots JSON-off cutover (Wave66): when True *and* task_snapshots_sqlite
+    # is on, product snapshots prefer SQLite; memory/task-snapshots/*.json are not written.
+    # Default False. Env PROMETHEUS_TASK_SNAPSHOTS_JSON_OFF. Fail-closed without sqlite.
+    # Does not delete existing JSON or claim S1 Go.
+    "task_snapshots_json_off": False,
+    # S1 task-events SQLite dual-write (Wave67): mirror memory/task-events/*.jsonl
+    # into MigrationStore legacy_task_events. Default False. Env
+    # PROMETHEUS_TASK_EVENTS_SQLITE. Does not stop JSONL writes, flip JSONL-off, or
+    # claim S1 Go. Distinct from admission_store.task_events (PR-08 admission journal).
+    "task_events_sqlite": False,
+    # S1 task-events JSONL-off cutover (Wave68): when True *and* task_events_sqlite
+    # is on, product events prefer SQLite; memory/task-events/*.jsonl are not written.
+    # Default False. Env PROMETHEUS_TASK_EVENTS_JSONL_OFF. Fail-closed without sqlite.
+    # Does not delete existing JSONL or claim S1 Go.
+    "task_events_jsonl_off": False,
+    # S1 prompts/identity SQLite dual-write (Wave69): mirror identity/SOUL|USER|MEMORY.md
+    # into MigrationStore legacy_prompts. Default False. Env PROMETHEUS_PROMPTS_SQLITE.
+    # Does not stop markdown writes, flip JSON/md-off, or claim S1 Go.
+    "prompts_sqlite": False,
+    # S1 prompts/identity markdown-off cutover (Wave70): when True *and* prompts_sqlite
+    # is on, product identity prefers SQLite; identity/*.md are not written.
+    # Default False. Env PROMETHEUS_PROMPTS_MD_OFF. Fail-closed without sqlite.
+    # Does not delete existing markdown or claim S1 Go.
+    "prompts_md_off": False,
+    # S4 learning-store SQLite dual-write (Wave73): mirror learning/{practice,
+    # assessments,progress,tombstones}.jsonl into MigrationStore
+    # legacy_learning_records. Default False. Env PROMETHEUS_LEARNING_SQLITE.
+    # Does not stop JSONL writes, flip JSONL-off, or claim S4 Go / attested pilot.
+    "learning_sqlite": False,
+    # S4 learning JSONL-off cutover (Wave74): when True *and* learning_sqlite is on,
+    # product learning prefers SQLite; learning/*.jsonl are not written.
+    # Default False. Env PROMETHEUS_LEARNING_JSONL_OFF. Fail-closed without sqlite.
+    # Does not delete existing JSONL or claim S4 Go / attested pilot.
+    "learning_jsonl_off": False,
+    # S4 learning-consent SQLite dual-write (Wave80): mirror learning/consent.json
+    # into MigrationStore legacy_learning_consents. Default False. Env
+    # PROMETHEUS_LEARNING_CONSENT_SQLITE. Does not stop JSON writes, flip
+    # JSON-off, or claim S4 Go / attested pilot.
+    "learning_consent_sqlite": False,
+    # S4 learning-consent JSON-off cutover (Wave81): when True *and*
+    # learning_consent_sqlite is on, product consent prefers SQLite;
+    # learning/consent.json is not written. Default False. Env
+    # PROMETHEUS_LEARNING_CONSENT_JSON_OFF. Fail-closed without sqlite.
+    # Does not delete existing consent.json or claim S4 Go / attested pilot.
+    "learning_consent_json_off": False,
+    # S2 / PR-17 / ADR-06: opt-in SQLite WAL effect-ledger dual-write.
+    # Default False — JSONL under effects/ledger.jsonl remains sole product writer.
+    # Env PROMETHEUS_EFFECT_LEDGER_SQLITE overrides. Does not stop JSONL writes.
+    "effect_ledger_sqlite": False,
+    # S2 JSONL-off cutover (Wave53): when True *and* effect_ledger_sqlite is on,
+    # product effect writes prefer SQLite WAL; effects/ledger.jsonl is not written.
+    # Default False. Env PROMETHEUS_EFFECT_LEDGER_JSONL_OFF. Fail-closed when
+    # sqlite dual-write is off. Does not flip product defaults or claim S2 Go.
+    "effect_ledger_jsonl_off": False,
+    # S2 orchestrator-schedules SQLite dual-write (Wave84): mirror
+    # memory/orchestrator_schedules.json into MigrationStore
+    # legacy_orchestrator_schedules. Default False. Env
+    # PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE. Does not stop JSON writes,
+    # flip JSON-off, or claim S2 Go. Separate from effect_ledger_sqlite.
+    "orchestrator_schedules_sqlite": False,
+    # S2 orchestrator-schedules JSON-off cutover (Wave85): when True *and*
+    # orchestrator_schedules_sqlite is on, product schedule IO prefers SQLite;
+    # memory/orchestrator_schedules.json is not written. Default False. Env
+    # PROMETHEUS_ORCHESTRATOR_SCHEDULES_JSON_OFF. Fail-closed when sqlite
+    # dual-write is off. Does not flip product defaults or claim S2 Go.
+    "orchestrator_schedules_json_off": False,
+    # S2 schedule-offers SQLite dual-write (Wave86): mirror
+    # memory/schedule_offers.json into MigrationStore legacy_schedule_offers.
+    # Default False. Env PROMETHEUS_SCHEDULE_OFFERS_SQLITE. Does not stop JSON
+    # writes, flip JSON-off, or claim S2 Go. Separate from
+    # orchestrator_schedules_sqlite (standing-check offers vs deferred rows).
+    "schedule_offers_sqlite": False,
+    # S2 schedule-offers JSON-off cutover (Wave87): when True *and*
+    # schedule_offers_sqlite is on, product offer IO prefers SQLite;
+    # memory/schedule_offers.json is not written. Default False. Env
+    # PROMETHEUS_SCHEDULE_OFFERS_JSON_OFF. Fail-closed when sqlite dual-write
+    # is off. Does not flip product defaults or claim S2 Go.
+    "schedule_offers_json_off": False,
     "debug_enabled": False,
     "workspace_root": None,
     "folder_grants": [],
     "run_mode": "ask",
+    # Assistance preference (Do / Collaborate / Coach) — orthogonal to run_mode.
+    # Learning capture stays off until explicit enrollment (S4 / §15.1).
+    "assistance_mode": "do",
     "spend": {
         "max_tokens_per_run": 80000,
         "warn_tokens": 40000,
@@ -268,29 +437,119 @@ _DEFAULTS: dict[str, Any] = {
     },
     # Nightly rewrite of MEMORY.md + fact consolidation. Memory itself stays on
     # when dreaming is disabled (same split as Devin's "nightly dreaming" toggle).
+    # Off by default; cloud LLM consolidation needs explicit cloud_consent (F17).
     "dreaming": {
-        "enabled": True,
+        "enabled": False,
+        "cloud_consent": False,
         "hour_local": 3,
         "lookback_hours": 36,
         "max_chats": 12,
         "max_turns_per_chat": 24,
     },
+    # coding_engine_v2: coding turns record a durable task. PROMETHEUS_CODING_ENGINE_V2=0 skips that.
+    # patch_pipeline_v2: while true, a live coding write uses the journal. While false, commit returns failed and does not write.
+    # sandbox_enforced: while true, a coding child runs in the AppContainer.
+    # While false, run_script and SWE test spawns return blocked and do not start a process.
+    # Naming a path still does not authorize an outside write while the flag is on.
+    # verification_v2: while true, a live coding write may run the baseline command.
+    # While false, that command is skipped. Scope and assertion checks still run.
+    # Ask, Plan, and Architect still do not live-write.
+    "coding_engine_v2": True,
+    "patch_pipeline_v2": True,
+    "sandbox_enforced": True,
+    "verification_v2": True,
 }
 
 
 _LOG = logging.getLogger("prometheus.config")
 _WRITE_LOCK = threading.Lock()
 
+# F25: set when the live YAML was corrupt or unreadable; API/UI can show a banner.
+_SETTINGS_REPAIR: dict[str, Any] | None = None
+
+
+def _settings_path() -> Path:
+    """Live settings path. Prefer the helper so tests can patch `_config_yaml_path`."""
+    try:
+        return _config_yaml_path()
+    except Exception:
+        return CONFIG_YAML
+
+
+def _last_good_settings_path() -> Path:
+    return _settings_path().with_name("prometheus-config.last-good.yaml")
+
+
+def _corrupt_settings_path() -> Path:
+    return _settings_path().with_name("prometheus-config.yaml.corrupt")
+
+
+def get_settings_repair() -> dict[str, Any] | None:
+    """None when healthy; otherwise a small repair payload for `/settings/runtime`."""
+    if not _SETTINGS_REPAIR:
+        return None
+    return dict(_SETTINGS_REPAIR)
+
+
+def acknowledge_settings_repair() -> dict[str, Any]:
+    """Clear the repair banner after rewriting the current settings overlay to disk."""
+    raw = _load_raw_user_config()
+    _write_merged_yaml(raw if isinstance(raw, dict) else {}, allow_repair_write=True)
+    _clear_settings_repair()
+    return {"ok": True, "settings_repair": None}
+
+
+def _set_settings_repair(**fields: Any) -> None:
+    global _SETTINGS_REPAIR
+    payload = {"needed": True, **fields}
+    _SETTINGS_REPAIR = payload
+    _LOG.warning(
+        "Settings repair: %s (%s)",
+        fields.get("reason") or "unknown",
+        fields.get("detail") or "",
+    )
+
+
+def _clear_settings_repair() -> None:
+    global _SETTINGS_REPAIR
+    _SETTINGS_REPAIR = None
+
+
+def _dump_settings_yaml(data: dict[str, Any]) -> str:
+    from config_schema import CONFIG_SCHEMA_VERSION
+
+    stamped = dict(data)
+    stamped["schema_version"] = int(stamped.get("schema_version") or CONFIG_SCHEMA_VERSION)
+    return yaml.safe_dump(stamped, default_flow_style=False, sort_keys=False, allow_unicode=True)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write via temp + fsync + replace so a crash does not truncate the live file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(str(tmp), str(path))
+    try:
+        # Best-effort directory fsync so the rename itself is durable.
+        dir_fd = os.open(str(path.parent), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
+
 
 def _seed_packaged_config() -> None:
-    if CONFIG_YAML.exists():
+    path = _settings_path()
+    if path.exists():
         return
     try:
-        CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_YAML.write_text(
-            yaml.safe_dump(_DEFAULTS, default_flow_style=False, sort_keys=False, allow_unicode=True),
-            encoding="utf-8",
-        )
+        _atomic_write_text(path, _dump_settings_yaml(copy.deepcopy(_DEFAULTS)))
+        _atomic_write_text(_last_good_settings_path(), _dump_settings_yaml(copy.deepcopy(_DEFAULTS)))
     except OSError:
         pass
 
@@ -309,46 +568,139 @@ def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 
 
 def _yaml_to_load() -> Path | None:
-    return CONFIG_YAML if CONFIG_YAML.exists() else None
+    path = _settings_path()
+    return path if path.exists() else None
 
 
 _SETTINGS_MAX = 256_000
 
 
 def _read_settings(path: Path) -> tuple[bool, dict[str, Any]]:
-    """Read settings. False means the file is too large and must stay on disk."""
+    """Read settings. False means unreadable/corrupt/too large."""
+    ok, raw, _err = _read_settings_detailed(path)
+    return ok, raw
+
+
+def _read_settings_detailed(path: Path) -> tuple[bool, dict[str, Any], str]:
+    """Read settings with a short error string for repair reporting."""
     try:
         if path.stat().st_size > _SETTINGS_MAX:
-            return False, {}
+            return False, {}, "settings file too large"
         with path.open("r", encoding="utf-8") as handle:
             text = handle.read(_SETTINGS_MAX)
             if handle.read(1):
-                return False, {}
-        raw = yaml.safe_load(text) or {}
+                return False, {}, "settings file too large"
+        raw = yaml.safe_load(text)
     except (OSError, yaml.YAMLError, UnicodeError) as exc:
         _LOG.warning("Failed to parse %s: %s", path, exc)
-        return False, {}
+        return False, {}, str(exc) or "parse failed"
+    if raw is None:
+        return True, {}, ""
     if not isinstance(raw, dict):
-        return False, {}
-    return True, raw
+        return False, {}, "settings root must be a mapping"
+    return True, raw, ""
+
+
+def _validate_user_overlay(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    from config_schema import validate_config_dict
+
+    return validate_config_dict(raw, defaults=_DEFAULTS)
+
+
+def _quarantine_corrupt_settings(path: Path) -> str | None:
+    dest = _corrupt_settings_path()
+    try:
+        if dest.exists():
+            dest.unlink()
+        os.replace(str(path), str(dest))
+        return str(dest)
+    except OSError as exc:
+        _LOG.warning("Could not quarantine corrupt settings: %s", exc)
+        return None
+
+
+def _try_load_last_good() -> dict[str, Any] | None:
+    path = _last_good_settings_path()
+    if not path.is_file():
+        return None
+    ok, raw, err = _read_settings_detailed(path)
+    if not ok:
+        _LOG.warning("Last-good settings unreadable: %s", err)
+        return None
+    try:
+        validated, issues = _validate_user_overlay(raw)
+    except ValueError as exc:
+        _LOG.warning("Last-good settings failed schema: %s", exc)
+        return None
+    if issues:
+        _LOG.info("Last-good settings normalized: %s", "; ".join(issues))
+    return validated
+
+
+def _recover_settings(*, reason: str, detail: str) -> dict[str, Any]:
+    """Quarantine corrupt live file, restore last-good or defaults, set repair flag."""
+    live = _settings_path()
+    quarantined = None
+    if live.is_file():
+        quarantined = _quarantine_corrupt_settings(live)
+
+    recovered = _try_load_last_good()
+    source = "last_good"
+    if recovered is None:
+        recovered = {}
+        source = "defaults"
+
+    merged = _deep_merge(copy.deepcopy(_DEFAULTS), recovered)
+    try:
+        _atomic_write_text(live, _dump_settings_yaml(merged))
+        if source == "last_good":
+            _atomic_write_text(_last_good_settings_path(), _dump_settings_yaml(merged))
+        else:
+            _atomic_write_text(_last_good_settings_path(), _dump_settings_yaml(merged))
+    except OSError as exc:
+        _LOG.warning("Could not rewrite recovered settings: %s", exc)
+
+    _set_settings_repair(
+        reason=reason,
+        detail=detail,
+        recovered_from=source,
+        corrupt_path=quarantined,
+    )
+    _invalidate_config_cache()
+    return recovered
 
 
 def _load_settings_for_update() -> dict[str, Any] | None:
     yml = _yaml_to_load()
     if yml is None:
         return {}
-    ok, raw = _read_settings(yml)
+    ok, raw, err = _read_settings_detailed(yml)
     if not ok:
-        return None
-    return raw
+        # Allow setters to proceed from defaults after recovery.
+        _recover_settings(reason="corrupt_yaml", detail=err or "unreadable")
+        return {}
+    try:
+        validated, _issues = _validate_user_overlay(raw)
+    except ValueError as exc:
+        _recover_settings(reason="schema_rejected", detail=str(exc))
+        return {}
+    return validated
 
 
 def _load_raw_user_config() -> dict[str, Any]:
     """YAML file if present; otherwise legacy .txt files at repo root."""
     yml = _yaml_to_load()
     if yml is not None:
-        _ok, raw = _read_settings(yml)
-        return raw
+        ok, raw, err = _read_settings_detailed(yml)
+        if not ok:
+            return _recover_settings(reason="corrupt_yaml", detail=err or "unreadable")
+        try:
+            validated, issues = _validate_user_overlay(raw)
+        except ValueError as exc:
+            return _recover_settings(reason="schema_rejected", detail=str(exc))
+        if issues:
+            _LOG.info("Settings normalized: %s", "; ".join(issues))
+        return validated
 
     legacy: dict[str, Any] = {}
     llm_txt = next((path for path in _LLM_PROVIDER_FILES if path.exists()), None)
@@ -595,34 +947,35 @@ def set_model_generation(
 
 
 def _load_raw_for_write() -> dict[str, Any] | None:
-    yml = _yaml_to_load()
-    if yml is None:
-        return {}
-    ok, raw = _read_settings(yml)
-    if not ok:
-        return None
-    return raw
+    """Load the user overlay for a mutating setter. Recovers instead of blocking on corruption."""
+    return _load_settings_for_update()
 
 
-def _write_merged_yaml(raw: dict[str, Any]) -> None:
+def _write_merged_yaml(raw: dict[str, Any], *, allow_repair_write: bool = False) -> None:
+    """Validate, atomically replace live settings, and refresh the last-good backup."""
     with _WRITE_LOCK:
-        if CONFIG_YAML.is_file():
-            ok, _existing = _read_settings(CONFIG_YAML)
+        live = _settings_path()
+        if live.is_file() and not allow_repair_write:
+            ok, _existing, err = _read_settings_detailed(live)
             if not ok:
-                return
-        CONFIG_YAML.parent.mkdir(parents=True, exist_ok=True)
-        merged = _deep_merge(copy.deepcopy(_DEFAULTS), raw)
-        tmp = CONFIG_YAML.with_suffix(".yaml.tmp")
-        tmp.write_text(
-            yaml.safe_dump(
-                merged,
-                default_flow_style=False,
-                sort_keys=False,
-                allow_unicode=True,
-            ),
-            encoding="utf-8",
-        )
-        tmp.replace(CONFIG_YAML)
+                # Recover first so a later write is not silently skipped (F25).
+                _recover_settings(reason="corrupt_yaml", detail=err or "unreadable")
+        try:
+            validated, issues = _validate_user_overlay(raw if isinstance(raw, dict) else {})
+        except ValueError as exc:
+            raise ValueError(f"settings schema rejected: {exc}") from exc
+        if issues:
+            _LOG.info("Settings write normalized: %s", "; ".join(issues))
+        merged = _deep_merge(copy.deepcopy(_DEFAULTS), validated)
+        text = _dump_settings_yaml(merged)
+        _atomic_write_text(live, text)
+        try:
+            _atomic_write_text(_last_good_settings_path(), text)
+        except OSError as exc:
+            _LOG.warning("Could not update last-good settings backup: %s", exc)
+        # Keep the repair banner until the user acknowledges it.
+        if allow_repair_write:
+            _clear_settings_repair()
         _invalidate_config_cache()
 
 
@@ -771,16 +1124,27 @@ def get_routing_model(provider: str) -> str:
     return env or str(models.get("routing_openai") or "gpt-5.4-mini")
 
 
-_AUTONOMY_LEVELS = ("recommend", "draft", "low_risk_auto", "gated", "limited_auto")
+# confirm/assist accepted for merge with F05 on main; parse_autonomy maps unknown → gated here.
+# Canonical tiers plus legacy aliases accepted on read/write (F05).
+_AUTONOMY_LEVELS = (
+    "confirm",
+    "assist",
+    "recommend",
+    "draft",
+    "low_risk_auto",
+    "gated",
+    "limited_auto",
+)
+
 
 
 def get_autonomy_level() -> str:
     from agents.lifecycles.mode import AutonomyLevel, parse_autonomy
 
-    v = str(_merged_config().get("autonomy") or AutonomyLevel.GATED.value).strip().lower()
-    parsed = parse_autonomy(v, default=AutonomyLevel.GATED)
+    v = str(_merged_config().get("autonomy") or AutonomyLevel.CONFIRM.value).strip().lower()
+    parsed = parse_autonomy(v, default=AutonomyLevel.CONFIRM)
     if v and v not in _AUTONOMY_LEVELS:
-        _LOG.warning("Invalid autonomy %r; falling back to gated", v)
+        _LOG.warning("Invalid autonomy %r; falling back to confirm", v)
     return parsed.value
 
 
@@ -795,6 +1159,487 @@ def set_autonomy_level(level: str) -> None:
         return
     raw["autonomy"] = parse_autonomy(v).value
     _write_merged_yaml(raw)
+
+
+def _env_bool(name: str) -> bool | None:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return None
+
+
+def capability_gateway_enabled() -> bool:
+    """PR-05 central tool gateway — product-on for 0.2.0.
+
+    Resolution:
+    1. ``PROMETHEUS_CAPABILITY_GATEWAY`` env when set (operator override).
+    2. Settings ``capability_gateway`` (default **True** in ``_DEFAULTS``).
+    3. Packaged/release builds seed from defaults, so the gateway is ON out of the box.
+
+    Secure default is **on**: the gateway is an authorization chokepoint, not a
+    privilege grant. ``=0`` / settings false restore the legacy parity path only;
+    Ask/Plan/Architect and unattended ceilings still apply through ``evaluate_kind``.
+    """
+    overridden = _env_bool("PROMETHEUS_CAPABILITY_GATEWAY")
+    if overridden is not None:
+        return overridden
+    # Packaged seeds ``_DEFAULTS`` (capability_gateway: True). Missing key → ON.
+    return bool(_merged_config().get("capability_gateway", True))
+
+
+def get_capability_gateway_pref() -> bool:
+    """Settings value only (ignores env). Used by Settings UI / runtime status."""
+    return bool(_merged_config().get("capability_gateway", True))
+
+
+def set_capability_gateway_pref(enabled: bool) -> bool:
+    raw = _load_settings_for_update()
+    if raw is None:
+        return get_capability_gateway_pref()
+    raw["capability_gateway"] = bool(enabled)
+    _write_merged_yaml(raw)
+    return bool(enabled)
+
+
+def _config_flag(key: str, env_name: str) -> bool:
+    """Env wins over prometheus-config.yaml. A missing env uses the merged default."""
+    overridden = _env_bool(env_name)
+    if overridden is not None:
+        return overridden
+    return bool(_merged_config().get(key))
+
+
+def coding_engine_v2_enabled() -> bool:
+    """When true, a coding turn records a durable task around the work it already does."""
+    return _config_flag("coding_engine_v2", "PROMETHEUS_CODING_ENGINE_V2")
+
+
+def patch_pipeline_v2_enabled() -> bool:
+    """When false, a journal commit returns failed and does not write the file."""
+    return _config_flag("patch_pipeline_v2", "PROMETHEUS_PATCH_PIPELINE_V2")
+
+
+def sandbox_enforced() -> bool:
+    """While true, a coding child uses the AppContainer. Off does not start an unsandboxed process."""
+    return _config_flag("sandbox_enforced", "PROMETHEUS_SANDBOX_ENFORCED")
+
+
+def verification_v2_enabled() -> bool:
+    """While true, a live coding write may run the baseline command. Off skips that command."""
+    return _config_flag("verification_v2", "PROMETHEUS_VERIFICATION_V2")
+
+
+def task_store_sqlite_enabled() -> bool:
+    """S1 opt-in: mirror product ``tasks.json`` writes into AdmissionStore (dual-write).
+
+    Default **False** — JSON remains the sole product writer. Env
+    ``PROMETHEUS_TASK_STORE_SQLITE`` overrides settings ``task_store_sqlite``.
+    Does **not** stop JSON writes or claim SQLite-only cutover / S1 Go.
+    """
+    return _config_flag("task_store_sqlite", "PROMETHEUS_TASK_STORE_SQLITE")
+
+
+def task_store_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``tasks.json``; AdmissionStore is product-authoritative.
+
+    Default **False**. Env ``PROMETHEUS_TASK_STORE_JSON_OFF`` overrides settings
+    ``task_store_json_off``. **Fail-closed:** returns False unless
+    ``task_store_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSON, or claim S1 Go / operator soak.
+    """
+    if not task_store_sqlite_enabled():
+        return False
+    return _config_flag("task_store_json_off", "PROMETHEUS_TASK_STORE_JSON_OFF")
+
+
+def admit_task_spec_enabled() -> bool:
+    """S1 opt-in: persist ``admit_task_spec`` on interactive stream/non_stream turns.
+
+    Default **False** — ``admit_turn_preamble`` stays metadata-only for durable
+    TaskSpec; schedule/peer/routine enrollment still best-effort persists.
+    Env ``PROMETHEUS_ADMIT_TASK_SPEC`` overrides settings ``admit_task_spec``.
+    """
+    return _config_flag("admit_task_spec", "PROMETHEUS_ADMIT_TASK_SPEC")
+
+
+def conversation_outbox_sqlite_enabled() -> bool:
+    """S1/S2 opt-in: dual-write committed chat events to SQLite WAL outbox.
+
+    Default **False** — process-local deque remains the sole product outbox.
+    Env ``PROMETHEUS_CONVERSATION_OUTBOX_SQLITE`` overrides settings
+    ``conversation_outbox_sqlite``. Does **not** replace chat JSONL or claim Go.
+    """
+    return _config_flag("conversation_outbox_sqlite", "PROMETHEUS_CONVERSATION_OUTBOX_SQLITE")
+
+
+def conversation_outbox_json_off_enabled() -> bool:
+    """S1/S2 opt-in: stop process-local outbox dual-write; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_CONVERSATION_OUTBOX_JSON_OFF`` overrides
+    settings ``conversation_outbox_json_off``. **Fail-closed:** returns False
+    unless ``conversation_outbox_sqlite_enabled()`` is also True. Does **not**
+    flip product defaults on or claim S1/S2 Go / operator soak.
+    """
+    if not conversation_outbox_sqlite_enabled():
+        return False
+    return _config_flag(
+        "conversation_outbox_json_off", "PROMETHEUS_CONVERSATION_OUTBOX_JSON_OFF"
+    )
+
+
+def chat_log_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write committed chat messages into MigrationStore SQLite.
+
+    Default **False** — chat JSON/JSONL remains the sole product writer.
+    Env ``PROMETHEUS_CHAT_LOG_SQLITE`` overrides settings ``chat_log_sqlite``.
+    Does **not** stop JSONL writes or claim S1 Go.
+    """
+    return _config_flag("chat_log_sqlite", "PROMETHEUS_CHAT_LOG_SQLITE")
+
+
+def chat_log_jsonl_off_enabled() -> bool:
+    """S1 opt-in: stop writing chat JSON/JSONL; SQLite is product-authoritative.
+
+    Default **False**. Env ``PROMETHEUS_CHAT_LOG_JSONL_OFF`` overrides settings
+    ``chat_log_jsonl_off``. **Fail-closed:** returns False unless
+    ``chat_log_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing chat files, or claim S1 Go / operator soak.
+    """
+    if not chat_log_sqlite_enabled():
+        return False
+    return _config_flag("chat_log_jsonl_off", "PROMETHEUS_CHAT_LOG_JSONL_OFF")
+
+
+def approvals_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write pending approvals into MigrationStore SQLite.
+
+    Default **False** — ``pending_approvals.json`` remains the sole product writer.
+    Env ``PROMETHEUS_APPROVALS_SQLITE`` overrides settings ``approvals_sqlite``.
+    Does **not** stop JSON writes or claim S1 Go.
+    """
+    return _config_flag("approvals_sqlite", "PROMETHEUS_APPROVALS_SQLITE")
+
+
+def approvals_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``pending_approvals.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_APPROVALS_JSON_OFF`` overrides settings
+    ``approvals_json_off``. **Fail-closed:** returns False unless
+    ``approvals_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSON, or claim S1 Go / operator soak.
+    """
+    if not approvals_sqlite_enabled():
+        return False
+    return _config_flag("approvals_json_off", "PROMETHEUS_APPROVALS_JSON_OFF")
+
+
+def memory_items_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write memory items into MigrationStore SQLite.
+
+    Default **False** — ``memory/items.jsonl`` remains the sole product writer.
+    Env ``PROMETHEUS_MEMORY_ITEMS_SQLITE`` overrides settings ``memory_items_sqlite``.
+    Does **not** stop JSONL writes, flip JSON-off, or claim S1 Go.
+    """
+    return _config_flag("memory_items_sqlite", "PROMETHEUS_MEMORY_ITEMS_SQLITE")
+
+
+def memory_items_jsonl_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``memory/items.jsonl``; SQLite is product-authoritative.
+
+    Default **False**. Env ``PROMETHEUS_MEMORY_ITEMS_JSONL_OFF`` overrides settings
+    ``memory_items_jsonl_off``. **Fail-closed:** returns False unless
+    ``memory_items_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSONL, or claim S1 Go / operator soak.
+    """
+    if not memory_items_sqlite_enabled():
+        return False
+    return _config_flag("memory_items_jsonl_off", "PROMETHEUS_MEMORY_ITEMS_JSONL_OFF")
+
+
+def memory_strength_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write ``memory/strength.json`` into MigrationStore SQLite.
+
+    Default **False** — ``memory/strength.json`` remains the sole product writer.
+    Env ``PROMETHEUS_MEMORY_STRENGTH_SQLITE`` overrides settings
+    ``memory_strength_sqlite``. Separate from ``memory_items_sqlite`` (item rows).
+    Does **not** stop JSON writes, flip JSON-off, or claim S1 Go.
+    """
+    return _config_flag(
+        "memory_strength_sqlite", "PROMETHEUS_MEMORY_STRENGTH_SQLITE"
+    )
+
+
+def memory_strength_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``memory/strength.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_MEMORY_STRENGTH_JSON_OFF`` overrides settings
+    ``memory_strength_json_off``. **Fail-closed:** returns False unless
+    ``memory_strength_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing strength.json, or claim S1 Go / operator soak.
+    """
+    if not memory_strength_sqlite_enabled():
+        return False
+    return _config_flag(
+        "memory_strength_json_off", "PROMETHEUS_MEMORY_STRENGTH_JSON_OFF"
+    )
+
+
+def bookmarks_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write bookmarks into MigrationStore SQLite.
+
+    Default **False** — ``memory/bookmarks.json`` remains the sole product writer.
+    Env ``PROMETHEUS_BOOKMARKS_SQLITE`` overrides settings ``bookmarks_sqlite``.
+    Does **not** stop JSON writes, flip JSON-off, or claim S1 Go.
+    """
+    return _config_flag("bookmarks_sqlite", "PROMETHEUS_BOOKMARKS_SQLITE")
+
+
+def bookmarks_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``memory/bookmarks.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_BOOKMARKS_JSON_OFF`` overrides settings
+    ``bookmarks_json_off``. **Fail-closed:** returns False unless
+    ``bookmarks_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSON, or claim S1 Go / operator soak.
+    """
+    if not bookmarks_sqlite_enabled():
+        return False
+    return _config_flag("bookmarks_json_off", "PROMETHEUS_BOOKMARKS_JSON_OFF")
+
+
+def agent_state_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write agent-state into MigrationStore SQLite.
+
+    Default **False** — ``chats/agent-state/*.json`` remains the sole product writer.
+    Env ``PROMETHEUS_AGENT_STATE_SQLITE`` overrides settings ``agent_state_sqlite``.
+    Does **not** stop JSON writes, flip JSON-off, or claim S1 Go.
+    """
+    return _config_flag("agent_state_sqlite", "PROMETHEUS_AGENT_STATE_SQLITE")
+
+
+def agent_state_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``chats/agent-state/*.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_AGENT_STATE_JSON_OFF`` overrides settings
+    ``agent_state_json_off``. **Fail-closed:** returns False unless
+    ``agent_state_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSON, or claim S1 Go / operator soak.
+    """
+    if not agent_state_sqlite_enabled():
+        return False
+    return _config_flag("agent_state_json_off", "PROMETHEUS_AGENT_STATE_JSON_OFF")
+
+
+def task_snapshots_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write task snapshots into MigrationStore SQLite.
+
+    Default **False** — ``memory/task-snapshots/*.json`` remains the sole product writer.
+    Env ``PROMETHEUS_TASK_SNAPSHOTS_SQLITE`` overrides settings ``task_snapshots_sqlite``.
+    Does **not** stop JSON writes, flip JSON-off, or claim S1 Go.
+    """
+    return _config_flag("task_snapshots_sqlite", "PROMETHEUS_TASK_SNAPSHOTS_SQLITE")
+
+
+def task_snapshots_json_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``memory/task-snapshots/*.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_TASK_SNAPSHOTS_JSON_OFF`` overrides settings
+    ``task_snapshots_json_off``. **Fail-closed:** returns False unless
+    ``task_snapshots_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSON, or claim S1 Go / operator soak.
+    """
+    if not task_snapshots_sqlite_enabled():
+        return False
+    return _config_flag("task_snapshots_json_off", "PROMETHEUS_TASK_SNAPSHOTS_JSON_OFF")
+
+
+def task_events_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write task events into MigrationStore SQLite.
+
+    Default **False** — ``memory/task-events/*.jsonl`` remains the sole product writer.
+    Env ``PROMETHEUS_TASK_EVENTS_SQLITE`` overrides settings ``task_events_sqlite``.
+    Does **not** stop JSONL writes, flip JSONL-off, or claim S1 Go.
+    Distinct from ``runtime.admission_store`` ``task_events`` (admission journal).
+    """
+    return _config_flag("task_events_sqlite", "PROMETHEUS_TASK_EVENTS_SQLITE")
+
+
+def task_events_jsonl_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``memory/task-events/*.jsonl``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_TASK_EVENTS_JSONL_OFF`` overrides settings
+    ``task_events_jsonl_off``. **Fail-closed:** returns False unless
+    ``task_events_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSONL, or claim S1 Go / operator soak.
+    """
+    if not task_events_sqlite_enabled():
+        return False
+    return _config_flag("task_events_jsonl_off", "PROMETHEUS_TASK_EVENTS_JSONL_OFF")
+
+
+def prompts_sqlite_enabled() -> bool:
+    """S1 opt-in: dual-write identity prompts into MigrationStore SQLite.
+
+    Default **False** — ``identity/SOUL.md`` / ``USER.md`` / ``MEMORY.md`` remain
+    the sole product writers. Env ``PROMETHEUS_PROMPTS_SQLITE`` overrides settings
+    ``prompts_sqlite``. Does **not** stop markdown writes, flip md-off, or claim
+    S1 Go. Distinct from ``migration_004`` import (first-sha quarantine).
+    """
+    return _config_flag("prompts_sqlite", "PROMETHEUS_PROMPTS_SQLITE")
+
+
+def prompts_md_off_enabled() -> bool:
+    """S1 opt-in: stop writing ``identity/*.md``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_PROMPTS_MD_OFF`` overrides settings
+    ``prompts_md_off``. **Fail-closed:** returns False unless
+    ``prompts_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing markdown, or claim S1 Go / operator soak.
+    """
+    if not prompts_sqlite_enabled():
+        return False
+    return _config_flag("prompts_md_off", "PROMETHEUS_PROMPTS_MD_OFF")
+
+
+def learning_sqlite_enabled() -> bool:
+    """S4 opt-in: dual-write learning JSONL rows into MigrationStore SQLite.
+
+    Default **False** — ``learning/*.jsonl`` remain the sole product writers.
+    Env ``PROMETHEUS_LEARNING_SQLITE`` overrides settings ``learning_sqlite``.
+    Does **not** stop JSONL writes, flip JSONL-off, claim S4 Go, or attest
+    the usability pilot / claim-eligibility.
+    """
+    return _config_flag("learning_sqlite", "PROMETHEUS_LEARNING_SQLITE")
+
+
+def learning_jsonl_off_enabled() -> bool:
+    """S4 opt-in: stop writing ``learning/*.jsonl``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_LEARNING_JSONL_OFF`` overrides settings
+    ``learning_jsonl_off``. **Fail-closed:** returns False unless
+    ``learning_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSONL, claim S4 Go, or attest the usability
+    pilot / claim-eligibility.
+    """
+    if not learning_sqlite_enabled():
+        return False
+    return _config_flag("learning_jsonl_off", "PROMETHEUS_LEARNING_JSONL_OFF")
+
+
+def learning_consent_sqlite_enabled() -> bool:
+    """S4 opt-in: dual-write ``learning/consent.json`` into MigrationStore SQLite.
+
+    Default **False** — ``learning/consent.json`` remains the sole product writer.
+    Env ``PROMETHEUS_LEARNING_CONSENT_SQLITE`` overrides settings
+    ``learning_consent_sqlite``. Separate from ``learning_sqlite`` (JSONL records).
+    Does **not** stop JSON writes, flip JSON-off, claim S4 Go, or attest the
+    usability pilot / claim-eligibility.
+    """
+    return _config_flag(
+        "learning_consent_sqlite", "PROMETHEUS_LEARNING_CONSENT_SQLITE"
+    )
+
+
+def learning_consent_json_off_enabled() -> bool:
+    """S4 opt-in: stop writing ``learning/consent.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_LEARNING_CONSENT_JSON_OFF`` overrides
+    settings ``learning_consent_json_off``. **Fail-closed:** returns False unless
+    ``learning_consent_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing consent.json, claim S4 Go, or attest the
+    usability pilot / claim-eligibility.
+    """
+    if not learning_consent_sqlite_enabled():
+        return False
+    return _config_flag(
+        "learning_consent_json_off", "PROMETHEUS_LEARNING_CONSENT_JSON_OFF"
+    )
+
+
+def effect_ledger_sqlite_enabled() -> bool:
+    """S2/PR-17 opt-in: dual-write effect-ledger rows into SQLite WAL.
+
+    Default **False** — ``effects/ledger.jsonl`` remains the sole product writer.
+    Env ``PROMETHEUS_EFFECT_LEDGER_SQLITE`` overrides settings
+    ``effect_ledger_sqlite``. Does **not** stop JSONL writes, claim S2 Go,
+    or replace live Google reconcile.
+    """
+    return _config_flag("effect_ledger_sqlite", "PROMETHEUS_EFFECT_LEDGER_SQLITE")
+
+
+def effect_ledger_jsonl_off_enabled() -> bool:
+    """S2 opt-in: stop writing ``effects/ledger.jsonl``; SQLite is product-authoritative.
+
+    Default **False**. Env ``PROMETHEUS_EFFECT_LEDGER_JSONL_OFF`` overrides settings
+    ``effect_ledger_jsonl_off``. **Fail-closed:** returns False unless
+    ``effect_ledger_sqlite_enabled()`` is also True. Does **not** flip product
+    defaults on, delete existing JSONL, or claim S2 Go / operator soak.
+    """
+    if not effect_ledger_sqlite_enabled():
+        return False
+    return _config_flag("effect_ledger_jsonl_off", "PROMETHEUS_EFFECT_LEDGER_JSONL_OFF")
+
+
+def orchestrator_schedules_sqlite_enabled() -> bool:
+    """S2 opt-in: dual-write ``memory/orchestrator_schedules.json`` into SQLite.
+
+    Default **False** — ``memory/orchestrator_schedules.json`` remains the sole
+    product writer. Env ``PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE`` overrides
+    settings ``orchestrator_schedules_sqlite``. Does **not** stop JSON writes,
+    flip JSON-off, or claim S2 Go. Separate from ``effect_ledger_sqlite``.
+    """
+    return _config_flag(
+        "orchestrator_schedules_sqlite",
+        "PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE",
+    )
+
+
+def orchestrator_schedules_json_off_enabled() -> bool:
+    """S2 opt-in: stop writing ``memory/orchestrator_schedules.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_ORCHESTRATOR_SCHEDULES_JSON_OFF`` overrides
+    settings ``orchestrator_schedules_json_off``. **Fail-closed:** returns False
+    unless ``orchestrator_schedules_sqlite_enabled()`` is also True. Does **not**
+    flip product defaults on, delete existing JSON, or claim S2 Go / operator soak.
+    """
+    if not orchestrator_schedules_sqlite_enabled():
+        return False
+    return _config_flag(
+        "orchestrator_schedules_json_off",
+        "PROMETHEUS_ORCHESTRATOR_SCHEDULES_JSON_OFF",
+    )
+
+
+def schedule_offers_sqlite_enabled() -> bool:
+    """S2 opt-in: dual-write ``memory/schedule_offers.json`` into SQLite.
+
+    Default **False** — ``memory/schedule_offers.json`` remains the sole product
+    writer. Env ``PROMETHEUS_SCHEDULE_OFFERS_SQLITE`` overrides settings
+    ``schedule_offers_sqlite``. Does **not** stop JSON writes, flip JSON-off,
+    or claim S2 Go. Separate from ``orchestrator_schedules_sqlite``.
+    """
+    return _config_flag(
+        "schedule_offers_sqlite",
+        "PROMETHEUS_SCHEDULE_OFFERS_SQLITE",
+    )
+
+
+def schedule_offers_json_off_enabled() -> bool:
+    """S2 opt-in: stop writing ``memory/schedule_offers.json``; SQLite is authoritative.
+
+    Default **False**. Env ``PROMETHEUS_SCHEDULE_OFFERS_JSON_OFF`` overrides
+    settings ``schedule_offers_json_off``. **Fail-closed:** returns False
+    unless ``schedule_offers_sqlite_enabled()`` is also True. Does **not**
+    flip product defaults on, delete existing JSON, or claim S2 Go / operator soak.
+    """
+    if not schedule_offers_sqlite_enabled():
+        return False
+    return _config_flag(
+        "schedule_offers_json_off",
+        "PROMETHEUS_SCHEDULE_OFFERS_JSON_OFF",
+    )
 
 
 def is_desktop_armed() -> bool:
@@ -892,6 +1737,33 @@ def api_keys_status() -> dict[str, bool]:
 
 
 _RUN_MODES = ("ask", "plan", "draft", "agent", "architect")
+_ASSISTANCE_MODES = ("do", "collaborate", "coach", "practice", "assess")
+
+
+def get_assistance_mode() -> str:
+    """Composer assistance preference; default Do. Not a security run mode."""
+    from learning.modes import AssistanceMode, parse_assistance_mode
+
+    v = str(_merged_config().get("assistance_mode") or AssistanceMode.DO.value).strip().lower()
+    parsed = parse_assistance_mode(v, default=AssistanceMode.DO)
+    if v and v not in _ASSISTANCE_MODES:
+        _LOG.warning("Invalid assistance_mode %r; falling back to do", v)
+    return parsed.value
+
+
+def set_assistance_mode(mode: str) -> str:
+    from learning.modes import parse_assistance_mode
+
+    v = (mode or "").strip().lower()
+    if v not in _ASSISTANCE_MODES:
+        raise ValueError(f"assistance_mode must be one of {_ASSISTANCE_MODES}")
+    raw = _load_raw_for_write()
+    if raw is None:
+        raise ValueError("The settings file could not be read.")
+    parsed = parse_assistance_mode(v).value
+    raw["assistance_mode"] = parsed
+    _write_merged_yaml(raw)
+    return parsed
 
 
 def get_editor_model() -> str:
@@ -911,6 +1783,46 @@ def get_run_mode() -> str:
     if v and v not in _RUN_MODES:
         _LOG.warning("Invalid run_mode %r; falling back to ask", v)
     return parsed.value
+
+
+def get_effective_run_mode() -> str:
+    """Pinned run_mode for the in-flight run when present (F22); else global."""
+    try:
+        from agents.run_control import effective_run_mode
+
+        return effective_run_mode()
+    except Exception:
+        return get_run_mode()
+
+
+def get_effective_llm_provider() -> str:
+    """Pinned provider for the in-flight run when present (F22); else global."""
+    try:
+        from agents.run_control import effective_provider
+
+        return effective_provider()
+    except Exception:
+        return get_llm_provider()
+
+
+def get_effective_model_id() -> str:
+    """Pinned model id for the in-flight run when present (F22); else global."""
+    try:
+        from agents.run_control import effective_model_id
+
+        return effective_model_id()
+    except Exception:
+        return get_routing_model(get_llm_provider())
+
+
+def get_effective_autonomy_level() -> str:
+    """Pinned autonomy for the in-flight run when present (F22); else global."""
+    try:
+        from agents.run_control import effective_autonomy
+
+        return effective_autonomy()
+    except Exception:
+        return get_autonomy_level()
 
 
 def set_run_mode(mode: str) -> str:
@@ -1075,9 +1987,13 @@ def get_dreaming_settings() -> dict[str, Any]:
         max_turns = 24
     enabled = raw.get("enabled")
     if enabled is None:
-        enabled = True
+        enabled = False
+    cloud_consent = raw.get("cloud_consent")
+    if cloud_consent is None:
+        cloud_consent = False
     return {
         "enabled": bool(enabled),
+        "cloud_consent": bool(cloud_consent),
         "hour_local": max(0, min(23, hour)),
         "lookback_hours": max(6, min(168, lookback)),
         "max_chats": max(1, min(24, max_chats)),
@@ -1088,6 +2004,7 @@ def get_dreaming_settings() -> dict[str, Any]:
 def set_dreaming_settings(
     *,
     enabled: bool | None = None,
+    cloud_consent: bool | None = None,
     hour_local: int | None = None,
     lookback_hours: int | None = None,
     max_chats: int | None = None,
@@ -1096,6 +2013,8 @@ def set_dreaming_settings(
     cur = get_dreaming_settings()
     if enabled is not None:
         cur["enabled"] = bool(enabled)
+    if cloud_consent is not None:
+        cur["cloud_consent"] = bool(cloud_consent)
     if hour_local is not None:
         cur["hour_local"] = max(0, min(23, int(hour_local)))
     if lookback_hours is not None:

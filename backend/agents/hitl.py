@@ -1,4 +1,14 @@
-"""Human-in-the-loop gates for high-impact writes. The model cannot bypass these."""
+"""Human-in-the-loop gates for high-impact writes. The model cannot bypass these.
+
+Default product path: ``memory/pending_approvals.json``.
+
+Opt-in SQLite dual-write via ``PROMETHEUS_APPROVALS_SQLITE`` /
+``approvals_sqlite`` (Wave55; default **off**) mirrors pending rows into
+MigrationStore ``legacy_approvals``. Opt-in JSON-off via
+``PROMETHEUS_APPROVALS_JSON_OFF`` / ``approvals_json_off`` (default **off**;
+fail-closed without sqlite) skips the JSON file and seeds from SQLite.
+Does **not** claim S1 Go, flip product defaults, or delete existing JSON.
+"""
 from __future__ import annotations
 
 import copy
@@ -21,6 +31,74 @@ from agents.lifecycles.mode import autonomy_needs_approval, parse_run_mode
 _LOCK = threading.Lock()
 _PENDING: dict[str, dict[str, Any]] = {}
 _LOADED = False
+
+
+def _approvals_sqlite_enabled() -> bool:
+    try:
+        from config import approvals_sqlite_enabled
+
+        return bool(approvals_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _approvals_json_off_active() -> bool:
+    try:
+        from config import approvals_json_off_enabled
+
+        return bool(approvals_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_approval_to_sqlite(rec: dict[str, Any]) -> None:
+    if not _approvals_sqlite_enabled():
+        return
+    if not isinstance(rec, dict) or not str(rec.get("id") or "").strip():
+        return
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        store.upsert_product_approval(rec)
+    except Exception:
+        return
+
+
+def _seed_pending_from_sqlite_locked() -> None:
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        rows = store.list_pending_approvals(limit=_PENDING_MAX)
+    except Exception:
+        return
+    now = time.time()
+    for rec in rows:
+        if not isinstance(rec, dict) or not rec.get("id"):
+            continue
+        if rec.get("status") != ApprovalStatus.PENDING.value:
+            continue
+        row = dict(rec)
+        row["_execute"] = None
+        row["stale"] = True
+        if now - float(row.get("created_at") or 0) > _PENDING_TTL_SEC:
+            continue
+        _PENDING.setdefault(str(row["id"]), row)
+
+
+def clear_approvals_for_tests() -> None:
+    """Drop in-process pending cache (Wave55 JSON-off reload oracles)."""
+    global _LOADED
+    with _LOCK:
+        _PENDING.clear()
+        _LOADED = False
+    try:
+        from runtime.store_migration import close_all_for_tests
+
+        close_all_for_tests()
+    except Exception:
+        pass
 
 
 def _pending_path(*, create: bool = False):
@@ -54,6 +132,17 @@ def _pending_replace_ok(path) -> bool:
 
 
 def _persist_pending_locked() -> None:
+    for rec in _PENDING.values():
+        if rec.get("status") != ApprovalStatus.PENDING.value:
+            continue
+        _mirror_approval_to_sqlite(rec)
+    # Also mirror terminal rows so JSON-off reload does not resurrect them.
+    for rec in list(_PENDING.values()):
+        if rec.get("status") == ApprovalStatus.PENDING.value:
+            continue
+        _mirror_approval_to_sqlite(rec)
+    if _approvals_json_off_active():
+        return
     path = _pending_path()
     if not _pending_replace_ok(path):
         return
@@ -75,8 +164,13 @@ def _ensure_pending_loaded() -> None:
     if _LOADED:
         return
     _LOADED = True
+    if _approvals_json_off_active():
+        _seed_pending_from_sqlite_locked()
+        return
     path = _pending_path()
     if not path.exists():
+        if _approvals_sqlite_enabled():
+            _seed_pending_from_sqlite_locked()
         return
     try:
         if path.stat().st_size > _PENDING_FILE_MAX:
@@ -124,44 +218,6 @@ HIGH_IMPACT_GOOGLE_OPS = frozenset(
     }
 )
 
-_SHELL_WRITE_HINTS = (
-    "rm ",
-    "rmdir",
-    "del ",
-    "remove-item",
-    "move ",
-    "mv ",
-    "ni ",
-    "new-item",
-    "set-content",
-    "out-file",
-    ">",
-    "mkdir",
-    "git commit",
-    "git push",
-    "npm publish",
-    "pip install",
-)
-
-
-_SHELL_HIGH_IMPACT = (
-    "rm ",
-    "rmdir",
-    "rd ",
-    "del ",
-    "remove-item",
-    "ri ",
-    "set-content",
-    "out-file",
-    ">",
-    "git push",
-    "npm publish",
-    "format ",
-    "stop-computer",
-    "shutdown",
-)
-
-
 def classify_google_op(op: str) -> str:
     o = (op or "").strip().lower()
     if o in HIGH_IMPACT_GOOGLE_OPS:
@@ -170,12 +226,10 @@ def classify_google_op(op: str) -> str:
 
 
 def classify_shell_command(command: str) -> str:
-    low = (command or "").lower()
-    if any(h in low for h in _SHELL_HIGH_IMPACT):
-        return ActionRisk.HIGH_IMPACT.value
-    if any(h in low for h in _SHELL_WRITE_HINTS):
-        return ActionRisk.WRITE.value
-    return ActionRisk.READ.value
+    """Argv-aware risk. Unknown commands are high_impact (never auto-read)."""
+    from tools.shell_permission import classify_shell_risk
+
+    return classify_shell_risk(command)
 
 
 def needs_approval(risk: str, autonomy: Optional[str] = None) -> bool:
@@ -207,16 +261,45 @@ def enqueue_approval(
     args: dict[str, Any],
     chat_id: Optional[str] = None,
     execute: Optional[Callable[[], Any]] = None,
+    revision: str = "",
+    origin: str = "",
 ) -> dict[str, Any]:
     approval_id = str(uuid.uuid4())
+    payload = copy.deepcopy(args) if isinstance(args, dict) else {}
+    # S3 exact-binding foundation: content-addressed args (+ optional revision/origin).
+    exact_digest = ""
+    try:
+        from cross_modal.exact_approval import mint_exact_approval
+
+        grant = mint_exact_approval(
+            channel=str(kind or "action"),
+            operation=str((payload or {}).get("op") or kind or "action"),
+            args=payload,
+            revision=revision,
+            origin=origin,
+        )
+        exact_digest = grant.args_digest
+        exact_id = grant.id
+    except Exception:
+        exact_id = ""
+        try:
+            from runtime.effect_ledger import args_digest as _args_digest
+
+            exact_digest = _args_digest(payload)
+        except Exception:
+            exact_digest = ""
     rec = {
         "id": approval_id,
         "kind": kind,
         "summary": (summary or "")[:800],
-        "args": copy.deepcopy(args) if isinstance(args, dict) else {},
+        "args": payload,
         "chat_id": chat_id or "",
         "status": ApprovalStatus.PENDING.value,
         "created_at": time.time(),
+        "exact_digest": exact_digest,
+        "exact_approval_id": exact_id,
+        "revision": (revision or "").strip(),
+        "origin": (origin or "").strip(),
         "_execute": execute,
     }
     with _LOCK:
@@ -272,7 +355,13 @@ def list_pending(chat_id: Optional[str] = None) -> list[dict[str, Any]]:
         return sorted(items, key=lambda x: x.get("created_at") or 0)
 
 
-def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] = None) -> dict[str, Any]:
+def resolve_approval(
+    approval_id: str,
+    approve: bool,
+    *,
+    chat_id: Optional[str] = None,
+    current_args: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     with _LOCK:
         rec = _PENDING.get(approval_id)
         if not rec:
@@ -316,6 +405,43 @@ def resolve_approval(approval_id: str, approve: bool, *, chat_id: Optional[str] 
                     "id": approval_id,
                     "status": ApprovalStatus.PENDING.value,
                 }
+        # S3 XMO-14: refuse when target args/revision/origin drifted since enqueue.
+        bound = str(rec.get("exact_digest") or "").strip()
+        if bound:
+            probe = current_args if isinstance(current_args, dict) else rec.get("args")
+            try:
+                from cross_modal.exact_approval import ExactApprovalDenied, validate_exact_approval
+
+                exact_id = str(rec.get("exact_approval_id") or "").strip()
+                if exact_id:
+                    validate_exact_approval(
+                        exact_id,
+                        operation=str((rec.get("args") or {}).get("op") or rec.get("kind") or "action"),
+                        args=probe,
+                        revision=str(rec.get("revision") or ""),
+                        origin=str(rec.get("origin") or ""),
+                        consume=True,
+                    )
+                else:
+                    from runtime.effect_ledger import args_digest as _args_digest
+
+                    if _args_digest(probe) != bound:
+                        return {
+                            "ok": False,
+                            "error": "approval_digest_mismatch",
+                            "id": approval_id,
+                            "status": ApprovalStatus.PENDING.value,
+                        }
+            except ExactApprovalDenied as exc:
+                return {
+                    "ok": False,
+                    "error": f"approval_{exc.code}",
+                    "detail": exc.detail,
+                    "id": approval_id,
+                    "status": ApprovalStatus.PENDING.value,
+                }
+            except Exception:
+                pass
         rec["status"] = resolve_approval_status(rec.get("status"), approve=True).value
         _persist_pending_locked()
     result = None
@@ -383,15 +509,24 @@ def maybe_gate_google(
     blocked = deny_if_blocked("google_write" if classify_google_op(op) != "read" else "read")
     if blocked and classify_google_op(op) != "read":
         return blocked
+
+    def _execute_once():
+        # S2 / ADR-06: scheduled/external writes with an occurrence key never double-send.
+        try:
+            from runtime.external_send import wrap_google_execute
+        except Exception:
+            return execute()
+        return wrap_google_execute(op, args or {}, execute)
+
     risk = classify_google_op(op)
     if not needs_approval(risk):
-        return execute()
+        return _execute_once()
     pending = enqueue_approval(
         kind="google",
         summary=f"Google {op}: {args}",
         args={"op": op, **(args or {})},
         chat_id=chat_id,
-        execute=execute,
+        execute=_execute_once,
     )
     return {
         "ok": False,
@@ -400,6 +535,34 @@ def maybe_gate_google(
         "error": "Awaiting user confirmation in the Prometheus window.",
         "op": op,
     }
+
+
+def maybe_gate_social_publish(
+    *,
+    grant_id: str,
+    account: str,
+    audience: str,
+    text: str,
+    attachments: Optional[list] = None,
+    execute: Optional[Callable[[], Any]] = None,
+) -> dict[str, Any]:
+    """External posts require an exact persisted grant; run mode never authorizes them."""
+    from agents.execution_policy import deny_if_blocked
+    from personal.publish import publish_with_grant
+
+    # Ambient agent / schedule tools cannot post without going through the grant path.
+    # publish_with_grant itself ignores autonomy and consumes the grant before the effect.
+    blocked = deny_if_blocked("social_publish")
+    if blocked and not (grant_id or "").strip():
+        return blocked
+    return publish_with_grant(
+        grant_id=grant_id,
+        account=account,
+        audience=audience,
+        text=text,
+        attachments=attachments,
+        execute=execute,
+    )
 
 
 def maybe_gate_shell(
@@ -469,19 +632,58 @@ def grant_desktop_input():
     return _DesktopGrant()
 
 
-def require_desktop_armed() -> Optional[str]:
-    """Return an error message if GUI control is not armed."""
-    from agents.execution_policy import assert_allowed
+def require_desktop_armed(
+    *,
+    trigger: str = "interactive",
+    isolated_session_id: str = "",
+) -> Optional[str]:
+    """Return an error message if GUI control is not authorized.
+
+    Interactive path still requires Settings → Screen control Armed.
+    Scheduled/unattended/delegated additionally require an isolated session
+    (ADR-12 / S3). Armed user desktop alone never authorizes unattended input.
+    """
+    from agents.execution_policy import assert_allowed, is_unattended
 
     blocked = assert_allowed("desktop")
     if blocked:
         return blocked
-    if is_desktop_armed():
+
+    trig = (trigger or "interactive").strip().lower()
+    if is_unattended() and trig == "interactive":
+        trig = "scheduled"
+    try:
+        from cross_modal.isolated_desktop import authorize_desktop_control
+
+        decision = authorize_desktop_control(
+            trigger=trig,
+            armed=bool(is_desktop_armed()),
+            isolated_session_id=isolated_session_id,
+        )
+        if not decision.allowed:
+            if decision.code == "isolated_session_required":
+                return (
+                    "Unattended desktop requires an authorized isolated session. "
+                    "Armed screen control on the live desktop is not enough."
+                )
+            if decision.code == "human_takeover":
+                return "Desktop input halted: human takeover is active on the isolated session."
+            if decision.code == "isolated_session_expired":
+                return "Isolated desktop session expired; request a new session."
+            if decision.code == "not_armed":
+                return (
+                    "Screen control is not armed. Turn on **Screen control** in Settings "
+                    "for this session, then retry."
+                )
+            return decision.detail or f"Desktop control refused ({decision.code})."
         return None
-    return (
-        "Screen control is not armed. Turn on **Screen control** in Settings "
-        "for this session, then retry."
-    )
+    except Exception:
+        if is_desktop_armed():
+            return None
+        return (
+            "Screen control is not armed. Turn on **Screen control** in Settings "
+            "for this session, then retry."
+        )
 
 
 def arm_desktop(armed: bool) -> bool:

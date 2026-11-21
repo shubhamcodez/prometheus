@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+os.environ.setdefault("PROMETHEUS_PATCH_PIPELINE_V2", "1")
 
 
 class ProductAskTests(unittest.TestCase):
@@ -249,15 +252,46 @@ class ProductAskTests(unittest.TestCase):
         from harness.store import route_system
         from tools.product_asks import with_decisions
 
+        previous = os.environ.get("PROMETHEUS_DATA_DIR")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
+            data = root / "data"
+            data.mkdir()
             (root / "DECISIONS.md").write_text("use FastAPI and do not switch\n", encoding="utf-8")
-            with patch("config.get_workspace_root", return_value=str(root)):
-                prompts = {
-                    name: route_system(name, f"{name} agent")
-                    for name in ("shell", "finance", "desktop", "coding", "explore", "prometheus", "google", "swe", "chat")
-                }
-                critic = with_decisions("You are a strict code critic.")
+            os.environ["PROMETHEUS_DATA_DIR"] = str(data)
+            try:
+                with patch("config.get_workspace_root", return_value=str(root)):
+                    # Use real-length fallbacks so a buggy write cannot plant
+                    # `{name} agent` stubs into any shared harness tree.
+                    prompts = {
+                        name: route_system(
+                            name,
+                            f"You are Prometheus's {name} agent. Answer clearly and keep the decision log.",
+                        )
+                        for name in (
+                            "shell",
+                            "finance",
+                            "desktop",
+                            "coding",
+                            "explore",
+                            "prometheus",
+                            "google",
+                            "swe",
+                            "chat",
+                        )
+                    }
+                    critic = with_decisions("You are a strict code critic.")
+            finally:
+                if previous is None:
+                    os.environ.pop("PROMETHEUS_DATA_DIR", None)
+                else:
+                    os.environ["PROMETHEUS_DATA_DIR"] = previous
+            # Fixture must not leave pollution under the temp data dir either.
+            system = data / "harness" / "system"
+            if system.is_dir():
+                for path in system.glob("*.md"):
+                    body = path.read_text(encoding="utf-8")
+                    self.assertNotRegex(body, rf"(?i)^{re.escape(path.stem)} agent\s*$")
         for name, text in prompts.items():
             self.assertIn("use FastAPI", text, name)
             self.assertIn("do not switch", text, name)

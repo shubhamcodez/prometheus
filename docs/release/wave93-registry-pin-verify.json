@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "kind": "registry_pin_verify",
+  "generated_at": "2026-11-21T04:25:33Z",
+  "pin": {
+    "head": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "product_baseline_expected": "0.1.6",
+    "status": {
+      "branch_line": "## main...origin/main",
+      "staged_path_count": 697,
+      "porcelain_line_count": 717,
+      "dirty": true
+    },
+    "live_yaml_source_commit": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "pin_note": "live_yaml_source_commit_matches_HEAD"
+  },
+  "starters": {
+    "surface": "Prometheus_V5_Final_Engineering_Handoff/Prometheus_V5_Surface_Registry_STARTER.yaml",
+    "trigger": "Prometheus_V5_Final_Engineering_Handoff/Prometheus_V5_Trigger_Registry_STARTER.yaml",
+    "canonical": "Prometheus_V5_Final_Engineering_Handoff/Prometheus_V5_Canonical_Test_Registry.json",
+    "non_exhaustive": true,
+    "surface_starter_count": 34,
+    "trigger_starter_count": 18,
+    "trigger_starter_not_in_live": [
+      "chat",
+      "ide",
+      "manual_test",
+      "voice_handoff",
+      "webhook"
+    ],
+    "live_trigger_not_in_starter": [
+      "chat_interactive",
+      "custom_agent_peer_ask",
+      "harness_improve",
+      "manual_approval_resume",
+      "manual_routine_test",
+      "observability_eval",
+      "tauri_shell",
+      "voice_action_handoff",
+      "voice_session",
+      "webhook_wake"
+    ],
+    "route_style_notes": [
+      {
+        "surface_id": "custom.routine.manual",
+        "starter_entrypoint": "POST /custom-agents/{id}/routines/{routine_id}/test",
+        "note": "starter_http_not_literal_in_main_non_exhaustive_or_outdated"
+      },
+      {
+        "surface_id": "api.webhook",
+        "starter_entrypoint": "POST /automation/webhooks/<token>",
+        "note": "path_style_diff_vs_tree_ok",
+        "tree_like": "/automation/webhooks/{token}"
+      },
+      {
+        "surface_id": "canvas.share",
+        "starter_entrypoint": "GET /canvas/share/*",
+        "note": "path_style_diff_vs_tree_ok",
+        "tree_like": "/canvas/share/{token}"
+      }
+    ],
+    "main_app_routes_not_in_starter_count": 181,
+    "main_app_routes_not_in_starter_sample": [
+      "/a2a",
+      "/a2a/tasks",
+      "/a2a/tasks/{task_id}",
+      "/agent/approve",
+      "/agent/checkpoints",
+      "/agent/checkpoints/restore",
+      "/agent/pending",
+      "/agent/runs",
+      "/agent/runs/{run_id}/steer",
+      "/agent/runs/{run_id}/stop",
+      "/api/voice/log",
+      "/auth/google/callback",
+      "/auth/google/disconnect",
+      "/auth/google/login",
+      "/auth/google/logout",
+      "/auth/google/status",
+      "/automation/queue",
+      "/automation/webhooks",
+      "/automation/webhooks/{token}",
+      "/bookmarks",
+      "/bookmarks/{bookmark_id}",
+      "/canvas/share/{token}",
+      "/canvases",
+      "/canvases/{canvas_id}",
+      "/canvases/{canvas_id}/share",
+      "/chat/branches/{chat_id}",
+      "/chat/compact",
+      "/chat/current-id",
+      "/chat/fork",
+      "/chat/handoff"
+    ]
+  },
+  "live": {
+    "callable_surface_registry": "docs/release/callable-surface-registry.yaml",
+    "trigger_registry": "docs/release/trigger-registry.yaml",
+    "surface_count": 331,
+    "validate_ok": true,
+    "introspection_ok": true,
+    "introspection_static_ok": true,
+    "missing_from_yaml": [],
+    "coverage": {
+      "total": 331,
+      "by_attestation": {
+        "family_default": 269,
+        "surface_attested": 60,
+        "explicit_unknown": 2
+      },
+      "launch_critical_gaps": []
+    },
+    "source_path_missing": []
+  },
+  "canonical_test_registry": {
+    "count": 490,
+    "executable_true": 0,
+    "tick_violations": [],
+    "note": "Spec requirements only; executable false expected; no progress ticks"
+  },
+  "errors": [],
+  "ok": true,
+  "s0_s5": "all Not Go",
+  "leap_still_number_one": true,
+  "fake_go": false,
+  "wave": 93,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "leap_committed": false,
+  "leap_ready_awaits": "yes, commit the leap",
+  "closed_this_wave": [
+    "merged 9 learning/assistance HTTP surfaces into callable-surface-registry.yaml",
+    "learning attestation prefix rules in surfaces/attestation.py",
+    "docs/release/verify_registry_pin.py fail-closed pin+verify",
+    "backend/tests/test_registry_pin_verify.py"
+  ],
+  "focused_tests": {
+    "test_registry_pin_verify": 5,
+    "test_g0_introspection": 7,
+    "test_g0_surface_registry": 9,
+    "total_ok": 21
+  },
+  "gap_closed": {
+    "kind": "live_callable_surface_static_introspection_drift",
+    "missing_count_before": 9,
+    "surface_count_before": 322,
+    "surface_count_after": 331
+  }
+}

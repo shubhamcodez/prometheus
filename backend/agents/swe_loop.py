@@ -25,16 +25,16 @@ from .swe_tools import catalog_prompt, dispatch
 _MAX_STEPS = 36  # QA-56: 18 was binding on real repos (7/8 SWE-Gym runs hit it with no patch)
 _LOOKUP_STEPS = 10
 _REPORT_STEPS = 10
-_READ_NUDGE = 6  # read-only steps before "patch now" (was 3; too few to localize in a large repo)
-_READ_BLOCK = 20  # read-only steps before reads are refused
-_FORCE_EDIT_LEFT = 10  # gap #1: was 5; fix9 8567 patched at step 37 of 36 with no turns left to test
-_PATCH_ONLY_LEFT = 3  # QA-64: last model turns with no write are patch-only
-_COPY_READS = 6  # QA-64: one-file reads allowed after discovery closes, to copy the exact old text
-_INLINE_RESULT = 12_000  # tool results up to this many chars stay in the prompt (QA-56)  # model turns left with no write -> force an edit
+_READ_NUDGE = 6  # read-only steps before a soft "patch now" nudge (not a hard refuse)
+_READ_BLOCK = 20  # F11: nudge/budget signal only — reads are not refused after N steps
+_FORCE_EDIT_LEFT = 10  # F11: budget nudge only — discovery is not closed / edits are not forced
+_PATCH_ONLY_LEFT = 3  # QA-64: last model turns with no write get a stronger nudge
+_COPY_READS = 6  # retained for nudge copy; no longer gates a hard discovery close (F11)
+_INLINE_RESULT = 12_000  # tool results up to this many chars stay in the prompt (QA-56)
 _CRITIC_RETRIES = 2
 _TOOL_RESULT_CHARS = 7000
 
-_SWE_SYSTEM = """You are Prometheus's software engineering agent. This is a local unit-test coding exercise in a toy repository. You solve repo tasks with tools.
+_SWE_SYSTEM = """You are Prometheus's software engineering agent. You solve real repository tasks with tools.
 
 Stable workflow (do not skip):
 1. Localize with search (symbol index: definitions, callers), grep, read_file, and git_history (log/blame) until you know the exact files and lines.
@@ -505,6 +505,52 @@ def _substantive_tool_write(tool: str, args: dict, result: Any) -> bool:
     return bool(wrote.strip())
 
 
+def critic_soft_apply_allowed() -> bool:
+    """F11: silent soft-apply is off unless an explicit reviewed override is set.
+
+    ``PROMETHEUS_CRITIC_SOFT_APPLY=1`` is the reviewed override. Legacy
+    ``PROMETHEUS_CRITIC_HOLD=1`` remains a hard hold (no soft apply).
+    """
+    hold = (os.environ.get("PROMETHEUS_CRITIC_HOLD") or "").strip() == "1"
+    if hold:
+        return False
+    return (os.environ.get("PROMETHEUS_CRITIC_SOFT_APPLY") or "").strip() == "1"
+
+
+def decide_overlay_apply_after_critic(
+    *,
+    apply_writes: bool,
+    critic: Any,
+    follow_up_edit: bool,
+    last_tests: Any,
+    last_syntax: Any,
+    soft_apply: Optional[bool] = None,
+) -> tuple[bool, bool]:
+    """Gate overlay commit when the critic rejects (F11 / TC-0272).
+
+    Returns ``(apply_writes, critic_soft)``. Default: hold the overlay so a
+    rejected change cannot silently commit. Soft-apply requires an explicit
+    reviewed override (``soft_apply=True`` or ``PROMETHEUS_CRITIC_SOFT_APPLY=1``).
+    Syntax-failed edits are never soft-applied.
+    """
+    if (
+        not apply_writes
+        or critic is None
+        or not isinstance(critic, dict)
+        or critic.get("passed")
+        or follow_up_edit
+        or _collection_errors_only(last_tests)
+    ):
+        return apply_writes, False
+    syntax_bad = isinstance(last_syntax, dict) and last_syntax.get("ok") is False
+    if syntax_bad:
+        return False, False
+    allow_soft = critic_soft_apply_allowed() if soft_apply is None else bool(soft_apply)
+    if allow_soft:
+        return True, True
+    return False, False
+
+
 def _lsp_after_edit(ws: OverlayWorkspace) -> dict[str, Any]:
     """LSP errors on the edited lines. Errors that were already in the file stay out of the way."""
     lsp = lsp_check_python(ws)
@@ -580,6 +626,26 @@ def _llm_json(
     return (resp.choices[0].message.content or "").strip()
 
 
+_SWE_FOLDER_LEGACY = (
+    "When a folder is open in coding mode, every file change stays inside that folder "
+    "unless the user named another location."
+)
+_SWE_FOLDER_HELD = (
+    "When a folder is open in coding mode, every file change stays inside that folder. "
+    "Naming another path does not authorize a write outside this folder."
+)
+
+
+def swe_system_text() -> str:
+    """SWE instructions. The outside-write line follows the sandbox freeze."""
+    from tools.coding_scope import outside_write_clause
+
+    clause = outside_write_clause(_SWE_FOLDER_LEGACY)
+    if clause == _SWE_FOLDER_LEGACY:
+        return _SWE_SYSTEM
+    return _SWE_SYSTEM.replace(_SWE_FOLDER_LEGACY, _SWE_FOLDER_HELD)
+
+
 def swe_prompt_prefix() -> str:
     """Harness instructions and the tool catalog, without the decision tail.
 
@@ -588,7 +654,7 @@ def swe_prompt_prefix() -> str:
     """
     from harness.store import route_system
 
-    return route_system("swe", _SWE_SYSTEM, include_decisions=False) + "\n\n" + catalog_prompt()
+    return route_system("swe", swe_system_text(), include_decisions=False) + "\n\n" + catalog_prompt()
 
 
 _FAIL_ID = re.compile(r"(?:^|\n)\s*(?:FAILED|ERROR)\s+(\S+)")
@@ -5352,6 +5418,39 @@ def fit_swe_messages(
     return _shrink_swe_history(list(messages), budget)
 
 
+def _join_or_open_swe_task(root: str, goal: str):
+    """Use the chat's open coding task. Open one only when this run does not have one."""
+    from agents.execution_policy import get_run_mode
+    from coding_v2.orchestrator import bind_task, current_task, start_turn
+    from coding_v2.policy import permission_policy_for_mode
+
+    existing = current_task()
+    if existing is not None:
+        return existing, None
+    policy = permission_policy_for_mode(get_run_mode())
+    task = start_turn(str(goal or ""), str(root), policy=policy)
+    return task, bind_task(task)
+
+
+def _swe_task_fields(task) -> dict:
+    from config import coding_engine_v2_enabled
+
+    if not coding_engine_v2_enabled():
+        return {}
+    from coding_v2.orchestrator import current_task
+
+    bound = task or current_task()
+    if bound is None:
+        return {}
+    try:
+        bound.refresh()
+        outcome = str(bound.view.outcome or "unverified")
+        events = bound.store.events(bound.id)
+    except Exception:
+        return {"task_id": bound.id, "outcome": "unverified", "events": []}
+    return {"task_id": bound.id, "outcome": outcome, "events": events}
+
+
 def run_swe_loop(
     goal: str,
     workspace_root: str,
@@ -5758,18 +5857,8 @@ def run_swe_loop(
             empty_json = 0
         tool = call["tool"]
         args = call["args"]
-        reread_blocked = tool == "read_file" and str(args.get("path") or "") in patch_block
-        # QA-60: the block used to refuse read_file too and never lifted after a comment-only
-        # patch, so the model could not read the exact lines it had to patch and looped. Only
-        # broad discovery is refused now; reading/grepping one known file stays allowed.
-        _target = str(args.get("path") or "").strip()
-        _one_file = (
-            bool(_target)
-            and Path(_target).suffix != ""
-            and tool in ("read_file", "grep")
-            and copy_reads < _COPY_READS
-            and model_budget - model_turns >= _PATCH_ONLY_LEFT
-        )
+        # F11: forced-edit / "reads forbidden after N" are not correctness rules.
+        # Hard budgets (_MAX_STEPS) and soft nudges remain; discovery stays open.
         search_blocked = False
         repeat_args = args if isinstance(args, dict) else {}
         repeat_error = None
@@ -5781,30 +5870,7 @@ def run_swe_loop(
             repeat_error = _refused_run_file_error(repeat_args, failed_run_files)
         tool_ran = False
         prior_bytes: Optional[bytes] = None
-        if (
-            not no_writes
-            and saw_source
-            and (
-                readonly_streak >= _READ_BLOCK
-                or (writes == 0 and model_budget - model_turns < _FORCE_EDIT_LEFT - 1)
-            )
-            and not reread_blocked
-            and not _one_file
-            and tool in ("list_dir", "grep", "read_file", "git_history", "search")
-        ):
-            search_blocked = True
-            result = {
-                "ok": False,
-                "error": (
-                    "Discovery is closed: you already localized the code. apply_patch now. "
-                    + (
-                        "read_file (offset/limit) or grep on ONE named file is still allowed to copy the exact old text."
-                        if copy_reads < _COPY_READS and model_budget - model_turns >= _PATCH_ONLY_LEFT
-                        else "No reads are left: patch with text already shown above."
-                    )
-                ),
-            }
-        elif repeat_error is not None:
+        if repeat_error is not None:
             # Two identical failures already ran. Do not dispatch this one.
             # apply_patch keeps the stored error. run_tests keeps the failure
             # line in the suite summary so the existing clip can carry it.
@@ -6673,29 +6739,17 @@ def run_swe_loop(
             office_line = "\n\n**Office check:** passed."
 
     checkpoint_id = ""
-    critic_soft = False
-    if (
-        apply_writes
-        and critic is not None
-        and not critic.get("passed")
-        and not follow_up_edit
-        and not _collection_errors_only(last_tests)
-    ):
-        # QA-73: every critic rejection threw the whole overlay away. In SWE-Gym fix8, 3 of 6
-        # no_diff runs (8583, 6104, 8004) had made clean, LSP-checked edits that were dropped.
-        # fix9 showed "tests failed" is not enough either: large repos (pydantic) have suite
-        # failures that predate the edit, so 8567 was dropped again. Like Cursor/Antigravity, apply
-        # a syntactically valid change behind a checkpoint and show the critic + test result;
-        # hold it only when the syntax check fails. PROMETHEUS_CRITIC_HOLD=1 restores the strict gate.
-        import os as _os
-
-        tests_failed = isinstance(last_tests, dict) and not last_tests.get("passed") and not last_tests.get("skipped")
-        syntax_bad = isinstance(last_syntax, dict) and last_syntax.get("ok") is False
-        strict = _os.environ.get("PROMETHEUS_CRITIC_HOLD", "").strip() == "1"
-        if syntax_bad or (strict and tests_failed):
-            apply_writes = False
-        else:
-            critic_soft = True
+    # F11 / TC-0272: critic rejection holds the overlay by default. Soft-apply is an
+    # explicit reviewed override (PROMETHEUS_CRITIC_SOFT_APPLY=1), not silent commit.
+    apply_writes, critic_soft = decide_overlay_apply_after_critic(
+        apply_writes=apply_writes,
+        critic=critic,
+        follow_up_edit=follow_up_edit,
+        last_tests=last_tests,
+        last_syntax=last_syntax,
+    )
+    apply_conflict = ""
+    swe_task = None
     if apply_writes and control_run_id:
         try:
             from agents.run_control import stop_reason
@@ -6729,7 +6783,33 @@ def run_swe_loop(
             if re.match(r"^_(repro|debug|dump|scratch|tmp|check)[\w-]*\.py$", Path(rel).name)
             and not (Path(ws.root) / rel).exists()
         }
-        ws.apply_to_root(skip=set(office_hold) | _scratch)
+        from config import coding_engine_v2_enabled
+
+        if coding_engine_v2_enabled():
+            from coding_v2.orchestrator import reset_task
+            from tools.overlay_workspace import _mode_may_live_write
+
+            swe_task, swe_token = _join_or_open_swe_task(str(ws.root), goal)
+            try:
+                if _mode_may_live_write() and swe_task is not None:
+                    try:
+                        swe_task.store.prepare_commit(swe_task.id, "")
+                        swe_task.refresh()
+                    except Exception:
+                        pass
+                    else:
+                        ws.apply_to_root(skip=set(office_hold) | _scratch)
+            finally:
+                if swe_token is not None:
+                    reset_task(swe_token)
+        else:
+            ws.apply_to_root(skip=set(office_hold) | _scratch)
+        info = getattr(ws, "last_apply", None) or {}
+        if info.get("status") not in ("", "committed"):
+            apply_conflict = (
+                f"\n\nCopy stopped on `{info.get('path')}` ({info.get('status')}). "
+                "Files from this apply were restored."
+            )
 
     if report_only and not finished and history and (not str(last_summary or "").strip() or str(last_summary).startswith("Stopped")):
         # QA-68: a lookup that spent its 10 turns on searches ended with "finished without a
@@ -6851,7 +6931,7 @@ def run_swe_loop(
                 True,
             )
         report_phase = "finished" if record["verified"] else "failed"
-        return reply, _annotate(
+        report_tool = _annotate(
             {
                 "name": "swe_loop",
                 "input": display_goal(goal)[:4000],
@@ -6873,6 +6953,8 @@ def run_swe_loop(
             },
             record,
         )
+        report_tool.update(_swe_task_fields(swe_task))
+        return reply, report_tool
 
     fences = ws.prometheus_file_fences()
     tests_line = ""
@@ -6892,24 +6974,23 @@ def run_swe_loop(
         critic_line = f"\n\n**Critic:** score={critic.get('score')} passed={critic.get('passed')}"
         if critic_soft:
             critic_line += (
-                " (applied anyway: the syntax check passed"
+                " (reviewed soft-apply override: the syntax check passed"
                 + ("; tests are failing, which may predate this change" if isinstance(last_tests, dict) and not last_tests.get("passed") else "")
                 + ". Review the diff; `/undo` restores it.)"
             )
+        elif critic.get("passed") is False:
+            critic_line += " (held: critic rejected — overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override)"
         if critic.get("issues"):
             critic_line += " — " + "; ".join(str(x) for x in critic["issues"][:4])
 
     architect_hold = False
+    proposal_text = ""
     try:
         from agents.execution_policy import mode_label
 
         if mode_label() == "architect":
-            dest = Path(ws.root) / ".prometheus"
-            dest.mkdir(parents=True, exist_ok=True)
-            (dest / "architect-proposal.md").write_text(
-                f"# Architect proposal\n\n{display_goal(goal)}\n\n{last_summary or ''}\n",
-                encoding="utf-8",
-            )
+            # The proposal stays on the return value. Architect does not write the linked project.
+            proposal_text = f"# Architect proposal\n\n{display_goal(goal)}\n\n{last_summary or ''}\n"
             architect_hold = True
     except Exception:
         pass
@@ -6918,7 +6999,14 @@ def run_swe_loop(
         f"**SWE task:** {display_goal(goal)}\n\n"
         f"Changed files: {', '.join(ws.changed_paths()) or '(none)'}\n"
         f"Steps: {step_used}. Isolation: overlay worktree"
-        + (" applied to disk." if apply_writes else " — review diffs before apply.")
+        + (
+            " applied to disk."
+            if apply_writes and not apply_conflict
+            else " — review diffs before apply."
+            if not apply_writes
+            else ""
+        )
+        + apply_conflict
         + (f"\nCheckpoint `{checkpoint_id}` — `/undo` restores this turn." if checkpoint_id else "")
         + run_line
         + tests_line
@@ -6926,7 +7014,9 @@ def run_swe_loop(
         + critic_line
         + (f"\n\n{last_summary}" if last_summary else "")
         + (
-            "\n\nThe architect proposal is saved. The editor model will not write until you run `/editor`."
+            "\n\n"
+            + proposal_text
+            + "The architect proposal is saved. The editor model will not write until you run `/editor`."
             if architect_hold
             else ""
         )
@@ -7002,4 +7092,7 @@ def run_swe_loop(
         },
         record,
     )
+    if proposal_text:
+        tool_used["architect_proposal"] = proposal_text
+    tool_used.update(_swe_task_fields(swe_task))
     return reply, tool_used

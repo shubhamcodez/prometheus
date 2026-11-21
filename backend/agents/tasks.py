@@ -1,4 +1,13 @@
-"""Durable task records — status lives on disk, not in the model window."""
+"""Durable task records — status lives on disk, not in the model window.
+
+Product path writes ``memory/tasks.json``. When
+``config.task_store_sqlite_enabled()`` is true (default **off**), create/update
+also best-effort dual-writes into the AdmissionStore SQLite WAL. When
+``config.task_store_json_off_enabled()`` is also true (Wave52; default **off**,
+requires sqlite on), AdmissionStore ``legacy.product`` is authoritative for
+reads and ``tasks.json`` is not written. Defaults stay JSON-primary; S1 Go is
+not claimed.
+"""
 from __future__ import annotations
 
 import json
@@ -65,8 +74,44 @@ def _empty() -> dict[str, Any]:
     return {"tasks": []}
 
 
+def _json_off_active() -> bool:
+    try:
+        from config import task_store_json_off_enabled
+
+        return bool(task_store_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _load_from_sqlite() -> dict[str, Any]:
+    """Product-authoritative load when JSON-off cutover is active (Wave52)."""
+    try:
+        from runtime.admission_store import open_store
+        from runtime.store_migration import product_task_from_admission_row
+
+        store = open_store()
+        rows = store.list_legacy_mirrored_tasks(limit=200)
+        tasks: list[dict[str, Any]] = []
+        for row in rows:
+            product = product_task_from_admission_row(row)
+            if isinstance(product, dict) and str(product.get("id") or "").strip():
+                tasks.append(product)
+        return {"tasks": tasks}
+    except Exception:
+        return _empty()
+
+
 def _load() -> dict[str, Any]:
     global _CACHE, _CACHE_STAMP
+    if _json_off_active():
+        # Cache key is synthetic — SQLite mtime is not a single file stamp.
+        key = "sqlite-primary"
+        if _CACHE is not None and _CACHE_STAMP is not None and _CACHE_STAMP[0] == key:
+            return _CACHE
+        data = _load_from_sqlite()
+        _CACHE = data
+        _CACHE_STAMP = (key, 0, len(data.get("tasks") or []))
+        return data
     path = _read_path()
     key = os.path.normcase(str(path))
     try:
@@ -122,6 +167,12 @@ def _replace_allowed(path: Path) -> bool:
 
 def _save(data: dict[str, Any]) -> bool:
     global _CACHE, _CACHE_STAMP
+    if _json_off_active():
+        # Durable write is AdmissionStore via _mirror_task_to_sqlite; do not
+        # create or refresh tasks.json when JSON-off is armed.
+        _CACHE = data
+        _CACHE_STAMP = ("sqlite-primary", 0, len(data.get("tasks") or []))
+        return True
     path = _path(create=True)
     if not _replace_allowed(path):
         return False
@@ -158,6 +209,54 @@ def _public(task: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _mirror_task_to_sqlite(task: dict[str, Any], *, reason: str = "dual_write") -> bool:
+    """AdmissionStore mirror when ``task_store_sqlite`` is on.
+
+    Best-effort when JSON remains product-primary (failures swallowed so a store
+    outage cannot break the JSON path). When JSON-off is active, returns False
+    on failure so callers can refuse a silent memory-only write.
+    """
+    json_off = _json_off_active()
+    try:
+        from config import task_store_sqlite_enabled
+
+        if not task_store_sqlite_enabled():
+            return not json_off
+    except Exception:
+        return not json_off
+    if not isinstance(task, dict) or not str(task.get("id") or "").strip():
+        return False
+    try:
+        from runtime.admission_store import open_store
+        from runtime.store_migration import legacy_task_to_spec
+
+        spec, quarantine_reason = legacy_task_to_spec(task)
+        if spec is None:
+            return False
+        store = open_store()
+        admitted = store.admit(spec, enqueue_outbox=False)
+        mapped = str(spec.get("status") or "").strip() or admitted.status
+        # Refresh status + spec_json on every dual-write so updates stay honest.
+        store.set_status(
+            admitted.task_id,
+            mapped,
+            event_type="legacy_mirror",
+            public={
+                "reason": reason,
+                "legacy_status": task.get("status"),
+                "created": bool(admitted.created),
+                "deduped": bool(admitted.deduped),
+                "quarantine": quarantine_reason or "",
+                "json_off": bool(json_off),
+            },
+            bump_version=bool(admitted.deduped and admitted.status != mapped),
+            spec=spec,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def create_task(
     *,
     chat_id: str = "",
@@ -167,6 +266,7 @@ def create_task(
     owner: str = "prometheus",
     plan: Optional[list[dict[str, Any]]] = None,
     next_action: str = "",
+    pin: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     now = time.time()
     task = {
@@ -182,21 +282,47 @@ def create_task(
         "plan": list(plan or []),
         "error": "",
         "resumable": True,
+        # F10 / PR-07: monotonic version + sequence for immutable snapshots.
+        "version": 1,
+        "sequence": 0,
+        "snapshot_id": "",
         "created_at": now,
         "updated_at": now,
     }
+    # F22: optional first-pin-wins model pin (absent when unused).
+    if isinstance(pin, dict):
+        task["pin"] = dict(pin)
     with _LOCK:
-        existing = _read_path()
-        try:
-            if existing.is_file() and existing.stat().st_size > _TASKS_MAX:
-                return {"id": "", "error": "The task file is too large."}
-        except OSError:
-            pass
+        if not _json_off_active():
+            existing = _read_path()
+            try:
+                if existing.is_file() and existing.stat().st_size > _TASKS_MAX:
+                    return {"id": "", "error": "The task file is too large."}
+            except OSError:
+                pass
         data = _load()
         data["tasks"].insert(0, task)
         data["tasks"] = data["tasks"][:200]
         if not _save(data):
             return {"id": "", "error": "The task file could not be read."}
+    try:
+        from agents.task_machine import append_task_event, write_snapshot
+
+        snap = write_snapshot(task, reason="created")
+        task["snapshot_id"] = snap.snapshot_id
+        with _LOCK:
+            data = _load()
+            for row in data.get("tasks") or []:
+                if row.get("id") == task["id"]:
+                    row["snapshot_id"] = snap.snapshot_id
+                    _save(data)
+                    break
+        append_task_event(task["id"], "created", {"snapshot_id": snap.snapshot_id}, sequence=0)
+    except Exception:
+        pass
+    mirrored = _mirror_task_to_sqlite(task, reason="created")
+    if _json_off_active() and not mirrored:
+        return {"id": "", "error": "The task store could not be written."}
     return _public(task)
 
 
@@ -223,9 +349,15 @@ def get_task_by_run(run_id: str) -> Optional[dict[str, Any]]:
 
 
 def update_task(task_id: str, **fields: Any) -> Optional[dict[str, Any]]:
+    """Update allowed fields. Status uses soft transitions by default.
+
+    Pass ``strict_status=True`` (F10 / PR-07) to reject illegal edges with
+    ``IllegalTransition`` instead of silently keeping the prior status.
+    """
     tid = (task_id or "").strip()
     if not tid:
         return None
+    strict_status = bool(fields.pop("strict_status", False))
     allowed = {
         "status",
         "owner",
@@ -240,7 +372,14 @@ def update_task(task_id: str, **fields: Any) -> Optional[dict[str, Any]]:
         "chat_id",
         "cost_usd",
         "tokens_used",
+        "version",
+        "sequence",
+        "snapshot_id",
+        "budget",  # F10 spent step/replan counters frozen on budget halt
+        "pin",  # F22 first-pin-wins; keep allowlisted when present
     }
+    status_changed = False
+    public: Optional[dict[str, Any]] = None
     with _LOCK:
         data = _load()
         for t in data.get("tasks") or []:
@@ -254,13 +393,121 @@ def update_task(task_id: str, **fields: Any) -> Optional[dict[str, Any]]:
                     current = stored_task_status(t.get("status"))
                     if sv not in _STATUSES or current is None:
                         continue
-                    t[k] = set_task_status(current, sv, strict=False).value
+                    if strict_status:
+                        from agents.task_machine import assert_task_transition
+
+                        nxt = assert_task_transition(current, sv)
+                        if nxt.value != current.value:
+                            t[k] = nxt.value
+                            status_changed = True
+                    else:
+                        nxt = set_task_status(current, sv, strict=False)
+                        if nxt.value != current.value:
+                            status_changed = True
+                        t[k] = nxt.value
+                elif k == "pin":
+                    # Freeze once: do not replace an existing pin with a later snapshot (F22).
+                    if isinstance(t.get("pin"), dict):
+                        continue
+                    if isinstance(v, dict):
+                        t[k] = dict(v)
+                elif k == "budget":
+                    if isinstance(v, dict):
+                        t[k] = dict(v)
                 else:
                     t[k] = v
+            if status_changed:
+                t["version"] = max(1, int(t.get("version") or 1)) + 1
+                t["sequence"] = max(0, int(t.get("sequence") or 0)) + 1
             t["updated_at"] = time.time()
             _save(data)
-            return _public(t)
-    return None
+            public = _public(t)
+            break
+        else:
+            return None
+    if status_changed and public is not None:
+        try:
+            from agents.task_machine import append_task_event, write_snapshot
+
+            snap = write_snapshot(public, reason="update_task")
+            with _LOCK:
+                data = _load()
+                for row in data.get("tasks") or []:
+                    if row.get("id") == tid:
+                        row["snapshot_id"] = snap.snapshot_id
+                        _save(data)
+                        public = _public(row)
+                        break
+            append_task_event(
+                tid,
+                "status_transition",
+                {"status": public.get("status"), "snapshot_id": snap.snapshot_id},
+                sequence=int(public.get("sequence") or 0),
+            )
+        except Exception:
+            pass
+    if public is not None:
+        mirrored = _mirror_task_to_sqlite(public, reason="update_task")
+        if _json_off_active() and not mirrored:
+            return None
+    return public
+
+
+def transition_task(
+    task_id: str,
+    next_status: str,
+    *,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Strict status change with version bump and immutable snapshot (PR-07)."""
+    from agents.task_machine import append_task_event, transition_task_row, write_snapshot
+
+    tid = (task_id or "").strip()
+    if not tid:
+        raise ValueError("task id required")
+    public: Optional[dict[str, Any]] = None
+    with _LOCK:
+        data = _load()
+        for t in data.get("tasks") or []:
+            if t.get("id") != tid:
+                continue
+            # Snapshot I/O stays outside this lock (Lock is not re-entrant).
+            updated = transition_task_row(t, next_status, reason=reason, persist_snapshot=False)
+            t.clear()
+            t.update(updated)
+            _save(data)
+            public = _public(t)
+            break
+        else:
+            raise KeyError(f"unknown task: {tid}")
+    assert public is not None
+    try:
+        snap = write_snapshot(public, reason=reason or "transition")
+        public = {**public, "snapshot_id": snap.snapshot_id}
+        with _LOCK:
+            data = _load()
+            for row in data.get("tasks") or []:
+                if row.get("id") == tid:
+                    row["snapshot_id"] = snap.snapshot_id
+                    _save(data)
+                    public = _public(row)
+                    break
+        append_task_event(
+            tid,
+            "status_transition",
+            {
+                "to": public.get("status"),
+                "reason": reason,
+                "snapshot_id": snap.snapshot_id,
+            },
+            sequence=int(public.get("sequence") or 0),
+        )
+    except Exception:
+        pass
+    mirrored = _mirror_task_to_sqlite(public, reason=reason or "transition")
+    if _json_off_active() and not mirrored:
+        raise RuntimeError("The task store could not be written.")
+    return public
 
 
 def list_tasks(
@@ -279,8 +526,12 @@ def list_tasks(
 
 
 def pause_inflight() -> int:
-    """Mark active runs as paused so they can resume after a crash/restart."""
+    """Mark active runs as paused so they can resume after a crash/restart.
+
+    Each paused row gets a version bump and an immutable snapshot (F10 crash hook).
+    """
     n = 0
+    paused_rows: list[dict[str, Any]] = []
     with _LOCK:
         data = _load()
         for t in data.get("tasks") or []:
@@ -288,10 +539,52 @@ def pause_inflight() -> int:
                 continue
             t["status"] = set_task_status(TaskStatus.ACTIVE, TaskStatus.PAUSED, strict=False).value
             t["next_action"] = t.get("next_action") or "Resume after restart"
+            t["version"] = max(1, int(t.get("version") or 1)) + 1
+            t["sequence"] = max(0, int(t.get("sequence") or 0)) + 1
             t["updated_at"] = time.time()
+            # Freeze spent step/replan counters from the live agent thread when present.
+            chat_id = str(t.get("chat_id") or "").strip()
+            run_id = str(t.get("run_id") or "").strip()
+            if chat_id and run_id:
+                try:
+                    from agents.agent_state import load_state
+
+                    live = load_state(chat_id)
+                    if (
+                        str(live.get("run_id") or "").strip() == run_id
+                        and isinstance(live.get("budget"), dict)
+                    ):
+                        t["budget"] = dict(live["budget"])
+                except Exception:
+                    pass
+            paused_rows.append(dict(t))
             n += 1
         if n:
             _save(data)
+    if paused_rows:
+        try:
+            from agents.task_machine import append_task_event, write_snapshot
+
+            for row in paused_rows:
+                snap = write_snapshot(row, reason="crash_pause")
+                append_task_event(
+                    str(row.get("id") or ""),
+                    "crash_pause",
+                    {"snapshot_id": snap.snapshot_id},
+                    sequence=int(row.get("sequence") or 0),
+                )
+                with _LOCK:
+                    data = _load()
+                    for t in data.get("tasks") or []:
+                        if t.get("id") == row.get("id"):
+                            t["snapshot_id"] = snap.snapshot_id
+                            _save(data)
+                            row = dict(t)
+                            break
+                _mirror_task_to_sqlite(row, reason="crash_pause")
+        except Exception:
+            for row in paused_rows:
+                _mirror_task_to_sqlite(row, reason="crash_pause")
     return n
 
 
@@ -315,6 +608,7 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
         pending = bool(list_pending(state.get("chat_id")))
     except Exception:
         pending = False
+    public: Optional[dict[str, Any]] = None
     with _LOCK:
         data = _load()
         task = None
@@ -351,7 +645,10 @@ def sync_from_agent_state(state: dict[str, Any], *, status: Optional[str] = None
         task["error"] = (state.get("errors") or [""])[-1] if state.get("errors") else ""
         task["updated_at"] = time.time()
         _save(data)
-        return _public(task)
+        public = _public(task)
+    if public is not None:
+        _mirror_task_to_sqlite(public, reason="sync_from_agent_state")
+    return public
 
 
 def run_stop_blocks_resume(task: Optional[dict[str, Any]]) -> bool:

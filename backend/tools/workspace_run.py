@@ -200,9 +200,15 @@ def run_tree_file(
     suffixes: frozenset[str] | None = None,
     python: str | None = None,
     run_id: str | None = None,
+    require_job: bool = False,
 ) -> dict[str, Any]:
     """Run one script with cwd at root. suffixes limits the coding agent to Python and JavaScript."""
+    from runtime.gateway import check_effect
     from tools.workspace_io import resolve_under_root
+
+    blocked = check_effect("host_exec", source="workspace_run")
+    if blocked:
+        return _fail(str(blocked.get("error") or "Host execution blocked by run mode."))
 
     base = Path(root).expanduser().resolve()
     if not base.is_dir():
@@ -293,7 +299,20 @@ def run_tree_file(
         env=_child_env(),
         timeout_sec=t,
         run_id=run_id,
+        require_job=require_job,
     )
+    if spawned.get("containment") == "blocked":
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": str(spawned.get("error") or "The process job could not be assigned."),
+            "runtime": runtime,
+            "display": display,
+            "containment": "blocked",
+            "path": rel_path.replace("\\", "/").lstrip("/"),
+        }
     if spawned.get("timed_out"):
         return {
             "ok": False,
@@ -303,6 +322,7 @@ def run_tree_file(
             "error": f"Timed out after {int(t)}s.",
             "runtime": runtime,
             "display": display,
+            "timed_out": True,
         }
     if spawned.get("error") and spawned.get("returncode") == -1 and not spawned.get("ok"):
         err = str(spawned.get("error") or "")

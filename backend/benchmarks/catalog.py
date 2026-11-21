@@ -68,12 +68,15 @@ GENERAL_CASES: list[dict[str, Any]] = [
         "kind": "sandbox",
         "goal": "Write Python to print factorial of 10. Use the sandbox.",
         "expect_contains": ["3628800"],
+        "expect_exact": "3628800",
     },
     {
         "id": "general_tip",
         "kind": "sandbox",
         "goal": "Compute a 15% tip on $80 and print the tip amount only as a number.",
+        # Token match rejects "12" inside "120"; exact prefers a bare tip amount.
         "expect_contains": ["12"],
+        "expect_exact": "12",
     },
     {
         "id": "general_json",
@@ -82,6 +85,7 @@ GENERAL_CASES: list[dict[str, Any]] = [
             "Given data = {'items':[1,2,3,4]}, print the sum of items as a single integer."
         ),
         "expect_contains": ["10"],
+        "expect_exact": "10",
     },
     {
         "id": "general_emails",
@@ -91,6 +95,7 @@ GENERAL_CASES: list[dict[str, Any]] = [
             "sorted, comma-separated, no spaces."
         ),
         "expect_contains": ["a@x.com,b@y.org"],
+        "expect_exact": "a@x.com,b@y.org",
     },
 ]
 

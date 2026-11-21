@@ -1,0 +1,595 @@
+schema_version: 1
+purpose: 'F26 policy-attested trigger registry (runtime source: backend/triggers/registry.py)'
+source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+generated_at: '2026-11-19T22:36:25Z'
+must_audit_policies: false
+completeness_note: Every wake family has a coverage row with filled idempotency/misfire/quiet-hours/retry/approval
+  policies. Candidate modules remain attested with coverage=candidate_attested.
+counts:
+  total: 23
+  policy_attested: 18
+  candidate: 5
+triggers:
+- id: chat_interactive
+  kind: interactive
+  unattended: false
+  trust_ceiling: mode_and_workspace_grant
+  source: POST /chat/send-message(+stream|/with-files); POST /chat/slash
+  source_path: backend/main.py
+  notes: Primary user turn admission
+  idempotency_key: chat:{chat_id}:{client_msg_id|run_id}
+  recurrence: none
+  timezone: user_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: transport_only
+  approval_policy: run_mode_hitl
+  cancellation: cancel_run
+  max_concurrency: 4
+  rate_limit: composer_serial_per_chat
+  capability_ceiling: current_run_mode
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests:
+  - TC-0409
+  status: policy_attested
+  coverage: covered
+- id: voice_session
+  kind: interactive
+  unattended: false
+  trust_ceiling: voice_no_actuation
+  source: POST /voice/session|/voice/turn|/voice/recall|/voice/remember
+  source_path: backend/tools/voice_session.py
+  notes: Speech-to-speech; no shell/desktop/file writes during voice
+  idempotency_key: voice:{session_id}:{turn_id}
+  recurrence: none
+  timezone: user_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: realtime_reconnect
+  approval_policy: voice_handoff_confirm
+  cancellation: hangup
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: voice_tools_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests:
+  - TC-voice-turn-dedupe
+  status: policy_attested
+  coverage: covered
+- id: tauri_shell
+  kind: interactive
+  unattended: false
+  trust_ceiling: loopback_token
+  source: Tauri invoke handlers + sidecar spawn
+  source_path: src-tauri/src/lib.rs
+  notes: Desktop window IPC; api_token and folder picker
+  idempotency_key: tauri:{invoke_id}
+  recurrence: none
+  timezone: host_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: none
+  approval_policy: os_session
+  cancellation: window_close
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: ipc_declared
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: orchestrator_schedule
+  kind: scheduled
+  unattended: true
+  trust_ceiling: saved_scope_at_create
+  source: agents.orchestrator_schedule.run_due; memory/orchestrator_schedules.json
+  source_path: backend/agents/orchestrator_schedule.py
+  notes: Clock phrases /schedule; quiet hours hold
+  idempotency_key: orch:{schedule_id}:{next_run_at}
+  recurrence: once|interval|daily_weekdays
+  timezone: host_local_iana
+  misfire_policy: coalesce
+  quiet_hours: defer_next_run
+  retry_policy: inbox_not_timer
+  approval_policy: unattended_ceiling
+  cancellation: disable_row
+  max_concurrency: 2
+  rate_limit: run_due_limit
+  capability_ceiling: unattended_tool_drop
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 2
+  policy_tests:
+  - TC-0075
+  - TC-0407
+  - TC-0478
+  status: policy_attested
+  coverage: covered
+- id: custom_agent_routine
+  kind: scheduled
+  unattended: true
+  trust_ceiling: agent_profile_tools
+  source: custom_agents.scheduler.tick / wake_due_agents
+  source_path: backend/custom_agents/scheduler.py
+  notes: Standing routines; drops desktop/browser/mcp/send/delete when scheduled
+  idempotency_key: routine:{agent_id}:{routine_id}:{next_run_at}
+  recurrence: daily|interval|once
+  timezone: routine.schedule.timezone
+  misfire_policy: coalesce
+  quiet_hours: defer_next_run
+  retry_policy: inbox_claim_lease
+  approval_policy: unattended_ceiling
+  cancellation: pause_routine
+  max_concurrency: 1
+  rate_limit: one_fresh_claim_per_agent
+  capability_ceiling: scheduled_tools
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 2
+  policy_tests:
+  - TC-0057
+  - TC-0228
+  status: policy_attested
+  coverage: covered
+- id: session_loop
+  kind: scheduled
+  unattended: true
+  trust_ceiling: loop_budget
+  source: tools.session_loops.run_due_loops_sync; memory/session_loops.json
+  source_path: backend/tools/session_loops.py
+  notes: /loop while backend is up
+  idempotency_key: loop:{loop_id}:{due_at}
+  recurrence: interval
+  timezone: host_local
+  misfire_policy: skip
+  quiet_hours: defer
+  retry_policy: next_tick
+  approval_policy: no_agent_mode_inherit
+  cancellation: delete_loop
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: read_or_named_slash
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: parked_prompt
+  kind: scheduled
+  unattended: true
+  trust_ceiling: parked_prompt_text
+  source: session_loops parked prompts via lifespan tick
+  source_path: backend/tools/session_loops.py
+  notes: Due parked prompts fire with loops
+  idempotency_key: park:{prompt_id}:{due_at}
+  recurrence: once
+  timezone: host_local
+  misfire_policy: coalesce
+  quiet_hours: defer
+  retry_policy: next_tick
+  approval_policy: no_agent_mode_inherit
+  cancellation: delete_parked
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: unattended_read_tools
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: webhook_wake
+  kind: external_event
+  unattended: true
+  trust_ceiling: webhook_token_scope
+  source: POST /automation/webhooks/{token}; /wake slash
+  source_path: backend/main.py
+  notes: Chat wake via webhook token
+  idempotency_key: webhook:{token_id}:{nonce|body_hash}
+  recurrence: event
+  timezone: utc
+  misfire_policy: skip
+  quiet_hours: queue_delivery
+  retry_policy: provider_idempotent
+  approval_policy: token_ceiling
+  cancellation: revoke_token
+  max_concurrency: 1
+  rate_limit: per_token_rpm
+  capability_ceiling: wake_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: ci_watch
+  kind: external_event
+  unattended: true
+  trust_ceiling: ci_read_alert
+  source: /ci watch; tools product wave2 CI watcher
+  source_path: backend/tools/product_wave2.py
+  notes: GitHub Actions failure wake
+  idempotency_key: ci:{repo}:{run_id}:{conclusion}
+  recurrence: poll
+  timezone: utc
+  misfire_policy: coalesce
+  quiet_hours: queue_delivery
+  retry_policy: poll_next
+  approval_policy: alert_grant
+  cancellation: unwatch
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: ci_read
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: issue_queue
+  kind: external_event
+  unattended: true
+  trust_ceiling: issue_untrusted
+  source: /queue; automation queue endpoints
+  source_path: backend/tools/product_asks.py
+  notes: Issue queue items; issue text is untrusted
+  idempotency_key: issue:{queue_id}:{item_id}
+  recurrence: event
+  timezone: utc
+  misfire_policy: coalesce
+  quiet_hours: defer
+  retry_policy: queue_retry
+  approval_policy: no_prompt_granted_authority
+  cancellation: dequeue
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: read_tools
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: phone_remote
+  kind: remote
+  unattended: true
+  trust_ceiling: device_session
+  source: GET/POST /remote(+ /send)
+  source_path: backend/main.py
+  notes: Remote send surface
+  idempotency_key: remote:{device_id}:{request_id}
+  recurrence: event
+  timezone: utc
+  misfire_policy: skip
+  quiet_hours: deny_external
+  retry_policy: client_retry_with_id
+  approval_policy: device_bound
+  cancellation: revoke_device
+  max_concurrency: 1
+  rate_limit: per_device_rpm
+  capability_ceiling: remote_declared
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: true
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: a2a_peer
+  kind: delegation
+  unattended: true
+  trust_ceiling: intersection_grants
+  source: POST /a2a(+ /tasks)
+  source_path: backend/main.py
+  notes: Agent-to-agent task handoff
+  idempotency_key: a2a:{task_id}:{attempt}
+  recurrence: none
+  timezone: utc
+  misfire_policy: n_a
+  quiet_hours: inherit_child_profile
+  retry_policy: depth_budget
+  approval_policy: parent_intersection
+  cancellation: cancel_child
+  max_concurrency: 2
+  rate_limit: none
+  capability_ceiling: parent_intersect_child
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: custom_agent_peer_ask
+  kind: delegation
+  unattended: false
+  trust_ceiling: peer_profile_tools
+  source: ask <name> to … via custom_agents/dialogue.py
+  source_path: backend/custom_agents/dialogue.py
+  notes: Peer custom agent run + report
+  idempotency_key: peer_ask:{caller}:{peer}:{turn_id}
+  recurrence: none
+  timezone: user_local
+  misfire_policy: n_a
+  quiet_hours: peer_profile
+  retry_policy: none
+  approval_policy: peer_tools
+  cancellation: cancel_run
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: peer_tools
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: memory_dreaming
+  kind: system
+  unattended: true
+  trust_ceiling: local_unless_consent
+  source: GET/POST /memory/dream*; /dream slash
+  source_path: backend/main.py
+  notes: Nightly memory pass when enabled
+  idempotency_key: dream:{local_day}
+  recurrence: daily
+  timezone: user_local
+  misfire_policy: skip
+  quiet_hours: ignore
+  retry_policy: next_night
+  approval_policy: cloud_opt_in
+  cancellation: disable_dreaming
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: memory_maintenance
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: harness_improve
+  kind: system
+  unattended: false
+  trust_ceiling: offline_candidate
+  source: /improve → harness/improve.py → promote.py
+  source_path: backend/harness/improve.py
+  notes: Only writer for harness promotion
+  idempotency_key: improve:{candidate_hash}
+  recurrence: manual
+  timezone: host_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: none
+  approval_policy: human_promote
+  cancellation: discard_candidate
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: harness_candidate_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: observability_eval
+  kind: system
+  unattended: false
+  trust_ceiling: eval_job
+  source: POST /observability/evals/run|/optimization/run
+  source_path: backend/main.py
+  notes: Eval/optimize jobs; not production chat admission
+  idempotency_key: eval:{job_id}
+  recurrence: manual
+  timezone: utc
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: job_retry
+  approval_policy: operator
+  cancellation: cancel_job
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: eval_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: manual_approval_resume
+  kind: manual
+  unattended: false
+  trust_ceiling: pending_approval
+  source: POST /agent/approve; HITL pending_approvals
+  source_path: backend/agents/hitl.py
+  notes: Human confirm/deny resumes blocked steps
+  idempotency_key: approval:{approval_id}:{decision}
+  recurrence: none
+  timezone: user_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: none
+  approval_policy: human
+  cancellation: deny
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: granted_step_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: policy_attested
+  coverage: covered
+- id: manual_routine_test
+  kind: manual
+  unattended: false
+  trust_ceiling: same_as_routine_profile
+  source: POST /custom-agents/{id}/routines/{id}/test
+  source_path: backend/custom_agents/api.py
+  notes: Dry-run / manual test; must not consume production next_run_at
+  idempotency_key: manual:{agent_id}:{routine_id}:{uuid}
+  recurrence: none
+  timezone: routine.timezone
+  misfire_policy: n_a
+  quiet_hours: optional_respect
+  retry_policy: none
+  approval_policy: interactive
+  cancellation: cancel_run
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: routine_tools_interactive
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests:
+  - TC-0228
+  status: policy_attested
+  coverage: covered
+- id: ai_comment
+  kind: external_event
+  unattended: true
+  trust_ceiling: comment_untrusted
+  source: repo AI! comment wake (candidate)
+  source_path: backend/tools/product_asks.py
+  notes: Comment body is untrusted; no prompt-granted authority
+  idempotency_key: ai_comment:{repo}:{comment_id}
+  recurrence: event
+  timezone: utc
+  misfire_policy: skip
+  quiet_hours: defer
+  retry_policy: none
+  approval_policy: no_prompt_granted_authority
+  cancellation: ignore_comment
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: unattended_read_tools
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: candidate_module
+  coverage: candidate_attested
+- id: social_publish
+  kind: scheduled
+  unattended: true
+  trust_ceiling: external_effect_receipt
+  source: personal.publish scheduled posts (candidate)
+  source_path: backend/personal/publish.py
+  notes: External post; audience preview + approval
+  idempotency_key: social:{channel}:{post_id}:{scheduled_at}
+  recurrence: scheduled_once
+  timezone: post.timezone
+  misfire_policy: skip
+  quiet_hours: deny_external
+  retry_policy: reconcile_not_blind_resend
+  approval_policy: exact_content_hash
+  cancellation: cancel_scheduled_post
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: social_send
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: true
+  max_catch_up: 0
+  policy_tests: []
+  status: candidate_module
+  coverage: candidate_attested
+- id: metrics_maintenance
+  kind: system
+  unattended: true
+  trust_ceiling: storage_only
+  source: observability flush/prune/index (candidate)
+  source_path: backend/observability
+  notes: Maintenance principal; storage-only
+  idempotency_key: metrics:{job}:{local_day}
+  recurrence: interval
+  timezone: host_local
+  misfire_policy: skip
+  quiet_hours: ignore
+  retry_policy: next_interval
+  approval_policy: none
+  cancellation: disable_job
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: storage_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: candidate_module
+  coverage: candidate_attested
+- id: harness_optimizer
+  kind: system
+  unattended: true
+  trust_ceiling: offline_candidate
+  source: harness auto-loop candidate (candidate)
+  source_path: backend/harness/improve.py
+  notes: Offline candidate only; no auto-promotion
+  idempotency_key: harness_opt:{candidate_hash}
+  recurrence: manual_or_nightly
+  timezone: host_local
+  misfire_policy: skip
+  quiet_hours: ignore
+  retry_policy: none
+  approval_policy: human_promote
+  cancellation: discard
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: harness_candidate_only
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 1
+  policy_tests: []
+  status: candidate_module
+  coverage: candidate_attested
+- id: voice_action_handoff
+  kind: interactive
+  unattended: false
+  trust_ceiling: confirmed_intent
+  source: realtime voice → typed gateway handoff (F29)
+  source_path: backend/tools/voice_session.py
+  notes: Distinct acknowledged task; voice never bypasses policy
+  idempotency_key: voice_act:{session_id}:{intent_id}
+  recurrence: none
+  timezone: user_local
+  misfire_policy: n_a
+  quiet_hours: ignore
+  retry_policy: none
+  approval_policy: explicit_confirm
+  cancellation: dismiss_intent
+  max_concurrency: 1
+  rate_limit: none
+  capability_ceiling: gateway_after_confirm
+  consent_retention: profile_revision
+  failure_retention: bounded_runs
+  high_impact: false
+  max_catch_up: 3
+  policy_tests: []
+  status: candidate_module
+  coverage: candidate_attested

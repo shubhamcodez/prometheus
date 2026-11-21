@@ -417,7 +417,11 @@ def remote_transcript(chat_id: str, limit: int = 12) -> list[dict[str, str]]:
 
 
 def route_skips_api_token(path: str, method: str = "GET") -> bool:
-    """Health, the Google callback, canvas share pages, and webhook wake URLs."""
+    """Health, the Google callback, canvas share pages, and webhook wake URLs.
+
+    GET /ready is intentionally not listed: Tauri readiness requires the loopback
+    token plus identity fields (PR-04 / F28). Public /health stays liveness-only.
+    """
     text = (path or "").split("?", 1)[0].rstrip("/") or "/"
     if text in {"/health", "/auth/google/callback"}:
         return True

@@ -113,6 +113,11 @@ def coding_workspace_note(snapshot: str) -> str:
     index = index_excerpt(snapshot)
     if not index:
         return ""
+    from tools.coding_scope import outside_write_clause
+
+    legacy = "Keep every change inside the open folder unless the user names another location."
+    chosen = outside_write_clause(legacy)
+    folder = chosen if chosen == legacy else "Keep every change inside the open folder. " + chosen
     return (
         "\n\n## Project workspace (linked folder)\n"
         "The open folder's file index is below. Use it when the user asks what is in the project "
@@ -121,8 +126,9 @@ def coding_workspace_note(snapshot: str) -> str:
         "Do not say Ask mode blocks reading the folder.\n"
         "When they ask to change project code, output each updated file as a markdown code fence whose "
         "first line is exactly `prometheus-file:relative/path/from/root.ext`, then the complete new file, "
-        "then a closing fence on its own line. Keep every change inside the open folder unless the user "
-        "names another location. Other code fences are examples only.\n\n"
+        "then a closing fence on its own line. "
+        + folder
+        + " Other code fences are examples only.\n\n"
         f"{index}"
     )
 

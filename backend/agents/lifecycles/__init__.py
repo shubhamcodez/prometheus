@@ -32,7 +32,17 @@ from agents.lifecycles.dream import (
 )
 from agents.lifecycles.google_auth import GoogleAuthStatus, google_status_payload
 from agents.lifecycles.hardware import HardwareProbeStatus, set_probe_status
-from agents.lifecycles.mode import AutonomyLevel, RunMode, parse_autonomy, parse_run_mode
+from agents.lifecycles.mode import (
+    AutonomyLevel,
+    RunMode,
+    autonomy_authorization_table,
+    autonomy_needs_approval,
+    parse_autonomy,
+    parse_run_mode,
+    run_mode_blocks_host_exec,
+    run_mode_blocks_writes,
+    run_mode_force_hitl,
+)
 from agents.lifecycles.model_job import (
     LocalModelJobStatus,
     RuntimeHealth,
@@ -46,6 +56,11 @@ from agents.lifecycles.product import A2aTaskState, IssueQueueStatus, set_a2a_st
 from agents.lifecycles.run import ChildRunStatus, RunStatus, finish_run_status, start_run_status
 from agents.lifecycles.shell_session import ShellSessionPhase, classify_shell_session
 from agents.lifecycles.spend import SpendPhase, classify_spend_phase
+from agents.lifecycles.browser_sandbox import (
+    BrowserSandboxPhase,
+    parse_browser_sandbox_phase,
+    set_browser_sandbox_phase,
+)
 from agents.lifecycles.sandbox_page import SandboxPage, set_sandbox_page
 from agents.lifecycles.schedule import OfferPhase, ScheduleFireStatus
 from agents.lifecycles.specialist import SpecialistOutcome, classify_specialist_outcome
@@ -76,7 +91,10 @@ __all__ = [
     "AgentThreadStatus",
     "ApprovalStatus",
     "AutonomyLevel",
+    "autonomy_authorization_table",
+    "autonomy_needs_approval",
     "BrowserPhase",
+    "BrowserSandboxPhase",
     "ChatTitlePhase",
     "ChessPhase",
     "ChildRunStatus",
@@ -133,12 +151,17 @@ __all__ = [
     "is_open_task",
     "normalize_task_status",
     "parse_autonomy",
+    "parse_browser_sandbox_phase",
     "parse_chess_phase",
     "parse_run_mode",
     "parse_state",
     "resolve_approval_status",
+    "run_mode_blocks_host_exec",
+    "run_mode_blocks_writes",
+    "run_mode_force_hitl",
     "set_a2a_state",
     "set_browser_phase",
+    "set_browser_sandbox_phase",
     "set_desktop_phase",
     "set_dream_job",
     "set_issue_status",

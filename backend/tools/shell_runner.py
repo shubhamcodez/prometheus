@@ -836,9 +836,9 @@ def _raw_line_block(session, text: str) -> tuple[str | None, bool]:
 
 def _run_mode_shell_block() -> dict | None:
     """Ask, Plan, and Architect do not start a shell, including Get-Date and systeminfo."""
-    from agents.execution_policy import deny_if_blocked
+    from runtime.gateway import check_effect
 
-    blocked = deny_if_blocked("shell")
+    blocked = check_effect("shell", source="shell_runner")
     if not blocked:
         return None
     return blocked

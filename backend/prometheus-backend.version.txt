@@ -2,10 +2,12 @@
 #
 # PyInstaller version resource. Task Manager shows FileDescription, so the
 # sidecar is labeled Prometheus even though the file is prometheus-backend.exe.
+# Keep filevers / FileVersion / ProductVersion in sync with package.json /
+# src-tauri/tauri.conf.json / backend/pyproject.toml (currently 0.2.0).
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(0, 1, 3, 0),
-    prodvers=(0, 1, 3, 0),
+    filevers=(0, 2, 0, 0),
+    prodvers=(0, 2, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -20,12 +22,12 @@ VSVersionInfo(
         '040904B0',
         [StringStruct('CompanyName', 'Prometheus'),
         StringStruct('FileDescription', 'Prometheus'),
-        StringStruct('FileVersion', '0.1.3.0'),
+        StringStruct('FileVersion', '0.2.0.0'),
         StringStruct('InternalName', 'Prometheus'),
         StringStruct('OriginalFilename', 'Prometheus.exe'),
         StringStruct('ProductName', 'Prometheus'),
-        StringStruct('ProductVersion', '0.1.3.0')])
+        StringStruct('ProductVersion', '0.2.0.0')])
       ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
-  ]
+    ]
 )

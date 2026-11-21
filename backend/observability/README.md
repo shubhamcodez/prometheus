@@ -73,6 +73,7 @@ turn
 - Fields: `provider`, `route` (chat | run_desktop | run_coding | run_shell | run_finance), `message`, `reply`, `success`, `error`, `duration_sec`, `token_input`, `token_output`, plus `category`, `difficulty`, and `languages` from the daily usage log. A `step_count` passed in `extra` is stored on the row.
 - **Streaming chat** (`/chat/send-message/stream` on the chat path) now also writes a trace row when the stream completes.
 - **Success rates, tokens, errors** can be aggregated per model via `GET /observability/traces` or `observability.optimize.aggregate_trace_stats()`.
+- **Encrypt-at-rest (opt-in, F16):** `PROMETHEUS_ENCRYPT_TRACES=1` seals each JSONL line via `auth.secret_box` (DPAPI on Windows). `PROMETHEUS_ENCRYPT_CHECKPOINTS=1` seals checkpoint files the same way. Defaults remain plaintext. Age retention: `PROMETHEUS_TRACE_RETENTION_DAYS` / `PROMETHEUS_CHECKPOINT_RETENTION_DAYS` (default **30**; `0` disables). Trace age prune runs on file rotate and via `observability.secure_persist.prune_traces`.
 
 ## Automatic post-turn loop (eval cases + suggestion files)
 

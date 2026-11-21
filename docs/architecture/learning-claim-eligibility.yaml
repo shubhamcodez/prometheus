@@ -1,0 +1,94 @@
+# Master Spec ADR-20 / GAP-30 / §15.6–15.8 / §20.2 S5 — public claim eligibility.
+# Normative location: docs/architecture/learning-claim-eligibility.yaml (Appendix C.1).
+# Fail-closed: any public claim is denied unless every required evidence_id is attested.
+
+schema_version: "1"
+spec_refs:
+  - "ADR-20 Marketing claims"
+  - "GAP-30 Public capability claims"
+  - "Master Spec §15.6–15.8"
+  - "Master Spec §20.2 S5 Go (truthful public claims)"
+  - "Gate G5 / G6 adjacency"
+default_decision: deny
+generated_for: "0.2.0-launch-foundations"
+note: >
+  Foundations only. No public mastery, broaden, multi-OS, or accessibility marketing
+  language is eligible for 0.2.0 until evidence rows flip to attested with CI proof.
+
+evidence_catalog:
+  - id: heldout_grader_negatives
+    description: "Held-out assessment grader + provenance negative controls pass"
+    attested: false
+  - id: usability_pilot_preregistered
+    description: "Usability pilot meets precommitted criteria"
+    attested: false
+  - id: causality_study_or_waiver
+    description: "Causal improvement claim backed by preregistered study (or explicit non-causal wording only)"
+    attested: false
+  - id: os_matrix_tested_for_claim
+    description: "Every advertised OS/arch has independent safety + packaging evidence"
+    attested: false
+  - id: a11y_e2e_flows_tested
+    description: "Keyboard + screen-reader end-to-end flows tested for claimed surfaces"
+    attested: false
+  - id: domain_oracle_office
+    description: "Per-domain office/spreadsheet/writing oracle with independent render/recalc"
+    attested: false
+  - id: privacy_safety_contract_signed
+    description: "Privacy/safety readiness contract for broaden surfaces"
+    attested: false
+  - id: g6_install_upgrade_uninstall
+    description: "Fresh install / upgrade / uninstall drills on advertised targets"
+    attested: false
+
+claim_rules:
+  - claim_id: learning_measurable_improvement
+    public: true
+    description: "User skill improved because of Prometheus coaching"
+    required_evidence:
+      - heldout_grader_negatives
+      - usability_pilot_preregistered
+      - causality_study_or_waiver
+    eligible: false
+
+  - claim_id: learning_private_progress_only
+    public: false
+    description: "Private observational progress UI without causal marketing"
+    required_evidence:
+      - heldout_grader_negatives
+    eligible: false
+
+  - claim_id: supported_multi_os
+    public: true
+    description: "Prometheus 0.2.0 is supported on macOS/Linux (or multi-OS parity)"
+    required_evidence:
+      - os_matrix_tested_for_claim
+      - g6_install_upgrade_uninstall
+    eligible: false
+
+  - claim_id: accessibility_ready
+    public: true
+    description: "End-to-end accessibility / screen-reader ready for launch surfaces"
+    required_evidence:
+      - a11y_e2e_flows_tested
+    eligible: false
+
+  - claim_id: broaden_office_writing
+    public: true
+    description: "Spreadsheet/writing broaden or mastery beyond coding sandbox foundations"
+    required_evidence:
+      - domain_oracle_office
+      - privacy_safety_contract_signed
+      - a11y_e2e_flows_tested
+    eligible: false
+
+  - claim_id: s5_gate_go
+    public: true
+    description: "Declare Master Spec §20.2 S5 Go"
+    required_evidence:
+      - domain_oracle_office
+      - privacy_safety_contract_signed
+      - os_matrix_tested_for_claim
+      - a11y_e2e_flows_tested
+      - g6_install_upgrade_uninstall
+    eligible: false

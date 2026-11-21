@@ -1014,11 +1014,18 @@ def _finish_download_job(entry: dict[str, Any]) -> None:
 
 
 def _choose_download_kind(entry: dict[str, Any]) -> str:
+    """Prefer GGUF for catalog rows. Do not fall back to safetensors when the
+    optional ``llama_cpp`` Python package is missing — llama-server can be
+    downloaded (F19 / system-overview caveat #1).
+    """
     if entry.get("engine") == "geniex":
         return "geniex"
-    if llama_cpp_available():
+    # Catalog GGUF repos always win over transformers snapshots.
+    if entry.get("repo_id"):
         return "gguf"
-    if entry.get("transformers_id") and float(entry["min_vram_gb"]) <= 6.5:
+    if llama_server_available() or llama_cpp_available():
+        return "gguf"
+    if entry.get("transformers_id") and transformers_available() and float(entry.get("min_vram_gb") or 0) <= 6.5:
         return "transformers"
     return "gguf"
 
@@ -1180,6 +1187,36 @@ def _download_worker(entry: dict[str, Any]) -> None:
             path = _download_gguf(entry)
         if _cancel_requested():
             raise DownloadCancelled("Download canceled.")
+        # F19: refuse to activate a wrong weight format (e.g. safetensors for GGUF).
+        file_sha = ""
+        if kind == "gguf":
+            from agents.model_manifest import (
+                FormatMismatchError,
+                ModelManifest,
+                reject_wrong_format_for_catalog,
+                sha256_file,
+                write_manifest,
+            )
+
+            try:
+                reject_wrong_format_for_catalog(entry, path)
+            except FormatMismatchError as exc:
+                raise RuntimeError(str(exc)) from exc
+            file_sha = sha256_file(path)
+            manifest = ModelManifest(
+                model_id=entry["id"],
+                revision=str(entry.get("quant") or ""),
+                weight_format="gguf",
+                quantization=str(entry.get("quant") or ""),
+                expected_vram_gb=float(entry.get("min_vram_gb") or 0),
+                backend="llama_server",
+                sha256=file_sha,
+                size_bytes=Path(path).stat().st_size if Path(path).is_file() else 0,
+                license=str(entry.get("license") or ""),
+                path=str(path),
+                activated=True,
+            )
+            write_manifest(models_dir() / "manifests" / f"{entry['id']}.json", manifest)
         idx = _read_index()
         idx["installed"][entry["id"]] = {
             "id": entry["id"],
@@ -1187,6 +1224,7 @@ def _download_worker(entry: dict[str, Any]) -> None:
             "kind": kind,
             "repo_id": entry["repo_id"] if kind in ("gguf", "geniex") else entry.get("transformers_id"),
             "downloaded_at": time.time(),
+            "sha256": file_sha,
         }
         _write_index(idx)
         _set_job(status=LocalModelJobStatus.LOADING.value, progress=100, message="Download finished — preparing the model")
@@ -1527,6 +1565,21 @@ def load_model(model_id: str) -> dict[str, Any]:
         raise FileNotFoundError(f"{entry['name']} is not downloaded yet.")
     path = rec["path"]
     kind = rec.get("kind") or "gguf"
+    if kind == "gguf":
+        from agents.model_manifest import FormatMismatchError, reject_wrong_format_for_catalog
+
+        try:
+            reject_wrong_format_for_catalog(entry, path)
+        except FormatMismatchError as exc:
+            raise RuntimeError(str(exc)) from exc
+        expected_sha = str(rec.get("sha256") or "").strip()
+        if expected_sha:
+            from agents.model_manifest import IntegrityError, verify_checksum
+
+            try:
+                verify_checksum(path, expected_sha)
+            except IntegrityError as exc:
+                raise RuntimeError(str(exc)) from exc
     _set_job(
         status=LocalModelJobStatus.LOADING.value,
         progress=0,
@@ -1820,7 +1873,12 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
                 return
             _note_backend_crash("GenieX server exited")
         elif _RUNTIME.get("backend") == "llama_server":
-            from agents.llama_cpp_bin import server_process_alive, wait_until_ready
+            from agents.llama_cpp_bin import (
+                LLAMA_PORT,
+                _health_ready,
+                server_process_alive,
+                wait_until_ready,
+            )
 
             if server_process_alive() and wait_until_ready(timeout_sec=2.0):
                 # Owned and healthy: shrink when the record is above the budget,
@@ -1828,6 +1886,11 @@ def ensure_ready(model_id: Optional[str] = None) -> None:
                 _shrink_owned_llama_server(mid)
                 return
             if not server_process_alive():
+                # A server this process did not start can still be the loaded model.
+                # Reloading it drops the browser turn.
+                healthy, _detail = _health_ready(f"http://127.0.0.1:{LLAMA_PORT}")
+                if healthy:
+                    return
                 _note_backend_crash("llama-server exited")
             # Stale handle (process died or still loading) — reload.
         elif _RUNTIME.get("backend") == "accel_server":

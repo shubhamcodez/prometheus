@@ -84,4 +84,7 @@ def run() -> dict:
 
 
 if __name__ == "__main__":
-    run()
+    result = run()
+    modes = (result or {}).get("modes") or {}
+    full = modes.get("full") or {}
+    raise SystemExit(0 if full.get("passed") else 1)

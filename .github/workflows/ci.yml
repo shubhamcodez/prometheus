@@ -1,0 +1,199 @@
+name: CI
+
+# Tiered PR gate for S0/F20: real backend tests + offline gold eval + frontend lint.
+# Red-before-green canary: tests/test_ci_canary.py (set PROMETHEUS_CI_CANARY_BREAK=1
+# on a disposable branch/run to prove nonzero exit). Installer builds stay in
+# desktop-release.yml (tags / workflow_dispatch). Rust/Tauri is checked lightly
+# here; full installers remain release-only.
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      break_canary:
+        description: >-
+          Deliberate red canary (sets PROMETHEUS_CI_CANARY_BREAK=1 on
+          backend-unit). Prefer a disposable branch; do not leave main red.
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-unit:
+    name: Backend unit (pytest)
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Poetry
+        run: python -m pip install --upgrade pip poetry
+
+      - name: Install backend
+        run: poetry install --no-interaction --no-ansi
+
+      - name: Pytest (fail closed)
+        id: pytest
+        shell: pwsh
+        env:
+          # workflow_dispatch input only; pull_request/push stay green.
+          PROMETHEUS_CI_CANARY_BREAK: ${{ (github.event_name == 'workflow_dispatch' && inputs.break_canary) && '1' || '' }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+          poetry run pytest tests `
+            -q `
+            --tb=short `
+            --junitxml=../test-artifacts/pytest-junit.xml `
+            --maxfail=20
+
+      - name: Upload pytest JUnit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-junit
+          path: test-artifacts/pytest-junit.xml
+          if-no-files-found: warn
+
+  # Wave95: post-leap Actions must exercise the Wave94 S0 local readiness
+  # aggregator. Structural mode (--skip-unittest) avoids duplicating the full
+  # backend-unit suite and keeps the pre-leap packaging inventory nested tests
+  # out of this job; honesty unit tests still pin Not Go / no fake Go.
+  s0-local-readiness:
+    name: S0 local readiness aggregator
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Poetry
+        run: python -m pip install --upgrade pip poetry
+
+      - name: Install backend
+        run: poetry install --no-interaction --no-ansi
+
+      - name: S0 local readiness aggregator (structural)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+          poetry run python ../docs/release/s0_local_readiness.py `
+            --skip-unittest `
+            --json ../test-artifacts/s0-local-readiness-last.json
+
+      - name: S0 local readiness unit tests
+        shell: pwsh
+        env:
+          PYTHONPATH: .
+        run: poetry run python -m unittest tests.test_s0_local_readiness -v
+
+      - name: Upload S0 local readiness report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s0-local-readiness
+          path: test-artifacts/s0-local-readiness-last.json
+          if-no-files-found: warn
+
+  offline-eval:
+    name: Offline eval (gold + harness-goal)
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Poetry
+        run: python -m pip install --upgrade pip poetry
+
+      - name: Install backend
+        run: poetry install --no-interaction --no-ansi
+
+      - name: Gold fixtures (fail-to-pass oracle)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+          poetry run python -m benchmarks.runner `
+            --suite gold `
+            --out ../test-artifacts/gold-last.json
+
+      - name: Harness-goal offline score
+        run: >
+          poetry run python -m benchmarks.harness_goal.runner
+          --runs 1
+
+      - name: Upload eval artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-eval
+          path: |
+            test-artifacts/gold-last.json
+            backend/benchmarks/harness_goal/last_result.json
+          if-no-files-found: warn
+
+  frontend-lint:
+    name: Frontend lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+
+      - name: Install frontend
+        run: npm ci
+        working-directory: frontend
+
+      - name: ESLint
+        run: npm run lint
+        working-directory: frontend
+
+  rust-check:
+    name: Rust check (src-tauri)
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check
+        run: cargo check --locked

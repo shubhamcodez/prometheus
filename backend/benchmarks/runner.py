@@ -15,6 +15,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from benchmarks.catalog import DATA, GENERAL_CASES, SWE_FIXTURES, swe_fixture_path
+from benchmarks.grading import grade_general_case, grade_gsm8k, suite_passed
 from tools.diagnostics import run_python_tests
 from tools.overlay_workspace import OverlayWorkspace
 
@@ -54,8 +55,22 @@ def apply_gold(src: Path, dest: Path) -> None:
 
 
 def score_workspace(work: Path) -> dict[str, Any]:
+    """Grade a fixture tree. Host tests are harness scoring, not an Ask-mode agent turn."""
+    import os
+
     ws = OverlayWorkspace(work)
-    return run_python_tests(ws)
+    # Ask (default) blocks host_exec for interactive turns. Fixture scoring is
+    # offline grading and must still run unittest/pytest against the tree.
+    key = "PROMETHEUS_ALLOW_READONLY_HOST_EXEC"
+    prev = os.environ.get(key)
+    os.environ[key] = "1"
+    try:
+        return run_python_tests(ws)
+    finally:
+        if prev is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = prev
 
 
 def run_swe_fixture(
@@ -110,9 +125,8 @@ def run_general(item: dict[str, Any], *, api_key: str, provider: str) -> dict[st
 
     t0 = time.time()
     reply, _ = run_coding_agent(item["goal"], api_key=api_key, provider=provider)
-    expect = item.get("expect_contains") or []
     text = reply or ""
-    passed = all(str(x) in text for x in expect)
+    passed = grade_general_case(item, text)
     return {
         "id": item["id"],
         "kind": "general",
@@ -169,8 +183,7 @@ def run_gsm8k(limit: int, *, api_key: str, provider: str) -> list[dict[str, Any]
                 api_key=api_key,
                 provider=provider,
             )
-            text = (reply or "").replace(",", "")
-            passed = bool(gold) and gold in text
+            passed = grade_gsm8k(reply or "", gold)
             rec = {
                 "id": f"gsm8k/{i}",
                 "kind": "gsm8k",
@@ -263,13 +276,22 @@ def main() -> int:
         runs.extend(run_gsm8k(args.limit, api_key=api_key, provider=provider))
 
     summary = summarize(runs)
+    ok = suite_passed(runs, args.suite)
+    summary["ok"] = ok
+    summary["fail_closed"] = True
     print(json.dumps(summary, indent=2))
     payload = {"summary": summary, "runs": runs}
     out = Path(args.out) if args.out else DATA / f"last_run_{args.suite}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {out}")
-    return 0 if summary.get("pass_rate", 0) >= 0.5 or args.suite == "gold" else 1
+    if not ok:
+        failed = summary.get("failed") or []
+        print(
+            f"FAIL closed: suite={args.suite!r} n={summary.get('n')} failed={failed}",
+            file=sys.stderr,
+        )
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

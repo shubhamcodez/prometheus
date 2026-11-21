@@ -60,6 +60,13 @@ def _still_running(pid: int) -> bool:
 
 
 class LatchedCancelChildTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+
+        self._mode_patch = patch("agents.execution_policy.get_run_mode", return_value="agent")
+        self._mode_patch.start()
+        self.addCleanup(self._mode_patch.stop)
+
     def test_a_latched_cancel_stops_the_unittest_child_before_it_writes(self):
         from agents.run_control import cancel_run, is_cancelled, set_current_ids, start_run
         from tools import diagnostics
@@ -507,6 +514,13 @@ class LatchedCancelChildTests(unittest.TestCase):
 
 
 class IdeRunStopTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+
+        self._mode_patch = patch("agents.execution_policy.get_run_mode", return_value="agent")
+        self._mode_patch.start()
+        self.addCleanup(self._mode_patch.stop)
+
     def test_the_ide_run_stop_kills_that_child_before_it_writes(self):
         # POST /workspace/run is the IDE Run button. Stop is
         # POST /agent/runs/{id}/stop. A spawn with no explicit id and no

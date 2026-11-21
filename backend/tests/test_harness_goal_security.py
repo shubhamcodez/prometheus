@@ -164,6 +164,12 @@ class ShellBoundaryTests(unittest.TestCase):
 
 
 class NodeAndSandboxTests(unittest.TestCase):
+    def setUp(self):
+        # Host-exec is blocked in Ask (product default). These fixtures exercise the runner.
+        self._mode_patch = patch("agents.execution_policy.get_run_mode", return_value="agent")
+        self._mode_patch.start()
+        self.addCleanup(self._mode_patch.stop)
+
     def test_a_timeout_keeps_output_already_written(self):
         from tools.code_exec import spawn_limited
 
@@ -4405,7 +4411,7 @@ class GrantAndModeTests(unittest.TestCase):
         self.assertFalse(is_high_impact("Show the fare"))
         for mode in ("ask", "plan", "architect"):
             with patch("agents.execution_policy.get_run_mode", return_value=mode):
-                for kind in ("shell", "workspace_write", "browser", "desktop", "google_write"):
+                for kind in ("shell", "workspace_write", "browser", "desktop", "google_write", "host_exec"):
                     self.assertIsNotNone(assert_allowed(kind), (mode, kind))
                 blocked = mcp_call_block()
                 self.assertTrue(blocked and blocked.get("blocked"), mode)
@@ -4416,8 +4422,10 @@ class GrantAndModeTests(unittest.TestCase):
             self.assertIsNone(assert_allowed("workspace_write"))
             self.assertIsNotNone(assert_allowed("shell"))
             self.assertIsNotNone(assert_allowed("browser"))
+            self.assertIsNotNone(assert_allowed("host_exec"))
         with patch("agents.execution_policy.get_run_mode", return_value="agent"):
             self.assertIsNone(assert_allowed("browser"))
+            self.assertIsNone(assert_allowed("host_exec"))
             self.assertIsNone(mcp_call_block())
 
 
@@ -4447,14 +4455,19 @@ class InterruptCompletionTests(unittest.TestCase):
     def test_a_capped_run_keeps_its_cost_and_is_not_complete(self):
         from agents.run_control import add_tokens, finish_run, recent_costs, start_run
 
-        with patch("agents.tasks.update_task") as updated:
+        with (
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.models.effort.capability", return_value={"model": "gpt-5.4"}),
+            patch("agents.tasks.update_task") as updated,
+        ):
             rec = start_run(chat_id="sec-cap", task_id="task-cap")
             add_tokens(rec["run_id"], 1_000_000, 0)
             done = finish_run(rec["run_id"], "verified-complete")
         self.assertEqual(done.get("status"), "error")
-        self.assertEqual(done.get("usd"), 0.5)
+        # F18: gpt-5.4 list rate is $2.50/M in (not the legacy flat $0.50).
+        self.assertEqual(done.get("usd"), 2.5)
         self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
-        self.assertEqual(updated.call_args.kwargs["cost_usd"], 0.5)
+        self.assertEqual(updated.call_args.kwargs["cost_usd"], 2.5)
 
         small = start_run(chat_id="sec-ok")
         add_tokens(small["run_id"], 10, 0)

@@ -2,10 +2,12 @@
 // Not a full terminal emulator: it drops colour, cursor and title sequences, applies
 // clear-screen, carriage-return overwrites and backspaces, and keeps the text.
 
+/* eslint-disable no-control-regex -- intentional ANSI/VT control-byte matchers */
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[([0-9;?<=>]*)([ -/]*)([@-~])/g
 const ESC_OTHER = /\x1b[()*+][0-9A-Za-z]|\x1b[=>78DEHMNOZc\\]/g
 const CLEAR = '\u0000CLEAR\u0000'
+/* eslint-enable no-control-regex */
 
 function overwrite(line) {
   if (!line.includes('\r')) return line
@@ -31,8 +33,10 @@ export function cleanPty(raw) {
   let prev
   do {
     prev = s
+    // eslint-disable-next-line no-control-regex -- backspace scrubbing
     s = s.replace(/[^\n\x08]\x08/g, '')
   } while (s !== prev)
+  // eslint-disable-next-line no-control-regex -- strip leftover C0 controls
   s = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]/g, '').replace(/\x1b/g, '')
   return s.replace(/\n{3,}/g, '\n\n')
 }

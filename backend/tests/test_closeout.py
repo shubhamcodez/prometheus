@@ -2268,9 +2268,10 @@ class CloseoutTests(unittest.TestCase):
             ],
         ):
             out = run_slash("usage", "", chat_id="c1")
-        self.assertIn("Estimated cost: $0.5000", out.get("markdown") or "")
-        self.assertIn("Cost per finished task: $0.5000", out.get("markdown") or "")
-        self.assertIn("cost=$0.5000", out.get("markdown") or "")
+        # F18: unlabeled usage prices at openai default ($2.50/M in), not legacy $0.50.
+        self.assertIn("Estimated cost: $2.5000", out.get("markdown") or "")
+        self.assertIn("Cost per finished task: $2.5000", out.get("markdown") or "")
+        self.assertIn("cost=$2.5000", out.get("markdown") or "")
 
     def test_workspace_change_parks_on_the_current_chat(self):
         from tools.session_loops import push_workspace_events
@@ -2531,7 +2532,7 @@ class CloseoutTests(unittest.TestCase):
                 return False
 
         class Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 raise asyncio.CancelledError()
 
         seen = {}

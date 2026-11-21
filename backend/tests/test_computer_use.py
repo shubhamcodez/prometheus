@@ -14,7 +14,15 @@ from agents.computer_use.fen import (
     normalize_placement,
     piece_count,
 )
-from agents.computer_use.verify import expects_visual_change
+from agents.computer_use.verify import (
+    NO_CHANGE,
+    PIXEL_CHANGE_ONLY,
+    TASK_PROGRESS,
+    TaskState,
+    classify_verify,
+    effect_happened,
+    expects_visual_change,
+)
 
 
 class KeyNameTests(unittest.TestCase):
@@ -119,6 +127,129 @@ class VerifyTests(unittest.TestCase):
         self.assertTrue(expects_visual_change("click"))
         self.assertFalse(expects_visual_change("wait"))
         self.assertFalse(expects_visual_change("analyze_chess"))
+
+    def test_screenshot_only_change_is_not_verified_progress(self):
+        """F14 / TC-0281: hash delta alone must not mark success."""
+        same = TaskState(focus_key="win:1:pid=9:Notepad")
+        verdict = classify_verify(
+            before_hash="aaaaaaaaaaaaaaaa",
+            after_hash="bbbbbbbbbbbbbbbb",
+            before_state=same,
+            after_state=same,
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, PIXEL_CHANGE_ONLY)
+        self.assertTrue(verdict.pixel_changed)
+        self.assertFalse(verdict.task_changed)
+        self.assertFalse(verdict.verified_progress)
+        self.assertFalse(verdict.is_miss)
+        self.assertFalse(
+            effect_happened(
+                "aaaaaaaaaaaaaaaa",
+                "bbbbbbbbbbbbbbbb",
+                expect_change=True,
+                before_state=same,
+                after_state=same,
+            )
+        )
+
+    def test_screenshot_only_change_without_task_state_is_not_progress(self):
+        verdict = classify_verify(
+            before_hash="hash-before-xxxx",
+            after_hash="hash-after-yyyyy",
+            before_state=TaskState(),
+            after_state=TaskState(),
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, PIXEL_CHANGE_ONLY)
+        self.assertFalse(verdict.verified_progress)
+        self.assertFalse(
+            effect_happened(
+                "hash-before-xxxx",
+                "hash-after-yyyyy",
+                expect_change=True,
+            )
+        )
+
+    def test_task_relevant_state_change_is_verified_progress(self):
+        before = TaskState(focus_key="win:1:pid=9:Desktop")
+        after = TaskState(focus_key="win:2:pid=11:Notepad")
+        verdict = classify_verify(
+            before_hash="aaaaaaaaaaaaaaaa",
+            after_hash="bbbbbbbbbbbbbbbb",
+            before_state=before,
+            after_state=after,
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, TASK_PROGRESS)
+        self.assertTrue(verdict.verified_progress)
+        self.assertTrue(
+            effect_happened(
+                "aaaaaaaaaaaaaaaa",
+                "bbbbbbbbbbbbbbbb",
+                expect_change=True,
+                before_state=before,
+                after_state=after,
+            )
+        )
+
+    def test_marker_change_counts_as_task_progress_even_if_pixels_match(self):
+        before = TaskState(focus_key="win:1:pid=9:Chess", markers=("fen=start",))
+        after = TaskState(focus_key="win:1:pid=9:Chess", markers=("fen=moved",))
+        verdict = classify_verify(
+            before_hash="samehashsamehash",
+            after_hash="samehashsamehash",
+            before_state=before,
+            after_state=after,
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, TASK_PROGRESS)
+        self.assertTrue(verdict.verified_progress)
+        self.assertFalse(verdict.pixel_changed)
+
+    def test_no_change_is_a_miss_for_zoom(self):
+        state = TaskState(focus_key="win:1:pid=9:Settings")
+        verdict = classify_verify(
+            before_hash="samehashsamehash",
+            after_hash="samehashsamehash",
+            before_state=state,
+            after_state=state,
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, NO_CHANGE)
+        self.assertTrue(verdict.is_miss)
+        self.assertFalse(verdict.verified_progress)
+
+    def test_pixel_only_does_not_advance_plan_index(self):
+        """Regression: loop must not treat hash-only deltas as plan progress."""
+        from agents.computer_use.memory import WorkingMemory
+        from agents.computer_use.verify import PIXEL_CHANGE_ONLY as kind
+
+        mem = WorkingMemory()
+        plan_index = 0
+        plan_len = 3
+        verdict = classify_verify(
+            before_hash="aaaaaaaaaaaaaaaa",
+            after_hash="bbbbbbbbbbbbbbbb",
+            before_state=TaskState(focus_key="win:1:pid=1:App"),
+            after_state=TaskState(focus_key="win:1:pid=1:App"),
+            expect_change=True,
+        )
+        self.assertEqual(verdict.kind, kind)
+        # Mirror loop.py F14 branching for progress.
+        if verdict.is_miss:
+            mem.stuck += 1
+            advanced = False
+        elif verdict.verified_progress:
+            mem.stuck = 0
+            plan_index = min(plan_index + 1, plan_len - 1)
+            advanced = True
+        else:
+            mem.stuck = 0
+            advanced = False
+        self.assertFalse(advanced)
+        self.assertEqual(plan_index, 0)
+        self.assertFalse(verdict.verified_progress)
 
 
 class ZoomTests(unittest.TestCase):

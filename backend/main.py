@@ -49,6 +49,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, Field
 
 from config import (
+    acknowledge_settings_repair,
     api_keys_status,
     get_autonomy_level,
     get_chat_history_limit,
@@ -60,7 +61,9 @@ from config import (
     get_dreaming_settings,
     get_quiet_hours,
     get_quiet_progress,
+    get_settings_repair,
     in_quiet_hours,
+    get_assistance_mode,
     get_run_mode,
     get_spend_limits,
     set_local_model_id,
@@ -85,17 +88,18 @@ from memory.chat_log import (
     InvalidChatId,
     append_chat_log,
     chat_exists,
+    commit_chat_message,
     create_new_chat,
     delete_chat,
     get_current_chat_id,
     is_valid_chat_id,
     list_chats,
+    messages_after_seq,
     read_chat_log,
     recent_chat_turns,
     set_current_chat,
 )
 from storage import get_chats_storage_path, set_chats_storage_path
-from agents.router import create_router_graph
 from observability.trace import trace_log, list_traces
 from observability.auto_loop import schedule_post_turn_observability
 from observability.feedback_assess import (
@@ -235,17 +239,9 @@ async def _lifespan(_app: FastAPI):
             pass
 
 
-_CORS_ORIGINS = (
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:1420",
-    "http://127.0.0.1:1420",
-    "http://localhost:1430",
-    "http://127.0.0.1:1430",
-    "http://tauri.localhost",
-    "https://tauri.localhost",
-    "tauri://localhost",
-)
+from auth.local_token import ALLOWED_LOOPBACK_ORIGINS
+
+_CORS_ORIGINS = tuple(sorted(ALLOWED_LOOPBACK_ORIGINS))
 app = FastAPI(
     title="Prometheus API",
     lifespan=_lifespan,
@@ -272,18 +268,27 @@ async def _require_local_api_token(request: Request, call_next):
 
     if route_skips_api_token(path, request.method):
         return await call_next(request)
-    from auth.local_token import query_token_allowed, remote_cookie_ok, request_has_valid_token
+    from auth.local_token import (
+        origin_allowed,
+        query_token_allowed,
+        remote_cookie_ok,
+        request_has_valid_token,
+    )
+
+    origin = (request.headers.get("origin") or "").strip()
+    headers = {}
+    if origin in ALLOWED_LOOPBACK_ORIGINS:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+        headers["Vary"] = "Origin"
+    # Present-but-foreign Origin fails closed even when a stolen token is attached.
+    if not origin_allowed(origin):
+        return JSONResponse({"detail": "Forbidden origin"}, status_code=403, headers=headers)
 
     if request_has_valid_token(request, allow_query=query_token_allowed(request.method, path)):
         return await call_next(request)
     if remote_cookie_ok(request, path):
         return await call_next(request)
-    origin = (request.headers.get("origin") or "").strip()
-    headers = {}
-    if origin in _CORS_ORIGINS:
-        headers["Access-Control-Allow-Origin"] = origin
-        headers["Access-Control-Allow-Credentials"] = "true"
-        headers["Vary"] = "Origin"
     return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers=headers)
 
 
@@ -533,14 +538,22 @@ def _agent_step_for_sse(payload: dict) -> dict:
     return body
 
 
-# Lazy-compiled router graph (LangGraph)
+# Lazy-compiled router graph (LangGraph). Product path goes through
+# ``get_product_router_graph`` so ``PROMETHEUS_GRAPH_CHECKPOINT=1`` can opt into
+# the SQLite WAL checkpointer without changing bare ``create_router_graph()``.
 _router_graph = None
 
 
 def _get_router_graph():
     global _router_graph
+    from agents.graph_checkpoint import get_product_router_graph, graph_checkpoint_enabled
+
+    if graph_checkpoint_enabled():
+        # Checkpointed singleton lives in graph_checkpoint; avoid dual caches.
+        _router_graph = None
+        return get_product_router_graph()
     if _router_graph is None:
-        _router_graph = create_router_graph()
+        _router_graph = get_product_router_graph()
     return _router_graph
 
 
@@ -732,6 +745,87 @@ def _merge_custom_agent_system(sys_content: Optional[str], profile: Optional[dic
     return agent_sys or sys_content
 
 
+def _commit_meta_public(meta: Optional[dict]) -> Optional[dict]:
+    if not isinstance(meta, dict):
+        return None
+    msg = meta.get("message") if isinstance(meta.get("message"), dict) else {}
+    return {
+        "id": meta.get("id") or msg.get("id"),
+        "seq": meta.get("seq") if meta.get("seq") is not None else msg.get("seq"),
+        "role": msg.get("role"),
+        "deduped": bool(meta.get("deduped")),
+    }
+
+
+def _server_commit_user(
+    chat_id: Optional[str],
+    content: str,
+    *,
+    run_id: str,
+    files: Optional[list] = None,
+) -> dict:
+    """Durable user line before generation so disconnect cannot drop the prompt (F09)."""
+    if not (content or "").strip() and not files:
+        return {"chat_id": chat_id or "", "server_committed": False}
+    try:
+        meta = commit_chat_message(
+            "user",
+            content or "",
+            chat_id=chat_id,
+            files=files,
+            idempotency_key=f"run:{(run_id or '').strip()}:user",
+        )
+        return {
+            "chat_id": meta.get("chat_id") or chat_id or "",
+            "user": meta,
+            "server_committed": True,
+        }
+    except Exception:
+        return {"chat_id": chat_id or "", "server_committed": False}
+
+
+def _server_commit_assistant(
+    chat_id: Optional[str],
+    content: str,
+    *,
+    run_id: str,
+) -> dict:
+    """Durable assistant line even when the SSE client already hung up (F09)."""
+    if not chat_id:
+        return {"server_committed": False}
+    try:
+        meta = commit_chat_message(
+            "assistant",
+            content if content is not None else "",
+            chat_id=chat_id,
+            idempotency_key=f"run:{(run_id or '').strip()}:assistant",
+        )
+        return {
+            "chat_id": meta.get("chat_id") or chat_id,
+            "assistant": meta,
+            "server_committed": True,
+        }
+    except Exception:
+        return {"chat_id": chat_id, "server_committed": False}
+
+
+def _attach_commit_fields(payload: dict, commit: Optional[dict]) -> dict:
+    if not isinstance(payload, dict):
+        payload = {}
+    if not isinstance(commit, dict) or not commit.get("server_committed"):
+        return payload
+    payload["server_committed"] = True
+    if commit.get("chat_id"):
+        payload["chat_id"] = commit.get("chat_id")
+    user = _commit_meta_public(commit.get("user"))
+    assistant = _commit_meta_public(commit.get("assistant"))
+    if user:
+        payload["user_message"] = user
+    if assistant:
+        payload["assistant_message"] = assistant
+    return payload
+
+
 class AppendChatLogRequest(BaseModel):
     role: str
     content: str
@@ -759,6 +853,53 @@ class VoiceRecallRequest(BaseModel):
 
 class VoiceRememberRequest(BaseModel):
     fact: str = ""
+
+
+class VoiceProposeActionRequest(BaseModel):
+    intent: str = ""
+    kind: str = ""
+    chat_id: Optional[str] = None
+    session_id: str = ""
+    turn_id: str = ""
+    readback: Optional[dict] = None
+    args: Optional[dict] = None
+    partial: bool = False
+
+
+class VoiceConfirmActionRequest(BaseModel):
+    proposal_id: str = ""
+    acknowledged: bool = False
+    ack_text: str = ""
+
+
+class VoiceActionOutcomeRequest(BaseModel):
+    proposal_id: str = ""
+    status: str = "unknown"
+    detail: str = ""
+    receipt: Optional[dict] = None
+
+
+class VoiceBargeInRequest(BaseModel):
+    phase: str = ""
+    turn_id: str = ""
+    cancel_proposal_id: str = ""
+
+
+class VoiceReconnectRequest(BaseModel):
+    phase: str = ""
+    turn_id: str = ""
+    session_id: str = ""
+
+
+class ImprovePromoteRequest(BaseModel):
+    candidate_id: str = ""
+    approved_by: str = ""
+
+
+class ImproveRejectRequest(BaseModel):
+    candidate_id: str = ""
+    rejected_by: str = ""
+    reason: str = ""
 
 
 class SetCurrentChatRequest(BaseModel):
@@ -1005,7 +1146,11 @@ async def send_message(body: SendMessageRequest, request: Request):
 
         fb_run = start_run(chat_id=chat_id or "", task_id="")
         fb_id = fb_run.get("run_id")
+        user_commit = _server_commit_user(chat_id, message, run_id=fb_id)
+        if user_commit.get("chat_id"):
+            chat_id = user_commit["chat_id"]
         t_fb = time.perf_counter()
+        reply = ""
         try:
             result = await asyncio.to_thread(run_feedback_assessment, chat_id, provider)
             reply = format_feedback_assessment_markdown(result)
@@ -1020,7 +1165,6 @@ async def send_message(body: SendMessageRequest, request: Request):
             )
             schedule_post_turn_observability()
             finish_run(fb_id)
-            return {"reply": reply, "tool_used": None, "run_id": fb_id}
         except Exception as e:
             finish_run(fb_id, "error")
             trace_log(
@@ -1033,6 +1177,21 @@ async def send_message(body: SendMessageRequest, request: Request):
                 duration_sec=time.perf_counter() - t_fb,
             )
             raise
+        finally:
+            asst = (
+                _server_commit_assistant(chat_id, reply, run_id=fb_id)
+                if reply
+                else {"server_committed": False}
+            )
+        return _attach_commit_fields(
+            {"reply": reply, "tool_used": None, "run_id": fb_id, "route": "feedback_assess"},
+            {
+                "server_committed": bool(user_commit.get("server_committed") or asst.get("server_committed")),
+                "chat_id": chat_id,
+                "user": user_commit.get("user"),
+                "assistant": asst.get("assistant"),
+            },
+        )
 
     step_queue: queue.Queue = queue.Queue()
 
@@ -1075,22 +1234,54 @@ async def send_message(body: SendMessageRequest, request: Request):
 
     ns_run = start_run(chat_id=chat_id or "", task_id="")
     ns_run_id = ns_run.get("run_id")
-    if custom_profile:
-        from custom_agents.dialogue import agent_preamble
+    user_commit = _server_commit_user(chat_id, message, run_id=ns_run_id)
+    if user_commit.get("chat_id"):
+        chat_id = user_commit["chat_id"]
+    from agents.admission import admit_turn_preamble
 
-        early = agent_preamble(custom_profile, message, api_key=api_key, provider=provider)
-        if early:
-            trace_log(
-                provider=provider,
-                route="agent_dialogue",
-                message=message,
-                reply=early,
-                success=True,
-                duration_sec=0,
-            )
-            _schedule_turn_writeback(chat_id, message, early)
-            finish_run(ns_run_id)
-            return {"reply": early, "tool_used": None, "run_id": ns_run_id}
+    admitted = admit_turn_preamble(
+        message=message,
+        chat_id=chat_id or "",
+        custom_profile=custom_profile,
+        api_key=api_key,
+        provider=provider,
+        transport="non_stream",
+        coding_mode=bool(body.coding_mode),
+        custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+        google_session_id=_google_session_cookie(request) or "",
+        resume_task_id=(body.resume_task_id or ""),
+        has_attachments=bool(attachment_paths),
+    )
+    if admitted.action in ("scheduled", "dialogue"):
+        early = admitted.reply or ("Scheduled." if admitted.action == "scheduled" else "")
+        trace_log(
+            provider=provider,
+            route=admitted.route or admitted.action,
+            message=message,
+            reply=early,
+            success=True,
+            duration_sec=0,
+        )
+        if admitted.action == "scheduled":
+            schedule_post_turn_observability()
+        _schedule_turn_writeback(chat_id, message, early)
+        asst = _server_commit_assistant(chat_id, early, run_id=ns_run_id)
+        finish_run(ns_run_id)
+        out_early = {
+            "reply": early,
+            "tool_used": None,
+            "run_id": ns_run_id,
+            "route": admitted.route or admitted.action,
+        }
+        return _attach_commit_fields(
+            out_early,
+            {
+                "server_committed": True,
+                "chat_id": chat_id,
+                "user": user_commit.get("user"),
+                "assistant": asst.get("assistant"),
+            },
+        )
     initial_state = {
         "message": message,
         "attachment_paths": attachment_paths,
@@ -1117,6 +1308,7 @@ async def send_message(body: SendMessageRequest, request: Request):
     reply = ""
     tool_used = None
     cancelled = False
+    asst_commit: dict = {"server_committed": False}
     from observability.spans import span
 
     set_current_ids(run_id=ns_run_id, chat_id=chat_id or "")
@@ -1131,7 +1323,9 @@ async def send_message(body: SendMessageRequest, request: Request):
     watch = asyncio.create_task(_watch_disconnect())
     try:
         with span("turn", route="send-message", chat_id=chat_id or "", provider=provider):
-            result = await graph.ainvoke(initial_state)
+            from agents.graph_checkpoint import ainvoke_with_config
+
+            result = await ainvoke_with_config(graph, initial_state)
         cancelled = is_cancelled(ns_run_id)
         if cancelled:
             finish_run(ns_run_id, "cancelled")
@@ -1213,14 +1407,27 @@ async def send_message(body: SendMessageRequest, request: Request):
                 )
         except Exception:
             pass
-    out = {"reply": reply, "run_id": ns_run_id}
+        # Durable assistant commit in finally so CancelledError/disconnect cannot
+        # skip the post-try block and lose the turn (F09).
+        final_text = reply or ("Stopped." if cancelled else "")
+        if final_text or cancelled:
+            asst_commit = _server_commit_assistant(chat_id, final_text, run_id=ns_run_id)
+    out = {"reply": reply or ("Stopped." if cancelled else ""), "run_id": ns_run_id}
     if file_edits:
         out["file_edits"] = file_edits
     if isinstance(result, dict) and result.get("tool_used"):
         out["tool_used"] = result["tool_used"]
     if isinstance(result, dict) and result.get("pending_approvals"):
         out["pending_approvals"] = result["pending_approvals"]
-    return out
+    return _attach_commit_fields(
+        out,
+        {
+            "server_committed": True,
+            "chat_id": chat_id,
+            "user": user_commit.get("user"),
+            "assistant": asst_commit.get("assistant"),
+        },
+    )
 
 
 @app.post("/chat/send-message/stream")
@@ -1269,6 +1476,19 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
     stream_run = start_run(chat_id=chat_id or "", task_id="")
     stream_run_id = stream_run.get("run_id")
+    stream_commit = {
+        "user": None,
+        "assistant": None,
+        "chat_id": chat_id,
+        "server_committed": False,
+    }
+    user_commit = _server_commit_user(chat_id, message, run_id=stream_run_id)
+    if user_commit.get("chat_id"):
+        chat_id = user_commit["chat_id"]
+        stream_commit["chat_id"] = chat_id
+    if user_commit.get("server_committed"):
+        stream_commit["user"] = user_commit.get("user")
+        stream_commit["server_committed"] = True
 
     async def _stream_chat_reply(
         api_key_,
@@ -1286,6 +1506,10 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         chunk_queue = queue.Queue()
         loop = asyncio.get_running_loop()
         t0 = time.perf_counter()
+        reply = ""
+        file_edits = None
+        tool_used_local = tool_used_
+        cancelled = False
 
         pre_halt = None
         if run_id_:
@@ -1319,86 +1543,108 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             contextvars.Context().run(producer)
 
         full = []
-        if pre_halt:
-            full.append(pre_halt)
-        else:
-            asyncio.ensure_future(loop.run_in_executor(None, run_producer))
-            from agents.run_control import add_tokens, estimate_tokens, is_cancelled
+        try:
+            if pre_halt:
+                full.append(pre_halt)
+            else:
+                asyncio.ensure_future(loop.run_in_executor(None, run_producer))
+                from agents.run_control import add_tokens, estimate_tokens, is_cancelled
 
-            add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
-            emitted = 0
-            while True:
-                if run_id_ and is_cancelled(run_id_):
-                    break
-                from agents.run_control import halt_if_over_budget
+                add_tokens(run_id_, estimate_tokens(msg_ or ""), 0)
+                emitted = 0
+                while True:
+                    if run_id_ and is_cancelled(run_id_):
+                        break
+                    from agents.run_control import halt_if_over_budget
 
-                capped = halt_if_over_budget(run_id_)
-                if capped:
-                    yield _sse_data({"type": "usage", **capped})
-                    break
-                chunk = await loop.run_in_executor(None, chunk_queue.get)
-                if chunk is None:
-                    break
-                if isinstance(chunk, Exception):
-                    if provider_ is not None and trace_user_message_ is not None:
-                        trace_log(
-                            provider=provider_,
-                            route="chat",
-                            message=trace_user_message_,
-                            reply="",
-                            success=False,
-                            error=str(chunk),
-                            duration_sec=time.perf_counter() - t0,
-                        )
-                    raise chunk
-                full.append(chunk)
-                usage = add_tokens(run_id_, 0, estimate_tokens(chunk))
-                yield f"data: {json.dumps({'delta': chunk})}\n\n"
-                emitted += 1
-                if usage and emitted % 8 == 0:
-                    yield _sse_data({"type": "usage", **usage})
-        reply, file_edits = _strip_workspace_edits_from_reply("".join(full))
-        cancelled = bool(run_id_ and is_cancelled(run_id_))
-        if not cancelled:
-            from agents.orchestrator_schedule import attach_schedule_offer
-
-            reply = attach_schedule_offer(
-                trace_user_message_ or msg_ or "",
-                reply,
-                chat_id=chat_id_ or "",
-                coding_mode=bool(body.coding_mode),
-                custom_agent_id=custom_profile["id"] if custom_profile else "",
-                custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
-                google_session_id=google_session_id or "",
-            )
-        if provider_ is not None and trace_user_message_ is not None:
-            ok = (not cancelled) and _reply_counts_as_success(reply)
-            trace_log(
-                provider=provider_,
-                route="chat",
-                message=trace_user_message_,
-                reply=reply,
-                success=ok,
-                error=(
-                    "cancelled"
-                    if cancelled
-                    else (None if ok else "empty_or_placeholder_reply")
-                ),
-                duration_sec=time.perf_counter() - t0,
-                extra={"cancelled": True} if cancelled else None,
-            )
+                    capped = halt_if_over_budget(run_id_)
+                    if capped:
+                        yield _sse_data({"type": "usage", **capped})
+                        break
+                    chunk = await loop.run_in_executor(None, chunk_queue.get)
+                    if chunk is None:
+                        break
+                    if isinstance(chunk, Exception):
+                        if provider_ is not None and trace_user_message_ is not None:
+                            trace_log(
+                                provider=provider_,
+                                route="chat",
+                                message=trace_user_message_,
+                                reply="",
+                                success=False,
+                                error=str(chunk),
+                                duration_sec=time.perf_counter() - t0,
+                            )
+                        raise chunk
+                    full.append(chunk)
+                    usage = add_tokens(run_id_, 0, estimate_tokens(chunk))
+                    yield f"data: {json.dumps({'delta': chunk})}\n\n"
+                    emitted += 1
+                    if usage and emitted % 8 == 0:
+                        yield _sse_data({"type": "usage", **usage})
+            reply, file_edits = _strip_workspace_edits_from_reply("".join(full))
+            cancelled = bool(run_id_ and is_cancelled(run_id_))
             if not cancelled:
-                schedule_post_turn_observability()
-                _schedule_turn_writeback(chat_id_, trace_user_message_ or msg_, reply)
+                from agents.orchestrator_schedule import attach_schedule_offer
+
+                reply = attach_schedule_offer(
+                    trace_user_message_ or msg_ or "",
+                    reply,
+                    chat_id=chat_id_ or "",
+                    coding_mode=bool(body.coding_mode),
+                    custom_agent_id=custom_profile["id"] if custom_profile else "",
+                    custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+                    google_session_id=google_session_id or "",
+                )
+            if provider_ is not None and trace_user_message_ is not None:
+                ok = (not cancelled) and _reply_counts_as_success(reply)
+                trace_log(
+                    provider=provider_,
+                    route="chat",
+                    message=trace_user_message_,
+                    reply=reply,
+                    success=ok,
+                    error=(
+                        "cancelled"
+                        if cancelled
+                        else (None if ok else "empty_or_placeholder_reply")
+                    ),
+                    duration_sec=time.perf_counter() - t0,
+                    extra={"cancelled": True} if cancelled else None,
+                )
+                if not cancelled:
+                    schedule_post_turn_observability()
+                    _schedule_turn_writeback(chat_id_, trace_user_message_ or msg_, reply)
+            if tool_used_local and chat_id_:
+                append_chat_log("tool", json.dumps(tool_used_local), chat_id=chat_id_)
+        finally:
+            # Durable commit must run even when the SSE consumer hung up (F09).
+            # Do not yield here: aclose() injects GeneratorExit and yielding in
+            # finally would raise RuntimeError.
+            from agents.run_control import is_cancelled as _is_cancelled_final
+
+            if run_id_ and _is_cancelled_final(run_id_):
+                cancelled = True
+            if not reply:
+                reply = ("Stopped." if cancelled else "".join(full))
+            asst = _server_commit_assistant(
+                chat_id_ or chat_id, reply, run_id=run_id_ or stream_run_id
+            )
+            if asst.get("server_committed"):
+                stream_commit["assistant"] = asst.get("assistant")
+                stream_commit["server_committed"] = True
+                if asst.get("chat_id"):
+                    stream_commit["chat_id"] = asst["chat_id"]
         payload = {"done": True, "reply": reply}
         if file_edits:
             payload["file_edits"] = file_edits
-        if tool_used_:
-            payload["tool_used"] = tool_used_
-            if chat_id_:
-                append_chat_log("tool", json.dumps(tool_used_), chat_id=chat_id_)
+        if tool_used_local:
+            payload["tool_used"] = tool_used_local
         if run_id_:
             payload["run_id"] = run_id_
+        if cancelled:
+            payload["cancelled"] = True
+        _attach_commit_fields(payload, stream_commit)
         yield f"data: {json.dumps(payload)}\n\n"
 
     def _chat_history_and_system():
@@ -1418,7 +1664,12 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         else:
             raw_hist, history_checkpoint, history_offset = [], None, 0
         recent_for_tools = _history_with_current(raw_hist, message) or []
-        allowed = set(custom_profile.get("tools") or []) if custom_profile else None
+        if custom_profile:
+            from custom_agents.capabilities import admitted_chat_tools
+
+            allowed = admitted_chat_tools(custom_profile.get("tools") or [])
+        else:
+            allowed = None
 
         def _retrieve() -> str:
             memory_context = ""
@@ -1561,13 +1812,46 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             except Exception:
                 return None
 
+        def _done_with_commit(text: str, **extra: object) -> str:
+            """Commit assistant (when text) and attach server_committed meta to done SSE."""
+            asst = _server_commit_assistant(chat_id, text, run_id=stream_run_id) if text else {
+                "server_committed": False
+            }
+            if asst.get("server_committed"):
+                stream_commit["assistant"] = asst.get("assistant")
+                stream_commit["server_committed"] = True
+                if asst.get("chat_id"):
+                    stream_commit["chat_id"] = asst["chat_id"]
+            payload: dict = {"done": True, "reply": text, "run_id": stream_run_id}
+            payload.update(extra)
+            return _sse_data(_attach_commit_fields(payload, stream_commit))
+
         yield _sse_data({"type": "run", "run_id": stream_run_id})
+        # F09: publish durable user seq before tokens so a mid-frame disconnect
+        # can reconnect with GET /chat/messages?after_seq= (fetch SSE, not EventSource).
+        if stream_commit.get("server_committed") and stream_commit.get("user"):
+            user_pub = _commit_meta_public(stream_commit.get("user"))
+            try:
+                accepted_after = int((user_pub or {}).get("seq") or 0)
+            except (TypeError, ValueError):
+                accepted_after = 0
+            yield _sse_data(
+                {
+                    "type": "accepted",
+                    "run_id": stream_run_id,
+                    "chat_id": stream_commit.get("chat_id") or chat_id,
+                    "after_seq": accepted_after,
+                    "user_message": user_pub,
+                    "server_committed": True,
+                }
+            )
         if chat_id and message and is_feedback_complaint(message):
             t_fb = time.perf_counter()
             yield status(
                 "feedback_assess",
                 "Reviewing this thread and the alternate model…",
             )
+            reply_md = ""
             try:
                 result = await asyncio.to_thread(run_feedback_assessment, chat_id, provider)
                 reply_md = format_feedback_assessment_markdown(result)
@@ -1582,7 +1866,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 )
                 schedule_post_turn_observability()
                 yield f"data: {json.dumps({'delta': reply_md})}\n\n"
-                yield f"data: {json.dumps({'done': True, 'reply': reply_md, 'run_id': stream_run_id})}\n\n"
+                yield _done_with_commit(reply_md, route="feedback_assess")
             except Exception as e:
                 err = str(e)
                 trace_log(
@@ -1596,7 +1880,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 )
                 fallback = f"Sorry, feedback review failed: {err}"
                 yield f"data: {json.dumps({'delta': fallback})}\n\n"
-                yield f"data: {json.dumps({'done': True, 'reply': fallback, 'run_id': stream_run_id})}\n\n"
+                yield _done_with_commit(fallback, route="feedback_assess", ok=False, error=err)
             finish_run(stream_run_id)
             return
 
@@ -1605,7 +1889,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             held = stream_halt()
             if held:
                 finish_run(stream_run_id, "cancelled")
-                yield _sse_data({"done": True, "reply": held, "cancelled": True, "run_id": stream_run_id})
+                yield _done_with_commit(held, cancelled=True)
                 return
             yield status('context', 'Loading context and attachments…')
             msg = "Please summarize or answer based on the attached documents."
@@ -1643,67 +1927,55 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             yield _sse_data({"done": True, "ok": False, "error": "empty message"})
             return
 
-        scope_open = bool(custom_profile) and not custom_profile.get("scope_ready", True)
-        if (
-            not scope_open
-            and not has_attachments
-            and not (getattr(body, "resume_task_id", None) or "").strip()
-        ):
-            from agents.orchestrator_schedule import schedule_from_turn
+        from agents.admission import admit_turn_preamble
 
-            try:
-                deferred = schedule_from_turn(
-                    {
-                        "message": message,
-                        "chat_id": chat_id or "",
-                        "coding_mode": bool(body.coding_mode),
-                        "custom_agent_id": custom_profile["id"] if custom_profile else "",
-                        "custom_agent_tools": list(custom_profile.get("tools") or []) if custom_profile else None,
-                        "google_session_id": google_session_id or "",
-                    }
-                )
-            except Exception:
-                deferred = None
-            if deferred:
-                reply = deferred.get("reply") or "Scheduled."
-                trace_log(
-                    provider=provider,
-                    route="scheduled",
-                    message=message,
-                    reply=reply,
-                    success=True,
-                    duration_sec=0,
-                )
+        admitted = admit_turn_preamble(
+            message=message,
+            chat_id=chat_id or "",
+            custom_profile=custom_profile,
+            api_key=api_key,
+            provider=provider,
+            transport="stream",
+            coding_mode=bool(body.coding_mode),
+            custom_agent_tools=list(custom_profile.get("tools") or []) if custom_profile else None,
+            google_session_id=google_session_id or "",
+            resume_task_id=(getattr(body, "resume_task_id", None) or ""),
+            has_attachments=has_attachments,
+        )
+        if admitted.action in ("scheduled", "dialogue"):
+            reply = admitted.reply or ("Scheduled." if admitted.action == "scheduled" else "")
+            trace_log(
+                provider=provider,
+                route=admitted.route or admitted.action,
+                message=message,
+                reply=reply,
+                success=True,
+                duration_sec=0,
+            )
+            if admitted.action == "scheduled":
                 schedule_post_turn_observability()
-                _schedule_turn_writeback(chat_id, message, reply)
-                finish_run(stream_run_id)
+            _schedule_turn_writeback(chat_id, message, reply)
+            asst = _server_commit_assistant(chat_id, reply, run_id=stream_run_id)
+            if asst.get("server_committed"):
+                stream_commit["assistant"] = asst.get("assistant")
+                stream_commit["server_committed"] = True
+            finish_run(stream_run_id)
+            if admitted.action == "scheduled":
+                deferred = admitted.deferred or {}
                 yield status(
                     "supervisor_done",
                     "Prometheus → scheduled" if deferred.get("id") else "No schedule saved",
                     agent=None,
                     agents=[],
                 )
-                yield _sse_data({"done": True, "reply": reply, "run_id": stream_run_id, "route": "scheduled"})
-                return
-
-        if custom_profile:
-            from custom_agents.dialogue import agent_preamble
-
-            early = agent_preamble(custom_profile, message, api_key=api_key, provider=provider)
-            if early:
-                trace_log(
-                    provider=provider,
-                    route="agent_dialogue",
-                    message=message,
-                    reply=early,
-                    success=True,
-                    duration_sec=0,
-                )
-                schedule_post_turn_observability()
-                _schedule_turn_writeback(chat_id, message, early)
-                finish_run(stream_run_id)
-                yield _sse_data({"done": True, "reply": early, "run_id": stream_run_id, "route": "agent_dialogue"})
-                return
+            done_payload = {
+                "done": True,
+                "reply": reply,
+                "run_id": stream_run_id,
+                "route": admitted.route or admitted.action,
+            }
+            yield _sse_data(_attach_commit_fields(done_payload, stream_commit))
+            return
 
         yield status('supervisor', 'Running Prometheus…')
         recent_turns = []
@@ -1757,15 +2029,10 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                     "label": f"Running {command}",
                 }
             )
-            done_payload = {
-                "done": True,
-                "reply": clock_text,
-                "run_id": stream_run_id,
-                "route": "shell",
-            }
+            extra_done: dict = {"route": "shell"}
             if clock_tool:
-                done_payload["tool_used"] = clock_tool
-            yield _sse_data(done_payload)
+                extra_done["tool_used"] = clock_tool
+            yield _done_with_commit(clock_text, **extra_done)
             return
         decision = await asyncio.to_thread(
             compute_supervisor_decision,
@@ -1853,7 +2120,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             held = stream_halt()
             if held:
                 finish_run(stream_run_id, "cancelled")
-                yield _sse_data({"done": True, "reply": held, "cancelled": True, "run_id": stream_run_id})
+                yield _done_with_commit(held, cancelled=True)
                 return
             yield status('context', 'Loading memory, tools, and history…')
             hist, sys, tool_used = await asyncio.to_thread(_chat_history_and_system)
@@ -1946,7 +2213,9 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
             from agents.run_control import is_cancelled, set_current_ids
 
             set_current_ids(run_id=stream_run_id, chat_id=chat_id or "")
-            graph_task = asyncio.create_task(graph.ainvoke(initial_state))
+            from agents.graph_checkpoint import ainvoke_with_config
+
+            graph_task = asyncio.create_task(ainvoke_with_config(graph, initial_state))
 
             while True:
                 if await request.is_disconnected():
@@ -2102,10 +2371,30 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 step_queue.put_nowait(_SENTINEL)
             except Exception:
                 pass
+            # Commit in finally so CancelledError cannot skip the durable assistant line.
+            final_agent_reply = reply or ("Stopped." if stream_cancelled else "")
+            if final_agent_reply or stream_cancelled:
+                asst = _server_commit_assistant(
+                    chat_id, final_agent_reply or "Stopped.", run_id=stream_run_id
+                )
+                if asst.get("server_committed"):
+                    stream_commit["assistant"] = asst.get("assistant")
+                    stream_commit["server_committed"] = True
 
+        final_agent_reply = reply or ("Stopped." if stream_cancelled else "")
         if stream_cancelled:
             finish_run(stream_run_id, "cancelled")
-            yield _sse_data({"done": True, "reply": reply or "Stopped.", "cancelled": True, "run_id": stream_run_id})
+            yield _sse_data(
+                _attach_commit_fields(
+                    {
+                        "done": True,
+                        "reply": final_agent_reply or "Stopped.",
+                        "cancelled": True,
+                        "run_id": stream_run_id,
+                    },
+                    stream_commit,
+                )
+            )
             return
 
         yield status('done', 'Agent finished')
@@ -2124,7 +2413,7 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
         if isinstance(result, dict) and result.get("task_id"):
             payload["task_id"] = result.get("task_id")
         finish_run(stream_run_id, tool_used=tool_used)
-        yield f"data: {json.dumps(payload)}\n\n"
+        yield f"data: {json.dumps(_attach_commit_fields(payload, stream_commit))}\n\n"
 
     async def _guarded_stream():
         try:
@@ -2147,14 +2436,24 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
                 finish_run(stream_run_id, "error")
             except Exception:
                 pass
+            err_reply = f"Sorry, something went wrong: {err}"
+            # Prefer a durable assistant line when the user was already committed.
+            if not stream_commit.get("assistant"):
+                asst = _server_commit_assistant(chat_id, err_reply, run_id=stream_run_id)
+                if asst.get("server_committed"):
+                    stream_commit["assistant"] = asst.get("assistant")
+                    stream_commit["server_committed"] = True
             yield _sse_data(
-                {
-                    "done": True,
-                    "ok": False,
-                    "error": err,
-                    "reply": f"Sorry, something went wrong: {err}",
-                    "run_id": stream_run_id,
-                }
+                _attach_commit_fields(
+                    {
+                        "done": True,
+                        "ok": False,
+                        "error": err,
+                        "reply": err_reply,
+                        "run_id": stream_run_id,
+                    },
+                    stream_commit,
+                )
             )
         finally:
             try:
@@ -2175,6 +2474,16 @@ async def send_message_stream(body: SendMessageRequest, request: Request):
 
 
 # --- Chat log ---
+
+@app.get("/chat/messages/{chat_id}")
+async def api_chat_messages_after_seq(chat_id: str, after_seq: int = Query(0)):
+    """Replay messages with seq > after_seq (PR-09 foundation)."""
+    try:
+        return messages_after_seq(chat_id, after_seq=after_seq)
+    except InvalidChatId as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @app.post("/chat/append")
 def api_append_chat_log(body: AppendChatLogRequest):
     """Sync handler so file I/O + chat lock run off the event loop."""
@@ -2187,12 +2496,17 @@ def api_append_chat_log(body: AppendChatLogRequest):
     if body.chat_id:
         _require_chat_id(body.chat_id)
     try:
-        cid = append_chat_log(role, content, chat_id=body.chat_id, files=body.files)
+        committed = commit_chat_message(role, content, chat_id=body.chat_id, files=body.files)
+        cid = str(committed.get("chat_id") or "")
     except InvalidChatId as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"chat_id": cid}
+    out = {"chat_id": cid, "server_committed": True}
+    pub = _commit_meta_public(committed)
+    if pub:
+        out["message"] = pub
+    return out
 
 
 @app.post("/voice/session")
@@ -2296,6 +2610,115 @@ async def api_voice_remember(body: VoiceRememberRequest):
     return {"text": text}
 
 
+@app.post("/voice/propose-action")
+async def api_voice_propose_action(body: VoiceProposeActionRequest):
+    """F29: stage a ProposeActionTask; sensitive kinds need full read-back."""
+    from tools.voice_handoff import propose_action
+
+    chat_id = (body.chat_id or "").strip()
+    if chat_id:
+        _require_chat_id(chat_id)
+    return await asyncio.to_thread(
+        propose_action,
+        intent=body.intent or "",
+        kind=body.kind or "",
+        chat_id=chat_id,
+        session_id=body.session_id or "",
+        turn_id=body.turn_id or "",
+        readback=body.readback,
+        args=body.args,
+        partial=bool(body.partial),
+    )
+
+
+@app.post("/voice/confirm-action")
+async def api_voice_confirm_action(body: VoiceConfirmActionRequest):
+    """F29: explicit acknowledgment before admitting a sensitive voice handoff."""
+    from tools.voice_handoff import confirm_action
+
+    pid = (body.proposal_id or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="proposal_id required")
+    return await asyncio.to_thread(
+        confirm_action,
+        pid,
+        acknowledged=bool(body.acknowledged),
+        ack_text=body.ack_text or "",
+    )
+
+
+@app.post("/voice/action-outcome")
+async def api_voice_action_outcome(body: VoiceActionOutcomeRequest):
+    """F29: attach receipt-backed outcome speech (never invent success)."""
+    from tools.voice_handoff import record_outcome
+
+    pid = (body.proposal_id or "").strip()
+    if not pid:
+        raise HTTPException(status_code=400, detail="proposal_id required")
+    return await asyncio.to_thread(
+        record_outcome,
+        pid,
+        status=body.status or "unknown",
+        detail=body.detail or "",
+        receipt=body.receipt,
+    )
+
+
+@app.post("/voice/barge-in")
+async def api_voice_barge_in(body: VoiceBargeInRequest):
+    """F29: interrupt speech without duplicating the turn log."""
+    from tools.voice_handoff import barge_in
+
+    return await asyncio.to_thread(
+        barge_in,
+        phase=body.phase or "",
+        turn_id=body.turn_id or "",
+        cancel_proposal_id=body.cancel_proposal_id or "",
+    )
+
+
+@app.post("/voice/reconnect")
+async def api_voice_reconnect(body: VoiceReconnectRequest):
+    """F29: mid-session reconnect with turn dedupe."""
+    from tools.voice_handoff import reconnect_session
+
+    return await asyncio.to_thread(
+        reconnect_session,
+        phase=body.phase or "",
+        turn_id=body.turn_id or "",
+        session_id=body.session_id or "",
+    )
+
+
+@app.post("/improve/promote")
+async def api_improve_promote(body: ImprovePromoteRequest):
+    """F30: human-only promotion of an offline harness candidate."""
+    from harness.candidate_pipeline import human_promote
+
+    cid = (body.candidate_id or "").strip()
+    who = (body.approved_by or "").strip()
+    if not cid or not who:
+        raise HTTPException(status_code=400, detail="candidate_id and approved_by required")
+    return await asyncio.to_thread(human_promote, cid, approved_by=who)
+
+
+@app.post("/improve/reject")
+async def api_improve_reject(body: ImproveRejectRequest):
+    """F30: human rejection leaves the shared harness unchanged."""
+    from harness.candidate_pipeline import human_reject
+
+    cid = (body.candidate_id or "").strip()
+    who = (body.rejected_by or "").strip()
+    if not cid or not who:
+        raise HTTPException(status_code=400, detail="candidate_id and rejected_by required")
+    return await asyncio.to_thread(
+        human_reject,
+        cid,
+        rejected_by=who,
+        reason=body.reason or "",
+    )
+
+
 @app.post("/voice/log")
 @app.post("/api/voice/log")
 async def api_voice_log(request: Request):
@@ -2336,23 +2759,193 @@ async def api_search_chats(q: str = Query("", min_length=0), limit: int = 30):
     return {"hits": await asyncio.to_thread(search_chats, q, limit=limit)}
 
 
-@app.post("/chat/compact")
-async def api_compact_chat(body: SetCurrentChatRequest):
-    from memory.chat_search import extractive_compact
+class SurfaceChatRequest(BaseModel):
+    chat_id: str = ""
+    run_id: str = ""
 
-    _require_chat_id(body.chat_id)
-    if not chat_exists(body.chat_id):
+
+class SurfaceTurnRequest(BaseModel):
+    """Client-authored local turn (introduce wizard); server owns durable commit."""
+
+    chat_id: str = ""
+    user_content: str = ""
+    assistant_content: str = ""
+    surface: str = "surface"
+    run_id: str = ""
+
+
+class SearchMemoryTurnRequest(BaseModel):
+    chat_id: str = ""
+    query: str = ""
+    run_id: str = ""
+    limit: int = 30
+
+
+class SideTurnRequest(BaseModel):
+    """`/btw` / `/side`: model answer without starting an agent plan; server commits pair."""
+
+    chat_id: str = ""
+    message: str = ""
+    command: str = "side"
+    run_id: str = ""
+    attachment_paths: Optional[list[str]] = None
+    web_search_query: Optional[str] = None
+
+
+class UndoRestoreTurnRequest(BaseModel):
+    chat_id: str = ""
+    checkpoint_id: str = ""
+    user_content: str = "/undo"
+    run_id: str = ""
+
+
+@app.post("/chat/help")
+async def api_chat_help(body: SurfaceChatRequest):
+    from memory.surface_turns import run_help_turn
+
+    cid = (body.chat_id or "").strip()
+    if cid:
+        _require_chat_id(cid)
+    return await asyncio.to_thread(run_help_turn, cid or None, run_id=body.run_id or "")
+
+
+@app.post("/chat/surface-turn")
+async def api_surface_turn(body: SurfaceTurnRequest):
+    from memory.surface_turns import commit_provided_surface_turn
+
+    cid = (body.chat_id or "").strip()
+    if cid:
+        _require_chat_id(cid)
+    user = (body.user_content or "").strip()
+    assistant = body.assistant_content if body.assistant_content is not None else ""
+    if not user and not (assistant or "").strip():
+        raise HTTPException(status_code=400, detail="empty surface turn")
+    return await asyncio.to_thread(
+        commit_provided_surface_turn,
+        cid or None,
+        user_content=user,
+        assistant_content=assistant,
+        surface=(body.surface or "surface").strip() or "surface",
+        run_id=body.run_id or "",
+    )
+
+
+@app.post("/chat/search-memory")
+async def api_search_memory_turn(body: SearchMemoryTurnRequest):
+    from memory.surface_turns import run_search_memory_turn
+
+    cid = (body.chat_id or "").strip()
+    if cid:
+        _require_chat_id(cid)
+    lim = int(body.limit or 30)
+    lim = max(1, min(lim, 100))
+    return await asyncio.to_thread(
+        run_search_memory_turn,
+        cid or None,
+        body.query or "",
+        run_id=body.run_id or "",
+        limit=lim,
+    )
+
+
+@app.post("/chat/side")
+async def api_side_turn(body: SideTurnRequest):
+    """Side question: chat-only reply, then durable user+assistant commit (F09)."""
+    from memory.surface_turns import run_side_turn
+
+    cid = (body.chat_id or "").strip()
+    if cid:
+        _require_chat_id(cid)
+    q = (body.message or "").strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="empty side question")
+    cmd = (body.command or "side").strip().lstrip("/").lower() or "side"
+    if cmd not in ("btw", "side"):
+        cmd = "side"
+    user_line = f"/{cmd} {q}"
+    # Reuse chat-only generation (no router / agent plan).
+    gen = await chatbot_response(
+        ChatbotResponseRequest(
+            message=f"Side question (do not start an agent plan; answer only):\n{q}",
+            attachment_paths=body.attachment_paths,
+            web_search_query=body.web_search_query,
+        )
+    )
+    reply = ""
+    run_id = (body.run_id or "").strip()
+    if isinstance(gen, dict):
+        reply = gen.get("reply") or ""
+        if not run_id:
+            run_id = str(gen.get("run_id") or "")
+    else:
+        reply = str(gen or "")
+    out = await asyncio.to_thread(
+        run_side_turn,
+        cid or None,
+        user_line=user_line,
+        reply=reply,
+        surface=cmd,
+        run_id=run_id,
+    )
+    if isinstance(gen, dict) and gen.get("tool_used") and isinstance(out, dict):
+        out = dict(out)
+        out["tool_used"] = gen["tool_used"]
+    if run_id and isinstance(out, dict) and not out.get("run_id"):
+        out = dict(out)
+        out["run_id"] = run_id
+    return out
+
+
+@app.post("/chat/undo-restore")
+async def api_undo_restore_turn(body: UndoRestoreTurnRequest):
+    from memory.surface_turns import run_undo_restore_turn
+
+    cid = (body.chat_id or "").strip()
+    if cid:
+        _require_chat_id(cid)
+    checkpoint_id = (body.checkpoint_id or "").strip()
+    if not checkpoint_id:
+        raise HTTPException(status_code=400, detail="missing checkpoint_id")
+    return await asyncio.to_thread(
+        run_undo_restore_turn,
+        cid or None,
+        checkpoint_id=checkpoint_id,
+        user_content=(body.user_content or "").strip() or "/undo",
+        run_id=body.run_id or "",
+    )
+
+
+@app.post("/chat/compact")
+async def api_compact_chat(body: SurfaceChatRequest):
+    from memory.surface_turns import run_compact_turn
+
+    cid = (body.chat_id or "").strip()
+    _require_chat_id(cid)
+    if not chat_exists(cid):
         raise HTTPException(status_code=404, detail="unknown chat")
-    return {"ok": True, "summary": extractive_compact(body.chat_id)}
+    return await asyncio.to_thread(run_compact_turn, cid, run_id=body.run_id or "")
 
 
 @app.get("/chat/handoff/{chat_id}")
 async def api_handoff(chat_id: str):
+    """Raw handoff markdown (no chat commit). Prefer POST /chat/handoff for turns."""
     from memory.chat_search import handoff_markdown
     from agents.agent_state import load_state, structured_view
 
+    _require_chat_id(chat_id)
     extra = structured_view(load_state(chat_id))
     return {"ok": True, "markdown": handoff_markdown(chat_id, extra)}
+
+
+@app.post("/chat/handoff")
+async def api_handoff_turn(body: SurfaceChatRequest):
+    from memory.surface_turns import run_handoff_turn
+
+    cid = (body.chat_id or "").strip()
+    _require_chat_id(cid)
+    if not chat_exists(cid):
+        raise HTTPException(status_code=404, detail="unknown chat")
+    return await asyncio.to_thread(run_handoff_turn, cid, run_id=body.run_id or "")
 
 
 class ForkChatRequest(BaseModel):
@@ -2409,27 +3002,49 @@ async def api_merge_chat(body: MergeChatRequest):
 
 @app.get("/chat/recap/{chat_id}")
 async def api_recap(chat_id: str):
+    """Raw recap markdown (no chat commit). Prefer POST /chat/recap for turns."""
     from memory.chat_search import recap_markdown
     from agents.agent_state import load_state, structured_view
 
+    _require_chat_id(chat_id)
     extra = structured_view(load_state(chat_id))
     return {"ok": True, "markdown": recap_markdown(chat_id, extra)}
+
+
+@app.post("/chat/recap")
+async def api_recap_turn(body: SurfaceChatRequest):
+    from memory.surface_turns import run_recap_turn
+
+    cid = (body.chat_id or "").strip()
+    _require_chat_id(cid)
+    if not chat_exists(cid):
+        raise HTTPException(status_code=404, detail="unknown chat")
+    return await asyncio.to_thread(run_recap_turn, cid, run_id=body.run_id or "")
 
 
 class SlashRequest(BaseModel):
     command: str
     args: str = ""
     chat_id: str = ""
+    run_id: str = ""
+    commit: bool = True
 
 
 @app.post("/chat/slash")
 async def api_slash(body: SlashRequest):
-    from tools.slash_runtime import run_slash
+    from memory.surface_turns import run_slash_turn
 
     cid = (body.chat_id or "").strip()
     if cid:
         _require_chat_id(cid)
-    result = run_slash(body.command, body.args, chat_id=cid)
+    result = await asyncio.to_thread(
+        run_slash_turn,
+        body.command,
+        body.args,
+        chat_id=cid,
+        run_id=body.run_id or "",
+        commit=bool(body.commit),
+    )
     if result.get("kind") == "unknown" and not result.get("ok"):
         raise HTTPException(status_code=404, detail=result.get("error") or "unknown command")
     return result
@@ -2804,6 +3419,93 @@ async def api_plugin_call(plugin_id: str, body: PluginCallRequest):
     if blocked:
         return blocked
     return call_mcp_tool(".", plugin_id, body.tool, body.arguments)
+
+
+class PersonalProfileRequest(BaseModel):
+    name: str = ""
+    email: str = ""
+    phone: str = ""
+    timezone: str = ""
+    about: str = ""
+
+
+class PersonalLoginRequest(BaseModel):
+    id: str = ""
+    channel: str = ""
+    username: str = ""
+    password: str = ""
+    label: str = ""
+    instance: str = ""
+    community: str = ""
+
+
+class PersonalPostRequest(BaseModel):
+    text: str = ""
+    accounts: list[str] = []
+    post_at: str = ""
+    media_id: str = ""
+
+
+def _personal_error(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc) or "Could not save that.")
+
+
+@app.get("/personal")
+async def api_personal():
+    from personal.service import snapshot
+
+    return snapshot()
+
+
+@app.put("/personal/profile")
+async def api_personal_profile(body: PersonalProfileRequest):
+    from personal.service import save_profile
+
+    try:
+        return save_profile(body.model_dump())
+    except ValueError as exc:
+        raise _personal_error(exc) from exc
+
+
+@app.post("/personal/logins")
+async def api_personal_login(body: PersonalLoginRequest):
+    from personal.service import save_account
+
+    try:
+        return save_account(body.model_dump())
+    except ValueError as exc:
+        raise _personal_error(exc) from exc
+
+
+@app.delete("/personal/logins/{account_id}")
+async def api_personal_login_delete(account_id: str):
+    from personal.service import remove_account
+
+    try:
+        return remove_account(account_id)
+    except ValueError as exc:
+        raise _personal_error(exc) from exc
+
+
+@app.post("/personal/media")
+async def api_personal_media(file: UploadFile = File(...)):
+    from personal.service import store_media
+
+    blob = await file.read(8_000_001)
+    try:
+        return store_media(blob, file.filename or "")
+    except ValueError as exc:
+        raise _personal_error(exc) from exc
+
+
+@app.post("/personal/posts")
+async def api_personal_post(body: PersonalPostRequest):
+    from personal.service import publish
+
+    try:
+        return publish(body.model_dump())
+    except ValueError as exc:
+        raise _personal_error(exc) from exc
 
 
 class HandoffApplyRequest(BaseModel):
@@ -3555,6 +4257,15 @@ def _shell_enabled_now() -> bool:
         return False
 
 
+def _capability_gateway_now() -> bool:
+    try:
+        from config import capability_gateway_enabled
+
+        return bool(capability_gateway_enabled())
+    except Exception:
+        return True
+
+
 @app.get("/settings/runtime")
 async def api_get_runtime():
     hw = {}
@@ -3573,16 +4284,20 @@ async def api_get_runtime():
             budget = loaded
     except Exception:
         budget = {}
+    from agents.lifecycles.mode import autonomy_authorization_table
+
     return {
         "provider": get_llm_provider(),
         "local_model_id": get_local_model_id() or "",
         "autonomy": get_autonomy_level(),
+        "autonomy_table": autonomy_authorization_table(),
         "desktop_armed": is_desktop_armed(),
         "packaged": is_packaged(),
         "keys": api_keys_status(),
         "hardware": hw,
         "inference_budget": budget,
         "run_mode": get_run_mode(),
+        "assistance_mode": get_assistance_mode(),
         "spend": get_spend_limits(),
         "quiet_hours": get_quiet_hours(),
         "dreaming": get_dreaming_settings(),
@@ -3590,7 +4305,10 @@ async def api_get_runtime():
         "quiet_progress": get_quiet_progress(),
         "chats_encrypted": _chats_encrypted_now(),
         "shell_enabled": _shell_enabled_now(),
+        "capability_gateway": _capability_gateway_now(),
         "debug_enabled": _debug_enabled_now(),
+        "settings_repair": get_settings_repair(),
+        "learning": _runtime_learning_snapshot(),
     }
 
 
@@ -3598,9 +4316,40 @@ class SetRunModeRequest(BaseModel):
     run_mode: str
 
 
+class SetAssistanceModeRequest(BaseModel):
+    assistance_mode: str
+    owner_id: Optional[str] = None
+    scope_id: Optional[str] = None
+
+
+class LearningEnrollRequest(BaseModel):
+    owner_id: Optional[str] = None
+    scope_id: Optional[str] = None
+    capture_categories: Optional[list[str]] = None
+
+
+class LearningOwnerRequest(BaseModel):
+    owner_id: Optional[str] = None
+    scope_id: Optional[str] = None
+
+
 class SetSpendRequest(BaseModel):
     max_tokens_per_run: Optional[int] = None
     warn_tokens: Optional[int] = None
+
+
+def _runtime_learning_snapshot() -> dict:
+    try:
+        from learning.ui_surface import runtime_learning_snapshot
+
+        return runtime_learning_snapshot()
+    except Exception as exc:
+        return {
+            "assistance_mode": "do",
+            "enrolled": False,
+            "claims_allowed": False,
+            "error": str(exc),
+        }
 
 
 class SetQuietHoursRequest(BaseModel):
@@ -3612,6 +4361,7 @@ class SetQuietHoursRequest(BaseModel):
 
 class SetDreamingRequest(BaseModel):
     enabled: Optional[bool] = None
+    cloud_consent: Optional[bool] = None
     hour_local: Optional[int] = None
     lookback_hours: Optional[int] = None
     max_chats: Optional[int] = None
@@ -3658,13 +4408,96 @@ class CheckpointRestoreRequest(BaseModel):
 
 @app.post("/settings/autonomy")
 async def api_set_autonomy(body: SetAutonomyRequest):
+    from agents.lifecycles.mode import autonomy_authorization_table
+
     set_autonomy_level(body.autonomy)
-    return {"autonomy": get_autonomy_level()}
+    return {"autonomy": get_autonomy_level(), "autonomy_table": autonomy_authorization_table()}
 
 
 @app.post("/settings/run-mode")
 async def api_set_run_mode(body: SetRunModeRequest):
     return {"run_mode": set_run_mode(body.run_mode)}
+
+
+@app.post("/settings/assistance-mode")
+async def api_set_assistance_mode(body: SetAssistanceModeRequest):
+    """Do / Collaborate / Coach preference — orthogonal to security run_mode."""
+    from learning.gates import LearningDenied
+    from learning.ui_surface import set_assistance_mode_for_owner
+
+    try:
+        return set_assistance_mode_for_owner(
+            body.assistance_mode,
+            owner_id=body.owner_id,
+            scope_id=body.scope_id,
+            persist=True,
+        )
+    except LearningDenied as exc:
+        raise HTTPException(status_code=403, detail=exc.as_dict()) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/learning/status")
+async def api_learning_status():
+    from learning.ui_surface import runtime_learning_snapshot
+
+    return runtime_learning_snapshot()
+
+
+@app.get("/learning/pilot")
+async def api_learning_pilot():
+    from learning.pilot import pilot_status_snapshot
+
+    return pilot_status_snapshot()
+
+
+@app.post("/learning/enroll")
+async def api_learning_enroll(body: LearningEnrollRequest):
+    from learning.ui_surface import enroll_learning
+
+    return enroll_learning(
+        owner_id=body.owner_id,
+        scope_id=body.scope_id,
+        capture_categories=body.capture_categories,
+    )
+
+
+@app.post("/learning/revoke")
+async def api_learning_revoke(body: LearningOwnerRequest):
+    from learning.ui_surface import revoke_learning
+
+    return revoke_learning(owner_id=body.owner_id, scope_id=body.scope_id)
+
+
+@app.get("/learning/progress")
+async def api_learning_progress(owner_id: Optional[str] = None):
+    from learning.ui_surface import progress_card
+
+    return progress_card(owner_id=owner_id)
+
+
+@app.delete("/learning/data")
+async def api_learning_delete(owner_id: Optional[str] = Query(None)):
+    from learning.ui_surface import delete_owner_learning
+
+    return delete_owner_learning(owner_id=owner_id)
+
+
+@app.get("/learning/export")
+async def api_learning_export(owner_id: Optional[str] = Query(None)):
+    """Private learning export (I-08 / V4-PV-04 foundations; Wave71)."""
+    from learning.ui_surface import export_owner_learning_pack
+
+    return export_owner_learning_pack(owner_id=owner_id)
+
+
+@app.get("/learning/lineage")
+async def api_learning_lineage():
+    """Store lineage register snapshot (I-08 / PR-37 foundations; Wave71)."""
+    from learning.ui_surface import lineage_register_snapshot
+
+    return lineage_register_snapshot()
 
 
 @app.post("/settings/spend")
@@ -3689,11 +4522,18 @@ async def api_set_quiet_hours(body: SetQuietHoursRequest):
 async def api_set_dreaming(body: SetDreamingRequest):
     return set_dreaming_settings(
         enabled=body.enabled,
+        cloud_consent=body.cloud_consent,
         hour_local=body.hour_local,
         lookback_hours=body.lookback_hours,
         max_chats=body.max_chats,
         max_turns_per_chat=body.max_turns_per_chat,
     )
+
+
+@app.post("/settings/repair/acknowledge")
+async def api_acknowledge_settings_repair():
+    """Dismiss the corrupt-settings banner after rewriting the current healthy file."""
+    return acknowledge_settings_repair()
 
 
 @app.post("/settings/composer-predictions")
@@ -3747,6 +4587,19 @@ async def api_set_shell(body: SetShellEnabledRequest):
 
     set_shell_enabled_pref(bool(body.enabled))
     return {"shell_enabled": _shell_enabled_now()}
+
+
+class SetCapabilityGatewayRequest(BaseModel):
+    enabled: bool
+
+
+@app.post("/settings/capability-gateway")
+async def api_set_capability_gateway(body: SetCapabilityGatewayRequest):
+    """Toggle PR-05 typed gateway. Off restores legacy parity; does not widen ceilings."""
+    from config import set_capability_gateway_pref
+
+    set_capability_gateway_pref(bool(body.enabled))
+    return {"capability_gateway": _capability_gateway_now()}
 
 
 class SetDebugEnabledRequest(BaseModel):
@@ -3859,10 +4712,33 @@ async def api_workspace_read(rel_path: str = Query(...)):
 
 @app.put("/workspace/file")
 async def api_workspace_write(body: WorkspaceWriteRequest):
-    from tools.workspace_io import write_file
+    """Apply one full file. An existing workspace file goes through the patch journal.
+
+    Linked-workspace writes use S1 ``admit_coding_patch_write`` so Ask denial and
+    revision conflicts return typed receipts on the same write-gate as agents.
+    """
+    from config import get_workspace_root
+    from coding_v2.patches import linked_write_rel
 
     try:
-        return write_file(body.rel_path, body.content)
+        root = (get_workspace_root() or "").strip()
+        rel = linked_write_rel(root, body.rel_path or "")
+        if rel:
+            from agents.admission_receipts import admit_coding_patch_write
+
+            return admit_coding_patch_write(root, rel, body.content)
+        from tools.workspace_io import write_file
+
+        got = write_file(body.rel_path, body.content)
+        if isinstance(got, dict) and "save_kind" not in got:
+            got = dict(got)
+            got["save_kind"] = "durable_disk_write" if got.get("ok") else "failed"
+        # Gateway denial from write_file already carries blocked/kind; stamp S1 receipt.
+        if isinstance(got, dict) and got.get("blocked"):
+            from agents.admission_receipts import denial_receipt, SURFACE_CODING
+
+            return denial_receipt(got, surface=SURFACE_CODING, path=str(got.get("path") or body.rel_path or ""))
+        return got
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -3896,6 +4772,7 @@ async def api_workspace_run(body: WorkspaceRunRequest):
     ``POST /agent/runs/{run_id}/stop``, which latches this id. The spawner
     kills only the child this call started.
     """
+    from agents.execution_policy import deny_if_blocked
     from agents.run_control import (
         current_run_id,
         finish_run,
@@ -3916,6 +4793,19 @@ async def api_workspace_run(body: WorkspaceRunRequest):
         "runtime": None,
         "display": "",
     }
+    blocked = deny_if_blocked("host_exec")
+    if blocked:
+        return {
+            "ok": False,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": blocked.get("error") or "Host execution blocked by run mode.",
+            "blocked": True,
+            "run_mode": blocked.get("run_mode"),
+            "runtime": None,
+            "display": "",
+        }
     try:
         rec = start_run()
         rid = str(rec.get("run_id") or "")
@@ -4576,6 +5466,7 @@ async def api_tools_shell(body: ShellRunRequest):
 
 @app.get("/health")
 async def health():
+    """Public liveness only. Identity is on authenticated GET /ready (PR-04 / F28)."""
     hw: dict = {}
     try:
         from agents.hardware import hardware_snapshot
@@ -4593,6 +5484,14 @@ async def health():
     except Exception:
         pass
     return {"status": "ok", "packaged": is_packaged(), "hardware": hw}
+
+
+@app.get("/ready")
+async def ready():
+    """Authenticated sidecar handshake for the Tauri shell (not TCP-only readiness)."""
+    from auth.sidecar_handshake import handshake_payload
+
+    return handshake_payload()
 
 
 if __name__ == "__main__":

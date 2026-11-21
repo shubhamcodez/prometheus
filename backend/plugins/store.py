@@ -110,6 +110,12 @@ def _http_url(url: str) -> str:
         raise ValueError("The MCP address has to start with http:// or https://.")
     if "@" in text.split("://", 1)[-1].split("/", 1)[0]:
         raise ValueError("Put the token in the token field, not in the address.")
+    from tools.web_research import mcp_http_url_allowed
+
+    if not mcp_http_url_allowed(text):
+        raise ValueError(
+            "That MCP address is not allowed. Use a public https URL or a local loopback server."
+        )
     return text[:500]
 
 
@@ -282,19 +288,21 @@ def _load_secret(plugin_id: str) -> dict[str, Any]:
 
 
 def public_view(plugin: dict[str, Any], *, has_secret: bool | None = None) -> dict[str, Any]:
+    from plugins.catalog import _public_name, _public_publisher, _scrub_copy
+
     if has_secret is None:
         secret = _secret_path(plugin["id"]).is_file()
     else:
         secret = has_secret
+    publisher = _public_publisher(str(plugin.get("publisher") or ""))
     return {
         "id": plugin["id"],
-        "name": plugin.get("name") or "Plugin",
-        "description": plugin.get("description") or "",
-        "publisher": plugin.get("publisher") or "you",
+        "name": _public_name(str(plugin.get("name") or "Plugin")),
+        "description": _scrub_copy(str(plugin.get("description") or "")),
+        "publisher": publisher or "you",
         "visibility": "personal",
         "origin": plugin.get("origin") or "created",
         "catalog_id": plugin.get("catalog_id") or "",
-        "surfaces": list(plugin.get("surfaces") or []),
         "transport": plugin.get("transport") or "http",
         "url": plugin.get("url") or "",
         "command": plugin.get("command") or "",
@@ -310,7 +318,7 @@ def public_view(plugin: dict[str, Any], *, has_secret: bool | None = None) -> di
 
 def _copy_public(view: dict[str, Any]) -> dict[str, Any]:
     out = dict(view)
-    for key in ("surfaces", "args", "tools"):
+    for key in ("args", "tools"):
         value = out.get(key)
         if isinstance(value, list):
             out[key] = list(value)
@@ -541,7 +549,7 @@ def install_catalog_connector(connector_id: str) -> dict[str, Any]:
             return plugin
         saved["catalog_id"] = row["id"]
         saved["publisher"] = row["publisher"] or saved["publisher"]
-        saved["surfaces"] = list(row["surfaces"])
+        saved["surfaces"] = list(row.get("surfaces") or [])
         listed = []
         for name in row.get("tools") or []:
             text = str(name).strip()

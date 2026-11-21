@@ -13,11 +13,11 @@ def _named(hay: str, needle: str) -> bool:
 
 
 def run_plugin_task(goal: str) -> tuple[str, dict[str, Any] | None]:
-    from agents.execution_policy import mcp_call_block
     from plugins.store import list_plugins
+    from runtime.gateway import check_mcp
     from tools.remaining import call_mcp_tool
 
-    blocked = mcp_call_block()
+    blocked = check_mcp(source="plugins.runtime")
     if blocked:
         return str(blocked.get("error") or "Plugins are not available in this mode."), None
 

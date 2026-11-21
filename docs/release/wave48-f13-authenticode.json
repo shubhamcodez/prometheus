@@ -1,0 +1,25 @@
+{
+    "wave":  48,
+    "finding":  "F13",
+    "kind":  "authenticode_test_signed",
+    "thumbprint":  "CB7CD381A9E0BB24944652057D1B30A8AB7EA033",
+    "eku":  "1.3.6.1.5.5.7.3.3",
+    "pfx":  "D:\\JARVIS\\test-artifacts\\wave48-authenticode\\prometheus-wave48-test-codesign.pfx",
+    "target":  "D:\\JARVIS\\test-artifacts\\wave48-authenticode\\chrome-wave48-signed.exe",
+    "source":  "D:\\JARVIS\\src-tauri\\target\\release\\browsers\\chromium\\chrome.exe",
+    "signtool_sign_exit":  0,
+    "signtool_verify_pa_exit":  0,
+    "authenticode_status":  "Valid",
+    "authenticode_status_message":  "Signature verified.",
+    "signer":  "CN=Prometheus Wave48 Test Code Signing",
+    "verified":  true,
+    "production_ev_ov":  "out-of-band — Wave48 uses local self-signed Code Signing EKU test cert only",
+    "timestamp":  "2026-11-20T12:04:44.2788641-08:00",
+    "sidecar_target":  "D:\\JARVIS\\test-artifacts\\wave48-authenticode\\prometheus-backend-wave48-signed.exe",
+    "sidecar_authenticode_status":  "Valid",
+    "sidecar_verified":  true,
+    "targets_verified":  [
+                             "chrome-wave48-signed.exe",
+                             "prometheus-backend-wave48-signed.exe"
+                         ]
+}

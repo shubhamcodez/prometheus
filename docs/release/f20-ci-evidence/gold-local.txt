@@ -1,0 +1,5 @@
+﻿gold_exit=0
+recorded_utc=2026-11-19T15:18:54.4296381-08:00
+pass_rate=1.0
+ok=true
+note=pyvenv.cfg Access denied fixed by granting AppContainer RX on venv root (not only Scripts/)

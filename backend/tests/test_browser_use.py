@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from agents.browser_use.actions import apply_actions, is_high_impact
 from agents.browser_use.loop import run_browser_loop
+from agents.browser_use.playwright_session import browser_fixture_url
 from agents.browser_use.sandbox import SandboxSession, run_sandbox_check, scripted_planner
 from agents.browser_use.snapshot import Element, PageSnapshot
 from agents.execution_policy import assert_allowed
@@ -1242,7 +1243,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             refs = {el.name: el.ref for el in snap.elements}
             self.assertIn("From", refs)
@@ -1299,7 +1300,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             region = next(item for item in snap.regions if item.kind == "canvas")
             moved = apply_actions(
@@ -1343,7 +1344,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             extras = next(el for el in snap.elements if el.name == "Extras")
             self.assertIn("multiple", extras.context)
@@ -1393,7 +1394,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight for Ada Lovelace ada@example.com phone 415-555-0100",
                 session,
@@ -1402,7 +1403,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             )
             self.assertIn("Booked Ada Lovelace phone 415-555-0100", session.body_text())
             self.assertIn("415-555-0100", text)
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             refused = run_browser_loop(
                 "Book a flight for Ada Lovelace ada@example.com phone 12",
                 session,
@@ -1425,7 +1426,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             early = next(el for el in snap.elements if el.name == "PB-1001")
             late = next(el for el in snap.elements if el.name == "PB-1003")
@@ -1436,7 +1437,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             self.assertTrue(opened)
             self.assertIn("Opened PB-1003", session.body_text())
             self.assertNotIn("Opened PB-1001", session.body_text())
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             from agents.browser_use.loop import run_browser_loop
             from agents.browser_use.sandbox import page_planner
 
@@ -1463,7 +1464,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             morning = next(el for el in snap.elements if el.name == "PB-1003" and "08:15" in el.context)
             evening = next(el for el in snap.elements if el.name == "PB-1003" and "21:05" in el.context)
@@ -1492,7 +1493,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             morning = next(el for el in snap.elements if el.name == "PB-1003" and "08:15" in el.context)
             evening = next(el for el in snap.elements if el.name == "PB-1003" and "21:05" in el.context)
@@ -1521,7 +1522,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             morning = next(el for el in snap.elements if el.name == "PB-1003" and "08:15" in el.context)
             evening = next(el for el in snap.elements if el.name == "PB-1003" and "21:05" in el.context)
@@ -1551,7 +1552,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             morning = next(el for el in snap.elements if el.name == "PB-1003" and "08:15" in el.context)
             evening = next(el for el in snap.elements if el.name == "PB-1003" and "21:05" in el.context)
@@ -1578,7 +1579,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next((el for el in snap.elements if el.name == "Book this cabin"), None)
             self.assertIsNotNone(book)
@@ -1599,7 +1600,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next((el for el in snap.elements if el.name == "Book this cabin"), None)
             self.assertIsNotNone(book)
@@ -1621,7 +1622,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto((root / "airport.html").as_uri())
+            session.open_fixture((root / "airport.html"))
             snap = session.snapshot()
             self.assertFalse(any("San Francisco" in el.name for el in snap.elements))
             origin = next(el for el in snap.elements if el.name == "From")
@@ -1634,7 +1635,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             apply_actions(session, [{"action": "click", "ref": choice.ref, "version": listed.version}])
             self.assertIn("Chosen San Francisco (SFO)", session.body_text())
 
-            session.goto((root / "alert.html").as_uri())
+            session.open_fixture((root / "alert.html"))
             page = session.snapshot()
             hold = next(el for el in page.elements if el.name == "Hold seat")
             apply_actions(session, [{"action": "click", "ref": hold.ref, "version": page.version}])
@@ -1659,7 +1660,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             self.assertFalse(any("San Francisco" in el.name for el in snap.elements))
             origin = next(el for el in snap.elements if el.name == "From")
@@ -1684,7 +1685,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             ambiguous = apply_actions(
@@ -1716,7 +1717,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             refs = {el.name: el.ref for el in snap.elements}
             typed = apply_actions(
@@ -1729,7 +1730,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             self.assertEqual(typed, ["Typed into " + str(refs["From"])])
             self.assertEqual(session.value_of(refs["To"]), "")
             self.assertTrue(any(el.name == "San Francisco (SFO)" for el in session.snapshot().elements))
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight from SFO to JFK",
                 session,
@@ -1752,7 +1753,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             self.assertIn("San Francisco (SFO)", field.context)
@@ -1776,7 +1777,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             self.assertEqual(chosen[0], "Selected San Francisco (SFO)")
             self.assertEqual(session.value_of(field.ref), "San Francisco (SFO)")
             self.assertIn("Chosen San Francisco (SFO)", session.body_text())
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             fresh = session.snapshot()
             field = next(el for el in fresh.elements if el.name == "From")
             apply_actions(
@@ -1798,7 +1799,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             self.assertIn("San Francisco", field.context)
@@ -1822,7 +1823,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             self.assertEqual(chosen[0], "Selected San Francisco")
             self.assertEqual(session.value_of(field.ref), "SFO")
             self.assertIn("Chosen SFO", session.body_text())
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             fresh = session.snapshot()
             field = next(el for el in fresh.elements if el.name == "From")
             apply_actions(
@@ -1844,7 +1845,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             refs = {el.name: el.ref for el in snap.elements}
             typed = apply_actions(
@@ -1871,7 +1872,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             first = apply_actions(
@@ -1917,7 +1918,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             origin = next(el for el in snap.elements if el.name == "From")
             apply_actions(
@@ -1943,7 +1944,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight from SFO to JFK",
                 session,
@@ -1966,7 +1967,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             self.assertFalse(any(el.role == "option" for el in snap.elements))
@@ -1997,7 +1998,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "From")
             self.assertFalse(any(el.role == "option" for el in snap.elements))
@@ -2024,7 +2025,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight from SFO to JFK on {DEP}",
                 session,
@@ -2048,7 +2049,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight from SFO to JFK on {DEP} returning {RET}",
                 session,
@@ -2073,7 +2074,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight from SFO to JFK",
                 session,
@@ -2099,7 +2100,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight from SFO to JFK on {DEP}",
                 session,
@@ -2124,7 +2125,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight from SFO to JFK",
                 session,
@@ -2150,7 +2151,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a flight for Ada Lovelace ada@example.com",
                 session,
@@ -2174,7 +2175,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a business flight from SFO to JFK",
                 session,
@@ -2199,7 +2200,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book PB-1003 from SFO to JFK",
                 session,
@@ -2224,7 +2225,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book PB-1003 from SFO to JFK for Ada Lovelace ada@example.com",
                 session,
@@ -2248,7 +2249,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book PB-1003 from SFO to JFK",
                 session,
@@ -2273,7 +2274,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book a business flight PB-1003 from SFO to JFK",
                 session,
@@ -2298,7 +2299,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book the 21:05 business flight PB-1003 from SFO to JFK",
                 session,
@@ -2323,7 +2324,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book the evening business flight PB-1003 from SFO to JFK",
                 session,
@@ -2348,7 +2349,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book the 21:05 business flight PB-1003 from SFO to JFK",
                 session,
@@ -2374,7 +2375,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 "Book the 21:05 business flight PB-1003 from SFO to JFK",
                 session,
@@ -2398,7 +2399,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             opener = snap.url
             link = next(el for el in snap.elements if el.name == "Open confirmation")
@@ -2437,7 +2438,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             self.assertFalse(any(el.name == "Secret seat" for el in snap.elements))
             book = next((el for el in snap.elements if el.name == "Book shadow seat"), None)
@@ -2477,7 +2478,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     self.assertFalse(any(el.name == "Secret file" for el in snap.elements))
                     passport = next(el for el in snap.elements if el.role == "file" and el.name == "Passport")
@@ -2520,7 +2521,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     self.assertFalse(any(el.name == "Drop secret" for el in snap.elements))
                     locked = next(el for el in snap.elements if el.name == "Drop locked")
@@ -2570,7 +2571,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     self.assertGreater(sum(1 for el in snap.elements if el.name.startswith("Link ")), 40)
                     passport = next(el for el in snap.elements if el.role == "file" and el.name == "Passport")
@@ -2595,7 +2596,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             self.assertFalse(any(f"{DEP_LONG}" in el.name for el in snap.elements))
             opener = next(el for el in snap.elements if el.name == "Choose date")
@@ -2620,7 +2621,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight on {DEP}",
                 session,
@@ -2675,7 +2676,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "tomorrow.html"
                 path.write_text(html, encoding="utf-8")
-                session.goto(path.as_uri())
+                session.open_fixture(path)
                 text = run_browser_loop(
                     "Book a flight tomorrow",
                     session,
@@ -2744,7 +2745,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "return.html"
                 path.write_text(html, encoding="utf-8")
-                session.goto(path.as_uri())
+                session.open_fixture(path)
                 text = run_browser_loop(
                     f"Book a flight on {DEP} returning {RET}",
                     session,
@@ -2772,7 +2773,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight from SFO to JFK tomorrow returning {RET}",
                 session,
@@ -2836,7 +2837,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "months.html"
                 path.write_text(html, encoding="utf-8")
-                session.goto(path.as_uri())
+                session.open_fixture(path)
                 text = run_browser_loop(
                     "Book a flight on 2026-12-01",
                     session,
@@ -2900,7 +2901,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "prev.html"
                 path.write_text(html, encoding="utf-8")
-                session.goto(path.as_uri())
+                session.open_fixture(path)
                 text = run_browser_loop(
                     "Book a flight on 2026-11-02",
                     session,
@@ -2925,7 +2926,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             home = session.snapshot()
             flights = next(el for el in home.elements if el.name == "Flights")
             apply_actions(session, [{"action": "click", "ref": flights.ref, "version": home.version}])
@@ -2972,7 +2973,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             home = session.snapshot()
             flights = next(el for el in home.elements if el.name == "Flights")
             apply_actions(session, [{"action": "click", "ref": flights.ref, "version": home.version}])
@@ -3006,7 +3007,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             home = session.snapshot()
             flights = next(el for el in home.elements if el.name == "Flights")
             apply_actions(session, [{"action": "click", "ref": flights.ref, "version": home.version}])
@@ -3061,7 +3062,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             text = run_browser_loop(
                 f"Book a flight from SFO to JFK on {DEP_UNPAD} returning {RET_UNPAD}",
                 session,
@@ -3084,7 +3085,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             note = next(el for el in snap.elements if el.name == "Special requests" and el.editable)
             apply_actions(
@@ -3109,7 +3110,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             ask = next(el for el in snap.elements if el.name == "Ask name")
             missed = apply_actions(
@@ -3152,7 +3153,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next(el for el in snap.elements if el.name == "Book flight")
             accept = next(el for el in snap.elements if el.name == "Accept cookies")
@@ -3197,7 +3198,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next(el for el in snap.elements if el.name == "Book this cabin")
             covered = apply_actions(
@@ -3235,7 +3236,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             agree = next(el for el in snap.elements if el.name == "I agree to the fare rules")
             self.assertEqual(agree.role, "checkbox")
@@ -3266,7 +3267,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next(el for el in snap.elements if el.name == "Book flight")
             self.assertTrue(book.disabled)
@@ -3295,7 +3296,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             selects = [el for el in snap.elements if el.name == "Select"]
             self.assertEqual(len(selects), 2)
@@ -3318,7 +3319,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             selects = [el for el in snap.elements if el.name == "Select"]
             self.assertEqual(len(selects), 2)
@@ -3343,7 +3344,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             selects = [el for el in snap.elements if el.name == "Select" and el.role == "button"]
             self.assertEqual(len(selects), 2)
@@ -3366,7 +3367,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             search = next(el for el in snap.elements if el.name == "Search")
             apply_actions(session, [{"action": "click", "ref": search.ref, "version": snap.version}])
@@ -3386,7 +3387,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "Password")
             apply_actions(
@@ -3414,7 +3415,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             book = next((el for el in snap.elements if el.name == "Book flight"), None)
             self.assertIsNotNone(book)
@@ -3436,7 +3437,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book flight"), None))
             self.assertIn("MORE CONTROLS", before.text())
@@ -3459,7 +3460,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book seat 12C"), None))
             self.assertIn("MORE CONTROLS", before.text())
@@ -3491,7 +3492,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book flight"), None))
             self.assertIn("MORE CONTROLS", before.text())
@@ -3516,7 +3517,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book flight"), None))
             found = apply_actions(
@@ -3543,7 +3544,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(panel.as_uri())
+            session.open_fixture(panel)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book seat 12C"), None))
             found = apply_actions(
@@ -3555,7 +3556,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             seat = next(el for el in after.elements if el.name == "Book seat 12C")
             apply_actions(session, [{"action": "click", "ref": seat.ref, "version": after.version}])
             self.assertTrue(any("Held seat 12C" in line for line in session.snapshot().texts))
-            session.goto(secret.as_uri())
+            session.open_fixture(secret)
             snap = session.snapshot()
             field = next(el for el in snap.elements if el.name == "Password")
             apply_actions(
@@ -3583,7 +3584,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             departure = next(el for el in snap.elements if el.name == "Departure")
             self.assertIn("date", departure.context)
@@ -3631,7 +3632,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             self.assertIsNone(next((el for el in snap.elements if el.name == "Book this fare"), None))
             summary = next(el for el in snap.elements if el.name == "Fare rules")
@@ -3656,7 +3657,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertIsNone(next((el for el in before.elements if el.name == "Book this fare"), None))
             found = apply_actions(
@@ -3682,7 +3683,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             origin = next(el for el in snap.elements if el.name == "From")
             self.assertIn("invalid", origin.value.lower())
@@ -3744,7 +3745,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             self._act(session, lambda refs, version: [
                 {"action": "click", "ref": refs["Flights"], "version": version},
             ])
@@ -3779,7 +3780,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             flights = next(el for el in snap.elements if el.name == "Flights")
             apply_actions(session, [{"action": "click", "ref": flights.ref, "version": snap.version}])
@@ -3822,7 +3823,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             cabin = next(el for el in snap.elements if el.name == "Cabin")
             self.assertEqual(cabin.role, "combobox")
@@ -3864,7 +3865,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             cabin = next(el for el in snap.elements if el.name == "Cabin")
             self.assertEqual(cabin.role, "combobox")
@@ -3882,7 +3883,7 @@ class EdgeGateTests(_SharedBrowserSuite):
                 [{"action": "select", "ref": cabin.ref, "text": "First", "version": snap.version}],
             )
             self.assertIn("Could not select", sold_out[0])
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             fresh = session.snapshot()
             cabin = next(el for el in fresh.elements if el.name == "Cabin")
             self.assertFalse(any(el.role == "option" for el in fresh.elements))
@@ -3910,7 +3911,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             home = session.snapshot()
             flights = next(el for el in home.elements if el.name == "Flights")
             apply_actions(session, [{"action": "click", "ref": flights.ref, "version": home.version}])
@@ -3984,7 +3985,7 @@ class EdgeGateTests(_SharedBrowserSuite):
             except RuntimeError as exc:
                 self.skipTest(str(exc))
             try:
-                session.goto(fixture.as_uri())
+                session.open_fixture(fixture)
                 text = run_browser_loop(goal, session, planner=page_planner, max_steps=steps)
                 self.assertIn(expect, text)
             finally:
@@ -4016,7 +4017,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             before = session.snapshot()
             self.assertNotIn("Docs", [el.name for el in before.elements])
             more = next(el.ref for el in before.elements if el.name == "More")
@@ -4040,7 +4041,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             seat = next(el.ref for el in snap.elements if el.name == "Seat 12A")
             apply_actions(session, [{"action": "right_click", "ref": seat, "version": snap.version}])
@@ -4063,7 +4064,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             first = next(el.ref for el in snap.elements if el.name == "12A")
             second = next(el.ref for el in snap.elements if el.name == "12B")
@@ -4097,7 +4098,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             first = next(el.ref for el in snap.elements if el.name == "12A")
             apply_actions(session, [{"action": "click", "ref": first, "version": snap.version}])
@@ -4122,7 +4123,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             help_ref = next(el.ref for el in snap.elements if el.name == "Help desk")
             apply_actions(session, [{"action": "click", "ref": help_ref, "version": snap.version}])
@@ -4147,10 +4148,10 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto((folder / "sites.html").as_uri())
+            session.open_fixture((folder / "sites.html"))
             apply_actions(
                 session,
-                [{"action": "tab", "url": (folder / "help.html").as_uri(), "version": session.snapshot().version}],
+                [{"action": "tab", "url": browser_fixture_url((folder / "help.html")), "version": session.snapshot().version}],
             )
             opened = session.snapshot()
             self.assertEqual(len(opened.tabs), 2)
@@ -4174,10 +4175,10 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto((folder / "sites.html").as_uri())
+            session.open_fixture((folder / "sites.html"))
             apply_actions(
                 session,
-                [{"action": "tab", "url": (folder / "help.html").as_uri(), "version": session.snapshot().version}],
+                [{"action": "tab", "url": browser_fixture_url((folder / "help.html")), "version": session.snapshot().version}],
             )
             self.assertEqual(len(session.snapshot().tabs), 2)
             result = apply_actions(session, [{"action": "close_tab", "version": session.snapshot().version}])
@@ -4200,7 +4201,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             ref = next(el.ref for el in snap.elements if el.name == "From")
             self.assertEqual(session.value_of(ref), "OLDVALUE")
@@ -4223,7 +4224,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             ref = next(el.ref for el in snap.elements if el.name == "From")
             self.assertEqual(session.value_of(ref), "OLDVALUE")
@@ -4251,7 +4252,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
             ref = next(el.ref for el in snap.elements if el.name == "Seats")
             self.assertEqual(session.value_of(ref), "1")
@@ -4304,7 +4305,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             snap = session.snapshot()
 
             def pick(name, group):
@@ -4340,7 +4341,7 @@ class EdgeGateTests(_SharedBrowserSuite):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             self.assertNotIn("Flights SFO to JFK", session.body_text())
             result = apply_actions(
                 session,
@@ -4513,7 +4514,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     self.assertTrue(any(el.role == "file" and "Passport" in el.name for el in snap.elements))
                     name = next(el.ref for el in snap.elements if el.name == "Name")
@@ -4569,7 +4570,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     hidden = next(el for el in snap.elements if el.role == "file" and el.name == "passport")
                     clicked = apply_actions(
@@ -4622,7 +4623,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(one.as_uri())
+                    session.open_fixture(one)
                     single = session.snapshot()
                     passport = next(el for el in single.elements if el.role == "file" and "Passport" in el.name)
                     self.assertNotIn("multiple", (passport.context or "").split())
@@ -4637,7 +4638,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     )
                     self.assertIn("accepts one file", refused[0])
                     self.assertNotIn("Attached", session.body_text())
-                    session.goto(many.as_uri())
+                    session.open_fixture(many)
                     snap = session.snapshot()
                     docs = next(el for el in snap.elements if el.role == "file" and "Documents" in el.name)
                     self.assertIn("multiple", docs.context.split())
@@ -4697,7 +4698,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     passport = next(el for el in snap.elements if el.role == "file" and "Passport" in el.name)
                     photo_el = next(el for el in snap.elements if el.role == "file" and "Photo" in el.name)
@@ -4757,7 +4758,7 @@ class EdgeUploadTests(_SharedBrowserSuite):
                     from tools.folder_grants import add_grant
 
                     self.assertTrue(add_grant(str(root), "read")["ok"])
-                    session.goto(fixture.as_uri())
+                    session.open_fixture(fixture)
                     snap = session.snapshot()
                     zone = next(el.ref for el in snap.elements if el.name == "Drop passport")
                     outside = apply_actions(
@@ -5457,7 +5458,8 @@ class ResolvedUrlTests(unittest.TestCase):
         self.assertEqual(pinned_browser_continue("about:blank"), ("", {}))
         self.assertIsNone(pinned_browser_continue("http://127.0.0.1/secret"))
 
-    def test_a_file_tab_stays_in_the_same_folder(self):
+    def test_file_tabs_are_refused_under_f24(self):
+        """F24 / NET-13: file: never opens, including same-folder tabs."""
         folder = Path(__file__).resolve().parents[1] / "agents" / "browser_use" / "fixtures"
         page_url = (folder / "sites.html").as_uri()
         help_url = (folder / "help.html").as_uri()
@@ -5477,14 +5479,12 @@ class ResolvedUrlTests(unittest.TestCase):
                 return f"Tab {url}"
 
         page = Page()
-        opened = apply_actions(page, [{"action": "tab", "url": help_url, "version": 1}])
-        self.assertEqual(page.opened, help_url)
-        self.assertTrue(opened[0].startswith("Tab "))
-        page.version = 1
-        page.opened = ""
-        refused = apply_actions(page, [{"action": "tab", "url": outside, "version": 1}])
-        self.assertEqual(refused[0], "Refusing that URL")
-        self.assertEqual(page.opened, "")
+        for blocked in (help_url, outside):
+            page.version = 1
+            page.opened = ""
+            refused = apply_actions(page, [{"action": "tab", "url": blocked, "version": 1}])
+            self.assertEqual(refused[0], "Refusing that URL")
+            self.assertEqual(page.opened, "")
 
 
 class SnapshotBoundTests(unittest.TestCase):
@@ -5565,7 +5565,7 @@ class SnapshotBoundTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "long.html"
                 path.write_text(html, encoding="utf-8")
-                session.goto(path.as_uri())
+                session.open_fixture(path)
                 snap = session.snapshot()
         finally:
             session.close()
@@ -5742,7 +5742,7 @@ class FindCapTests(unittest.TestCase):
         except RuntimeError as exc:
             self.skipTest(str(exc))
         try:
-            session.goto(fixture.as_uri())
+            session.open_fixture(fixture)
             found = session.find("KEEP")
             missed = session.find("SECRET-TAIL")
         finally:

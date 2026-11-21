@@ -1,0 +1,217 @@
+/* Personal info: profile, saved logins, and posts. */
+
+.main-panel--personal .main-panel-inner {
+  padding: 0;
+}
+
+.personal-page {
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.personal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+}
+
+.personal-subtitle,
+.personal-card__hint,
+.personal-help,
+.personal-empty,
+.personal-logins__meta,
+.personal-posts__meta,
+.personal-posts__result,
+.personal-target__via {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.personal-subtitle {
+  max-width: 68ch;
+  font-size: var(--text-md);
+}
+
+.personal-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.personal-card__title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.personal-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.personal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.personal-field input[type='file'].ui-input {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+}
+
+.personal-field--wide,
+.personal-form__actions,
+.personal-check {
+  grid-column: 1 / -1;
+}
+
+.personal-form__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.personal-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.personal-networks,
+.personal-logins,
+.personal-posts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.personal-networks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.personal-networks__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.personal-networks__signup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.personal-networks__signup:hover {
+  color: var(--text-primary);
+}
+
+.personal-logins,
+.personal-posts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.personal-logins__row,
+.personal-posts__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.personal-posts__row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.personal-logins__name,
+.personal-posts__text {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.personal-posts__text {
+  white-space: pre-wrap;
+}
+
+.personal-posts__result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.personal-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.personal-target {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.personal-target__via {
+  display: block;
+}
+
+.personal-banner {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.personal-banner--error {
+  border-color: var(--danger, var(--border));
+}
+
+@media (max-width: 720px) {
+  .personal-page {
+    padding: var(--space-5) var(--space-4) var(--space-10);
+  }
+
+  .personal-form {
+    grid-template-columns: 1fr;
+  }
+
+  .personal-logins__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

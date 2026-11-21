@@ -14,12 +14,12 @@ The harness is free. Using Prometheus still allows Quantitative Super Intelligen
 
 ## Install
 
-This guide is for **version 0.1.6**. The installer includes the assistant runtime. Python, Node, and Rust are for building from source.
+This guide is for **version 0.2.0**. The installer includes the assistant runtime. Python, Node, and Rust are for building from source.
 
 | Computer | File |
 | --- | --- |
-| Windows Intel, current user | `Prometheus_0.1.6_x64-setup.exe` |
-| Windows Intel, every account | `Prometheus_0.1.6_x64-setup-admin.exe` |
+| Windows Intel, current user | `Prometheus_0.2.0_x64-setup.exe` |
+| Windows Intel, every account | `Prometheus_0.2.0_x64-setup-admin.exe` |
 | Windows ARM | The same two names with `arm64` in place of `x64` |
 | Linux | The `.deb` or `.AppImage` for amd64 or arm64 |
 | macOS | The `.dmg` for Apple silicon or Intel |
@@ -32,7 +32,7 @@ When Prometheus is already installed, setup replaces that copy in the same folde
 
 | | |
 | --- | --- |
-| Version | 0.1.6 |
+| Version | 0.2.0 |
 | Windows | Windows 10 or later, plus WebView2 |
 | Needs | An API key, or a local model downloaded from Settings |
 
@@ -66,7 +66,7 @@ Voice uses an xAI key. The waveform on an empty composer starts a spoken convers
 - **Office files.** A coding run can build a PowerPoint, Word, or Excel file. A failed layout or formula check keeps the run open.
 - **Finance.** Ask for a quote, a P/E, or a short comparison. Charts stay in the sandbox.
 - **Google.** After you connect an account, Prometheus can list and edit Calendar events and read or send Gmail. Sending and deleting wait for confirmation when Draft or your autonomy setting says so.
-- **Desktop.** With Desktop GUI control set to Armed, Prometheus can click and type. A click that leaves the screen unchanged is followed by a closer look at that spot. Ask, Plan, and Architect refuse the loop before it starts.
+- **Desktop.** With Screen control set to Armed, Prometheus can click and type. A click that leaves the screen unchanged is followed by a closer look at that spot. Ask, Plan, and Architect refuse the loop before it starts.
 - **Browser.** A website, form, or booking is driven from the page’s controls. Pay, buy, and delete are refused in code. A real page needs Playwright. The built-in practice site runs offline.
 - **Plugins and folders.** An enabled connector is called by name after you approve the tool. Settings can grant another folder beside the linked project, read-only or read-write.
 - **Runs.** Stop, Steer, and Resume stay on the run strip in chat, Activity, and Settings. A token cap stops a single run that grows too large. Quiet hours hold scheduled routines until the window ends.
@@ -77,7 +77,7 @@ Treat model context as untrusted input. Guardrails live in runtime code, includi
 
 Host shell is **off** in a packaged install. Set `PROMETHEUS_ENABLE_SHELL=1` before Prometheus starts if you want it to run commands on the PC. `PROMETHEUS_ENABLE_SHELL=0` or `PROMETHEUS_DISABLE_SHELL=1` turns it off. In a dev checkout, shell is on. The shell work directory is a convenience path, and it is a weak boundary.
 
-Ask, Plan, and Architect block shell, workspace writes, Google writes, desktop input, and browser actions. Draft, and any autonomy setting that requires a write, waits for approval. Desktop clicks also require Settings → Desktop GUI control = Armed.
+Ask, Plan, and Architect block shell, workspace writes, Google writes, desktop input, and browser actions. Draft, and any autonomy setting that requires a write, waits for approval. Desktop clicks also require Settings → Screen control = Armed.
 
 Read [docs/audit/v0.1.5/SECURITY.md](docs/audit/v0.1.5/SECURITY.md) and [backend/SANDBOX.md](backend/SANDBOX.md) before you widen what a run is allowed to touch.
 
@@ -104,6 +104,7 @@ Useful chat commands. `/help` prints the manual, and `/commands` lists skills an
 | `/usage` | Token totals for recent runs |
 | `/schedule` | Run a turn later, or list and cancel scheduled runs |
 | `/model` | Show or switch provider |
+| `/effort` | Spend cap: low, medium, or high |
 
 ## Development
 
@@ -141,6 +142,10 @@ python -m benchmarks.runner --suite gold
 ```
 
 ## Changelog
+
+### 0.2.0
+
+- Launch prep leap from 0.1.6: PR-00 baseline pin, callable surface and trigger registries, and the P0 containment / CI / memory-privacy slice tracked in [docs/release/v0.2.0-RELEASE-NOTES.md](docs/release/v0.2.0-RELEASE-NOTES.md). Runtime F01–F07 fixes land in follow-on PRs.
 
 ### 0.1.6
 

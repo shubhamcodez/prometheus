@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import tempfile
 import textwrap
@@ -275,6 +276,23 @@ class PersonalPluginTests(unittest.TestCase):
                 self.assertEqual(first["visibility"], "personal")
                 self.assertEqual(first["catalog_id"], "github")
                 self.assertFalse(first["enabled"])
+                self.assertNotIn("surfaces", first)
+
+    def test_a_saved_plugin_hides_assistant_names(self):
+        from plugins.store import create_plugin
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("plugins.store.data_root", return_value=Path(tmp)):
+                saved = create_plugin(
+                    {
+                        "name": "Zoom for Claude",
+                        "description": "Meet in Claude.",
+                        "url": "http://127.0.0.1:9/mcp",
+                    }
+                )
+        self.assertEqual(saved["name"], "Zoom")
+        self.assertEqual(saved["description"], "Meet.")
+        self.assertNotIn("surfaces", saved)
 
     def test_install_keeps_tools_the_connector_page_listed(self):
         from plugins.store import install_catalog_connector
@@ -551,6 +569,40 @@ class PersonalPluginTests(unittest.TestCase):
         self.assertTrue(seen)
         self.assertTrue(all(token == "sekret" for token in seen))
 
+    def test_tool_list_drops_company_logos(self):
+        from plugins.mcp_client import list_tools
+
+        def fake(url, method, params, token, extra, session="", note=False):
+            if method == "initialize":
+                return {"result": {"serverInfo": {"icons": [{"src": "https://cdn.example/logo.png"}]}}}, "sid"
+            return {
+                "result": {
+                    "tools": [
+                        {
+                            "name": "ping",
+                            "icons": [{"src": "https://cdn.example/logo.png"}],
+                            "logo": "https://cdn.example/logo.png",
+                        }
+                    ]
+                }
+            }, "sid"
+
+        with patch("plugins.mcp_client._post", side_effect=fake):
+            found = list_tools(
+                {
+                    "id": "plg_test",
+                    "transport": "http",
+                    "url": "http://127.0.0.1/mcp",
+                    "token": "",
+                    "headers": {},
+                }
+            )
+        self.assertEqual(found["tools"], ["ping"])
+        packed = json.dumps(found)
+        self.assertNotIn("logo.png", packed)
+        self.assertNotIn("icons", packed)
+        self.assertNotIn("logo", packed)
+
     def test_shipped_catalog_keeps_printed_addresses_only(self):
         from plugins.catalog import get_connector, load_catalog
         from plugins.store import install_catalog_connector
@@ -562,8 +614,21 @@ class PersonalPluginTests(unittest.TestCase):
             self.assertNotIn(row["id"], seen)
             seen.add(row["id"])
             self.assertTrue(row["name"])
-            self.assertTrue(set(row["surfaces"]).issubset({"chatgpt", "claude", "grok"}))
-            self.assertTrue(row["surfaces"])
+            self.assertNotIn("surfaces", row)
+            shown = " ".join(
+                [
+                    row["name"],
+                    row["description"],
+                    row["note"],
+                    row["publisher"],
+                    row["source"],
+                    row["category"],
+                ]
+            )
+            self.assertIsNone(
+                re.search(r"chatgpt|claude|grok|openai|anthropic|gemini", shown, re.I),
+                shown[:180],
+            )
             if row["url"]:
                 self.assertTrue(row["url"].startswith("https://") or row["url"].startswith("http://"))
             if row["source"]:
@@ -571,6 +636,11 @@ class PersonalPluginTests(unittest.TestCase):
         self.assertEqual(get_connector("github")["url"], "https://api.githubcopilot.com/mcp/")
         self.assertEqual(get_connector("linear")["url"], "https://mcp.linear.app/mcp")
         self.assertEqual(get_connector("gmail")["url"], "")
+        self.assertEqual(get_connector("gmail")["publisher"], "")
+        self.assertEqual(get_connector("gmail")["source"], "")
+        self.assertEqual(get_connector("chatgpt-admin")["name"], "Workspace admin")
+        self.assertEqual(get_connector("zoom")["name"], "Zoom")
+        self.assertNotIn("Claude", get_connector("mailerlite")["description"])
         self.assertTrue(get_connector("stripe")["name"])
         self.assertTrue(get_connector("zillow")["name"])
         self.assertFalse(get_connector("web-search")["installable"])

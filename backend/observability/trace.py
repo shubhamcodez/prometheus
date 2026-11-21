@@ -146,8 +146,11 @@ def trace_log(
     except Exception:
         pass
     try:
+        from .secure_persist import KIND_TRACE, encode_line, traces_encrypted
+
+        line = encode_line(record, encrypt=traces_encrypted(), kind=KIND_TRACE)
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            f.write(line + "\n")
         _rotate_if_needed(path)
     except Exception:
         pass
@@ -168,6 +171,12 @@ def _rotate_if_needed(path: Path) -> None:
             pass
         path.replace(rotated)
     except OSError:
+        pass
+    try:
+        from .secure_persist import prune_traces
+
+        prune_traces()
+    except Exception:
         pass
 
 

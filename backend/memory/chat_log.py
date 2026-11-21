@@ -1,4 +1,19 @@
-"""Chat log: file-based persistence, same JSON format as Rust (id, title, messages, agent_session_ids)."""
+"""Chat log: file-based persistence, same JSON format as Rust (id, title, messages, agent_session_ids).
+
+Default product path: chat JSON / JSONL under ``chats_dir()``.
+
+Opt-in SQLite dual-write via ``PROMETHEUS_CHAT_LOG_SQLITE`` /
+``chat_log_sqlite`` (Wave54; default **off**) mirrors committed messages into
+MigrationStore ``legacy_chat_messages``. Opt-in JSONL-off via
+``PROMETHEUS_CHAT_LOG_JSONL_OFF`` / ``chat_log_jsonl_off`` (default **off**;
+fail-closed without sqlite) skips chat file writes and seeds from SQLite.
+Wave56: ``list_chats`` under JSONL-off also enumerates SQLite-only chat ids.
+Wave57: ``delete_chat`` / ``chat_exists`` honor SQLite-only rows when JSONL-off
+is armed (still file-primary when the flag is off).
+Wave58: ``create_new_chat`` / ``rename_chat`` under JSONL-off use
+``legacy_chat_meta`` (no empty JSONL file; titles survive cache clear).
+Does **not** claim S1 Go, flip product defaults, or delete existing chat files.
+"""
 from __future__ import annotations
 
 import json
@@ -20,6 +35,8 @@ _CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 RESERVED_CHAT_STEMS = frozenset({"bookmarks", "tasks"})
 # Slash-commands and help dumps should not become the permanent title.
 _TITLE_SKIP_PREFIXES = ("/",)
+# Cache mtime sentinel when JSONL-off keeps SQLite as durable primary.
+_SQLITE_PRIMARY_MT = -1
 
 _LOCK = threading.Lock()
 _CACHE_LOCK = threading.Lock()
@@ -43,6 +60,105 @@ _PEEK_MAX = 64_000
 _CHAT_FILE_MAX = 8_000_000
 _TAIL_BYTES = 1_000_000
 _TAIL_LINE_MAX = 64_000
+
+
+def _chat_sqlite_enabled() -> bool:
+    try:
+        from config import chat_log_sqlite_enabled
+
+        return bool(chat_log_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _jsonl_off_active() -> bool:
+    try:
+        from config import chat_log_jsonl_off_enabled
+
+        return bool(chat_log_jsonl_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_chat_to_sqlite(chat_id: str, message: dict[str, Any]) -> None:
+    """Best-effort SQLite mirror when ``chat_log_sqlite`` is on."""
+    if not _chat_sqlite_enabled():
+        return
+    if not chat_id or not isinstance(message, dict):
+        return
+    try:
+        from runtime.store_migration import record_product_chat_message
+
+        record_product_chat_message(str(chat_id), message)
+    except Exception:
+        return
+
+
+def _mirror_chat_meta_to_sqlite(chat_id: str, title: str) -> None:
+    """Best-effort persist chat title into legacy_chat_meta when sqlite is on."""
+    if not _chat_sqlite_enabled():
+        return
+    cid = (chat_id or "").strip()
+    if not cid:
+        return
+    try:
+        from runtime.store_migration import open_migration_store
+
+        open_migration_store(reuse=True).upsert_chat_meta(cid, title=str(title or ""))
+    except Exception:
+        return
+
+
+def _seed_chat_from_sqlite(chat_id: str) -> Optional[dict]:
+    """Rebuild a chat document from MigrationStore (Wave54/58 JSONL-off)."""
+    cid = (chat_id or "").strip()
+    if not cid:
+        return None
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        messages = store.list_chat_messages(cid, limit=5000)
+        meta = store.get_chat_meta(cid)
+    except Exception:
+        return None
+    if not messages and meta is None:
+        return None
+    next_seq = 0
+    for msg in messages or []:
+        try:
+            next_seq = max(next_seq, int(msg.get("seq") or 0))
+        except (TypeError, ValueError):
+            continue
+    title = ""
+    if isinstance(meta, dict):
+        title = str(meta.get("title") or "")
+    return {
+        "id": cid,
+        "title": title,
+        "messages": list(messages or []),
+        "agent_session_ids": [],
+        "next_seq": next_seq,
+    }
+
+
+def clear_chat_caches_for_tests() -> None:
+    """Drop in-process chat caches (Wave54 JSONL-off reload oracles)."""
+    global _current_path, _LIST_CACHE
+    with _CACHE_LOCK:
+        _CHAT_DATA_CACHE.clear()
+        _HEADER_CACHE.clear()
+        _JSONL_PATHS.clear()
+        _DIALOGUE_TOTALS.clear()
+        _JSONL_SCAN.clear()
+    _LIST_CACHE = None
+    _current_path = None
+    try:
+        from runtime.store_migration import close_all_for_tests
+
+        close_all_for_tests()
+    except Exception:
+        pass
 
 
 def _remember_jsonl(path_key: str) -> None:
@@ -489,6 +605,20 @@ def _decode_chat_file(text: str) -> str:
 
 def _load(path: Path) -> dict:
     """Read a chat file. Safe to call from several threads; writes stay atomic via replace."""
+    key = str(path)
+    if _jsonl_off_active():
+        with _CACHE_LOCK:
+            hit = _CHAT_DATA_CACHE.get(key)
+            if hit is not None:
+                _CHAT_DATA_CACHE.move_to_end(key)
+                return hit[1]
+        seeded = _seed_chat_from_sqlite(path.stem)
+        if seeded is not None:
+            data = _normalize_chat(path, seeded)
+            _cache_put(key, _SQLITE_PRIMARY_MT, data)
+            return data
+        if not path.exists():
+            return _empty_chat(path)
     if not path.exists():
         return _empty_chat(path)
     try:
@@ -496,7 +626,6 @@ def _load(path: Path) -> dict:
             return _empty_chat(path)
     except OSError:
         return _empty_chat(path)
-    key = str(path)
     for _attempt in range(2):
         try:
             mt = path.stat().st_mtime_ns
@@ -641,13 +770,105 @@ def _clean_file_names(files: Optional[list] = None) -> list[str]:
     return names
 
 
+def _allocate_seq(data: dict) -> int:
+    """Monotonic per-chat sequence for server-owned messages (F09 / PR-09)."""
+    try:
+        current = int(data.get("next_seq") or 0)
+    except (TypeError, ValueError):
+        current = 0
+    if current < 1:
+        # Legacy chats: continue after the densest existing seq, else message count.
+        high = 0
+        for msg in data.get("messages") or []:
+            if not isinstance(msg, dict):
+                continue
+            try:
+                high = max(high, int(msg.get("seq") or 0))
+            except (TypeError, ValueError):
+                continue
+        if high < 1:
+            high = len([m for m in (data.get("messages") or []) if isinstance(m, dict)])
+        current = high
+    nxt = current + 1
+    data["next_seq"] = nxt
+    return nxt
+
+
+def _find_by_idempotency(messages: list, key: str) -> Optional[dict]:
+    if not key:
+        return None
+    for msg in reversed(messages):
+        if isinstance(msg, dict) and str(msg.get("idempotency_key") or "") == key:
+            return msg
+    return None
+
+
+def _build_message(
+    role: str,
+    content: str,
+    *,
+    seq: int,
+    files: Optional[list[str]] = None,
+    state: str = "completed",
+    idempotency_key: str = "",
+    message_id: Optional[str] = None,
+) -> dict:
+    # `content` stays the last key so an append is a single JSONL line whose
+    # bytes end at the message text (callers check that prefix property).
+    message: dict[str, Any] = {
+        "role": role,
+        "ts": time.time(),
+        "id": (message_id or "").strip() or str(uuid.uuid4()),
+        "seq": int(seq),
+        "state": (state or "completed").strip() or "completed",
+    }
+    if idempotency_key:
+        message["idempotency_key"] = str(idempotency_key)[:200]
+    clean_files = _clean_file_names(files)
+    if clean_files:
+        message["files"] = clean_files
+    message["content"] = (content or "").strip()
+    return message
+
+
 def append_chat_log(
     role: str,
     content: str,
     chat_id: Optional[str] = None,
     files: Optional[list[str]] = None,
+    *,
+    idempotency_key: str = "",
+    state: str = "completed",
+    message_id: Optional[str] = None,
 ) -> str:
-    """Append one message. Returns the chat id used (creates one when chat_id is None)."""
+    """Append one message. Returns the chat id used (creates one when chat_id is None).
+
+    Server-owned fields ``id`` and ``seq`` are always assigned. Pass
+    ``idempotency_key`` so a reconnect/retry does not double-append (F09).
+    """
+    committed = commit_chat_message(
+        role,
+        content,
+        chat_id=chat_id,
+        files=files,
+        idempotency_key=idempotency_key,
+        state=state,
+        message_id=message_id,
+    )
+    return str(committed.get("chat_id") or "")
+
+
+def commit_chat_message(
+    role: str,
+    content: str,
+    chat_id: Optional[str] = None,
+    files: Optional[list[str]] = None,
+    *,
+    idempotency_key: str = "",
+    state: str = "completed",
+    message_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Server-owned append with durable id/seq. Safe under disconnect retry."""
     global _current_path
     if role not in ("user", "assistant", "tool"):
         raise ValueError("role must be 'user', 'assistant', or 'tool'")
@@ -664,15 +885,28 @@ def append_chat_log(
             path = _current_path
         data = _load(path)
         data.setdefault("id", path.stem)
-        # `content` stays the last key so an append is a single JSONL line whose
-        # bytes end at the message text (callers check that prefix property).
-        message = {"role": role, "ts": time.time()}
-        clean_files = _clean_file_names(files)
-        if clean_files:
-            message["files"] = clean_files
-        message["content"] = (content or "").strip()
-        title_before = data.get("title") or ""
         messages = data.setdefault("messages", [])
+        key = (idempotency_key or "").strip()
+        existing = _find_by_idempotency(messages, key) if key else None
+        if existing is not None:
+            return {
+                "chat_id": path.stem,
+                "message": dict(existing),
+                "deduped": True,
+                "seq": existing.get("seq"),
+                "id": existing.get("id"),
+            }
+        seq = _allocate_seq(data)
+        message = _build_message(
+            role,
+            content,
+            seq=seq,
+            files=files,
+            state=state,
+            idempotency_key=key,
+            message_id=message_id,
+        )
+        title_before = data.get("title") or ""
         messages.append(message)
         _bump_dialogue_total(path, messages, message)
         # A slash line is not a title. The placeholder stays until a later user line names the chat.
@@ -683,7 +917,13 @@ def append_chat_log(
         path_key = str(path)
         # A placeholder title is a header change once the first user line names the chat,
         # so that write rewrites the file. Later turns append one JSONL line.
-        if (
+        # Seq is on each message line; next_seq is recovered from max(seq) on load.
+        if _jsonl_off_active():
+            _cache_put(path_key, _SQLITE_PRIMARY_MT, data)
+            _invalidate_list_cache()
+            if (data.get("title") or "") != title_before:
+                _mirror_chat_meta_to_sqlite(path.stem, str(data.get("title") or ""))
+        elif (
             not _chats_encrypted()
             and (data.get("title") or "") == title_before
             and not _is_placeholder_title(title_before)
@@ -693,13 +933,112 @@ def append_chat_log(
             _append_message_line(path, message, data)
         else:
             _save(path, data)
-        return path.stem
+        _mirror_chat_to_sqlite(path.stem, message)
+        try:
+            from memory.conversation_outbox import record_committed_message
+
+            record_committed_message(path.stem, message)
+        except Exception:
+            pass
+        return {
+            "chat_id": path.stem,
+            "message": dict(message),
+            "deduped": False,
+            "seq": seq,
+            "id": message["id"],
+        }
+
+
+def commit_turn_pair(
+    chat_id: Optional[str],
+    *,
+    user_content: str = "",
+    assistant_content: Optional[str] = None,
+    user_files: Optional[list[str]] = None,
+    run_id: str = "",
+    skip_user: bool = False,
+    commit_assistant: bool = True,
+) -> dict[str, Any]:
+    """Commit user then assistant under run-scoped idempotency keys (disconnect-safe)."""
+    rid = (run_id or "").strip() or str(uuid.uuid4())
+    cid = chat_id
+    user_meta: Optional[dict] = None
+    if not skip_user and (user_content or "").strip():
+        user_meta = commit_chat_message(
+            "user",
+            user_content,
+            chat_id=cid,
+            files=user_files,
+            idempotency_key=f"run:{rid}:user",
+        )
+        cid = str(user_meta.get("chat_id") or cid or "")
+    assistant_meta: Optional[dict] = None
+    if commit_assistant:
+        # Empty assistant still commits on cancel/stop so the turn is durable.
+        assistant_meta = commit_chat_message(
+            "assistant",
+            "" if assistant_content is None else assistant_content,
+            chat_id=cid,
+            idempotency_key=f"run:{rid}:assistant",
+        )
+        cid = str(assistant_meta.get("chat_id") or cid or "")
+    return {
+        "chat_id": cid,
+        "run_id": rid,
+        "user": user_meta,
+        "assistant": assistant_meta,
+        "server_committed": True,
+    }
+
+
+def messages_after_seq(chat_id: str, after_seq: int = 0) -> dict[str, Any]:
+    """Replay hook: messages with seq > after_seq (PR-09 SSE/replay foundation)."""
+    cid = _safe_chat_id(chat_id)
+    with _LOCK:
+        data = _load(_chat_path(cid))
+    rows: list[dict] = []
+    floor = int(after_seq or 0)
+    for idx, msg in enumerate(data.get("messages") or []):
+        if not isinstance(msg, dict):
+            continue
+        try:
+            seq = int(msg.get("seq") or 0)
+        except (TypeError, ValueError):
+            seq = 0
+        if seq < 1:
+            # Legacy row: synthesize a stable display seq from 1-based index.
+            seq = idx + 1
+        if seq > floor:
+            row = dict(msg)
+            row.setdefault("seq", seq)
+            rows.append(row)
+    try:
+        next_seq = int(data.get("next_seq") or 0)
+    except (TypeError, ValueError):
+        next_seq = 0
+    if next_seq < 1 and rows:
+        next_seq = max(int(r.get("seq") or 0) for r in rows)
+    return {
+        "chat_id": cid,
+        "after_seq": floor,
+        "messages": rows,
+        "next_seq": next_seq,
+    }
+
+
+def latest_seq(chat_id: str) -> int:
+    info = messages_after_seq(chat_id, 0)
+    try:
+        return int(info.get("next_seq") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def list_chats() -> list[dict]:
     global _LIST_CACHE
     root = chats_dir()
-    if not root.is_dir():
+    jsonl_off = _jsonl_off_active()
+    if not root.is_dir() and not jsonl_off:
         return []
     entries = []
     with _LOCK:
@@ -707,33 +1046,113 @@ def list_chats() -> list[dict]:
         stamp_n = 0
         stamp_mix = 0
         suffix = f".{CHAT_EXT}"
-        try:
-            scanned = list(os.scandir(root))
-        except OSError:
-            scanned = []
-        for ent in scanned:
-            if not ent.name.endswith(suffix):
-                continue
+        if root.is_dir():
             try:
-                if not ent.is_file(follow_symlinks=False):
-                    continue
-                modified = ent.stat(follow_symlinks=False).st_mtime_ns
+                scanned = list(os.scandir(root))
             except OSError:
-                continue
-            stamp_n += 1
-            stamp_mix ^= hash((ent.name, modified))
-            paths.append(Path(ent.path))
+                scanned = []
+            for ent in scanned:
+                if not ent.name.endswith(suffix):
+                    continue
+                try:
+                    if not ent.is_file(follow_symlinks=False):
+                        continue
+                    modified = ent.stat(follow_symlinks=False).st_mtime_ns
+                except OSError:
+                    continue
+                stamp_n += 1
+                stamp_mix ^= hash((ent.name, modified))
+                paths.append(Path(ent.path))
+        sqlite_stamp = -1
+        if jsonl_off:
+            try:
+                from runtime.store_migration import open_migration_store
+
+                store = open_migration_store(reuse=True)
+                sqlite_stamp = int(store.count_chat_messages()) + (
+                    int(store.count_chat_meta()) * 1_000_000
+                )
+            except Exception:
+                sqlite_stamp = 0
+            stamp_mix ^= hash(("sqlite", sqlite_stamp))
         root_key = str(root.resolve()) if root.exists() else str(root)
-        if _LIST_CACHE and _LIST_CACHE[0] == root_key and _LIST_CACHE[1] == stamp_n and _LIST_CACHE[2] == stamp_mix:
+        if (
+            _LIST_CACHE
+            and len(_LIST_CACHE) >= 5
+            and _LIST_CACHE[0] == root_key
+            and _LIST_CACHE[1] == stamp_n
+            and _LIST_CACHE[2] == stamp_mix
+            and _LIST_CACHE[4] == sqlite_stamp
+        ):
             entries = list(_LIST_CACHE[3])
         else:
             from parallel_work import map_concurrent
 
             loaded = map_concurrent(_chat_list_entry, paths)
             entries = [entry for entry in loaded if entry]
+            if jsonl_off:
+                seen = {str(e.get("id") or "") for e in entries}
+                for cid in _sqlite_chat_ids():
+                    if cid in seen:
+                        continue
+                    entry = _sqlite_list_entry(cid)
+                    if entry is None:
+                        continue
+                    entries.append(entry)
+                    seen.add(cid)
             entries.sort(key=lambda e: e["id"], reverse=True)
-            _LIST_CACHE = (root_key, stamp_n, stamp_mix, entries)
+            _LIST_CACHE = (root_key, stamp_n, stamp_mix, entries, sqlite_stamp)
     return [dict(entry) for entry in entries]
+
+
+def _sqlite_chat_ids() -> list[str]:
+    """Chat ids present in MigrationStore (Wave56 JSONL-off list)."""
+    try:
+        from runtime.store_migration import open_migration_store
+
+        return list(open_migration_store(reuse=True).list_chat_ids())
+    except Exception:
+        return []
+
+
+def _sqlite_list_entry(chat_id: str) -> Optional[dict]:
+    """Build a list row for a SQLite-only chat (no JSONL file)."""
+    cid = (chat_id or "").strip()
+    if cid.lower() in RESERVED_CHAT_STEMS or not is_valid_chat_id(cid):
+        return None
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        messages = store.list_chat_messages(cid, limit=32)
+        meta = store.get_chat_meta(cid)
+    except Exception:
+        return None
+    if not messages and meta is None:
+        return None
+    meta_title = ""
+    if isinstance(meta, dict):
+        meta_title = str(meta.get("title") or "")
+    if meta_title.strip():
+        title = meta_title
+    elif messages:
+        title = _title_from_messages(messages)
+    else:
+        title = _placeholder_label()
+    parent_id = ""
+    branch_label = ""
+    fork_from_index = None
+    if isinstance(meta, dict):
+        parent_id = str(meta.get("parent_id") or "")
+        branch_label = str(meta.get("branch_label") or "")
+        fork_from_index = meta.get("fork_from_index")
+    return {
+        "id": cid,
+        "title": _display_title(title),
+        "parent_id": parent_id,
+        "branch_label": branch_label,
+        "fork_from_index": fork_from_index,
+    }
 
 
 def _chat_list_entry(path: Path) -> Optional[dict]:
@@ -770,36 +1189,94 @@ def get_current_chat_id() -> Optional[str]:
 def _new_chat_id(root: Path) -> str:
     for _ in range(8):
         chat_id = f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
-        if not (root / f"{chat_id}.{CHAT_EXT}").exists():
-            return chat_id
+        if (root / f"{chat_id}.{CHAT_EXT}").exists():
+            continue
+        if _jsonl_off_active():
+            try:
+                from runtime.store_migration import open_migration_store
+
+                store = open_migration_store(reuse=True)
+                if store.count_chat_messages(chat_id) > 0 or store.get_chat_meta(chat_id) is not None:
+                    continue
+            except Exception:
+                pass
+        return chat_id
     return uuid.uuid4().hex
 
 
 def create_new_chat() -> str:
-    """Create an empty chat file, set it as current, return its id."""
+    """Create an empty chat, set it as current, return its id.
+
+    Default: writes a placeholder JSONL/JSON file.
+    When ``chat_log_jsonl_off`` is armed: skips the file and upserts
+    ``legacy_chat_meta`` with the placeholder title (Wave58).
+    """
     global _current_path
     with _LOCK:
         root = chats_dir()
         root.mkdir(parents=True, exist_ok=True)
         chat_id = _new_chat_id(root)
         path = root / f"{chat_id}.{CHAT_EXT}"
-        data = {"id": chat_id, "title": _placeholder_label(), "messages": [], "agent_session_ids": []}
-        _save(path, data)
+        title = _placeholder_label()
+        data = {"id": chat_id, "title": title, "messages": [], "agent_session_ids": []}
+        if _jsonl_off_active():
+            try:
+                from runtime.store_migration import open_migration_store
+
+                open_migration_store(reuse=True).upsert_chat_meta(chat_id, title=title)
+            except Exception:
+                pass
+            _cache_put(str(path), _SQLITE_PRIMARY_MT, data)
+            _invalidate_list_cache()
+        else:
+            _save(path, data)
         _current_path = path
         return chat_id
 
 
 def delete_chat(chat_id: str) -> bool:
-    """Delete a chat by id. If it was the current chat, clear current. Returns True if deleted."""
+    """Delete a chat by id. If it was the current chat, clear current. Returns True if deleted.
+
+    Default (jsonl_off off): file-primary — missing file → False (SQLite-only
+    rows stay invisible, matching ``list_chats`` / ``chat_exists``).
+
+    When ``chat_log_jsonl_off`` is armed: also deletes MigrationStore messages
+    and meta for the id; returns True if the file existed and/or SQLite had
+    rows. Dual-write (sqlite on, jsonl_off off) still cleans SQLite when a
+    file is removed so mirrors do not orphan.
+    """
     global _current_path
     with _LOCK:
-        path = _chat_path(chat_id)
-        if not path.exists():
-            return False
         try:
-            path.unlink()
-        except OSError:
+            path = _chat_path(chat_id)
+        except InvalidChatId:
             return False
+        file_deleted = False
+        if path.exists():
+            try:
+                path.unlink()
+                file_deleted = True
+            except OSError:
+                return False
+
+        sqlite_deleted = False
+        jsonl_off = _jsonl_off_active()
+        # Under jsonl_off, SQLite may be the only durable copy. Under dual-write
+        # (sqlite on, file present), purge the mirror so list/exists stay clean.
+        if jsonl_off or (file_deleted and _chat_sqlite_enabled()):
+            try:
+                from runtime.store_migration import open_migration_store
+
+                store = open_migration_store(reuse=True)
+                n = store.delete_chat_messages(chat_id)
+                m = store.delete_chat_meta(chat_id)
+                sqlite_deleted = int(n or 0) > 0 or int(m or 0) > 0
+            except Exception:
+                sqlite_deleted = False
+
+        if not file_deleted and not sqlite_deleted:
+            return False
+
         _cache_drop(str(path))
         _invalidate_list_cache()
         if _current_path is not None:
@@ -812,9 +1289,22 @@ def delete_chat(chat_id: str) -> bool:
 
 
 def chat_exists(chat_id: str) -> bool:
+    """True when the chat file exists, or (jsonl_off only) SQLite has rows."""
     try:
-        return _chat_path(chat_id).exists()
+        if _chat_path(chat_id).exists():
+            return True
     except InvalidChatId:
+        return False
+    if not _jsonl_off_active():
+        return False
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        if store.count_chat_messages(chat_id) > 0:
+            return True
+        return store.get_chat_meta(chat_id) is not None
+    except Exception:
         return False
 
 
@@ -846,7 +1336,7 @@ def stored_messages(chat_id: str) -> list:
         path = _chat_path(chat_id)
     except InvalidChatId:
         return []
-    if not path.exists():
+    if not path.exists() and not _jsonl_off_active():
         return []
     data = _load(path)
     messages = data.get("messages") or []
@@ -1323,19 +1813,72 @@ def _history_row(message: dict) -> dict:
 
 
 def rename_chat(chat_id: str, title: str = "") -> dict:
-    """Set a session title (Claude Code /rename). Empty title auto-generates from history."""
+    """Set a session title (Claude Code /rename). Empty title auto-generates from history.
+
+    When ``chat_log_jsonl_off`` is armed and no file exists, renames via
+    ``legacy_chat_meta`` if the chat is known in SQLite (Wave58).
+    """
     with _LOCK:
-        path = _chat_path(chat_id)
-        if not path.exists():
+        try:
+            path = _chat_path(chat_id)
+        except InvalidChatId:
             return {"ok": False, "error": "unknown chat"}
-        data = _load(path)
+        jsonl_off = _jsonl_off_active()
+        if path.exists():
+            data = _load(path)
+            raw = (title or "").strip()
+            if raw:
+                data["title"] = raw[:CHAT_TITLE_MAX_LEN]
+            else:
+                data["title"] = _title_from_messages(data.get("messages") or [])
+            if jsonl_off:
+                _cache_put(str(path), _SQLITE_PRIMARY_MT, data)
+                _invalidate_list_cache()
+                _mirror_chat_meta_to_sqlite(chat_id, str(data.get("title") or ""))
+            else:
+                _save(path, data)
+                if _chat_sqlite_enabled():
+                    _mirror_chat_meta_to_sqlite(chat_id, str(data.get("title") or ""))
+            return {"ok": True, "id": chat_id, "title": _display_title(data.get("title"))}
+
+        if not jsonl_off:
+            return {"ok": False, "error": "unknown chat"}
+        try:
+            from runtime.store_migration import open_migration_store
+
+            store = open_migration_store(reuse=True)
+            meta = store.get_chat_meta(chat_id)
+            messages = store.list_chat_messages(chat_id, limit=5000)
+        except Exception:
+            return {"ok": False, "error": "unknown chat"}
+        if meta is None and not messages:
+            return {"ok": False, "error": "unknown chat"}
         raw = (title or "").strip()
         if raw:
-            data["title"] = raw[:CHAT_TITLE_MAX_LEN]
+            new_title = raw[:CHAT_TITLE_MAX_LEN]
         else:
-            data["title"] = _title_from_messages(data.get("messages") or [])
-        _save(path, data)
-        return {"ok": True, "id": chat_id, "title": _display_title(data.get("title"))}
+            new_title = _title_from_messages(messages or [])
+        try:
+            store.upsert_chat_meta(
+                chat_id,
+                title=new_title,
+                record=meta if isinstance(meta, dict) else {"id": chat_id},
+            )
+        except Exception:
+            return {"ok": False, "error": "unknown chat"}
+        data = {
+            "id": chat_id,
+            "title": new_title,
+            "messages": list(messages or []),
+            "agent_session_ids": [],
+        }
+        if isinstance(meta, dict):
+            for key in ("parent_id", "branch_label", "fork_from_index", "agent_session_ids", "next_seq"):
+                if key in meta and key not in ("title", "id"):
+                    data[key] = meta[key]
+        _cache_put(str(path), _SQLITE_PRIMARY_MT, data)
+        _invalidate_list_cache()
+        return {"ok": True, "id": chat_id, "title": _display_title(new_title)}
 
 
 def export_chat_markdown(chat_id: str) -> dict:

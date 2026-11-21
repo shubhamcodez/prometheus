@@ -696,13 +696,21 @@ _MCP_BODY_MAX = 2_000_000
 def _post_mcp(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     import urllib.request
 
+    from tools.web_research import mcp_http_url_allowed, mcp_urlopen
+
+    target = (url or "").strip()
+    if not mcp_http_url_allowed(target):
+        raise RuntimeError(
+            "Refusing that MCP address (private, link-local, or metadata hosts are blocked)."
+        )
     req = urllib.request.Request(
-        url,
+        target,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    # Fail closed on redirects so a public MCP URL cannot bounce to metadata/LAN.
+    with mcp_urlopen(req, timeout=20) as resp:
         raw = resp.read(_MCP_BODY_MAX + 1)
     if len(raw) > _MCP_BODY_MAX:
         raise RuntimeError("The MCP server sent a response that is too large.")

@@ -180,32 +180,139 @@ def fit_peer_prompt(
     return clipped_system, clip_to_tokens(user_text, user_room, suffix="\n[truncated]")
 
 
+def _run_coro_sync(coro):
+    """Run an async peer turn from sync preamble paths (stream and non-stream)."""
+    import asyncio
+    import concurrent.futures
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+
+    def _in_thread():
+        return asyncio.run(coro)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(_in_thread).result()
+
+
+def _typed_peer_reply(
+    peer: dict,
+    task: str,
+    *,
+    caller: str,
+    grants: list[str],
+    api_key: str,
+    provider: str,
+) -> tuple[str, str]:
+    """Real child turn through the router with admitted specialist grants.
+
+    Returns ``(reply, enrolled_run_id)`` so the caller can server-commit once.
+    """
+    from agents.admission import enroll_internal_transport, finish_enrolled_turn
+    from custom_agents.context import build_agent_system_prompt
+
+    peer_profile = dict(peer)
+    peer_profile["tools"] = list(grants)
+    incoming = f"From {caller}: {task}"
+    chat_id = str(peer.get("chat_id") or "")
+    system = build_agent_system_prompt(peer_profile, task) or ""
+    # Depth cap: child must not ask a third custom agent.
+    system = (
+        system
+        + "\n\nYou were asked by "
+        + caller
+        + ". Do the task with your admitted tools. Report the result. "
+        "Do not ask a third agent."
+    )
+    enrolled = enroll_internal_transport(
+        transport="peer_ask",
+        message=incoming,
+        chat_id=chat_id,
+        task_id=str(peer.get("id") or ""),
+        custom_profile=peer_profile,
+    )
+    peer_run_id = enrolled.run_id
+
+    async def _go():
+        from agents.graph_checkpoint import ainvoke_with_config, get_product_router_graph
+
+        graph = get_product_router_graph()
+        state = enrolled.apply_to_state(
+            {
+                "message": incoming,
+                "chat_id": chat_id,
+                "api_key": api_key or "",
+                "provider": provider or "openai",
+                "coding_mode": False,
+                "coding_project_context": "",
+                "custom_agent_id": peer.get("id") or "",
+                "custom_agent_system": system,
+                "custom_agent_tools": list(grants),
+                # Skip schedule re-parse; message is already the delegated task.
+                "orchestrator_fire": True,
+            }
+        )
+        return await ainvoke_with_config(graph, state)
+
+    try:
+        result = _run_coro_sync(_go())
+        return ((result or {}).get("reply") or "").strip(), peer_run_id
+    finally:
+        finish_enrolled_turn(enrolled)
+
+
+def _prompt_only_peer_reply(
+    peer: dict,
+    task: str,
+    *,
+    caller: str,
+    api_key: str,
+    provider: str,
+) -> str:
+    """Single completion when there are no shared specialist grants."""
+    from agents.models import get_llm_client
+
+    prompt = _peer_prompt(
+        peer,
+        task,
+        caller,
+        provider=provider,
+        chat_id=str(peer.get("chat_id") or ""),
+    )
+    incoming = f"From {caller}: {task}"
+    client = get_llm_client(provider)
+    system_for_model, user_for_model = fit_peer_prompt(prompt, incoming, provider=provider)
+    return client.chat(api_key, user_for_model, system_content=system_for_model).strip() or "No report."
+
+
 def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> Optional[str]:
-    """Run another custom agent and return its report to this one."""
+    """Hand work to another custom agent with honest capability semantics (F23).
+
+    Shared specialist grants → typed child turn through the router.
+    Empty intersection → prompt-only reply, labeled as not tool-executed.
+    """
     found = _peer(agent, message)
     if not found:
         return None
     peer, task = found
     if not peer.get("scope_ready", True):
         return f"{peer.get('name')} is still clarifying its own scope, so I did not hand this over."
-    from agents.models import get_llm_client
-    from memory.chat_log import append_chat_log
+
+    from custom_agents.capabilities import (
+        format_delegation_header,
+        has_specialist_grants,
+        intersect_capabilities,
+    )
+    from memory.chat_log import append_chat_log, commit_turn_pair
 
     caller = agent.get("name") or "another agent"
-    prompt = _peer_prompt(
-        peer,
-        task,
-        caller,
-        provider=provider,
-        chat_id=str(agent.get("chat_id") or ""),
-    )
+    peer_name = str(peer.get("name") or "Peer")
+    grants = intersect_capabilities(agent.get("tools") or [], peer.get("tools") or [])
     incoming = f"From {caller}: {task}"
     chat_id = str(peer.get("chat_id") or "")
-    if chat_id:
-        try:
-            append_chat_log("user", incoming, chat_id=chat_id)
-        except Exception:
-            pass
+
     rid = None
     try:
         from agents.run_control import current_run_id, stop_reason
@@ -215,9 +322,35 @@ def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> 
             return stop_reason(rid)
     except Exception:
         rid = None
-    client = get_llm_client(provider)
-    system_for_model, user_for_model = fit_peer_prompt(prompt, incoming, provider=provider)
-    reply = client.chat(api_key, user_for_model, system_content=system_for_model).strip() or "No report."
+
+    peer_run_id = f"peer-ask:{peer.get('id') or peer_name}:{rid or 'x'}"
+    mode = "typed" if has_specialist_grants(grants) else "prompt_only"
+    if mode == "typed":
+        try:
+            reply, enrolled_rid = _typed_peer_reply(
+                peer,
+                task,
+                caller=caller,
+                grants=grants,
+                api_key=api_key,
+                provider=provider,
+            )
+            if enrolled_rid:
+                peer_run_id = enrolled_rid
+        except Exception:
+            # Fail closed to an honest prompt-only path rather than a fake report.
+            mode = "prompt_only"
+            reply = _prompt_only_peer_reply(
+                peer, task, caller=caller, api_key=api_key, provider=provider
+            )
+    else:
+        reply = _prompt_only_peer_reply(
+            peer, task, caller=caller, api_key=api_key, provider=provider
+        )
+
+    if not reply:
+        reply = "No report."
+
     if rid:
         try:
             from agents.run_control import charge_model_call
@@ -228,11 +361,21 @@ def delegate_turn(agent: dict, message: str, *, api_key: str, provider: str) -> 
         except Exception:
             pass
     if chat_id:
+        # Server-owned commit (F09) — same pair helper as schedule wake.
         try:
-            append_chat_log("assistant", reply, chat_id=chat_id)
+            commit_turn_pair(
+                chat_id,
+                user_content=incoming,
+                assistant_content=reply,
+                run_id=peer_run_id,
+            )
         except Exception:
-            pass
-    return f"{peer.get('name')} reports:\n\n{reply}"
+            try:
+                append_chat_log("user", incoming, chat_id=chat_id)
+                append_chat_log("assistant", reply, chat_id=chat_id)
+            except Exception:
+                pass
+    return format_delegation_header(peer_name, grants, mode=mode) + reply
 
 
 def agent_preamble(agent: Optional[dict], message: str, *, api_key: str = "", provider: str = "openai") -> Optional[str]:

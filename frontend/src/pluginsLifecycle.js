@@ -1,6 +1,6 @@
 /**
  * Plugins page exclusive form surface (none | create | mcp).
- * Catalog surface filters (all/chatgpt/…) are property filters, not this machine.
+ * The create and MCP forms are separate from the catalog list.
  */
 
 export const PluginFormMode = Object.freeze({

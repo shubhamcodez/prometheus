@@ -871,7 +871,8 @@ class DemoEditTests(unittest.TestCase):
             root = Path(tmp)
             (root / "envs").mkdir()
             (root / "envs" / "gridworld.py").write_text("step_penalty = -0.04\n", encoding="utf-8")
-            result = run_python_tests(OverlayWorkspace(str(root)))
+            with patch("agents.execution_policy.get_run_mode", return_value="agent"):
+                result = run_python_tests(OverlayWorkspace(str(root)))
             self.assertTrue(result.get("passed"), result)
             self.assertTrue(result.get("skipped"))
             self.assertIn("No test suite", result.get("summary") or "")
@@ -895,7 +896,10 @@ class DemoEditTests(unittest.TestCase):
                 seen["dest"] = str(dest)
                 return {"ok": True, "passed": True, "summary": "ok"}
 
-            with patch("tools.diagnostics._run_command", side_effect=fake_run):
+            with (
+                patch("tools.diagnostics._run_command", side_effect=fake_run),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
                 result = run_python_tests(OverlayWorkspace(str(root)))
             self.assertTrue(result.get("passed"), result)
             self.assertEqual(seen["cmd"][0], str(scripts / "python.exe"))

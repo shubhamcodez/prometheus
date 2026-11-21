@@ -215,6 +215,94 @@ class MemoryStoreTests(unittest.TestCase):
             self.assertTrue(hits)
             self.assertIn("dark roast", hits[0].raw_content or "")
 
+    def test_deleted_fact_stays_gone_after_restart(self):
+        """F15: tombstones + persist so delete → new process load cannot resurrect."""
+        from memory.facts import delete_fact
+        from memory.store import is_fact_tombstoned
+        import memory as memory_pkg
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mem = root / "memory"
+            mem.mkdir()
+            items = mem / "items.jsonl"
+            tombs = mem / "tombstones.json"
+            with (
+                patch("config.data_root", return_value=root),
+                patch("memory.store._items_path", return_value=items),
+                patch("memory.store._tombstones_path", return_value=tombs),
+            ):
+                store = MemoryStore()
+                saved = store.add_fact("User likes earl grey tea", key="")
+                self.assertTrue(saved)
+                fid = saved["id"]
+                with patch.object(memory_pkg, "get_memory_store", return_value=store):
+                    self.assertTrue(delete_fact(fid))
+                self.assertTrue(is_fact_tombstoned(chunk_id=fid, text="User likes earl grey tea"))
+                self.assertTrue(tombs.is_file())
+                self.assertEqual(store.list_facts(), [])
+                # Simulate process restart: fresh store + load from disk.
+                restarted = MemoryStore()
+                restarted.load()
+                self.assertEqual(restarted.list_facts(), [])
+                self.assertIsNone(restarted.add_fact("User likes earl grey tea"))
+                # Even if items.jsonl is rewritten with the old row, load skips it.
+                items.write_text(
+                    json.dumps(
+                        {
+                            "id": fid,
+                            "text": "User likes earl grey tea",
+                            "summary": "User likes earl grey tea",
+                            "source_type": "fact",
+                            "source_id": "user",
+                            "metadata": {"key": "", "kind": "semantic"},
+                            "embedding": None,
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                revived = MemoryStore()
+                revived.load()
+                self.assertEqual(revived.list_facts(), [])
+
+    def test_tombstone_blocks_legacy_facts_reimport(self):
+        from memory.store import record_fact_tombstone
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            items = root / "items.jsonl"
+            legacy_facts = root / "facts.json"
+            tombs = root / "tombstones.json"
+            legacy_facts.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "fct_old",
+                            "key": "",
+                            "text": "User likes tea",
+                            "source": "user",
+                            "confidence": 0.9,
+                            "uses": 0,
+                            "created_at": 100,
+                            "last_used": 100,
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            with (
+                patch("memory.store._items_path", return_value=items),
+                patch("memory.store._legacy_vector_path", return_value=root / "missing-vector.jsonl"),
+                patch("memory.store._legacy_facts_path", return_value=legacy_facts),
+                patch("memory.store._tombstones_path", return_value=tombs),
+            ):
+                record_fact_tombstone(chunk_id="fct_old", text="User likes tea")
+                store = MemoryStore()
+                n = store.load()
+            self.assertEqual(n, 0)
+            self.assertEqual(store.list_facts(), [])
+
     def test_rejected_replacement_keeps_the_previous_fact(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "items.jsonl"

@@ -62,14 +62,24 @@ class ParseScheduleTests(unittest.TestCase):
 
 
 class StoreAndFireTests(unittest.TestCase):
+    def tearDown(self) -> None:
+        try:
+            from runtime.admission_store import close_all_for_tests
+
+            close_all_for_tests()
+        except Exception:
+            pass
+
     def test_defer_then_fire_once_through_the_graph(self):
         from agents.orchestrator_schedule import _load, _save, defer_message, run_due
 
         calls = []
+        configs = []
 
         class _Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 calls.append(state)
+                configs.append(config)
                 return {"reply": "build is green", "route": "run_shell"}
 
         now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
@@ -80,6 +90,7 @@ class StoreAndFireTests(unittest.TestCase):
                 patch("config.get_llm_api_key", return_value="k"),
                 patch("config.get_llm_provider", return_value="openai"),
                 patch("agents.router.create_router_graph", return_value=_Graph()),
+                patch("memory.chat_log.commit_turn_pair") as commit_pair,
                 patch("memory.chat_log.append_chat_log") as append,
             ):
                 saved = defer_message("in 30 minutes check the build", chat_id="c1", now=now)
@@ -91,9 +102,22 @@ class StoreAndFireTests(unittest.TestCase):
                 self.assertEqual(fired, 1)
                 self.assertEqual(calls[0]["message"], "check the build")
                 self.assertTrue(calls[0]["orchestrator_fire"])
+                self.assertTrue(str(calls[0].get("thread_id") or "").startswith("orch-fire:"))
+                self.assertEqual(
+                    (configs[0] or {}).get("configurable", {}).get("thread_id"),
+                    calls[0].get("thread_id"),
+                )
                 self.assertFalse(_load()[0]["enabled"])
-                roles = [call.args[0] for call in append.call_args_list]
-                self.assertEqual(roles, ["user", "assistant"])
+                commit_pair.assert_called_once()
+                commit_kwargs = commit_pair.call_args.kwargs
+                self.assertEqual(commit_pair.call_args.args[0], "c1")
+                self.assertEqual(commit_kwargs["user_content"], "(scheduled) check the build")
+                self.assertEqual(commit_kwargs["assistant_content"], "build is green")
+                self.assertTrue(str(commit_kwargs.get("run_id") or "").startswith("orch-fire:"))
+                append.assert_not_called()
+            from runtime.admission_store import close_all_for_tests
+
+            close_all_for_tests()
 
     def test_a_new_chat_does_not_drop_another_chats_schedule(self):
         from agents.orchestrator_schedule import _load, defer_message
@@ -159,7 +183,7 @@ class StoreAndFireTests(unittest.TestCase):
         now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
 
         class _Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 raise AssertionError("quiet hours should not run the graph")
 
         with tempfile.TemporaryDirectory() as td:
@@ -186,7 +210,7 @@ class StoreAndFireTests(unittest.TestCase):
         now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
 
         class _Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 raise AssertionError("a failed quiet-hours check should not run the graph")
 
         with tempfile.TemporaryDirectory() as td:
@@ -209,7 +233,7 @@ class StoreAndFireTests(unittest.TestCase):
         from agents.orchestrator_schedule import _load, _save, defer_message, run_due
 
         class _Graph:
-            async def ainvoke(self, state):
+            async def ainvoke(self, state, config=None):
                 return {"reply": "ok", "route": "chat"}
 
         now = datetime(2026, 10, 21, 15, 0, tzinfo=timezone.utc)
@@ -232,6 +256,9 @@ class StoreAndFireTests(unittest.TestCase):
                 self.assertEqual(row["fires"], 1)
                 nxt = datetime.fromisoformat(row["next_run_at"])
                 self.assertGreater(nxt, datetime.now(timezone.utc))
+            from runtime.admission_store import close_all_for_tests
+
+            close_all_for_tests()
 
     def test_schedule_file_is_read_once_until_it_changes(self):
         import json

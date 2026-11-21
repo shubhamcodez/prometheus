@@ -1,0 +1,20 @@
+Wave33 local NSIS packaging summary
+date=2026-11-19
+host=ARM64 aarch64-pc-windows-msvc
+command=powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -Arch arm64 -Fast
+
+attempt1: FAIL
+  cause=CARGO_TARGET_DIR pointed at cursor-sandbox-cache; makensis os error 3 (path not found)
+  rust_compile=OK (~4m)
+  nsis_bundle=FAIL
+
+attempt2: OK (exit 0)
+  CARGO_TARGET_DIR=D:\JARVIS\src-tauri\target
+  PATH prepend=C:\Users\007sh\AppData\Local\tauri\NSIS
+  artifacts:
+    releases/Prometheus_0.2.0_arm64-setup.exe
+    releases/Prometheus_0.2.0_arm64-setup-admin.exe
+    releases/*.sig (updater minisign)
+  pe=src-tauri/target/release/Prometheus.exe ProductVersion=0.2.0
+
+verdict=local NSIS publish Done (tree); clean-machine install/upgrade E2E Not Go; leap still #1

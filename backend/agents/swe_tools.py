@@ -430,7 +430,8 @@ def _run_project_file(
     import shutil
     import tempfile
 
-    from tools.workspace_run import AGENT_SCRIPT_SUFFIXES, run_tree_file
+    from coding_v2.commands import ScriptRequest, as_run_record, run_script, script_target
+    from tools.workspace_run import AGENT_SCRIPT_SUFFIXES
 
     rel = str(args.get("path") or "").replace("\\", "/").strip()
     if not rel:
@@ -451,7 +452,14 @@ def _run_project_file(
     except (TypeError, ValueError):
         timeout = 45.0
     timeout = max(1.0, min(90.0, timeout))
-    tree = Path(workspace.root)
+    root = Path(workspace.root)
+    if script_target(root, rel) is None:
+        refused = as_run_record(
+            run_script(ScriptRequest(cwd=str(root), rel_path=rel, timeout_sec=timeout))
+        )
+        refused["path"] = rel
+        return refused
+    tree = root
     dest: Path | None = None
     if workspace.changed_paths():
         dest = Path(tempfile.mkdtemp(prefix="prometheus-run-"))
@@ -464,16 +472,15 @@ def _run_project_file(
         try:
             from tools.diagnostics import project_python
 
-            interp = project_python(Path(workspace.root))  # QA-61: the overlay copy has no .venv
+            interp = project_python(root)  # QA-61: the overlay copy has no .venv
         except Exception:
             interp = None
-        result = run_tree_file(
-            tree,
-            rel,
-            timeout_sec=timeout,
-            suffixes=AGENT_SCRIPT_SUFFIXES,
-            python=interp,
-            run_id=control_run_id,
+        result = as_run_record(
+            run_script(
+                ScriptRequest(cwd=str(tree), rel_path=rel, timeout_sec=timeout),
+                run_id=control_run_id,
+                python=interp,
+            )
         )
     finally:
         if dest is not None:
@@ -1057,7 +1064,20 @@ def dispatch(
                 # under another name, is not a place to overwrite.
                 if not resolved_decisions_reason(plan_name, resolved, Path(workspace.root)):
                     try:
-                        target.write_text(body, encoding="utf-8")
+                        from coding_v2.patches import commit, stage
+                        from coding_v2.verify import live_verification_report
+
+                        payload = body.encode("utf-8")
+                        creating = not target.is_file()
+                        staged = stage(workspace.root, plan_name, payload, None, allow_create=creating)
+                        if staged.get("status") == "staged":
+                            report = live_verification_report(workspace.root, staged)
+                            commit(
+                                staged,
+                                live_write=True,
+                                digest=str(staged.get("new_hash") or ""),
+                                report=report,
+                            )
                     except OSError:
                         pass
             try:

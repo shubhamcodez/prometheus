@@ -708,12 +708,14 @@ def run_slash(
                 "# Nightly dreaming",
                 "",
                 f"- Enabled: {'yes' if st.get('enabled') else 'no'} (memory stays on either way)",
+                f"- Cloud consent: {'yes' if st.get('cloud_consent') else 'no'} (local heuristic only when no)",
                 f"- Local hour: {st.get('hour_local')}",
                 f"- Last run: {st.get('last_run_at') or 'never'}",
                 f"- Mode: {st.get('mode') or '—'}",
                 f"- Summary: {st.get('summary') or '—'}",
                 "",
-                "`/dream now` runs a pass. `/dream off` keeps memory without the nightly rewrite. `/dream revert` undoes the last dream.",
+                "`/dream now` runs a pass. `/dream off` keeps memory without the nightly rewrite. "
+                "`/dream cloud on` allows sending chats/facts to the cloud model. `/dream revert` undoes the last dream.",
             ]
             return {"ok": True, "kind": "local", "markdown": "\n".join(lines)}
         if arg in {"on", "enable", "enabled"}:
@@ -725,6 +727,20 @@ def run_slash(
                 "ok": True,
                 "kind": "local",
                 "markdown": "Nightly dreaming is off. Facts and identity files stay active.",
+            }
+        if arg in {"cloud on", "cloud-on", "cloud_on"}:
+            set_dreaming_settings(cloud_consent=True)
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": "Dreaming may send recent chats and facts to the configured cloud model.",
+            }
+        if arg in {"cloud off", "cloud-off", "cloud_off"}:
+            set_dreaming_settings(cloud_consent=False)
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": "Dreaming stays local-only. No chats or facts are sent to a cloud model.",
             }
         if arg in {"now", "run"}:
             result = run_dream(force=True)
@@ -1098,17 +1114,80 @@ def run_slash(
             return {"ok": False, "kind": "local", "markdown": out.get("error") or "could not link"}
         return {"ok": True, "kind": "local", "markdown": f"Linked workspace `{out.get('path')}`."}
     if cmd == "effort":
+        # F18: /effort is reasoning effort, not the spend cap. Use /spend for caps.
+        from agents.models.effort import capability, normalize_effort
+        from config import get_llm_provider, get_model_generation, set_model_generation
+
+        provider = get_llm_provider()
+        cap = capability(provider)
+        efforts = [row["id"] for row in (cap.get("efforts") or [])]
+        if not extra:
+            cur = get_model_generation(provider)
+            if not efforts:
+                return {
+                    "ok": True,
+                    "kind": "local",
+                    "markdown": (
+                        f"**{provider}** has no reasoning-effort control. "
+                        "Token budgets: `/spend low|medium|high|max`."
+                    ),
+                    "effort": "",
+                    "provider": provider,
+                }
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": (
+                    f"Reasoning effort for **{provider}**: **{cur.get('effort') or cap.get('default') or '(none)'}**. "
+                    f"Set `/effort {'|'.join(efforts)}`. Token budgets: `/spend`."
+                ),
+                "effort": cur.get("effort") or "",
+                "provider": provider,
+            }
+        key = extra.lower().split()[0]
+        if key not in efforts:
+            return {
+                "ok": False,
+                "kind": "local",
+                "markdown": (
+                    f"Use `/effort {'|'.join(efforts)}` for {provider}. "
+                    "For the token spend cap use `/spend low|medium|high|max`."
+                ),
+            }
+        chosen = normalize_effort(provider, key)
+        saved = set_model_generation(provider, effort=chosen)
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": f"Reasoning effort for **{provider}** is now **{saved.get('effort')}**.",
+            "effort": saved.get("effort") or "",
+            "provider": provider,
+            "set_effort": saved.get("effort") or "",
+        }
+    if cmd == "spend":
         from config import get_spend_limits, set_spend_limits
 
         table = {"low": 20_000, "medium": 80_000, "high": 200_000, "max": 400_000}
         if not extra:
             cur = get_spend_limits()
-            return {"ok": True, "kind": "local", "markdown": f"Effort cap: **{cur.get('max_tokens_per_run')}** tokens/run. Set `/effort low|medium|high`."}
-        key = extra.lower()
+            return {
+                "ok": True,
+                "kind": "local",
+                "markdown": (
+                    f"Spend cap: **{cur.get('max_tokens_per_run')}** tokens/run. "
+                    "Set `/spend low|medium|high|max`. Reasoning effort: `/effort`."
+                ),
+            }
+        key = extra.lower().split()[0]
         if key not in table:
-            return {"ok": False, "kind": "local", "markdown": "Use `/effort low`, `medium`, `high`, or `max`."}
+            return {"ok": False, "kind": "local", "markdown": "Use `/spend low`, `medium`, `high`, or `max`."}
         set_spend_limits(max_tokens_per_run=table[key], warn_tokens=table[key] // 2)
-        return {"ok": True, "kind": "local", "markdown": f"Spend cap is now **{table[key]}** tokens per run ({key})."}
+        return {
+            "ok": True,
+            "kind": "local",
+            "markdown": f"Spend cap is now **{table[key]}** tokens per run ({key}).",
+            "spend_cap": table[key],
+        }
     if cmd == "notify":
         return {
             "ok": True,

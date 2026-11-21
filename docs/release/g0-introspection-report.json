@@ -1,0 +1,129 @@
+{
+  "worktree": {
+    "ok": true,
+    "static_ok": true,
+    "errors": [],
+    "diff": {
+      "inventory_count": 295,
+      "yaml_count": 322,
+      "missing_from_yaml": [],
+      "extra_in_yaml": [
+        "http.delete.personal.logins.account_id",
+        "http.get.chat.messages.chat_id",
+        "http.get.personal",
+        "http.get.ready",
+        "http.post.chat.handoff",
+        "http.post.chat.help",
+        "http.post.chat.recap",
+        "http.post.chat.search-memory",
+        "http.post.chat.side",
+        "http.post.chat.surface-turn",
+        "http.post.chat.undo-restore",
+        "http.post.improve.promote",
+        "http.post.improve.reject",
+        "http.post.personal.logins",
+        "http.post.personal.media",
+        "http.post.personal.posts",
+        "http.post.settings.capability-gateway",
+        "http.post.settings.repair.acknowledge",
+        "http.post.voice.action-outcome",
+        "http.post.voice.barge-in",
+        "http.post.voice.confirm-action",
+        "http.post.voice.propose-action",
+        "http.post.voice.reconnect",
+        "http.put.personal.profile",
+        "slash.spend"
+      ],
+      "dynamic_reported": [
+        {
+          "surface_id": "dynamic.mcp_runtime_tools",
+          "kind": "mcp",
+          "reason": "Plugin MCP tool names are discovered at runtime via list_tools / enabled plugin targets; catalog may print a subset. Default deny until approve_mcp_tool. Gated by skill.plugin-task / swe_tool.mcp_call.",
+          "catalog_tool_count": 3449,
+          "connectors_without_printed_tools": 626
+        },
+        {
+          "surface_id": "dynamic.workspace_file_slash",
+          "kind": "slash_file",
+          "reason": "Workspace file-based slash commands under .agents/commands, .prometheus/commands, .cursor/commands, .claude/commands are discovered per linked workspace via discover_commands.",
+          "workspace_count": 0
+        }
+      ],
+      "catalog_mcp_tool_count": 3449,
+      "catalog_connectors_with_tools": 265,
+      "catalog_connectors_without_tools": 626,
+      "workspace_file_slash_count": 0,
+      "fastapi_route_count": null,
+      "fastapi_import_ok": false,
+      "fastapi_import_error": "",
+      "static_ok": true,
+      "errors": []
+    }
+  },
+  "dirty_main_sources": {
+    "ok": true,
+    "static_ok": true,
+    "errors": [],
+    "diff": {
+      "inventory_count": 320,
+      "yaml_count": 322,
+      "missing_from_yaml": [],
+      "extra_in_yaml": [],
+      "dynamic_reported": [
+        {
+          "surface_id": "dynamic.mcp_runtime_tools",
+          "kind": "mcp",
+          "reason": "Plugin MCP tool names are discovered at runtime via list_tools / enabled plugin targets; catalog may print a subset. Default deny until approve_mcp_tool. Gated by skill.plugin-task / swe_tool.mcp_call.",
+          "catalog_tool_count": 3449,
+          "connectors_without_printed_tools": 626
+        },
+        {
+          "surface_id": "dynamic.workspace_file_slash",
+          "kind": "slash_file",
+          "reason": "Workspace file-based slash commands under .agents/commands, .prometheus/commands, .cursor/commands, .claude/commands are discovered per linked workspace via discover_commands.",
+          "workspace_count": 0
+        }
+      ],
+      "catalog_mcp_tool_count": 3449,
+      "catalog_connectors_with_tools": 265,
+      "catalog_connectors_without_tools": 626,
+      "workspace_file_slash_count": 0,
+      "fastapi_route_count": null,
+      "fastapi_import_ok": false,
+      "fastapi_import_error": "",
+      "static_ok": true,
+      "errors": []
+    }
+  },
+  "added_from_dirty_main": [
+    "http.delete.personal.logins.account_id",
+    "http.get.chat.messages.chat_id",
+    "http.get.personal",
+    "http.get.ready",
+    "http.post.chat.handoff",
+    "http.post.chat.help",
+    "http.post.chat.recap",
+    "http.post.chat.search-memory",
+    "http.post.chat.side",
+    "http.post.chat.surface-turn",
+    "http.post.chat.undo-restore",
+    "http.post.improve.promote",
+    "http.post.improve.reject",
+    "http.post.personal.logins",
+    "http.post.personal.media",
+    "http.post.personal.posts",
+    "http.post.settings.capability-gateway",
+    "http.post.settings.repair.acknowledge",
+    "http.post.voice.action-outcome",
+    "http.post.voice.barge-in",
+    "http.post.voice.confirm-action",
+    "http.post.voice.propose-action",
+    "http.post.voice.reconnect",
+    "http.put.personal.profile",
+    "slash.spend"
+  ],
+  "inventory_counts": {
+    "worktree": 295,
+    "dirty_main": 320
+  }
+}

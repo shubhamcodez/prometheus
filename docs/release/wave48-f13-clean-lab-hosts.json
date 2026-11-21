@@ -1,0 +1,23 @@
+{
+  "wave": 48,
+  "finding": "F13",
+  "kind": "clean_lab_isolation_hosts",
+  "hyperv": {
+    "available": false,
+    "get_vm_cmd": false,
+    "vmms_service": null,
+    "vms": [],
+    "detail": "Get-VM unavailable (Hyper-V module/feature)"
+  },
+  "isolation_hosts": {
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl2": false,
+    "wsl2_detail": "Failed to attach disk 'C:\\Users\\007sh\\AppData\\Local\\Packages\\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc\\LocalState\\ext4.vhdx' to WSL2: The system cannot find the file specified. \nError code: Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND\n",
+    "ran_isolation": false,
+    "detail": "no Windows Sandbox / Docker / healthy WSL2 for clean-machine isolation"
+  },
+  "ran_isolation": false,
+  "clean_lab_done": false,
+  "detail": "no Windows Sandbox / Docker / healthy WSL2 for clean-machine isolation"
+}

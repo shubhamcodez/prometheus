@@ -1,0 +1,70 @@
+{
+  "wave": 81,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_learning_consent_json_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave80_redo",
+    "s4_attested_pilot_claim_eligibility",
+    "live_historical_repo_mining",
+    "nsis_clean_lab_soak",
+    "s1_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S4 learning/consent.json JSON-off cutover after Wave80 dual-write (deferred residual; fail-closed without learning_consent_sqlite)",
+  "closed": [
+    "config.learning_consent_json_off / PROMETHEUS_LEARNING_CONSENT_JSON_OFF default off fail-closed",
+    "ConsentStore skip consent.json when json_off armed",
+    "SQLite-primary reload via list_product_learning_consents",
+    "revoke under json_off updates SQLite; reload stays revoked",
+    "inventory learning note includes consent json_off",
+    "test_s4_learning_consent_json_off 8 OK"
+  ],
+  "deferred": [
+    "s4_attested_pilot",
+    "leap_commit",
+    "flag_product_on_soak"
+  ],
+  "tests": {
+    "module": "tests.test_s4_learning_consent_json_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "s4_learning_consent_sqlite": {"module": "tests.test_s4_learning_consent_sqlite", "ok": 8},
+      "s4_learning_sqlite": {"module": "tests.test_s4_learning_sqlite", "ok": 8},
+      "s4_learning_jsonl_off": {"module": "tests.test_s4_learning_jsonl_off", "ok": 8},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "s4_pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10},
+      "s4_i08_lineage_bundle": {"modules": ["tests.test_s4_i08_lineage", "tests.test_s4_i08_lineage_deepen", "tests.test_s4_i08_unscoped_offsite"], "ok": 24}
+    },
+    "combined_ok": 79
+  },
+  "s4": {
+    "packaged_sandbox_soak": "done_tree_wave79",
+    "learning_sqlite_dual_write": "done_tree_wave73",
+    "learning_jsonl_off": "done_tree_wave74",
+    "learning_consent_sqlite_dual_write": "done_tree_wave80",
+    "learning_consent_json_off": "done_tree",
+    "attested_pilot": "open",
+    "gate": "Not Go"
+  },
+  "flags_default": "off",
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "consent.json skipped when json_off+sqlite armed; existing files not wiped; attested pilot not claimed"
+}

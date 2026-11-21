@@ -1,0 +1,44 @@
+{
+  "wave": 43,
+  "finding": "F13+F24",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "honest_stop_line",
+  "status": "stop_line",
+  "in_repo_non_elevated_f13_f24_launch_slice": "exhausted_this_machine",
+  "invented_done_forbidden": [
+    "landlock",
+    "seatbelt",
+    "always_on_elevated_firewall"
+  ],
+  "waves_36_42_closed_tree": {
+    "36": "F13 installer Chromium ship",
+    "37": "F24 live NET-* matrix (6 OK)",
+    "38": "F13 clean-lab-without-Edge synthetic",
+    "39": "F24 OS process/network sandbox foundations (7 OK)",
+    "40": "F24 AppContainer browser adjacency (3 OK)",
+    "41": "F24 Chromium-in-AppContainer hard stop (2 OK; combined 13 OK)",
+    "42": "F24 public hostile DNS deny synthetic (8 OK; pin-proxy pack 14 OK class)"
+  },
+  "out_of_repo_residual": [
+    "leap_commit",
+    "actions_green_and_ci_yml_red_canary",
+    "clean_machine_vm",
+    "authenticode",
+    "x64_lab",
+    "always_on_elevated_firewall",
+    "landlock_seatbelt",
+    "s0_s5_go_blockers"
+  ],
+  "gates": {
+    "F13": "Partial — true VM / Authenticode / x64 (host ARM64)",
+    "F24": "Partial — always-on elevated firewall / Landlock-Seatbelt",
+    "S0_S5": "all Not Go",
+    "leap": "#1 — READY awaiting explicit yes, commit the leap"
+  },
+  "f13_x64_closed": false,
+  "f13_x64_reason": "host is ARM64",
+  "leap_still_number_one": true,
+  "leap_commit_authorized": false,
+  "s0_s5": "all Not Go"
+}

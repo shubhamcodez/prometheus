@@ -115,7 +115,10 @@ class CodeSandboxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "hi.js").write_text("console.log('hello-workspace-node')\n", encoding="utf-8")
-            with patch("tools.workspace_io.get_workspace_root", return_value=str(root)):
+            with (
+                patch("tools.workspace_io.get_workspace_root", return_value=str(root)),
+                patch("agents.execution_policy.get_run_mode", return_value="agent"),
+            ):
                 from tools.workspace_run import run_workspace_file
 
                 result = run_workspace_file("hi.js", timeout_sec=20)

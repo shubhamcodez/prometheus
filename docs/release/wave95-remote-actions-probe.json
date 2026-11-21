@@ -1,0 +1,10 @@
+﻿{
+    "probed":  false,
+    "gh_present":  false,
+    "token_present":  false,
+    "success_count":  null,
+    "workflows":  [
+
+                  ],
+    "note":  "gh or GCM token unavailable; honesty remains success_count=0 until leap+push (Wave49/91)"
+}

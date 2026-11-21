@@ -7,6 +7,19 @@ items.jsonl. Use-counts (strength, last_used, uses) are written to
 strength.json at the moment a hit is reinforced, so a restart keeps them
 without rewriting the embedding log. Load applies that file over the rows.
 
+Opt-in SQLite dual-write via ``PROMETHEUS_MEMORY_ITEMS_SQLITE`` /
+``memory_items_sqlite`` (Wave59; default **off**) mirrors persist/delete into
+MigrationStore ``legacy_memory_items``. Opt-in JSONL-off via
+``PROMETHEUS_MEMORY_ITEMS_JSONL_OFF`` / ``memory_items_jsonl_off`` (Wave60;
+default **off**; fail-closed without sqlite) skips ``items.jsonl`` and seeds
+from SQLite. Opt-in strength overlay dual-write via
+``PROMETHEUS_MEMORY_STRENGTH_SQLITE`` / ``memory_strength_sqlite`` (Wave82;
+default **off**) mirrors ``strength.json`` into ``legacy_memory_strength``.
+Opt-in JSON-off via ``PROMETHEUS_MEMORY_STRENGTH_JSON_OFF`` /
+``memory_strength_json_off`` (Wave83; default **off**; fail-closed without
+sqlite) skips ``strength.json`` and reloads from SQLite. Does **not** claim
+S1 Go, flip product defaults, or delete existing JSON(L).
+
 Ranking (see search):
   0.50 cosine + 0.20 lexical + 0.15 retention + 0.15 importance
 Retention is MemoryBank's R = exp(-age_days / S). S starts at 1 and grows by
@@ -98,8 +111,10 @@ def _strength_record(meta: dict) -> dict[str, Any]:
 # path -> (mtime_ns, size, records). Reinforce rewrites this file; the next
 # read should not parse it again. Size is part of the key so a same-tick
 # rewrite still misses. Values are copied on the way out.
+# Wave83 JSON-off uses ``_SQLITE_STRENGTH_KEY`` instead of a file stamp.
 _STRENGTH_CACHE: "OrderedDict[str, tuple[int, int, dict[str, Any]]]" = OrderedDict()
 _STRENGTH_LOCK = threading.Lock()
+_SQLITE_STRENGTH_KEY = "__memory_strength_sqlite__"
 
 
 def _copy_strength(data: dict[str, Any]) -> dict[str, Any]:
@@ -118,7 +133,55 @@ def _remember_strength(path: Path, mtime_ns: int, size: int, data: dict[str, Any
             _STRENGTH_CACHE.popitem(last=False)
 
 
+def _remember_strength_sqlite(data: dict[str, Any]) -> None:
+    with _STRENGTH_LOCK:
+        _STRENGTH_CACHE[_SQLITE_STRENGTH_KEY] = (
+            0,
+            len(data),
+            _copy_strength(data),
+        )
+        _STRENGTH_CACHE.move_to_end(_SQLITE_STRENGTH_KEY)
+        while len(_STRENGTH_CACHE) > 4:
+            _STRENGTH_CACHE.popitem(last=False)
+
+
+def clear_strength_cache_for_tests() -> None:
+    """Drop in-process strength overlay cache (Wave82/83 dual-write / JSON-off)."""
+    with _STRENGTH_LOCK:
+        _STRENGTH_CACHE.clear()
+
+
+def _load_strength_from_sqlite() -> dict[str, Any]:
+    """Seed strength overlay from legacy_memory_strength (Wave83 JSON-off)."""
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        mapped = store.list_product_memory_strength()
+    except Exception:
+        return {}
+    if not isinstance(mapped, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for key, rec in mapped.items():
+        if not isinstance(rec, dict):
+            continue
+        out[str(key)] = dict(rec)
+    return out
+
+
 def _read_strength_file() -> dict[str, Any]:
+    # Wave83: when JSON-off is armed, SQLite is product-authoritative.
+    if _memory_strength_json_off_active():
+        with _STRENGTH_LOCK:
+            hit = _STRENGTH_CACHE.get(_SQLITE_STRENGTH_KEY)
+            if hit:
+                _STRENGTH_CACHE.move_to_end(_SQLITE_STRENGTH_KEY)
+                return _copy_strength(hit[2])
+        data = _load_strength_from_sqlite()
+        _remember_strength_sqlite(data)
+        return _copy_strength(data)
+
     path = _strength_path()
     key = str(path)
     try:
@@ -172,7 +235,44 @@ def _strength_replace_ok(path: Path) -> bool:
     return isinstance(data, dict)
 
 
+def _memory_strength_sqlite_on() -> bool:
+    try:
+        from config import memory_strength_sqlite_enabled
+
+        return bool(memory_strength_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _memory_strength_json_off_active() -> bool:
+    try:
+        from config import memory_strength_json_off_enabled
+
+        return bool(memory_strength_json_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_strength_to_sqlite(data: dict[str, Any]) -> None:
+    """Wave82: best-effort sync of the strength overlay into MigrationStore."""
+    if not _memory_strength_sqlite_on():
+        return
+    if not isinstance(data, dict):
+        return
+    try:
+        from runtime.store_migration import sync_product_memory_strength
+
+        sync_product_memory_strength(data)
+    except Exception:
+        return
+
+
 def _write_strength_file(data: dict[str, Any]) -> None:
+    # Wave83: JSON-off skips strength.json; SQLite remains the durable write.
+    if _memory_strength_json_off_active():
+        _remember_strength_sqlite(data)
+        _mirror_strength_to_sqlite(data)
+        return
     path = _strength_path()
     if not _strength_replace_ok(path):
         return
@@ -189,6 +289,7 @@ def _write_strength_file(data: dict[str, Any]) -> None:
         _remember_strength(path, st.st_mtime_ns, st.st_size, data)
     except OSError:
         pass
+    _mirror_strength_to_sqlite(data)
 
 
 def _legacy_vector_path() -> Path:
@@ -197,6 +298,159 @@ def _legacy_vector_path() -> Path:
 
 def _legacy_facts_path() -> Path:
     return _memory_dir() / "facts.json"
+
+
+def _tombstones_path() -> Path:
+    """Persistent deletion ledger. Survives index rebuild and legacy re-import."""
+    return _memory_dir() / "tombstones.json"
+
+
+def _fact_text_hash(text: str) -> str:
+    return hashlib.sha1((text or "").strip().lower().encode("utf-8")).hexdigest()
+
+
+_TOMBSTONE_CACHE: "OrderedDict[str, tuple[int, int, dict[str, Any]]]" = OrderedDict()
+_TOMBSTONE_LOCK = threading.Lock()
+_TOMBSTONE_MAX = 2_000_000
+
+
+def _copy_tombstones(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"ids": {}, "texts": {}}
+    ids = data.get("ids") if isinstance(data, dict) else None
+    texts = data.get("texts") if isinstance(data, dict) else None
+    if isinstance(ids, dict):
+        out["ids"] = {str(k): dict(v) if isinstance(v, dict) else {"deleted_at": v} for k, v in ids.items()}
+    if isinstance(texts, dict):
+        out["texts"] = {str(k): dict(v) if isinstance(v, dict) else {"deleted_at": v} for k, v in texts.items()}
+    return out
+
+
+def _read_tombstones() -> dict[str, Any]:
+    path = _tombstones_path()
+    key = str(path)
+    try:
+        st = path.stat()
+    except OSError:
+        with _TOMBSTONE_LOCK:
+            _TOMBSTONE_CACHE.pop(key, None)
+        return {"ids": {}, "texts": {}}
+    with _TOMBSTONE_LOCK:
+        hit = _TOMBSTONE_CACHE.get(key)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            _TOMBSTONE_CACHE.move_to_end(key)
+            return _copy_tombstones(hit[2])
+    if st.st_size > _TOMBSTONE_MAX:
+        return {"ids": {}, "texts": {}}
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = handle.read(_TOMBSTONE_MAX)
+            more = handle.read(1)
+        if more:
+            return {"ids": {}, "texts": {}}
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return {"ids": {}, "texts": {}}
+    if not isinstance(data, dict):
+        return {"ids": {}, "texts": {}}
+    copied = _copy_tombstones(data)
+    with _TOMBSTONE_LOCK:
+        _TOMBSTONE_CACHE[key] = (st.st_mtime_ns, st.st_size, copied)
+        _TOMBSTONE_CACHE.move_to_end(key)
+        while len(_TOMBSTONE_CACHE) > 4:
+            _TOMBSTONE_CACHE.popitem(last=False)
+    return _copy_tombstones(copied)
+
+
+def _write_tombstones(data: dict[str, Any]) -> None:
+    path = _tombstones_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = _copy_tombstones(data)
+    tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    try:
+        st = path.stat()
+        with _TOMBSTONE_LOCK:
+            _TOMBSTONE_CACHE[key := str(path)] = (st.st_mtime_ns, st.st_size, _copy_tombstones(payload))
+            _TOMBSTONE_CACHE.move_to_end(key)
+            while len(_TOMBSTONE_CACHE) > 4:
+                _TOMBSTONE_CACHE.popitem(last=False)
+    except OSError:
+        pass
+
+
+def is_fact_tombstoned(
+    *,
+    chunk_id: str = "",
+    text: str = "",
+    key: str = "",
+) -> bool:
+    """True when a deleted fact id or exact text must stay gone."""
+    ledger = _read_tombstones()
+    cid = (chunk_id or "").strip()
+    if cid and cid in (ledger.get("ids") or {}):
+        return True
+    body = (text or "").strip()
+    if body:
+        digest = _fact_text_hash(body)
+        if digest in (ledger.get("texts") or {}):
+            return True
+    slot = (key or "").strip()
+    if slot and not body:
+        # Key-only check: any tombstone that recorded this key blocks keyed revive
+        # of the same deleted row id shape.
+        expected = _fact_id(slot, "")
+        if expected in (ledger.get("ids") or {}):
+            return True
+    return False
+
+
+def record_fact_tombstone(
+    *,
+    chunk_id: str,
+    text: str = "",
+    key: str = "",
+) -> None:
+    """Append a durable deletion record so restarts and migrations cannot revive it."""
+    cid = (chunk_id or "").strip()
+    if not cid:
+        return
+    ledger = _read_tombstones()
+    now = time.time()
+    ids = ledger.setdefault("ids", {})
+    texts = ledger.setdefault("texts", {})
+    body = (text or "").strip()
+    slot = (key or "").strip()
+    ids[cid] = {
+        "deleted_at": now,
+        "key": slot,
+        "text_hash": _fact_text_hash(body) if body else "",
+    }
+    if body:
+        texts[_fact_text_hash(body)] = {
+            "deleted_at": now,
+            "id": cid,
+            "key": slot,
+        }
+    _write_tombstones(ledger)
+
+
+def clear_fact_id_tombstone(chunk_id: str) -> None:
+    """Allow a keyed slot to accept a *new* value after the old text was deleted."""
+    cid = (chunk_id or "").strip()
+    if not cid:
+        return
+    ledger = _read_tombstones()
+    ids = ledger.get("ids") or {}
+    if cid not in ids:
+        return
+    ids.pop(cid, None)
+    ledger["ids"] = ids
+    _write_tombstones(ledger)
 
 
 def _fact_id(key: str, body: str) -> str:
@@ -254,6 +508,110 @@ def _persist_line(fields: tuple[Any, ...], embedding: list | None) -> str:
         "embedding": embedding,
     }
     return json.dumps(rec, ensure_ascii=False) + "\n"
+
+
+def _record_from_fields(fields: tuple[Any, ...], embedding: list | None) -> dict[str, Any]:
+    return {
+        "id": fields[0],
+        "text": fields[1],
+        "summary": fields[2],
+        "source_type": fields[3],
+        "source_id": fields[4],
+        "metadata": fields[5],
+        "embedding": embedding,
+    }
+
+
+def _memory_sqlite_enabled() -> bool:
+    try:
+        from config import memory_items_sqlite_enabled
+
+        return bool(memory_items_sqlite_enabled())
+    except Exception:
+        return False
+
+
+def _memory_jsonl_off_active() -> bool:
+    try:
+        from config import memory_items_jsonl_off_enabled
+
+        return bool(memory_items_jsonl_off_enabled())
+    except Exception:
+        return False
+
+
+def _mirror_records_to_sqlite(records: list[dict[str, Any]]) -> None:
+    """Best-effort dual-write of current memory rows (Wave59/60)."""
+    if not _memory_sqlite_enabled() or not records:
+        return
+    try:
+        from runtime.store_migration import open_migration_store
+
+        store = open_migration_store(reuse=True)
+        for rec in records:
+            if not isinstance(rec, dict) or not str(rec.get("id") or "").strip():
+                continue
+            store.upsert_product_memory_item(rec, tombstoned=False)
+    except Exception:
+        return
+
+
+def _mirror_memory_delete_to_sqlite(
+    item_id: str,
+    *,
+    tombstoned: bool,
+    record: Optional[dict[str, Any]] = None,
+) -> None:
+    """Best-effort SQLite purge or tombstone when a row leaves the product index."""
+    if not _memory_sqlite_enabled():
+        return
+    iid = str(item_id or "").strip()
+    if not iid:
+        return
+    try:
+        if tombstoned:
+            from runtime.store_migration import mirror_product_memory_item
+
+            payload = dict(record) if isinstance(record, dict) else {"id": iid}
+            payload["id"] = iid
+            mirror_product_memory_item(payload, tombstoned=True)
+        else:
+            from runtime.store_migration import purge_product_memory_item
+
+            purge_product_memory_item(iid)
+    except Exception:
+        return
+
+
+def _ingest_product_record(store: "MemoryStore", rec: dict[str, Any]) -> bool:
+    """Load one product record dict into ``store`` (JSONL or SQLite seed)."""
+    if not isinstance(rec, dict):
+        return False
+    emb = rec.get("embedding") or []
+    chunk_id = rec.get("id")
+    content = rec.get("text") or ""
+    source_type = rec.get("source_type") or "chat"
+    source_id = rec.get("source_id") or ""
+    summary = rec.get("summary")
+    metadata = dict(rec.get("metadata") or {})
+    if not chunk_id:
+        return False
+    if str(source_type or "") == "fact" and is_fact_tombstoned(
+        chunk_id=str(chunk_id),
+        text=str(content or ""),
+        key=str((metadata or {}).get("key") or ""),
+    ):
+        return False
+    chunk = Chunk(
+        chunk_id=str(chunk_id),
+        content=str(content or ""),
+        source_type=str(source_type or "chat"),
+        source_id=str(source_id or ""),
+        summary=summary,
+        metadata=metadata,
+    )
+    store.add(chunk, list(emb) if emb else [], relink=False, journal=False)
+    return True
 
 
 class MemoryStore:
@@ -754,20 +1112,57 @@ class MemoryStore:
                 self._touch()
             return changed
 
-    def delete(self, chunk_id: str) -> bool:
+    def delete(self, chunk_id: str, *, tombstone: bool = False) -> bool:
+        """Remove a row. When tombstone=True (user fact delete), persist a lineage marker."""
+        removed = False
+        text = ""
+        key = ""
+        source_type = ""
         with self._lock:
+            chunk = None
+            if chunk_id in self._plain_index:
+                chunk = self._plain[self._plain_index[chunk_id]]
+            else:
+                index = self._index.get(chunk_id)
+                if index is not None:
+                    chunk = self._chunks[index]
+            if chunk is None:
+                return False
+            text = chunk.content or ""
+            key = str((chunk.metadata or {}).get("key") or "")
+            source_type = chunk.source_type or ""
             if chunk_id in self._plain_index:
                 self._drop_plain_id(chunk_id)
                 self._touch()
                 self._forget_strength(chunk_id)
-                return True
-            index = self._index.get(chunk_id)
-            if index is None:
-                return False
-            self._drop_embedded(index)
-            self._touch()
-            self._forget_strength(chunk_id)
-            return True
+                removed = True
+            else:
+                index = self._index.get(chunk_id)
+                if index is None:
+                    return False
+                self._drop_embedded(index)
+                self._touch()
+                self._forget_strength(chunk_id)
+                removed = True
+        if not removed:
+            return False
+        fact_tomb = bool(tombstone and source_type == "fact")
+        if fact_tomb:
+            record_fact_tombstone(chunk_id=chunk_id, text=text, key=key)
+        # Always flush so a restart cannot resurrect a deleted row from items.jsonl.
+        self.persist()
+        tomb_rec = None
+        if fact_tomb:
+            tomb_rec = {
+                "id": chunk_id,
+                "text": text,
+                "source_type": source_type,
+                "metadata": {"key": key} if key else {},
+            }
+        _mirror_memory_delete_to_sqlite(
+            chunk_id, tombstoned=fact_tomb, record=tomb_rec
+        )
+        return True
 
     def _retention(self, strength: float, last_used: float, now: float) -> float:
         span = max(float(strength or 1.0), 1.0)
@@ -1105,6 +1500,14 @@ class MemoryStore:
             return None
         key = (key or "")[:80]
         cid = _fact_id(key, body)
+        # Exact deleted text never returns. A keyed slot may accept a *new* value.
+        if is_fact_tombstoned(text=body):
+            return None
+        if is_fact_tombstoned(chunk_id=cid):
+            if key:
+                clear_fact_id_tombstone(cid)
+            else:
+                return None
         now = time.time()
         chunk = Chunk(
             chunk_id=cid,
@@ -1248,6 +1651,24 @@ class MemoryStore:
             mat = None
             if count and self._mat is not None:
                 mat = self._mat[:count].copy()
+        mirror_rows: list[dict[str, Any]] = []
+        for index, fields in enumerate(embedded):
+            embedding = _embedding_list(mat[index]) if mat is not None else None
+            mirror_rows.append(_record_from_fields(fields, embedding))
+        for fields in plain_rows:
+            mirror_rows.append(_record_from_fields(fields, None))
+        # Wave60: JSONL-off skips items.jsonl; SQLite remains the durable write.
+        if _memory_jsonl_off_active():
+            stale = False
+            with self._lock:
+                if self._gen != gen:
+                    stale = True
+                else:
+                    self._dirty = False
+            if stale:
+                return
+            _mirror_records_to_sqlite(mirror_rows)
+            return
         tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.{int(time.time() * 1000)}.tmp")
         try:
             with tmp.open("w", encoding="utf-8") as handle:
@@ -1275,8 +1696,17 @@ class MemoryStore:
             raise
         if stale:
             tmp.unlink(missing_ok=True)
+            return
+        _mirror_records_to_sqlite(mirror_rows)
 
     def load(self) -> int:
+        # Wave60: when JSONL-off is armed, SQLite is product-authoritative.
+        if _memory_jsonl_off_active():
+            n = self._load_from_sqlite()
+            self._overlay_strength()
+            with self._lock:
+                self._dirty = False
+            return n
         path = _items_path()
         if path.exists():
             n = self._read_jsonl(path, legacy_wrapper=False)
@@ -1290,6 +1720,21 @@ class MemoryStore:
             with self._lock:
                 self._dirty = True
             self.persist()
+        return n
+
+    def _load_from_sqlite(self) -> int:
+        """Seed the in-memory index from legacy_memory_items (Wave60 JSONL-off)."""
+        try:
+            from runtime.store_migration import open_migration_store
+
+            store = open_migration_store(reuse=True)
+            rows = store.list_alive_memory_items()
+        except Exception:
+            return 0
+        n = 0
+        for rec in rows:
+            if _ingest_product_record(self, rec):
+                n += 1
         return n
 
     def _migrate_legacy(self) -> int:
@@ -1316,14 +1761,19 @@ class MemoryStore:
                         continue
                     created = float(item.get("created_at") or time.time())
                     uses = int(item.get("uses") or 0)
+                    fact_text = str(item.get("text") or "")[:500]
+                    fact_id = str(item.get("id") or f"fact_{n}")
+                    fact_key = str(item.get("key") or "")
+                    if is_fact_tombstoned(chunk_id=fact_id, text=fact_text, key=fact_key):
+                        continue
                     chunk = Chunk(
-                        chunk_id=str(item.get("id") or f"fact_{n}"),
-                        content=str(item.get("text") or "")[:500],
+                        chunk_id=fact_id,
+                        content=fact_text,
                         source_type="fact",
                         source_id=str(item.get("source") or "user")[:40],
-                        summary=str(item.get("text") or "")[:200],
+                        summary=fact_text[:200],
                         metadata={
-                            "key": item.get("key") or "",
+                            "key": fact_key,
                             "confidence": item.get("confidence") or 0.8,
                             "kind": "semantic",
                             "importance": _IMPORTANCE["fact"],
@@ -1378,26 +1828,26 @@ class MemoryStore:
                     source_id = raw.get("source_id") or ""
                     summary = raw.get("summary")
                     metadata = dict(raw.get("metadata") or {})
-                else:
-                    emb = rec.get("embedding") or []
-                    chunk_id = rec.get("id")
-                    content = rec.get("text") or ""
-                    source_type = rec.get("source_type") or "chat"
-                    source_id = rec.get("source_id") or ""
-                    summary = rec.get("summary")
-                    metadata = dict(rec.get("metadata") or {})
-                if not chunk_id:
-                    continue
-                chunk = Chunk(
-                    chunk_id=str(chunk_id),
-                    content=str(content or ""),
-                    source_type=str(source_type or "chat"),
-                    source_id=str(source_id or ""),
-                    summary=summary,
-                    metadata=metadata,
-                )
-                self.add(chunk, list(emb) if emb else [], relink=False, journal=False)
-                n += 1
+                    if not chunk_id:
+                        continue
+                    if str(source_type or "") == "fact" and is_fact_tombstoned(
+                        chunk_id=str(chunk_id),
+                        text=str(content or ""),
+                        key=str((metadata or {}).get("key") or ""),
+                    ):
+                        continue
+                    chunk = Chunk(
+                        chunk_id=str(chunk_id),
+                        content=str(content or ""),
+                        source_type=str(source_type or "chat"),
+                        source_id=str(source_id or ""),
+                        summary=summary,
+                        metadata=metadata,
+                    )
+                    self.add(chunk, list(emb) if emb else [], relink=False, journal=False)
+                    n += 1
+                elif _ingest_product_record(self, rec):
+                    n += 1
         return n
 
     def __len__(self) -> int:

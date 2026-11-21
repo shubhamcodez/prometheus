@@ -1,0 +1,5 @@
+﻿pytest_exit=1
+elapsed_s=16.7220263
+recorded_utc=2026-11-19T14:55:32.4482750-08:00
+maxfail=40
+note=CI workflow uses --maxfail=20; local evidence raised to 40 for broader honesty

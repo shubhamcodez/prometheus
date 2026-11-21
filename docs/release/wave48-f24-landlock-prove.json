@@ -1,0 +1,15 @@
+{
+  "wave": 48,
+  "finding": "F24",
+  "kind": "landlock_linux_prove",
+  "ok": false,
+  "landlock_linux_done": false,
+  "proved": false,
+  "detail": "WSL2 Ubuntu listed but VHDX missing (Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND); cannot compile/run tools/landlock_prove.c. Prove tools landed in-tree; platform_guarantees wires detection via tools/landlock-prove-ok.marker + this evidence.",
+  "prove_tools": [
+    "tools/landlock_prove.c",
+    "tools/landlock_prove.sh"
+  ],
+  "wsl_probe": "Failed to attach disk ... ext4.vhdx ... ERROR_FILE_NOT_FOUND",
+  "timestamp": "2026-11-20T12:09:30-08:00"
+}

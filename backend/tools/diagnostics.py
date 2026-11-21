@@ -655,6 +655,80 @@ def _worker_request(job: dict[str, str], timeout: float) -> dict[str, Any]:
 atexit.register(shutdown_test_worker)
 
 
+def _run_unittest_sandboxed(
+    dest: Path,
+    start: str,
+    pattern: str,
+    timeout: float,
+    env: dict[str, str] | None,
+    python: str,
+) -> dict[str, Any]:
+    """One unittest job in the require_job spawn. The loader walks the scratch copy."""
+    from tools.code_exec import spawn_limited
+
+    placed = dest / "_prometheus_test_worker.py"
+    placed.write_bytes(Path(__file__).with_name("test_worker.py").read_bytes())
+    payload = json.dumps({"root": ".", "start": start or ".", "pattern": pattern or "test*.py"}) + "\n"
+    run_env = dict(env) if env else os.environ.copy()
+    run_env.pop("JARVIS_TEST_PARENT_PID", None)
+    run_env.pop("PROMETHEUS_TEST_WORKER", None)
+    spawned = spawn_limited(
+        [python or sys.executable, str(placed)],
+        cwd=Path(dest),
+        env=run_env,
+        timeout_sec=timeout,
+        stdin_text=payload,
+        run_id=_TEST_RUN_ID,
+        require_job=True,
+    )
+    if str(spawned.get("containment") or "") == "blocked":
+        message = str(spawned.get("error") or "The sandbox could not be armed.")
+        return {
+            "ok": False,
+            "passed": False,
+            "returncode": -1,
+            "summary": message,
+            "error": message,
+            "containment": "blocked",
+        }
+    if spawned.get("cancelled"):
+        message = str(spawned.get("error") or "Stopped by user.")
+        return {
+            "ok": False,
+            "passed": False,
+            "skipped": True,
+            "error": message,
+            "summary": message,
+            "containment": spawned.get("containment") or "job",
+        }
+    text = str(spawned.get("stdout") or "")
+    parsed: dict[str, Any] | None = None
+    for line in reversed(text.splitlines()):
+        stripped = line.strip()
+        if not (stripped.startswith("{") and stripped.endswith("}")):
+            continue
+        try:
+            candidate = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict) and "passed" in candidate:
+            parsed = candidate
+            break
+    if parsed is None:
+        detail = (text + "\n" + str(spawned.get("stderr") or "")).strip()
+        detail = detail or str(spawned.get("error") or "test worker exited")
+        return {
+            "ok": False,
+            "passed": False,
+            "returncode": 1,
+            "error": detail[-2500:],
+            "summary": detail[-2500:],
+            "containment": spawned.get("containment") or "job",
+        }
+    parsed["containment"] = spawned.get("containment") or "job"
+    return parsed
+
+
 def _format_worker_result(cmd: list[str], data: dict[str, Any]) -> dict[str, Any]:
     summary = str(data.get("summary") or data.get("error") or "")
     passed = bool(data.get("passed"))
@@ -699,20 +773,25 @@ def _run_command(
     cmd: list[str],
     timeout_sec: float,
     env: dict[str, str] | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
-    from tools.win_subprocess import popen_hidden
+    """Run one test command in the same require_job spawn as run_script.
 
+    The child is an AppContainer over a scratch copy. If that sandbox cannot
+    be armed, this returns blocked and does not start a plain process.
+    """
+    from tools.code_exec import spawn_limited
+
+    run_env = dict(env) if env else os.environ.copy()
+    limit = max(5.0, min(float(timeout_sec), 120.0))
     try:
-        proc = popen_hidden(
-            cmd,
-            cwd=str(dest),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            shell=False,
-            env=env,
+        spawned = spawn_limited(
+            list(cmd),
+            cwd=Path(dest),
+            env=run_env,
+            timeout_sec=limit,
+            run_id=run_id or _TEST_RUN_ID,
+            require_job=True,
         )
     except OSError as exc:
         return {
@@ -724,81 +803,65 @@ def _run_command(
             "stderr": "",
             "summary": str(exc),
             "error": str(exc),
+            "containment": "blocked",
         }
-    stdout_box: list[str] = []
-    stderr_box: list[str] = []
-    out_thread = threading.Thread(target=_read_tail, args=(proc.stdout, 6000, stdout_box), daemon=True)
-    err_thread = threading.Thread(target=_read_tail, args=(proc.stderr, 3000, stderr_box), daemon=True)
-    out_thread.start()
-    err_thread.start()
-    from tools.code_exec import _assign_job, _open_kill_job, _release_job_handle
-
-    holder = [_open_kill_job()]
-    if holder[0] and not _assign_job(holder[0], proc):
-        # The process is not in the job. Close the handle and keep the child.
-        # A raising _close_job still CloseHandles once. Do not kill here.
-        _release_job_handle(holder)
-    containment = "job" if holder[0] else "subprocess"
-    deadline = time.monotonic() + max(5.0, min(float(timeout_sec), 120.0))
-    timed_out = False
-    cancelled = ""
-    try:
-        while proc.poll() is None:
-            if _TEST_RUN_ID:
-                halt = _stopped_test_run(_TEST_RUN_ID)
-                if halt:
-                    cancelled = halt
-                    break
-            if time.monotonic() >= deadline:
-                timed_out = True
-                break
-            time.sleep(0.05)
-        if timed_out or cancelled:
-            # Close the job first so npm/pytest children die with the parent on Windows.
-            # A raising _close_job still CloseHandles once, and this stays before the kill.
-            _release_job_handle(holder)
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=1)
-            except Exception:
-                pass
-    finally:
-        # A job already closed above is empty, so this does not CloseHandle again.
-        _release_job_handle(holder)
-    out_thread.join(timeout=2)
-    err_thread.join(timeout=2)
-    for stream in (proc.stdout, proc.stderr):
-        if stream is not None:
-            try:
-                stream.close()
-            except Exception:
-                pass
-    stdout = stdout_box[0] if stdout_box else ""
-    stderr = stderr_box[0] if stderr_box else ""
+    stdout = str(spawned.get("stdout") or "")[-6000:]
+    stderr = str(spawned.get("stderr") or "")[-3000:]
+    timed_out = bool(spawned.get("timed_out"))
+    cancelled = bool(spawned.get("cancelled"))
     if timed_out:
         stderr = (stderr + "\n[timeout]")[-3000:]
+    containment = str(spawned.get("containment") or "")
+    if containment == "blocked":
+        message = str(spawned.get("error") or "The sandbox could not be armed.")
+        return {
+            "ok": False,
+            "passed": False,
+            "returncode": -1,
+            "command": " ".join(cmd),
+            "stdout": stdout,
+            "stderr": stderr,
+            "summary": message,
+            "error": message,
+            "containment": "blocked",
+        }
+    code = spawned.get("returncode")
     combined = (stdout + "\n" + stderr).strip()
-    passed = (not timed_out) and not cancelled and proc.returncode == 0
+    if "unittest" in cmd and ("NO TESTS RAN" in combined or "Ran 0 tests" in combined):
+        if "No tests ran" not in combined:
+            combined = (combined + "\nNo tests ran.").strip()
+        cancelled_text = ""
+    else:
+        cancelled_text = "Stopped by user." if cancelled else ""
+    passed = (
+        not timed_out
+        and not cancelled
+        and containment != "blocked"
+        and code == 0
+        and bool(spawned.get("ok"))
+    )
+    if "unittest" in cmd and "No tests ran" in combined:
+        passed = False
     result = {
         "ok": passed,
         "passed": passed,
-        "returncode": -1 if timed_out or cancelled else proc.returncode,
+        "returncode": -1 if timed_out or cancelled else code,
         "command": " ".join(cmd),
         "stdout": stdout,
         "stderr": stderr,
-        "summary": (cancelled or combined)[-2500:],
-        "containment": containment,
+        "summary": (cancelled_text or combined)[-2500:],
+        "containment": containment or "job",
     }
     if cancelled:
         result["skipped"] = True
-        result["error"] = cancelled
+        result["error"] = str(spawned.get("error") or "Stopped by user.")
         result["passed"] = False
         result["ok"] = False
+        result["summary"] = result["error"]
     elif timed_out:
         result["error"] = "timeout"
+    elif not passed and spawned.get("error"):
+        result["error"] = str(spawned.get("error"))
     return result
 
 
@@ -859,6 +922,21 @@ def run_python_tests(
             "summary": halt,
             "error": halt,
         }
+    from agents.execution_policy import deny_if_blocked
+
+    blocked = deny_if_blocked("host_exec")
+    if blocked:
+        err = str(blocked.get("error") or "Host execution blocked by run mode.")
+        return {
+            "ok": False,
+            "passed": False,
+            "skipped": True,
+            "blocked": True,
+            "run_mode": blocked.get("run_mode"),
+            "command": "",
+            "summary": err,
+            "error": err,
+        }
     global _TEST_RUN_ID
     previous_run = _TEST_RUN_ID
     _TEST_RUN_ID = run_id
@@ -899,21 +977,17 @@ def run_python_tests(
             # PYTHONPATH (its site-packages shadow the project's packages).
             prior = ""
         run_env["PYTHONPATH"] = prefix if not prior else prefix + os.pathsep + prior
-        unit = _unittest_args_from_cmd(cmd)
         limit = max(5.0, min(float(timeout_sec), 120.0))
+        unit = _unittest_args_from_cmd(cmd)
         if unit is not None:
-            start, pattern = unit
-            try:
-                data = _worker_request(
-                    {"root": str(dest), "start": start, "pattern": pattern},
-                    limit,
-                )
-            except OSError:
-                data = None
-            if data is not None:
+            data = _run_unittest_sandboxed(dest, unit[0], unit[1], limit, run_env, cmd[0])
+            if data.get("skipped") or data.get("containment") == "blocked":
+                formatted = _format_worker_result(cmd, data)
                 if data.get("skipped"):
-                    return data
-                return _format_worker_result(cmd, data)
+                    formatted["skipped"] = True
+                formatted["containment"] = data.get("containment") or "blocked"
+                return formatted
+            return _format_worker_result(cmd, data)
         return _run_command(dest, cmd, limit, env=run_env)
     except subprocess.TimeoutExpired:
         return {"ok": False, "passed": False, "error": "tests timed out"}

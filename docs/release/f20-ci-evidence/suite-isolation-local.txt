@@ -1,0 +1,4 @@
+﻿suite_isolation_pytest_exit=0
+tests=157 passed, 7 subtests passed
+recorded_utc=2026-11-19
+batch=test_suite_isolation,test_f18_billing,test_f10_pr07_task_machine,test_f22_task_pins,test_unattended_ceiling,test_pr03_containment,test_pr05_capability_gateway,test_orchestrator_schedule,test_always_on_agents,test_f08_f09_admission_commit

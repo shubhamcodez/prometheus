@@ -147,6 +147,7 @@ export async function sendMessageStream(
     onAgentStep,
     onUsage,
     onRun = null,
+    onAccepted = null,
     webSearchQuery = null,
     codingMode = false,
     codingProjectSnapshot = null,
@@ -232,6 +233,11 @@ export async function sendMessageStream(
             onRun?.(data.run_id)
             continue
           }
+          if (data.type === 'accepted') {
+            // F09: durable user seq before tokens so mid-frame reconnect can use after_seq.
+            onAccepted?.(data)
+            continue
+          }
           if (data.type === 'status') {
             onStatus?.(data)
             continue
@@ -270,6 +276,10 @@ export async function sendMessageStream(
               pending_approvals: data.pending_approvals ?? null,
               run_id: data.run_id ?? null,
               task_id: data.task_id ?? null,
+              server_committed: !!data.server_committed,
+              chat_id: data.chat_id ?? null,
+              user_message: data.user_message ?? null,
+              assistant_message: data.assistant_message ?? null,
             }
           }
         } catch {
@@ -674,6 +684,10 @@ export async function getRuntimeSettings() {
   return request('/settings/runtime')
 }
 
+export async function acknowledgeSettingsRepair() {
+  return request('/settings/repair/acknowledge', { method: 'POST', body: '{}' })
+}
+
 export async function setAutonomyLevel(autonomy) {
   return request('/settings/autonomy', {
     method: 'POST',
@@ -846,6 +860,51 @@ export async function searchChats(q) {
   return request(`/chat/search?q=${query}`)
 }
 
+/** Server-owned `/search-memory` turn (commits user+assistant). */
+export async function postSearchMemory(chatId, query, runId = '') {
+  return request('/chat/search-memory', {
+    method: 'POST',
+    body: JSON.stringify({
+      chat_id: chatId || '',
+      query: query || '',
+      run_id: runId || '',
+    }),
+  })
+}
+
+/** Server-owned `/btw` / `/side` turn (chat-only reply + durable commit). */
+export async function postSideTurn(chatId, message, command = 'side', runId = '', signal = null) {
+  return request('/chat/side', {
+    method: 'POST',
+    body: JSON.stringify({
+      chat_id: chatId || '',
+      message: message || '',
+      command: command || 'side',
+      run_id: runId || '',
+    }),
+    signal,
+  })
+}
+
+/** Restore a checkpoint and server-commit the `/undo` chat turn. */
+export async function postUndoRestore(chatId, checkpointId, userContent = '/undo', runId = '') {
+  return request('/chat/undo-restore', {
+    method: 'POST',
+    body: JSON.stringify({
+      chat_id: chatId || '',
+      checkpoint_id: checkpointId || '',
+      user_content: userContent || '/undo',
+      run_id: runId || '',
+    }),
+  })
+}
+
+/** Replay messages with seq > afterSeq (F09 disconnect recovery). */
+export async function fetchMessagesAfterSeq(chatId, afterSeq = 0) {
+  const q = new URLSearchParams({ after_seq: String(afterSeq || 0) })
+  return request(`/chat/messages/${encodeURIComponent(chatId)}?${q}`)
+}
+
 export async function compactChat(chatId) {
   return request('/chat/compact', {
     method: 'POST',
@@ -853,12 +912,56 @@ export async function compactChat(chatId) {
   })
 }
 
+/** Server-owned /help turn (commits user+assistant). */
+export async function postChatHelp(chatId = '') {
+  return request('/chat/help', {
+    method: 'POST',
+    body: JSON.stringify({ chat_id: chatId || '' }),
+  })
+}
+
+/** Atomic server commit for client-authored local turns (introduce wizard). */
+export async function postSurfaceTurn({
+  chatId = '',
+  userContent = '',
+  assistantContent = '',
+  surface = 'surface',
+  runId = '',
+} = {}) {
+  return request('/chat/surface-turn', {
+    method: 'POST',
+    body: JSON.stringify({
+      chat_id: chatId || '',
+      user_content: userContent || '',
+      assistant_content: assistantContent || '',
+      surface: surface || 'surface',
+      run_id: runId || '',
+    }),
+  })
+}
+
 export async function getChatHandoff(chatId) {
   return request(`/chat/handoff/${encodeURIComponent(chatId)}`)
 }
 
+/** Server-owned /handoff turn (commits user+assistant). */
+export async function postChatHandoff(chatId) {
+  return request('/chat/handoff', {
+    method: 'POST',
+    body: JSON.stringify({ chat_id: chatId }),
+  })
+}
+
 export async function getChatRecap(chatId) {
   return request(`/chat/recap/${encodeURIComponent(chatId)}`)
+}
+
+/** Server-owned /recap turn (commits user+assistant). */
+export async function postChatRecap(chatId) {
+  return request('/chat/recap', {
+    method: 'POST',
+    body: JSON.stringify({ chat_id: chatId }),
+  })
 }
 
 export async function forkChat(chatId, messageIndex, label = '') {
@@ -1185,6 +1288,57 @@ export async function setRunMode(runMode) {
   })
 }
 
+/** Assistance preference (Do / Collaborate / Coach) — orthogonal to run mode. */
+export async function setAssistanceMode(assistanceMode, opts = {}) {
+  return request('/settings/assistance-mode', {
+    method: 'POST',
+    body: JSON.stringify({
+      assistance_mode: assistanceMode,
+      owner_id: opts.ownerId || undefined,
+      scope_id: opts.scopeId || undefined,
+    }),
+  })
+}
+
+export async function getLearningStatus() {
+  return request('/learning/status')
+}
+
+export async function getLearningPilot() {
+  return request('/learning/pilot')
+}
+
+export async function enrollLearning(opts = {}) {
+  return request('/learning/enroll', {
+    method: 'POST',
+    body: JSON.stringify({
+      owner_id: opts.ownerId || undefined,
+      scope_id: opts.scopeId || undefined,
+      capture_categories: opts.captureCategories || undefined,
+    }),
+  })
+}
+
+export async function revokeLearning(opts = {}) {
+  return request('/learning/revoke', {
+    method: 'POST',
+    body: JSON.stringify({
+      owner_id: opts.ownerId || undefined,
+      scope_id: opts.scopeId || undefined,
+    }),
+  })
+}
+
+export async function getLearningProgress(ownerId) {
+  const q = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : ''
+  return request(`/learning/progress${q}`)
+}
+
+export async function deleteLearningData(ownerId) {
+  const q = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : ''
+  return request(`/learning/data${q}`, { method: 'DELETE' })
+}
+
 export async function setSpendLimits(maxTokens, warnTokens) {
   return request('/settings/spend', {
     method: 'POST',
@@ -1358,6 +1512,51 @@ export function approvePluginTool(pluginId, tool) {
     method: 'POST',
     body: JSON.stringify({ server: pluginId, tool }),
   })
+}
+
+export function getPersonal() {
+  return request('/personal')
+}
+
+export function savePersonalProfile(body) {
+  return request('/personal/profile', {
+    method: 'PUT',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export function savePersonalLogin(body) {
+  return request('/personal/logins', {
+    method: 'POST',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export function deletePersonalLogin(accountId) {
+  return request(`/personal/logins/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+}
+
+export function submitPersonalPost(body) {
+  return request('/personal/posts', {
+    method: 'POST',
+    body: JSON.stringify(body || {}),
+  })
+}
+
+export async function uploadPersonalMedia(file) {
+  const data = new FormData()
+  data.append('file', file)
+  const res = await fetch(`${getApiBase()}/personal/media`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders(),
+    body: data,
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(messageFromHttpBody(text, res.status))
+  }
+  return res.json()
 }
 
 export async function uploadPluginArchive(file) {

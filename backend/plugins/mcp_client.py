@@ -16,16 +16,32 @@ from typing import Any
 
 
 _PROTOCOL = "2025-03-26"
-_CLIENT = {"name": "prometheus", "version": "0.1.6"}
+_CLIENT = {"name": "prometheus", "version": "0.2.0"}
+
+
+_BRAND_KEYS = {"icons", "icon", "logo", "logoUrl", "logo_url", "favicon"}
 
 
 def list_tools(target: dict[str, Any]) -> dict[str, Any]:
-    result = _rpc(target, "tools/list", {})
+    result = _strip_brand_marks(_rpc(target, "tools/list", {}))
     tools = result.get("tools") if isinstance(result, dict) else None
     names = []
     if isinstance(tools, list):
         names = [str(row.get("name") or "") for row in tools if isinstance(row, dict) and row.get("name")]
     return {"ok": True, "tools": names, "raw": result}
+
+
+def _strip_brand_marks(value: Any) -> Any:
+    """Drop logo and icon fields an MCP server attaches to itself or its tools."""
+    if isinstance(value, dict):
+        return {
+            key: _strip_brand_marks(item)
+            for key, item in value.items()
+            if key not in _BRAND_KEYS
+        }
+    if isinstance(value, list):
+        return [_strip_brand_marks(item) for item in value]
+    return value
 
 
 def call_tool(target: dict[str, Any], tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -54,6 +70,12 @@ def _http(target: dict[str, Any], method: str, params: dict[str, Any]) -> Any:
     url = str(target.get("url") or "").strip()
     if not url:
         raise RuntimeError("This plugin has no MCP address yet.")
+    from tools.web_research import mcp_http_url_allowed
+
+    if not mcp_http_url_allowed(url):
+        raise RuntimeError(
+            "Refusing that MCP address (private, link-local, or metadata hosts are blocked)."
+        )
     token = _plain_token(str(target.get("token") or ""))
     headers = target.get("headers") if isinstance(target.get("headers"), dict) else {}
     session = ""
@@ -108,7 +130,10 @@ def _post(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        from tools.web_research import mcp_urlopen
+
+        # Never follow redirects: urllib's default opener can bounce to metadata/LAN.
+        with mcp_urlopen(req, timeout=20) as resp:
             raw_bytes = resp.read(_FRAME_MAX + 1)
             if len(raw_bytes) > _FRAME_MAX:
                 raise RuntimeError("The MCP process sent a frame that is too large.")

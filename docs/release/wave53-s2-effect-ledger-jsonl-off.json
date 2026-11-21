@@ -1,0 +1,54 @@
+{
+  "wave": 53,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s2_effect_ledger_jsonl_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "conversation_outbox_chat_jsonl_off"
+  ],
+  "audit_choice": "S2 effect-ledger JSONL-off cutover foundations (opt-in; default off)",
+  "closed": [
+    "config.effect_ledger_jsonl_off / PROMETHEUS_EFFECT_LEDGER_JSONL_OFF",
+    "fail-closed without effect_ledger_sqlite",
+    "skip effects/ledger.jsonl when jsonl_off armed",
+    "EffectLedgerStore.list_for_seed + SQLite-primary reload",
+    "inventory jsonl_off honesty",
+    "test_s2_effect_ledger_jsonl_off 9 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s2_effect_ledger_jsonl_off",
+    "ok": 9,
+    "failed": 0,
+    "regression": {
+      "module": "tests.test_s2_effect_ledger_writer",
+      "ok": 9
+    },
+    "combined_ok": 18
+  },
+  "s2": {
+    "jsonl_off_cutover_foundations": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

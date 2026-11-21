@@ -26,7 +26,9 @@ _CODA = (
     "When they ask what you remember, or about something from an earlier conversation, call recall_memory before you answer. "
     "When they explicitly ask you to remember a fact about them, call remember_this. "
     "You cannot edit files, run commands, or click the desktop from this voice session. "
-    "If they ask for that, tell them to send it in the text composer."
+    "Those actions require a typed ProposeAction handoff: read back the object, recipient, "
+    "and effect, wait for an explicit yes on sensitive work, then the server admits a "
+    "voice_handoff task. Never claim a send or click succeeded without a provider receipt."
 )
 
 

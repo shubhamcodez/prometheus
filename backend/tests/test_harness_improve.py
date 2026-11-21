@@ -80,6 +80,21 @@ class HarnessPromoteTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             shared, adopted = self._pair(tmp)
+            blocked = promote_rows(
+                shared,
+                adopted,
+                [
+                    {
+                        "component": "skills/check-tests/SKILL.md",
+                        "verdict": "helped",
+                        "change": "load the check-tests skill after a failure",
+                        "task_specific": False,
+                    },
+                ],
+            )
+            self.assertEqual(blocked["promoted"], [])
+            self.assertIn("human approval", " ".join(str(r.get("reason")) for r in blocked["skipped"]))
+
             out = promote_rows(
                 shared,
                 adopted,
@@ -102,6 +117,8 @@ class HarnessPromoteTests(unittest.TestCase):
                         "task_specific": True,
                     },
                 ],
+                human_approved=True,
+                approved_by="test-operator",
             )
             self.assertEqual(out["promoted"], ["skills/check-tests/SKILL.md"])
             self.assertTrue((shared / "skills" / "check-tests" / "SKILL.md").is_file())
@@ -114,6 +131,8 @@ class HarnessPromoteTests(unittest.TestCase):
                 shared,
                 adopted,
                 [{"component": "leak.txt", "verdict": "helped", "change": "reuse this note"}],
+                human_approved=True,
+                approved_by="test-operator",
             )
             self.assertEqual(leaked["promoted"], [])
             self.assertFalse((shared / "leak.txt").exists())

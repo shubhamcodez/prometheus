@@ -464,7 +464,7 @@ def _run_subagent(
     if runtime == "coding":
         from agents.coding_agent import run_coding_agent
 
-        return run_coding_agent(
+        reply, meta = run_coding_agent(
             brief,
             on_step,
             api_key,
@@ -475,6 +475,30 @@ def _run_subagent(
             coding_mode=coding_mode,
             active_file=active_file,
         )
+        # V4-CM-01 product wire: coding step that asks for preview browser verify
+        # runs the in-process sandbox fixture (not Playwright / not S3 Go).
+        try:
+            from cross_modal.product_wire import (
+                run_preview_from_handoff,
+                take_preview_handoff,
+                wants_preview_browser_verify,
+            )
+
+            if wants_preview_browser_verify(goal) and isinstance(meta, dict) and meta.get("cross_modal"):
+                handoff = take_preview_handoff(run_id or str((meta.get("cross_modal") or {}).get("run_id") or ""))
+                if handoff is not None:
+                    wire = run_preview_from_handoff(handoff, agent_trace=(goal or "")[:500])
+                    note = (
+                        f"\n\n**Preview browser:** verified (`{wire.code}`, task_id={wire.task_id})."
+                        if wire.ok
+                        else f"\n\n**Preview browser:** failed (`{wire.code}`): {wire.detail or wire.code}"
+                    )
+                    reply = (reply or "") + note
+                    meta = dict(meta)
+                    meta["preview_browser"] = wire.as_dict()
+        except Exception:
+            pass
+        return reply, meta
     if runtime == "shell":
         from agents.shell_agent import run_shell_agent
 

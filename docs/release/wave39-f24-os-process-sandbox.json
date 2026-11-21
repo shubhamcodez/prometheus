@@ -1,0 +1,28 @@
+{
+  "wave": 39,
+  "finding": "F24",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "os_process_network_sandbox_foundations": true,
+  "residual": "always-on firewall without elevation / Chromium-in-AppContainer / Landlock-Seatbelt / public hostile DNS",
+  "leap_still_number_one": true,
+  "proofs": {
+    "platform_guarantees_explicit": true,
+    "job_object_kill_on_close_synthetic_child": true,
+    "firewall_loopback_only_rule_args": true,
+    "firewall_arm_or_honest_elevation": true,
+    "require_os_job_fail_closed": true,
+    "require_os_network_fail_closed": true,
+    "playwright_launch_records_os_sandbox_state": true,
+    "appcontainer_for_chromium_claimed": false
+  },
+  "gates": {
+    "F24": "Partial — Wave39 OS process/network sandbox foundations Done (tree); always-on elevated / AppContainer-Chromium / other-OS / public DNS residual",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "tests": {
+    "test_f24_os_process_sandbox": "7 OK"
+  }
+}

@@ -60,7 +60,7 @@ def load_tasks(path: Optional[Path] = None) -> list[TaskSpec]:
 _DEFAULT_TASKS = (
     TaskSpec(
         id="book-sfo-jfk",
-        goal="Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com",
+        goal="Book a flight from SFO to JFK on 2026-12-19 for Ada Lovelace ada@example.com",
         success="booked",
         max_steps=12,
         notes="Full booking on sandbox:// with fare rules and passenger form.",
@@ -150,20 +150,19 @@ class ComputerUseSandbox:
         }
 
     def succeeded(self) -> bool:
+        """F12: score from independent simulated state, never a trace gold phrase."""
         session = self._session
         if session is None:
             return False
-        kind = (self.task.success or "").strip().lower()
-        if kind in {"booked", "book", "confirmation"}:
-            return bool(session.confirmation) and session.page == "done"
-        if kind in {"help", "help_desk", "hours"}:
-            text = session.snapshot().text(limit=2000).lower()
-            return session.page == "help" and "weekdays 9 to 5" in text
-        if kind in {"docs", "documentation"}:
-            return session.page == "docs"
-        if kind.startswith("page:"):
-            return session.page == kind.split(":", 1)[1].strip()
-        return False
+        from agents.browser_use.grading import grade_browser_session
+
+        verdict = grade_browser_session(
+            session,
+            goal=self.task.goal,
+            success=self.task.success or "",
+            trace="",
+        )
+        return bool(verdict.get("ok"))
 
     def score(self) -> float:
         """Binary success for the current episode (1.0 / 0.0)."""

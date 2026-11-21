@@ -1,0 +1,46 @@
+{
+  "wave": 50,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "f16_encrypted_traces_checkpoints_retention",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64_oom",
+    "wave49_actions_local_pack_redo"
+  ],
+  "audit_choice": "F16 encrypted traces/checkpoints + retention (Windows-closable F16 residual)",
+  "closed": [
+    "observability/secure_persist.py",
+    "PROMETHEUS_ENCRYPT_TRACES opt-in seal",
+    "PROMETHEUS_ENCRYPT_CHECKPOINTS opt-in seal + restore/list unwrap",
+    "PROMETHEUS_TRACE_RETENTION_DAYS / CHECKPOINT_RETENTION_DAYS age prune",
+    "read_jsonl_records sealed unwrap",
+    "test_secrets_privacy +5 Wave50 cases"
+  ],
+  "tests": {
+    "module": "tests.test_secrets_privacy",
+    "ok": 19,
+    "failed": 0,
+    "wave50_added": 5
+  },
+  "f16": {
+    "status": "done_tree_star",
+    "encrypted_traces_retention": "done_tree",
+    "non_windows_vault_residual": true
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

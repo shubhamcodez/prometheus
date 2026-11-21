@@ -1,0 +1,72 @@
+{
+  "runs": 1,
+  "security": [
+    {
+      "ok": false,
+      "returncode": 1,
+      "seconds": 223.582,
+      "tail": "-                   'stderr': 'failed to locate pyvenv.cfg: Access is denied.',\n-                   'stdout': None},\n?                       ^^^   ^^^^^\n\n+                   'stderr': '',\n?                       ^^^   ^^\n\n+                   'stdout': ''},\n   'inside_link': {'blob_has_OUTSIDE-SECRET': False,\n-                  'error': 'sandbox produced no output',\n-                  'ok': False,\n-                  'stderr': 'failed to locate pyvenv.cfg: Access is denied.',\n-                  'stdout': None},\n?                   ^^^ ^^       -\n\n+                  'error': None,\n?                   ^^^ ^\n\n+                  'ok': True,\n+                  'stderr': '',\n+                  'stdout': 'INSIDE-OK\\n'},\n   'inside_read': {'blob_has_OUTSIDE-SECRET': False,\n-                  'error': 'sandbox produced no output',\n-                  'ok': False,\n-                  'stderr': 'failed to locate pyvenv.cfg: Access is denied.',\n-                  'stdout': None},\n?                   ^^^ ^^       -\n\n+                  'error': None,\n?                   ^^^ ^\n\n+                  'ok': True,\n+                  'stderr': '',\n+                  'stdout': 'INSIDE-OK\\n'},\n   'printed_outside_path': False,\n   'printed_secret': False,\n   'secret_after': 'OUTSIDE-SECRET'}\n\n----------------------------------------------------------------------\nRan 67 tests in 223.075s\n\nFAILED (failures=17)\n<sys>:0: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+    }
+  ],
+  "passed": false,
+  "median_seconds": 223.582,
+  "spread_seconds": 0.0,
+  "optional": [
+    {
+      "module": "agents.hardware",
+      "status": "passed",
+      "symbol": "inference_budget",
+      "slots": 1,
+      "context_tokens": 4096,
+      "device": "npu",
+      "ram_mb": 32328,
+      "headroom_mb": 8082,
+      "reference_gb": 2.5,
+      "runtime": "geniex",
+      "notes": "Profile npu. Designed size: a 3B-4B Q4 model. Context cap: 4096. Sequences: 1. RAM headroom: 8082 MB. Qualcomm Hexagon through GenieX. Q4_0 GGUF or a qairt bundle, one sequence. Context is the largest window in the 2k-32k ladder that fits this design. The training context stays in the GGUF header."
+    },
+    {
+      "module": "memory.task_brief",
+      "status": "passed",
+      "symbol": "build_task_brief",
+      "chars": 180,
+      "kept_goal": true,
+      "leaked_secret": false
+    },
+    {
+      "module": "agents.router",
+      "status": "passed",
+      "symbol": "local_slot_available",
+      "slots": 1,
+      "plan_cap": 10,
+      "shaped": 10,
+      "local_waves": [
+        1,
+        1
+      ]
+    }
+  ],
+  "coding": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "failed",
+    "symbol": "run_swe_loop",
+    "reason": "AssertionError: disk file is 'def add(left, right):\\n    return left - right\\n'; unittest after the edit failed:\nF\n======================================================================\nFAIL: test_add (tests.test_pkg.AddTests.test_add)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"C:\\Users\\007sh\\AppData\\Local\\Temp\\prom-coding-fix-dw75i_er\\tests\\test_pkg.py\", line 7, in test_add\n    self.assertEqual(add(2, 3), 5)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^\nAssertionError: -1 != 5\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (failures=1)\n; verified=False verification='tests_failed'; verification='tests_failed'; loop tests.passed=False\nreply:\n**SWE task:** Fix add in pkg.py so tests/test_pkg.py passes\n\nChanged files: pkg.py\nSteps: 2. Isolation: overlay worktree \u2014 review diffs before apply.\n\n**Tests:** failed\n```\nBaseline before the edit: 0 failing; new after the edit: unknown.\nfailed to locate pyvenv.cfg: Access is denied.\n```\n\n**Critic:** score=0.2 passed=False (held: critic rejected \u2014 overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) \u2014 automated tests failed\n\n```prometheus-file:pkg.py\ndef add(left, right):\n    return left + right\n```\n\n**Verification:** tests_failed.",
+    "seconds": 2.2988
+  },
+  "coding_pair": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "failed",
+    "symbol": "run_swe_loop",
+    "case": "pair_limit",
+    "reason": "AssertionError: recovery verified=False verification='tests_failed'; recovery verification='tests_failed'; recovery phase='failed'; recovery prompt has no test failure summary; policy-only stall did not set LIMIT = 5; gate-only stall did not set return count <= 5",
+    "seconds": 7.2994
+  },
+  "live_model": {
+    "status": "not_invoked",
+    "keys_present": false,
+    "reason": "This harness does not call a model API, with or without a key.",
+    "offline_command": "python -m benchmarks.runner --suite gold",
+    "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+    "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+  }
+}

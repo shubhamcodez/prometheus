@@ -14,6 +14,7 @@ import re
 import socket
 import threading
 import time
+import urllib.request
 from collections import Counter
 from html import escape, unescape
 from html.parser import HTMLParser
@@ -873,6 +874,186 @@ def _blocked_address(address) -> bool:
     if getattr(address, "version", None) == 4 and address in _SHARED_CGNAT:
         return True
     return not bool(address.is_global)
+
+
+def _truthy_env(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def browser_ignore_https_errors() -> bool:
+    """TLS verification is on by default. Opt in only with an explicit dangerous flag.
+
+    ``PROMETHEUS_BROWSER_IGNORE_HTTPS_ERRORS=1`` rewrites HTTPS continues to the
+    checked IP and disables certificate checks for the Playwright context
+    (dangerous). Prefer the default: hostname continue through the HTTPS pin
+    proxy (TLS on, connect-time DNS TOCTOU closed).
+    """
+    return _truthy_env("PROMETHEUS_BROWSER_IGNORE_HTTPS_ERRORS")
+
+
+def browser_https_ip_pin() -> bool:
+    """Legacy operator flag for HTTPS IP-pin policy.
+
+    Product sessions register pins on ``HttpsPinTable`` and dial via the
+    loopback CONNECT proxy (TLS on). This flag alone, without a pin table and
+    without ``PROMETHEUS_BROWSER_IGNORE_HTTPS_ERRORS=1``, still **aborts** HTTPS
+    (fail closed). With ignore, HTTPS URL continues rewrite to the checked IP.
+    """
+    return _truthy_env("PROMETHEUS_BROWSER_HTTPS_IP_PIN")
+
+
+# Stable egress refusal codes for browser routes and graders (F24 / NET-* matrix).
+EGRESS_OK = ""
+EGRESS_FORBIDDEN_SCHEME = "FORBIDDEN_SCHEME"
+EGRESS_USERINFO = "USERINFO"
+EGRESS_PRIVATE_ADDRESS = "PRIVATE_ADDRESS"
+EGRESS_DNS_UNRESOLVED = "DNS_UNRESOLVED"
+
+_BROWSER_INTERNAL_SCHEMES = ("about:", "data:", "blob:")
+_BROWSER_FORBIDDEN_SCHEMES = (
+    "javascript:",
+    "file:",
+    "ws:",
+    "wss:",
+    "filesystem:",
+    "chrome:",
+    "chrome-extension:",
+    "view-source:",
+)
+
+
+def classify_browser_egress(url: str, *, resolve: bool = True) -> str:
+    """Return ``EGRESS_OK`` when a browser request may proceed, else a stable reason.
+
+    Distinguishes ``DNS_UNRESOLVED`` from ``PRIVATE_ADDRESS`` so unresolved names
+    such as ``shop.example`` are not mislabeled as private networks (NET-12).
+
+    Pass ``resolve=False`` for scheme/literal checks only so a following
+    ``_pinned_fetch`` can perform the single authoritative DNS lookup (rebinding
+    tests rely on one lookup per continue).
+    """
+    text = (url or "").strip()
+    if not text:
+        return EGRESS_OK
+    low = text.lower()
+    if low.startswith(_BROWSER_INTERNAL_SCHEMES):
+        return EGRESS_OK
+    if low.startswith(_BROWSER_FORBIDDEN_SCHEMES):
+        return EGRESS_FORBIDDEN_SCHEME
+    if not low.startswith(("http://", "https://")):
+        return EGRESS_FORBIDDEN_SCHEME
+    parsed = urlparse(text)
+    if parsed.username or parsed.password:
+        return EGRESS_USERINFO
+    if not public_web_url(text):
+        return EGRESS_PRIVATE_ADDRESS
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return EGRESS_PRIVATE_ADDRESS
+    try:
+        ipaddress.ip_address(host)
+        return EGRESS_OK
+    except ValueError:
+        pass
+    if re.fullmatch(r"[0-9a-fx.]+", host):
+        literal = _ipv4_from_host(host)
+        if literal is None:
+            return EGRESS_PRIVATE_ADDRESS
+        return EGRESS_PRIVATE_ADDRESS if _blocked_address(literal) else EGRESS_OK
+    if not resolve:
+        return EGRESS_OK
+    try:
+        host_ascii = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return EGRESS_DNS_UNRESOLVED
+    try:
+        infos = socket.getaddrinfo(host_ascii, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return EGRESS_DNS_UNRESOLVED
+    found = False
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else ()
+        if not sockaddr:
+            return EGRESS_DNS_UNRESOLVED
+        raw = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return EGRESS_DNS_UNRESOLVED
+        found = True
+        if _blocked_address(address):
+            return EGRESS_PRIVATE_ADDRESS
+    return EGRESS_OK if found else EGRESS_DNS_UNRESOLVED
+
+
+class _McpNoRedirect(urllib.request.HTTPRedirectHandler):
+    """Fail closed: MCP HTTP must not follow redirects to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise RuntimeError(
+            "Refusing MCP HTTP redirects (SSRF: destination must stay on the approved URL)."
+        )
+
+
+def mcp_urlopen(req: urllib.request.Request, timeout: float = 20):
+    """``urlopen`` for MCP that never follows redirects."""
+    opener = urllib.request.build_opener(_McpNoRedirect)
+    return opener.open(req, timeout=timeout)
+
+
+def _mcp_address_allowed(address) -> bool:
+    """Loopback is allowed for local MCP. Other non-global addresses are refused."""
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    if bool(getattr(address, "is_loopback", False)):
+        return True
+    return not _blocked_address(address)
+
+
+def mcp_http_url_allowed(url: str) -> bool:
+    """True for public http(s) MCP endpoints and loopback; false for LAN/metadata/link-local.
+
+    Personal plugins and ``.prometheus/mcp.json`` may point at a local server.
+    Cloud metadata, link-local, CGNAT, and RFC1918 hosts are refused so the
+    MCP HTTP path cannot be used as SSRF egress.
+    """
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    if host in {"localhost"} or host.endswith(".localhost"):
+        return True
+    literal = None
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        if re.fullmatch(r"[0-9a-fx.]+", host):
+            literal = _ipv4_from_host(host)
+    if literal is not None:
+        return _mcp_address_allowed(literal)
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return False
+    found = False
+    for info in infos:
+        sockaddr = info[4] if len(info) > 4 else ()
+        if not sockaddr:
+            return False
+        raw = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return False
+        found = True
+        if not _mcp_address_allowed(address):
+            return False
+    return found
 
 
 def public_web_url(url: str) -> bool:
@@ -2752,18 +2933,60 @@ def render_request_allowed(url: str) -> bool:
     return False
 
 
-def pinned_browser_continue(url: str) -> tuple[str, dict[str, str]] | None:
+def pinned_browser_continue(
+    url: str,
+    *,
+    pin_table: object | None = None,
+) -> tuple[str, dict[str, str]] | None:
     """Pin an http(s) browser request to the address that was already checked.
 
     Returns (pinned_url, headers) for route.continue_, or None to abort.
+    Private, link-local, metadata, CGNAT, unresolved DNS, websockets, and other
+    forbidden schemes abort (see ``classify_browser_egress``).
+
+    HTTPS (TLS on, default):
+
+    - With a pin table (product Playwright sessions): register the checked
+      public IP, then keep the hostname so certificates validate. The session's
+      CONNECT proxy dials that IP — connect-time DNS TOCTOU is closed without
+      ``ignore_https_errors``.
+    - Without a pin table: **abort** (fail closed). Hostname-only continue would
+      leave a rebind window; do not pretend otherwise.
+    - ``PROMETHEUS_BROWSER_IGNORE_HTTPS_ERRORS=1``: rewrite to the checked IP
+      (dangerous; cert checks off at the context).
+
+    HTTP still rewrites to the checked public IP. When a pin table is present,
+    the hostname→IP mapping is stored for proxy absolute-form requests too.
     """
+    # Scheme/literal/userinfo only here; DNS runs once inside _pinned_fetch.
+    reason = classify_browser_egress(url, resolve=False)
+    if reason:
+        return None
     low = (url or "").strip().lower()
     if not low.startswith(("http://", "https://")):
+        # about:/data:/blob: internals already classified as OK.
         return "", {}
     try:
         pinned, headers, _extensions = _pinned_fetch(url)
     except OSError:
         return None
+    pinned_ip = (urlparse(pinned).hostname or "").strip()
+    origin_host = (urlparse(url).hostname or "").strip()
+    if pin_table is not None and pinned_ip and hasattr(pin_table, "remember"):
+        try:
+            if origin_host:
+                pin_table.remember(origin_host, pinned_ip)  # type: ignore[attr-defined]
+            pin_table.remember(pinned_ip, pinned_ip)  # type: ignore[attr-defined]
+        except Exception:
+            return None
+    if low.startswith("https://"):
+        if browser_ignore_https_errors():
+            return pinned, headers
+        if pin_table is None:
+            # No CONNECT pin proxy → refuse HTTPS rather than leave TOCTOU open.
+            return None
+        # Hostname continue; proxy dials the registered public IP (TLS on).
+        return "", {}
     return pinned, headers
 
 

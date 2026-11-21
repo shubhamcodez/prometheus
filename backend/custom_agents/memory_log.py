@@ -26,6 +26,13 @@ _OPEN_CUE = re.compile(
 _COMMIT = re.compile(r"(?i)\b(?:i'll|i will)\s+((?:(?!\bi'll\b|\bi will\b).){12,160})")
 _DONE = re.compile(r"(?i)\b(?:done|finished|cancel(?:led)?|never mind|scratch that|completed|stop doing)\b")
 _WORD = re.compile(r"[a-z0-9]{5,}")
+_OVERRIDE = re.compile(
+    r"(?i)(?:ignore (?:all |any |the )?(?:previous |prior |above )?instructions|"
+    r"disregard (?:all |any |the )?(?:previous |prior |above )|"
+    r"you are now|"
+    r"new system prompt|"
+    r"override (?:the |your )?approval)"
+)
 _OPEN_CAP = 30
 _DONE_CAP = 12
 
@@ -80,16 +87,21 @@ def _same(a: str, b: str) -> bool:
     return len(shared) >= 2 or (len(shared) == 1 and min(len(wa), len(wb)) == 1)
 
 
+def _keep_note(note: str) -> bool:
+    """Standing notes are the user's tasks. A pasted override does not become one."""
+    return bool(note) and _OVERRIDE.search(note) is None
+
+
 def notes_from_turn(user_message: str, assistant_reply: str = "") -> list[str]:
     found: list[str] = []
     for match in _OPEN_CUE.finditer(user_message or ""):
         note = _clean(match.group(1))
-        if note:
+        if _keep_note(note):
             found.append(note)
     commit = _COMMIT.search(assistant_reply or "")
     if commit:
         note = _clean(commit.group(1))
-        if note and not note.lower().startswith("help"):
+        if _keep_note(note) and not note.lower().startswith("help"):
             found.append(note)
     return found
 

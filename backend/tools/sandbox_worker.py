@@ -540,6 +540,40 @@ def _curl_lib_proxy(real):
 # load allowed without letting the snippet import `_io` itself afterwards.
 _IMPORT_DEPTH = 0
 
+# platformdirs / yfinance load these at import time from a class body that is
+# not yet indexed by _frame_is_library. Allow only while a real import is in
+# flight (_IMPORT_DEPTH > 0); snippet ctypes.dlopen stays blocked.
+_SYSTEM_CTYPES_DLLS = frozenset(
+    {
+        "ole32",
+        "shell32",
+        "kernel32",
+        "advapi32",
+        "user32",
+        "ntdll",
+        "shlwapi",
+        "rpcrt4",
+    }
+)
+
+
+def _ctypes_system_dll_during_import(event: str, args) -> bool:
+    """Allow platformdirs/yfinance WinDLL use while a real import is in flight.
+
+    ``ctypes.dlopen`` / ``cdll`` args name the DLL; ``ctypes.dlsym`` args are
+    ``(handle, symbol)`` so only the import-depth gate applies there.
+    """
+    if _IMPORT_DEPTH <= 0:
+        return False
+    if event == "ctypes.dlsym":
+        return True
+    if not args:
+        return False
+    name = Path(str(args[0])).name.lower()
+    if name.endswith(".dll"):
+        name = name[:-4]
+    return name in _SYSTEM_CTYPES_DLLS
+
 
 def _install_import_guard():
     """Return the previous builtins.__import__. Library imports stay allowed."""
@@ -967,6 +1001,8 @@ def _audit(event, args) -> None:
     if event in _PROCESS_AUDIT or event.startswith(("os.exec", "os.spawn", "os.posix_spawn", "os.fork")):
         raise PermissionError("process launch is not allowed in the sandbox")
     if event in {"ctypes.dlopen", "ctypes.dlsym", "ctypes.cdll"}:
+        if _ctypes_system_dll_during_import(event, args):
+            return
         # CDLL's own frame is ctypes, so the snippet is one frame further up.
         if _snippet_past(("ctypes",)):
             raise PermissionError("process launch is not allowed in the sandbox")
@@ -1398,6 +1434,8 @@ def _sealed_audit_hook(root: Path | None):
                 raise ImportError(f"module {name!r} is not allowed in the sandbox")
             return
         if event in {"ctypes.dlopen", "ctypes.dlsym", "ctypes.cdll"}:
+            if _ctypes_system_dll_during_import(event, args):
+                return
             if is_snippet(sys._getframe(1), ("ctypes",)):
                 raise PermissionError("process launch is not allowed in the sandbox")
             return
@@ -1474,7 +1512,11 @@ def _install_call_monitor() -> None:
         qual = getattr(func, "__qualname__", None)
         mod = getattr(type(func), "__module__", "") or ""
         if mod == "ctypes" or mod.startswith("ctypes."):
-            return "process"
+            # WinExec/CreateProcess already classified above. Other CFuncPtr
+            # calls (CLSIDFromString for platformdirs) are not process spawns;
+            # keep a separate kind so site-packages import-time use can pass
+            # while snippet ctypes stays blocked in the monitor.
+            return "ctypes"
         if name in monitored or name in curl_drivers or name == "<cdata>":
             return "network"
         if isinstance(name, str) and (name.startswith("curl_") or name.startswith("_curl_")):
@@ -1523,6 +1565,14 @@ def _install_call_monitor() -> None:
                 ):
                     frame = frame.f_back
             if is_snippet(frame):
+                if kind == "ctypes":
+                    # Class bodies under site-packages are not yet in
+                    # _codes_for, so is_snippet is a false positive. Stdlib
+                    # spoof (co_filename → gzip.__file__) has no site-packages.
+                    path = ((frame.f_code.co_filename if frame else "") or "").replace("\\", "/").lower()
+                    if "site-packages" in path:
+                        return None
+                    raise deny("process launch is not allowed in the sandbox")
                 if kind == "process":
                     raise deny("process launch is not allowed in the sandbox")
                 raise deny("network access is not allowed in the sandbox")

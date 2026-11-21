@@ -2,5 +2,6 @@
 
 from .agent import run_browser_agent
 from .sandbox import run_sandbox_check
+from .session import BrowserSandbox, SandboxPolicy
 
-__all__ = ["run_browser_agent", "run_sandbox_check"]
+__all__ = ["BrowserSandbox", "SandboxPolicy", "run_browser_agent", "run_sandbox_check"]

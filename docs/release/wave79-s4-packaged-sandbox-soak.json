@@ -1,0 +1,75 @@
+{
+  "wave": 79,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_packaged_coding_sandbox_soak",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave78_redo",
+    "s4_attested_pilot_fake_go",
+    "claim_eligibility_attestation_flip",
+    "live_historical_repo_mining_product_e2e",
+    "nsis_installer_clean_lab_packaged_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S4 packaged coding-sandbox soak (real run_sandboxed_code install-reject + grade; explicit leftover after Wave76–78 injectable foundations)",
+  "closed": [
+    "learning/sandbox_soak.py PracticeSandboxSoak",
+    "injectable runner refused for soak honesty",
+    "TC-0337 adjacency sandbox_install_failed",
+    "real runner correct pass / wrong fail",
+    "public soak as_dict redacts gold/expected",
+    "mine fixture grant → soak with live_product_mining false",
+    "test_s4_packaged_sandbox_soak 8 OK"
+  ],
+  "deferred": [
+    "s4_attested_pilot",
+    "claim_eligibility_attestation",
+    "live_historical_repo_mining_product_e2e",
+    "nsis_installer_clean_lab_packaged_soak",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_packaged_sandbox_soak",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "practice_generator": {"module": "tests.test_s4_practice_generator", "ok": 8},
+      "repo_mining": {"module": "tests.test_s4_repo_mining", "ok": 8},
+      "protected_grader": {"module": "tests.test_s4_protected_grader", "ok": 8},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10}
+    },
+    "combined_ok": 55
+  },
+  "s4": {
+    "packaged_sandbox_soak_foundations": "done_tree",
+    "i08_unscoped_offsite_when_marked": "done_tree_wave78",
+    "repo_mining_foundations": "done_tree_wave77",
+    "practice_generator_foundations": "done_tree_wave76",
+    "protected_grader_foundations": "done_tree_wave75",
+    "learning_jsonl_off": "done_tree_wave74",
+    "learning_sqlite": "done_tree_wave73",
+    "attested_pilot": "open",
+    "heldout_grader_negatives_attested": false,
+    "live_historical_repo_mining": "not_claimed",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "Packaged coding-sandbox soak ≠ live product mining E2E or NSIS/clean-lab soak; attested pilot still open; S4 Not Go"
+}

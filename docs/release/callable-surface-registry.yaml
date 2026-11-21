@@ -1,0 +1,5040 @@
+schema_version: 1
+purpose: G0-attested callable surface registry (owners/policies/tests from tree)
+source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+generated_at: 2026-11-21T04:25:32Z
+attestation_note: >
+  Owners are module ids (not people). Policies are derived from known runtime
+  gates. Launch-critical mutating surfaces are surface_attested; remaining rows
+  use family_default. Explicit UNKNOWN_UNTIL_AUDITED only with residual reason.
+  Static first-party surfaces are diffed by surfaces.introspection; dynamic MCP
+  tool names and workspace file-based slash stay explicit_unknown meta rows.
+must_expand_via_runtime_introspection: false
+g0_status: launch_critical_closed_static_introspection_ok_dynamic_meta_unknown
+counts:
+  total: 331
+  surface_attested: 60
+  family_default: 269
+  explicit_unknown: 2
+  unknown_owner: 2
+  launch_critical: 26
+  launch_critical_gaps: 0
+surfaces:
+- surface_id: chat_tool.github_issues
+  family: chat_tool
+  entrypoint: github_issues
+  source_path: backend/tools/github_issues.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: chat_tool.python_sandbox
+  family: chat_tool
+  entrypoint: python_sandbox
+  source_path: backend/tools/python_sandbox.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: sandbox_confined_execution
+  effect_class: untrusted_execution
+  requires_approval: sandbox_only
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_code_sandbox
+- surface_id: chat_tool.weather
+  family: chat_tool
+  entrypoint: weather
+  source_path: backend/tools/weather.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: chat_tool.web_research
+  family: chat_tool
+  entrypoint: web_research
+  source_path: backend/tools/web_research.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_web_research
+- surface_id: chat_tool.web_search
+  family: chat_tool
+  entrypoint: web_search
+  source_path: backend/tools/web_search.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_web_research
+  - tests.test_launch_hardening
+- surface_id: checker.office_check
+  family: checker
+  entrypoint: office_check
+  source_path: backend/tools/office_check.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: office_checker_gate
+  effect_class: pure_read
+  requires_approval: none
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: data_tool.finance_data
+  family: data_tool
+  entrypoint: finance_data
+  source_path: backend/tools/finance_data.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: finance-data
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_agent_gates
+- surface_id: dynamic.mcp_runtime_tools
+  family: dynamic
+  entrypoint: "mcp:list_tools+approve"
+  source_path: backend/plugins/mcp_client.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: UNKNOWN_UNTIL_AUDITED
+  current_policy: UNKNOWN_UNTIL_AUDITED
+  effect_class: unknown
+  requires_approval: POLICY_DECISION_PENDING
+  attestation: explicit_unknown
+  migration_outcome: inventoried_0.2.0
+  status: explicit_unknown
+  residual: Plugin MCP tool names are discovered at runtime via list_tools / enabled plugin targets; catalog may print a subset. Default deny until approve_mcp_tool. Gated by skill.plugin-task and swe_tool.mcp_call — per-tool YAML expansion is intentionally not pinned.
+  test_ids: []
+- surface_id: dynamic.workspace_file_slash
+  family: dynamic
+  entrypoint: "slash:discover_commands"
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: UNKNOWN_UNTIL_AUDITED
+  current_policy: UNKNOWN_UNTIL_AUDITED
+  effect_class: unknown
+  requires_approval: POLICY_DECISION_PENDING
+  attestation: explicit_unknown
+  migration_outcome: inventoried_0.2.0
+  status: explicit_unknown
+  residual: Workspace file-based slash commands under .agents/commands, .prometheus/commands, .cursor/commands, .claude/commands are discovered per linked workspace via discover_commands — names cannot be pinned.
+  test_ids: []
+- surface_id: host_tool.shell_runner
+  family: host_tool
+  entrypoint: shell_runner
+  source_path: backend/tools/shell_runner.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_unattended_ceiling
+  - tests.test_pr03_containment
+  - tests.test_pr05_capability_gateway
+- surface_id: host_tool.workspace_run
+  family: host_tool
+  entrypoint: workspace_run
+  source_path: backend/tools/workspace_run.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.delete.bookmarks.bookmark_id
+  family: http
+  entrypoint: "DELETE /bookmarks/{bookmark_id}"
+  source_path: backend/main.py
+  source_line: 2980
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.delete.canvases.canvas_id
+  family: http
+  entrypoint: "DELETE /canvases/{canvas_id}"
+  source_path: backend/main.py
+  source_line: 3064
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.delete.canvases.canvas_id.share
+  family: http
+  entrypoint: "DELETE /canvases/{canvas_id}/share"
+  source_path: backend/main.py
+  source_line: 3084
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.delete.chat.chat_id
+  family: http
+  entrypoint: "DELETE /chat/{chat_id}"
+  source_path: backend/main.py
+  source_line: 3157
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.delete.custom-agents.agent_id
+  family: http
+  entrypoint: "DELETE /custom-agents/{agent_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 157
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.delete.custom-agents.agent_id.knowledge.filename
+  family: http
+  entrypoint: "DELETE /custom-agents/{agent_id}/knowledge/{filename}"
+  source_path: backend/custom_agents/api.py
+  source_line: 230
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.delete.custom-agents.agent_id.routines.routine_id
+  family: http
+  entrypoint: "DELETE /custom-agents/{agent_id}/routines/{routine_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 257
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.delete.custom-agents.agent_id.skills.skill_id
+  family: http
+  entrypoint: "DELETE /custom-agents/{agent_id}/skills/{skill_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 188
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: user_confirm
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.delete.learning.data
+  family: http
+  entrypoint: DELETE /learning/data
+  source_path: backend/main.py
+  source_line: 4480
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: local_write
+  requires_approval: owner_consent
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_i08_lineage
+- surface_id: http.delete.memory.facts.fact_id
+  family: http
+  entrypoint: "DELETE /memory/facts/{fact_id}"
+  source_path: backend/main.py
+  source_line: 4097
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: tombstone
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_secrets_privacy
+  - tests.test_memory_bank
+- surface_id: http.delete.personal.logins.account_id
+  family: http
+  entrypoint: "DELETE /personal/logins/{account_id}"
+  source_path: backend/main.py
+  source_line: 3450
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.delete.plugins.plugin_id
+  family: http
+  entrypoint: "DELETE /plugins/{plugin_id}"
+  source_path: backend/main.py
+  source_line: 2770
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: local_write
+  requires_approval: user_settings
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.delete.shell.session.session_id
+  family: http
+  entrypoint: "DELETE /shell/session/{session_id}"
+  source_path: backend/main.py
+  source_line: 2929
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: local_write
+  requires_approval: run_mode
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.get.a2a.tasks.task_id
+  family: http
+  entrypoint: "GET /a2a/tasks/{task_id}"
+  source_path: backend/main.py
+  source_line: 2553
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: remote-a2a
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: pure_read
+  requires_approval: a2a_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f23_capabilities
+- surface_id: http.get.agent.checkpoints
+  family: http
+  entrypoint: GET /agent/checkpoints
+  source_path: backend/main.py
+  source_line: 4051
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+- surface_id: http.get.agent.pending
+  family: http
+  entrypoint: GET /agent/pending
+  source_path: backend/main.py
+  source_line: 3967
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+- surface_id: http.get.agent.runs
+  family: http
+  entrypoint: GET /agent/runs
+  source_path: backend/main.py
+  source_line: 4024
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+- surface_id: http.get.auth.google.callback
+  family: http
+  entrypoint: GET /auth/google/callback
+  source_path: backend/main.py
+  source_line: 4153
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: auth-secrets
+  current_policy: google_oauth_plus_send_delete_hitl
+  effect_class: external_write
+  requires_approval: oauth_browser
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.auth.google.login
+  family: http
+  entrypoint: GET /auth/google/login
+  source_path: backend/main.py
+  source_line: 4131
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: auth-secrets
+  current_policy: google_oauth_plus_send_delete_hitl
+  effect_class: external_write
+  requires_approval: oauth_browser
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.auth.google.status
+  family: http
+  entrypoint: GET /auth/google/status
+  source_path: backend/main.py
+  source_line: 4119
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: auth-secrets
+  current_policy: google_oauth_plus_send_delete_hitl
+  effect_class: pure_read
+  requires_approval: none
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.automation.queue
+  family: http
+  entrypoint: GET /automation/queue
+  source_path: backend/main.py
+  source_line: 2520
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f26_triggers
+- surface_id: http.get.bookmarks
+  family: http
+  entrypoint: GET /bookmarks
+  source_path: backend/main.py
+  source_line: 2960
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.canvas.share.token
+  family: http
+  entrypoint: "GET /canvas/share/{token}"
+  source_path: backend/main.py
+  source_line: 3094
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: share_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.get.canvases
+  family: http
+  entrypoint: GET /canvases
+  source_path: backend/main.py
+  source_line: 3004
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.get.canvases.canvas_id
+  family: http
+  entrypoint: "GET /canvases/{canvas_id}"
+  source_path: backend/main.py
+  source_line: 3038
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.get.chat.branches.chat_id
+  family: http
+  entrypoint: "GET /chat/branches/{chat_id}"
+  source_path: backend/main.py
+  source_line: 2380
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.current-id
+  family: http
+  entrypoint: GET /chat/current-id
+  source_path: backend/main.py
+  source_line: 3144
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.handoff.chat_id
+  family: http
+  entrypoint: "GET /chat/handoff/{chat_id}"
+  source_path: backend/main.py
+  source_line: 2349
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.list
+  family: http
+  entrypoint: GET /chat/list
+  source_path: backend/main.py
+  source_line: 2327
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.messages.chat_id
+  family: http
+  entrypoint: "GET /chat/messages/{chat_id}"
+  source_path: backend/main.py
+  source_line: 2448
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.meta.chat_id
+  family: http
+  entrypoint: "GET /chat/meta/{chat_id}"
+  source_path: backend/main.py
+  source_line: 2388
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.reactions
+  family: http
+  entrypoint: GET /chat/reactions
+  source_path: backend/main.py
+  source_line: 2953
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.read.chat_id
+  family: http
+  entrypoint: "GET /chat/read/{chat_id}"
+  source_path: backend/main.py
+  source_line: 3149
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.recap.chat_id
+  family: http
+  entrypoint: "GET /chat/recap/{chat_id}"
+  source_path: backend/main.py
+  source_line: 2410
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.chat.search
+  family: http
+  entrypoint: GET /chat/search
+  source_path: backend/main.py
+  source_line: 2332
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.get.custom-agents
+  family: http
+  entrypoint: GET /custom-agents
+  source_path: backend/custom_agents/api.py
+  source_line: 118
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.custom-agents.tools
+  family: http
+  entrypoint: GET /custom-agents/tools
+  source_path: backend/custom_agents/api.py
+  source_line: 113
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.get.custom-agents.agent_id
+  family: http
+  entrypoint: "GET /custom-agents/{agent_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 134
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+- surface_id: http.get.debug.output
+  family: http
+  entrypoint: GET /debug/output
+  source_path: backend/main.py
+  source_line: 3769
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.folders.grants
+  family: http
+  entrypoint: GET /folders/grants
+  source_path: backend/main.py
+  source_line: 3819
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_folder_grants
+- surface_id: http.get.health
+  family: http
+  entrypoint: GET /health
+  source_path: backend/main.py
+  source_line: 4577
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.integrations.gmail.profile
+  family: http
+  entrypoint: GET /integrations/gmail/profile
+  source_path: backend/main.py
+  source_line: 4195
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.learning.export
+  family: http
+  entrypoint: GET /learning/export
+  source_path: backend/main.py
+  source_line: 4487
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: pure_read
+  requires_approval: owner_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.get.learning.lineage
+  family: http
+  entrypoint: GET /learning/lineage
+  source_path: backend/main.py
+  source_line: 4495
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: pure_read
+  requires_approval: owner_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.get.learning.pilot
+  family: http
+  entrypoint: GET /learning/pilot
+  source_path: backend/main.py
+  source_line: 4448
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: pure_read
+  requires_approval: owner_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.get.learning.progress
+  family: http
+  entrypoint: GET /learning/progress
+  source_path: backend/main.py
+  source_line: 4473
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: pure_read
+  requires_approval: owner_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.get.learning.status
+  family: http
+  entrypoint: GET /learning/status
+  source_path: backend/main.py
+  source_line: 4441
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: pure_read
+  requires_approval: owner_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.get.memory.dream
+  family: http
+  entrypoint: GET /memory/dream
+  source_path: backend/main.py
+  source_line: 3263
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.facts
+  family: http
+  entrypoint: GET /memory/facts
+  source_path: backend/main.py
+  source_line: 4065
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.facts.diff
+  family: http
+  entrypoint: GET /memory/facts/diff
+  source_path: backend/main.py
+  source_line: 4083
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.identity
+  family: http
+  entrypoint: GET /memory/identity
+  source_path: backend/main.py
+  source_line: 4104
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.map
+  family: http
+  entrypoint: GET /memory/map
+  source_path: backend/main.py
+  source_line: 3285
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.status
+  family: http
+  entrypoint: GET /memory/status
+  source_path: backend/main.py
+  source_line: 3242
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.user-profile
+  family: http
+  entrypoint: GET /memory/user-profile
+  source_path: backend/main.py
+  source_line: 3292
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.observability.actions
+  family: http
+  entrypoint: GET /observability/actions
+  source_path: backend/main.py
+  source_line: 4259
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.evals.cases
+  family: http
+  entrypoint: GET /observability/evals/cases
+  source_path: backend/main.py
+  source_line: 4298
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.evals.runs
+  family: http
+  entrypoint: GET /observability/evals/runs
+  source_path: backend/main.py
+  source_line: 4315
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.logs
+  family: http
+  entrypoint: GET /observability/logs
+  source_path: backend/main.py
+  source_line: 4251
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.metrics
+  family: http
+  entrypoint: GET /observability/metrics
+  source_path: backend/main.py
+  source_line: 4243
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.optimization
+  family: http
+  entrypoint: GET /observability/optimization
+  source_path: backend/main.py
+  source_line: 4320
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.spans
+  family: http
+  entrypoint: GET /observability/spans
+  source_path: backend/main.py
+  source_line: 4235
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.traces
+  family: http
+  entrypoint: GET /observability/traces
+  source_path: backend/main.py
+  source_line: 4229
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.usage
+  family: http
+  entrypoint: GET /observability/usage
+  source_path: backend/main.py
+  source_line: 3115
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.observability.usage.history
+  family: http
+  entrypoint: GET /observability/usage/history
+  source_path: backend/main.py
+  source_line: 3103
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.get.personal
+  family: http
+  entrypoint: GET /personal
+  source_path: backend/main.py
+  source_line: 3423
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.plugins
+  family: http
+  entrypoint: GET /plugins
+  source_path: backend/main.py
+  source_line: 2687
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.ready
+  family: http
+  entrypoint: GET /ready
+  source_path: backend/main.py
+  source_line: 5334
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.remote
+  family: http
+  entrypoint: GET /remote
+  source_path: backend/main.py
+  source_line: 2582
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: remote-a2a
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: pure_read
+  requires_approval: remote_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.settings.hardware
+  family: http
+  entrypoint: GET /settings/hardware
+  source_path: backend/main.py
+  source_line: 3401
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.settings.keys-status
+  family: http
+  entrypoint: GET /settings/keys-status
+  source_path: backend/main.py
+  source_line: 3779
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.settings.local-models
+  family: http
+  entrypoint: GET /settings/local-models
+  source_path: backend/main.py
+  source_line: 3408
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.settings.local-models.status
+  family: http
+  entrypoint: GET /settings/local-models/status
+  source_path: backend/main.py
+  source_line: 3415
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.settings.model
+  family: http
+  entrypoint: GET /settings/model
+  source_path: backend/main.py
+  source_line: 3336
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.settings.runtime
+  family: http
+  entrypoint: GET /settings/runtime
+  source_path: backend/main.py
+  source_line: 3558
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: pure_read
+  requires_approval: none
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_pr05_capability_gateway
+  - tests.test_settings_yaml_f25
+- surface_id: http.get.shell.session.session_id.poll
+  family: http
+  entrypoint: "GET /shell/session/{session_id}/poll"
+  source_path: backend/main.py
+  source_line: 2909
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: pure_read
+  requires_approval: run_mode
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.get.storage.chats-path
+  family: http
+  entrypoint: GET /storage/chats-path
+  source_path: backend/main.py
+  source_line: 3306
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.tasks
+  family: http
+  entrypoint: GET /tasks
+  source_path: backend/main.py
+  source_line: 3983
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.tasks.task_id
+  family: http
+  entrypoint: "GET /tasks/{task_id}"
+  source_path: backend/main.py
+  source_line: 3990
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.tools.grep
+  family: http
+  entrypoint: GET /tools/grep
+  source_path: backend/main.py
+  source_line: 4447
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.tools.weather
+  family: http
+  entrypoint: GET /tools/weather
+  source_path: backend/main.py
+  source_line: 4428
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.get.workspace.file
+  family: http
+  entrypoint: GET /workspace/file
+  source_path: backend/main.py
+  source_line: 3850
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: workspace_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+- surface_id: http.get.workspace.list
+  family: http
+  entrypoint: GET /workspace/list
+  source_path: backend/main.py
+  source_line: 3870
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: workspace_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+- surface_id: http.get.workspace.slash-catalog
+  family: http
+  entrypoint: GET /workspace/slash-catalog
+  source_path: backend/main.py
+  source_line: 2438
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: workspace_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+- surface_id: http.get.workspace.status
+  family: http
+  entrypoint: GET /workspace/status
+  source_path: backend/main.py
+  source_line: 3797
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: workspace_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+- surface_id: http.get.workspace.tree-stamp
+  family: http
+  entrypoint: GET /workspace/tree-stamp
+  source_path: backend/main.py
+  source_line: 3881
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: workspace_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+- surface_id: http.patch.canvases.canvas_id
+  family: http
+  entrypoint: "PATCH /canvases/{canvas_id}"
+  source_path: backend/main.py
+  source_line: 3048
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.patch.custom-agents.agent_id
+  family: http
+  entrypoint: "PATCH /custom-agents/{agent_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 139
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.patch.plugins.plugin_id
+  family: http
+  entrypoint: "PATCH /plugins/{plugin_id}"
+  source_path: backend/main.py
+  source_line: 2759
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.patch.tasks.task_id
+  family: http
+  entrypoint: "PATCH /tasks/{task_id}"
+  source_path: backend/main.py
+  source_line: 4000
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.a2a
+  family: http
+  entrypoint: POST /a2a
+  source_path: backend/main.py
+  source_line: 2532
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: remote-a2a
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: external_write
+  requires_approval: a2a_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f23_capabilities
+- surface_id: http.post.a2a.tasks
+  family: http
+  entrypoint: POST /a2a/tasks
+  source_path: backend/main.py
+  source_line: 2540
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: remote-a2a
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: external_write
+  requires_approval: a2a_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f23_capabilities
+- surface_id: http.post.agent.approve
+  family: http
+  entrypoint: POST /agent/approve
+  source_path: backend/main.py
+  source_line: 3974
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: high_impact
+  requires_approval: human_confirm_deny
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_product_surfaces
+  - tests.test_desktop_approval_qa44
+- surface_id: http.post.agent.checkpoints.restore
+  family: http
+  entrypoint: POST /agent/checkpoints/restore
+  source_path: backend/main.py
+  source_line: 4058
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: high_impact
+  requires_approval: hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+  - tests.test_product_surfaces
+- surface_id: http.post.agent.runs.run_id.steer
+  family: http
+  entrypoint: "POST /agent/runs/{run_id}/steer"
+  source_path: backend/main.py
+  source_line: 4041
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: high_impact
+  requires_approval: hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+  - tests.test_product_surfaces
+- surface_id: http.post.agent.runs.run_id.stop
+  family: http
+  entrypoint: "POST /agent/runs/{run_id}/stop"
+  source_path: backend/main.py
+  source_line: 4031
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: high_impact
+  requires_approval: hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_lifecycles
+  - tests.test_product_surfaces
+- surface_id: http.post.api.voice.log
+  family: http
+  entrypoint: POST /api/voice/log
+  source_path: backend/main.py
+  source_line: 2300
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.auth.google.disconnect
+  family: http
+  entrypoint: POST /auth/google/disconnect
+  source_path: backend/main.py
+  source_line: 4186
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: auth-secrets
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: auth_flow
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_launch_hardening
+  - tests.test_secrets_privacy
+- surface_id: http.post.auth.google.logout
+  family: http
+  entrypoint: POST /auth/google/logout
+  source_path: backend/main.py
+  source_line: 4177
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: auth-secrets
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: auth_flow
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_launch_hardening
+  - tests.test_secrets_privacy
+- surface_id: http.post.automation.queue
+  family: http
+  entrypoint: POST /automation/queue
+  source_path: backend/main.py
+  source_line: 2513
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: conversation_write
+  requires_approval: trigger_policy
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f26_triggers
+- surface_id: http.post.automation.webhooks
+  family: http
+  entrypoint: POST /automation/webhooks
+  source_path: backend/main.py
+  source_line: 2488
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: conversation_write
+  requires_approval: trigger_policy
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f26_triggers
+- surface_id: http.post.automation.webhooks.token
+  family: http
+  entrypoint: "POST /automation/webhooks/{token}"
+  source_path: backend/main.py
+  source_line: 2497
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: conversation_write
+  requires_approval: webhook_token
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f26_triggers
+  - tests.test_orchestrator_schedule
+- surface_id: http.post.bookmarks
+  family: http
+  entrypoint: POST /bookmarks
+  source_path: backend/main.py
+  source_line: 2973
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.post.canvases
+  family: http
+  entrypoint: POST /canvases
+  source_path: backend/main.py
+  source_line: 3011
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.post.canvases.canvas_id.share
+  family: http
+  entrypoint: "POST /canvases/{canvas_id}/share"
+  source_path: backend/main.py
+  source_line: 3074
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: http.post.chat.append
+  family: http
+  entrypoint: POST /chat/append
+  source_path: backend/main.py
+  source_line: 2178
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: loopback_token_auth
+  effect_class: conversation_write
+  requires_approval: server_owned_commit
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  residual: client-append residuals tracked under F08/F09
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.compact
+  family: http
+  entrypoint: POST /chat/compact
+  source_path: backend/main.py
+  source_line: 2339
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.fork
+  family: http
+  entrypoint: POST /chat/fork
+  source_path: backend/main.py
+  source_line: 2369
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.handoff
+  family: http
+  entrypoint: POST /chat/handoff
+  source_path: backend/main.py
+  source_line: 2910
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.help
+  family: http
+  entrypoint: POST /chat/help
+  source_path: backend/main.py
+  source_line: 2772
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.merge
+  family: http
+  entrypoint: POST /chat/merge
+  source_path: backend/main.py
+  source_line: 2399
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.new
+  family: http
+  entrypoint: POST /chat/new
+  source_path: backend/main.py
+  source_line: 2317
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.predict-next
+  family: http
+  entrypoint: POST /chat/predict-next
+  source_path: backend/main.py
+  source_line: 3709
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.reaction
+  family: http
+  entrypoint: POST /chat/reaction
+  source_path: backend/main.py
+  source_line: 2946
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.recap
+  family: http
+  entrypoint: POST /chat/recap
+  source_path: backend/main.py
+  source_line: 2984
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.response
+  family: http
+  entrypoint: POST /chat/response
+  source_path: backend/main.py
+  source_line: 893
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.rewind
+  family: http
+  entrypoint: POST /chat/rewind
+  source_path: backend/main.py
+  source_line: 2457
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.search-memory
+  family: http
+  entrypoint: POST /chat/search-memory
+  source_path: backend/main.py
+  source_line: 2803
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.send-message
+  family: http
+  entrypoint: POST /chat/send-message
+  source_path: backend/main.py
+  source_line: 981
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+  - tests.test_f08_f09_surface_turns
+- surface_id: http.post.chat.send-message-with-files
+  family: http
+  entrypoint: POST /chat/send-message-with-files
+  source_path: backend/main.py
+  source_line: 4348
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: file_upload
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.send-message.stream
+  family: http
+  entrypoint: POST /chat/send-message/stream
+  source_path: backend/main.py
+  source_line: 1226
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+  - tests.test_f08_f09_surface_turns
+- surface_id: http.post.chat.set-current
+  family: http
+  entrypoint: POST /chat/set-current
+  source_path: backend/main.py
+  source_line: 3135
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.side
+  family: http
+  entrypoint: POST /chat/side
+  source_path: backend/main.py
+  source_line: 2821
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.slash
+  family: http
+  entrypoint: POST /chat/slash
+  source_path: backend/main.py
+  source_line: 2425
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: slash_run_mode_or_read
+  effect_class: conversation_write
+  requires_approval: slash_handler
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: http.post.chat.surface-turn
+  family: http
+  entrypoint: POST /chat/surface-turn
+  source_path: backend/main.py
+  source_line: 2782
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.undo-prompt
+  family: http
+  entrypoint: POST /chat/undo-prompt
+  source_path: backend/main.py
+  source_line: 2472
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.chat.undo-restore
+  family: http
+  entrypoint: POST /chat/undo-restore
+  source_path: backend/main.py
+  source_line: 2869
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: http.post.coding.complete
+  family: http
+  entrypoint: POST /coding/complete
+  source_path: backend/main.py
+  source_line: 3955
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.custom-agents
+  family: http
+  entrypoint: POST /custom-agents
+  source_path: backend/custom_agents/api.py
+  source_line: 123
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.custom-agents.agent_id.duplicate
+  family: http
+  entrypoint: "POST /custom-agents/{agent_id}/duplicate"
+  source_path: backend/custom_agents/api.py
+  source_line: 148
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: profile_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+  - tests.test_always_on_agents
+- surface_id: http.post.custom-agents.agent_id.knowledge
+  family: http
+  entrypoint: "POST /custom-agents/{agent_id}/knowledge"
+  source_path: backend/custom_agents/api.py
+  source_line: 197
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: profile_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+  - tests.test_always_on_agents
+- surface_id: http.post.custom-agents.agent_id.routines
+  family: http
+  entrypoint: "POST /custom-agents/{agent_id}/routines"
+  source_path: backend/custom_agents/api.py
+  source_line: 239
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: profile_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+  - tests.test_always_on_agents
+- surface_id: http.post.custom-agents.agent_id.routines.routine_id.test
+  family: http
+  entrypoint: "POST /custom-agents/{agent_id}/routines/{routine_id}/test"
+  source_path: backend/custom_agents/api.py
+  source_line: 266
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: custom-agents
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: profile_scope
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_agent_dialogue
+  - tests.test_always_on_agents
+- surface_id: http.post.folders.grants
+  family: http
+  entrypoint: POST /folders/grants
+  source_path: backend/main.py
+  source_line: 3826
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: folder_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_folder_grants
+- surface_id: http.post.folders.grants.remove
+  family: http
+  entrypoint: POST /folders/grants/remove
+  source_path: backend/main.py
+  source_line: 3833
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: folder_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_folder_grants
+- surface_id: http.post.handoff.apply
+  family: http
+  entrypoint: POST /handoff/apply
+  source_path: backend/main.py
+  source_line: 2813
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.handoff.pull
+  family: http
+  entrypoint: POST /handoff/pull
+  source_path: backend/main.py
+  source_line: 2843
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.handoff.push
+  family: http
+  entrypoint: POST /handoff/push
+  source_path: backend/main.py
+  source_line: 2829
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.improve.promote
+  family: http
+  entrypoint: POST /improve/promote
+  source_path: backend/main.py
+  source_line: 2663
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.improve.reject
+  family: http
+  entrypoint: POST /improve/reject
+  source_path: backend/main.py
+  source_line: 2675
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.learning.enroll
+  family: http
+  entrypoint: POST /learning/enroll
+  source_path: backend/main.py
+  source_line: 4455
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: local_write
+  requires_approval: owner_consent
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.post.learning.revoke
+  family: http
+  entrypoint: POST /learning/revoke
+  source_path: backend/main.py
+  source_line: 4466
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: local_write
+  requires_approval: owner_consent
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.post.mcp.approve
+  family: http
+  entrypoint: POST /mcp/approve
+  source_path: backend/main.py
+  source_line: 2659
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.memory.dream
+  family: http
+  entrypoint: POST /memory/dream
+  source_path: backend/main.py
+  source_line: 3270
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: dreaming_consent_default_off
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_memory_dreaming
+- surface_id: http.post.memory.dream.revert
+  family: http
+  entrypoint: POST /memory/dream/revert
+  source_path: backend/main.py
+  source_line: 3278
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: privacy_gates
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.post.memory.facts
+  family: http
+  entrypoint: POST /memory/facts
+  source_path: backend/main.py
+  source_line: 4072
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: privacy_gates
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.post.memory.facts.revert
+  family: http
+  entrypoint: POST /memory/facts/revert
+  source_path: backend/main.py
+  source_line: 4090
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: privacy_gates
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.post.memory.ingest
+  family: http
+  entrypoint: POST /memory/ingest
+  source_path: backend/main.py
+  source_line: 3220
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: privacy_gates
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.post.observability.evals.generate
+  family: http
+  entrypoint: POST /observability/evals/generate
+  source_path: backend/main.py
+  source_line: 4287
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.post.observability.evals.run
+  family: http
+  entrypoint: POST /observability/evals/run
+  source_path: backend/main.py
+  source_line: 4303
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.post.observability.feedback-assess
+  family: http
+  entrypoint: POST /observability/feedback-assess
+  source_path: backend/main.py
+  source_line: 4267
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.post.observability.human-eval
+  family: http
+  entrypoint: POST /observability/human-eval
+  source_path: backend/main.py
+  source_line: 4337
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.post.observability.optimization.run
+  family: http
+  entrypoint: POST /observability/optimization/run
+  source_path: backend/main.py
+  source_line: 4327
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: observability
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_observability_paths
+- surface_id: http.post.personal.logins
+  family: http
+  entrypoint: POST /personal/logins
+  source_path: backend/main.py
+  source_line: 3440
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: personal-social
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: external_write
+  requires_approval: social_publish_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_personal_social
+- surface_id: http.post.personal.media
+  family: http
+  entrypoint: POST /personal/media
+  source_path: backend/main.py
+  source_line: 3460
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: personal-social
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: external_write
+  requires_approval: social_publish_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_personal_social
+- surface_id: http.post.personal.posts
+  family: http
+  entrypoint: POST /personal/posts
+  source_path: backend/main.py
+  source_line: 3471
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: personal-social
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: external_write
+  requires_approval: social_publish_grant
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_personal_social
+- surface_id: http.post.plugins
+  family: http
+  entrypoint: POST /plugins
+  source_path: backend/main.py
+  source_line: 2699
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.plugins.archive
+  family: http
+  entrypoint: POST /plugins/archive
+  source_path: backend/main.py
+  source_line: 2726
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.plugins.catalog.connector_id.install
+  family: http
+  entrypoint: "POST /plugins/catalog/{connector_id}/install"
+  source_path: backend/main.py
+  source_line: 2739
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.plugins.mcp
+  family: http
+  entrypoint: POST /plugins/mcp
+  source_path: backend/main.py
+  source_line: 2709
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.plugins.plugin_id.call
+  family: http
+  entrypoint: "POST /plugins/{plugin_id}/call"
+  source_path: backend/main.py
+  source_line: 2798
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.plugins.plugin_id.publish
+  family: http
+  entrypoint: "POST /plugins/{plugin_id}/publish"
+  source_path: backend/main.py
+  source_line: 2749
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.plugins.plugin_id.tools
+  family: http
+  entrypoint: "POST /plugins/{plugin_id}/tools"
+  source_path: backend/main.py
+  source_line: 2780
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_plugins
+- surface_id: http.post.profiles
+  family: http
+  entrypoint: POST /profiles
+  source_path: backend/main.py
+  source_line: 2617
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.profiles.switch
+  family: http
+  entrypoint: POST /profiles/switch
+  source_path: backend/main.py
+  source_line: 2624
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.remote.send
+  family: http
+  entrypoint: POST /remote/send
+  source_path: backend/main.py
+  source_line: 2593
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: remote-a2a
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: conversation_write
+  requires_approval: remote_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: remote auth matrix not fully OS-proven
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.review
+  family: http
+  entrypoint: POST /review
+  source_path: backend/main.py
+  source_line: 2864
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.settings.assistance-mode
+  family: http
+  entrypoint: POST /settings/assistance-mode
+  source_path: backend/main.py
+  source_line: 4422
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: learning-pilot
+  current_policy: learning_consent_owner_scope
+  effect_class: local_write
+  requires_approval: owner_consent
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_learning_s4
+  - tests.test_s4_pilot_ui
+- surface_id: http.post.settings.autonomy
+  family: http
+  entrypoint: POST /settings/autonomy
+  source_path: backend/main.py
+  source_line: 3659
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.capability-gateway
+  family: http
+  entrypoint: POST /settings/capability-gateway
+  source_path: backend/main.py
+  source_line: 4452
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_toggle
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_pr05_capability_gateway
+- surface_id: http.post.settings.chat-encryption
+  family: http
+  entrypoint: POST /settings/chat-encryption
+  source_path: backend/main.py
+  source_line: 3736
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.composer-predictions
+  family: http
+  entrypoint: POST /settings/composer-predictions
+  source_path: backend/main.py
+  source_line: 3699
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.debug
+  family: http
+  entrypoint: POST /settings/debug
+  source_path: backend/main.py
+  source_line: 3756
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.desktop-armed
+  family: http
+  entrypoint: POST /settings/desktop-armed
+  source_path: backend/main.py
+  source_line: 3720
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.dreaming
+  family: http
+  entrypoint: POST /settings/dreaming
+  source_path: backend/main.py
+  source_line: 3688
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.keys
+  family: http
+  entrypoint: POST /settings/keys
+  source_path: backend/main.py
+  source_line: 3784
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.accelerator
+  family: http
+  entrypoint: POST /settings/local-models/accelerator
+  source_path: backend/main.py
+  source_line: 3498
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.cancel
+  family: http
+  entrypoint: POST /settings/local-models/cancel
+  source_path: backend/main.py
+  source_line: 3429
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.delete
+  family: http
+  entrypoint: POST /settings/local-models/delete
+  source_path: backend/main.py
+  source_line: 3436
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.download
+  family: http
+  entrypoint: POST /settings/local-models/download
+  source_path: backend/main.py
+  source_line: 3422
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.endpoint
+  family: http
+  entrypoint: POST /settings/local-models/endpoint
+  source_path: backend/main.py
+  source_line: 3467
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.endpoint.clear
+  family: http
+  entrypoint: POST /settings/local-models/endpoint/clear
+  source_path: backend/main.py
+  source_line: 3487
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.endpoint.probe
+  family: http
+  entrypoint: POST /settings/local-models/endpoint/probe
+  source_path: backend/main.py
+  source_line: 3453
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.local-models.load
+  family: http
+  entrypoint: POST /settings/local-models/load
+  source_path: backend/main.py
+  source_line: 3519
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.model
+  family: http
+  entrypoint: POST /settings/model
+  source_path: backend/main.py
+  source_line: 3342
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.model.switch
+  family: http
+  entrypoint: POST /settings/model/switch
+  source_path: backend/main.py
+  source_line: 3379
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.quiet-hours
+  family: http
+  entrypoint: POST /settings/quiet-hours
+  source_path: backend/main.py
+  source_line: 3678
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.quiet-progress
+  family: http
+  entrypoint: POST /settings/quiet-progress
+  source_path: backend/main.py
+  source_line: 3704
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.repair.acknowledge
+  family: http
+  entrypoint: POST /settings/repair/acknowledge
+  source_path: backend/main.py
+  source_line: 4389
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.run-mode
+  family: http
+  entrypoint: POST /settings/run-mode
+  source_path: backend/main.py
+  source_line: 3665
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.shell
+  family: http
+  entrypoint: POST /settings/shell
+  source_path: backend/main.py
+  source_line: 3744
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.settings.spend
+  family: http
+  entrypoint: POST /settings/spend
+  source_path: backend/main.py
+  source_line: 3670
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: settings-config
+  current_policy: settings_schema_repair_defaults
+  effect_class: local_write
+  requires_approval: settings_write
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_settings_yaml_f25
+- surface_id: http.post.shell.session
+  family: http
+  entrypoint: POST /shell/session
+  source_path: backend/main.py
+  source_line: 2879
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.post.shell.session.session_id
+  family: http
+  entrypoint: "POST /shell/session/{session_id}"
+  source_path: backend/main.py
+  source_line: 2889
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.post.shell.session.session_id.raw
+  family: http
+  entrypoint: "POST /shell/session/{session_id}/raw"
+  source_path: backend/main.py
+  source_line: 2899
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.post.shell.session.session_id.resize
+  family: http
+  entrypoint: "POST /shell/session/{session_id}/resize"
+  source_path: backend/main.py
+  source_line: 2919
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_unattended_ceiling
+- surface_id: http.post.storage.chats-path
+  family: http
+  entrypoint: POST /storage/chats-path
+  source_path: backend/main.py
+  source_line: 3311
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.tasks.task_id.cancel
+  family: http
+  entrypoint: "POST /tasks/{task_id}/cancel"
+  source_path: backend/main.py
+  source_line: 4011
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.tools.python-sandbox
+  family: http
+  entrypoint: POST /tools/python-sandbox
+  source_path: backend/main.py
+  source_line: 4523
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.tools.shell
+  family: http
+  entrypoint: POST /tools/shell
+  source_path: backend/main.py
+  source_line: 4542
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.tools.web-search
+  family: http
+  entrypoint: POST /tools/web-search
+  source_path: backend/main.py
+  source_line: 4511
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.post.voice.action-outcome
+  family: http
+  entrypoint: POST /voice/action-outcome
+  source_path: backend/main.py
+  source_line: 2620
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.barge-in
+  family: http
+  entrypoint: POST /voice/barge-in
+  source_path: backend/main.py
+  source_line: 2637
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.confirm-action
+  family: http
+  entrypoint: POST /voice/confirm-action
+  source_path: backend/main.py
+  source_line: 2604
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.log
+  family: http
+  entrypoint: POST /voice/log
+  source_path: backend/main.py
+  source_line: 2299
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.propose-action
+  family: http
+  entrypoint: POST /voice/propose-action
+  source_path: backend/main.py
+  source_line: 2583
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.recall
+  family: http
+  entrypoint: POST /voice/recall
+  source_path: backend/main.py
+  source_line: 2277
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: pure_read
+  requires_approval: voice_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.reconnect
+  family: http
+  entrypoint: POST /voice/reconnect
+  source_path: backend/main.py
+  source_line: 2650
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.remember
+  family: http
+  entrypoint: POST /voice/remember
+  source_path: backend/main.py
+  source_line: 2288
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: local_write
+  requires_approval: voice_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_voice
+- surface_id: http.post.voice.session
+  family: http
+  entrypoint: POST /voice/session
+  source_path: backend/main.py
+  source_line: 2198
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_voice
+  - tests.test_f29_f30_voice_improve
+- surface_id: http.post.voice.turn
+  family: http
+  entrypoint: POST /voice/turn
+  source_path: backend/main.py
+  source_line: 2260
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: voice-session
+  current_policy: voice_no_actuation
+  effect_class: conversation_write
+  requires_approval: voice_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_voice
+  - tests.test_f29_f30_voice_improve
+- surface_id: http.post.workspace.hunks
+  family: http
+  entrypoint: POST /workspace/hunks
+  source_path: backend/main.py
+  source_line: 2640
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.post.workspace.hunks.approve
+  family: http
+  entrypoint: POST /workspace/hunks/approve
+  source_path: backend/main.py
+  source_line: 2647
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.post.workspace.link
+  family: http
+  entrypoint: POST /workspace/link
+  source_path: backend/main.py
+  source_line: 3804
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.post.workspace.run
+  family: http
+  entrypoint: POST /workspace/run
+  source_path: backend/main.py
+  source_line: 3891
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+  - tests.test_launch_hardening
+- surface_id: http.post.workspace.snapshot
+  family: http
+  entrypoint: POST /workspace/snapshot
+  source_path: backend/main.py
+  source_line: 3840
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.post.workspace.unlink
+  family: http
+  entrypoint: POST /workspace/unlink
+  source_path: backend/main.py
+  source_line: 3811
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_pr03_containment
+- surface_id: http.put.custom-agents.agent_id.memory
+  family: http
+  entrypoint: "PUT /custom-agents/{agent_id}/memory"
+  source_path: backend/custom_agents/api.py
+  source_line: 164
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.custom-agents.agent_id.routines.routine_id
+  family: http
+  entrypoint: "PUT /custom-agents/{agent_id}/routines/{routine_id}"
+  source_path: backend/custom_agents/api.py
+  source_line: 248
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.custom-agents.agent_id.skills
+  family: http
+  entrypoint: "PUT /custom-agents/{agent_id}/skills"
+  source_path: backend/custom_agents/api.py
+  source_line: 173
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.memory.identity
+  family: http
+  entrypoint: PUT /memory/identity
+  source_path: backend/main.py
+  source_line: 4111
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.memory.user-profile
+  family: http
+  entrypoint: PUT /memory/user-profile
+  source_path: backend/main.py
+  source_line: 3298
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.personal.profile
+  family: http
+  entrypoint: PUT /personal/profile
+  source_path: backend/main.py
+  source_line: 3430
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.put.workspace.file
+  family: http
+  entrypoint: PUT /workspace/file
+  source_path: backend/main.py
+  source_line: 3860
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: http.websocket.ws.agent-steps
+  family: http
+  entrypoint: WEBSOCKET /ws/agent-steps
+  source_path: backend/main.py
+  source_line: 4406
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: http-api
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: loopback_token
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: generic HTTP fallback — refine when route semantics unclear
+  test_ids:
+  - tests.test_launch_hardening
+- surface_id: integration_tool.google_workspace
+  family: integration_tool
+  entrypoint: google_workspace
+  source_path: backend/tools/google_workspace.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: google-workspace
+  current_policy: google_oauth_plus_send_delete_hitl
+  effect_class: external_write
+  requires_approval: send_delete_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_product_surfaces
+- surface_id: sandbox_tool.code_exec
+  family: sandbox_tool
+  entrypoint: code_exec
+  source_path: backend/tools/code_exec.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: sandbox_confined_execution
+  effect_class: untrusted_execution
+  requires_approval: sandbox_only
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_code_sandbox
+  - tests.test_coding_scope
+- surface_id: skill.browser-task
+  family: skill
+  entrypoint: "skill:browser-task"
+  tools: browser
+  source_path: .agents/skills/browser-task/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: browser-runtime
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: active_read
+  requires_approval: run_mode_plus_pay_buy_delete_refuse
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  residual: F13 packaged Chromium smoke still Partial
+  test_ids:
+  - tests.test_browser_network_hardening
+  - tests.test_f11_f12_swe_browser
+  - tests.test_browser_sandbox
+- surface_id: skill.code-task
+  family: skill
+  entrypoint: "skill:code-task"
+  tools: coding
+  source_path: .agents/skills/code-task/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_coding_harness
+  - tests.test_coding_scope
+- surface_id: skill.desktop-control
+  family: skill
+  entrypoint: "skill:desktop-control"
+  tools: desktop
+  source_path: .agents/skills/desktop-control/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: desktop-control
+  current_policy: screen_control_armed_plus_hitl
+  effect_class: high_impact
+  requires_approval: armed_plus_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_computer_use
+  - tests.test_desktop_approval_qa44
+- surface_id: skill.google-workspace
+  family: skill
+  entrypoint: "skill:google-workspace"
+  tools: google
+  source_path: .agents/skills/google-workspace/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: google-workspace
+  current_policy: google_oauth_plus_send_delete_hitl
+  effect_class: external_write
+  requires_approval: send_delete_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_product_surfaces
+- surface_id: skill.handoff
+  family: skill
+  entrypoint: "skill:handoff"
+  source_path: .agents/skills/handoff/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_product_surfaces
+- surface_id: skill.market-data
+  family: skill
+  entrypoint: "skill:market-data"
+  tools: finance
+  source_path: .agents/skills/market-data/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: finance-data
+  current_policy: authenticated_read_only
+  effect_class: active_read
+  requires_approval: none_read
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_agent_gates
+- surface_id: skill.office-files
+  family: skill
+  entrypoint: "skill:office-files"
+  tools: coding
+  source_path: .agents/skills/office-files/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: artifacts
+  current_policy: office_checker_gate
+  effect_class: local_write
+  requires_approval: office_checker
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f27_artifacts
+- surface_id: skill.plugin-task
+  family: skill
+  entrypoint: "skill:plugin-task"
+  tools: mcp
+  source_path: .agents/skills/plugin-task/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  residual: "per-tool MCP names: see dynamic.mcp_runtime_tools (explicit_unknown); default deny until approve"
+  test_ids:
+  - tests.test_plugins
+  - tests.test_pr05_capability_gateway
+- surface_id: skill.shell-task
+  family: skill
+  entrypoint: "skill:shell-task"
+  tools: shell
+  source_path: .agents/skills/shell-task/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_unattended_ceiling
+  - tests.test_pr05_capability_gateway
+- surface_id: skill.swe-fix
+  family: skill
+  entrypoint: "skill:swe-fix"
+  tools: coding
+  source_path: .agents/skills/swe-fix/SKILL.md
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+  - tests.test_f11_f12_swe_browser
+- surface_id: slash.architect
+  family: slash
+  entrypoint: /architect
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: staged_write
+  requires_approval: mode_switch
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_agent_gates
+- surface_id: slash.ask
+  family: slash
+  entrypoint: /ask
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: pure_read
+  requires_approval: mode_switch
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_agent_gates
+  - tests.test_pr05_capability_gateway
+- surface_id: slash.btw
+  family: slash
+  entrypoint: /btw
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.cd
+  family: slash
+  entrypoint: /cd
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.ci
+  family: slash
+  entrypoint: /ci
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.commands
+  family: slash
+  entrypoint: /commands
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.compact
+  family: slash
+  entrypoint: /compact
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.context
+  family: slash
+  entrypoint: /context
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.copy
+  family: slash
+  entrypoint: /copy
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.decision
+  family: slash
+  entrypoint: /decision
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.diff
+  family: slash
+  entrypoint: /diff
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.doctor
+  family: slash
+  entrypoint: /doctor
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.dream
+  family: slash
+  entrypoint: /dream
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.editor
+  family: slash
+  entrypoint: /editor
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.effort
+  family: slash
+  entrypoint: /effort
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.encrypt
+  family: slash
+  entrypoint: /encrypt
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.export
+  family: slash
+  entrypoint: /export
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.facts
+  family: slash
+  entrypoint: /facts
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.fan
+  family: slash
+  entrypoint: /fan
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.goal
+  family: slash
+  entrypoint: /goal
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.handoff
+  family: slash
+  entrypoint: /handoff
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.help
+  family: slash
+  entrypoint: /help
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.hook
+  family: slash
+  entrypoint: /hook
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.hunk
+  family: slash
+  entrypoint: /hunk
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.improve
+  family: slash
+  entrypoint: /improve
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: harness-improve
+  current_policy: authenticated_read_only
+  effect_class: local_write
+  requires_approval: human_promote
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_harness_improve
+  - tests.test_f29_f30_voice_improve
+- surface_id: slash.init
+  family: slash
+  entrypoint: /init
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.introduce
+  family: slash
+  entrypoint: /introduce
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.loop
+  family: slash
+  entrypoint: /loop
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: session_loop_store
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_f26_triggers
+- surface_id: slash.mcp
+  family: slash
+  entrypoint: /mcp
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.model
+  family: slash
+  entrypoint: /model
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.notify
+  family: slash
+  entrypoint: /notify
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.plan
+  family: slash
+  entrypoint: /plan
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: pure_read
+  requires_approval: mode_switch
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_agent_gates
+- surface_id: slash.profile
+  family: slash
+  entrypoint: /profile
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.queue
+  family: slash
+  entrypoint: /queue
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.recap
+  family: slash
+  entrypoint: /recap
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.rename
+  family: slash
+  entrypoint: /rename
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.repos
+  family: slash
+  entrypoint: /repos
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.review
+  family: slash
+  entrypoint: /review
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.rewind
+  family: slash
+  entrypoint: /rewind
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.schedule
+  family: slash
+  entrypoint: /schedule
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: automation-triggers
+  current_policy: unattended_tool_strip_ceiling
+  effect_class: local_write
+  requires_approval: user_clock_only
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_orchestrator_schedule
+  - tests.test_f26_triggers
+- surface_id: slash.search-memory
+  family: slash
+  entrypoint: /search-memory
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.shell
+  family: slash
+  entrypoint: /shell
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: runtime-security
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_plus_gateway
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_unattended_ceiling
+  - tests.test_pr03_containment
+- surface_id: slash.side
+  family: slash
+  entrypoint: /side
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.skill
+  family: slash
+  entrypoint: /skill
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.spend
+  family: slash
+  entrypoint: /spend
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.status
+  family: slash
+  entrypoint: /status
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.stop
+  family: slash
+  entrypoint: /stop
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.tasks
+  family: slash
+  entrypoint: /tasks
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.undo
+  family: slash
+  entrypoint: /undo
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: chat-admission
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: checkpoint_restore
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  residual: local /undo restore may still client-append (F09)
+  test_ids:
+  - tests.test_f08_f09_admission_commit
+- surface_id: slash.usage
+  family: slash
+  entrypoint: /usage
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.wake
+  family: slash
+  entrypoint: /wake
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: slash.worktree
+  family: slash
+  entrypoint: /worktree
+  source_path: backend/tools/slash_commands.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: slash-commands
+  current_policy: slash_run_mode_or_read
+  effect_class: pure_read
+  requires_approval: slash_handler
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_f08_f09_surface_turns
+  - tests.test_product_surfaces
+- surface_id: swe_tool.apply_patch
+  family: swe_tool
+  entrypoint: "swe:apply_patch"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+  - tests.test_f11_f12_swe_browser
+- surface_id: swe_tool.edit_docx
+  family: swe_tool
+  entrypoint: "swe:edit_docx"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.edit_image
+  family: swe_tool
+  entrypoint: "swe:edit_image"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.edit_notebook
+  family: swe_tool
+  entrypoint: "swe:edit_notebook"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_path_guards
+  - tests.test_swe_harness
+- surface_id: swe_tool.edit_pdf
+  family: swe_tool
+  entrypoint: "swe:edit_pdf"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.edit_pptx
+  family: swe_tool
+  entrypoint: "swe:edit_pptx"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.edit_xlsx
+  family: swe_tool
+  entrypoint: "swe:edit_xlsx"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.fan_worktrees
+  family: swe_tool
+  entrypoint: "swe:fan_worktrees"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.finish
+  family: swe_tool
+  entrypoint: "swe:finish"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.git_history
+  family: swe_tool
+  entrypoint: "swe:git_history"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.goto_definition
+  family: swe_tool
+  entrypoint: "swe:goto_definition"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.grep
+  family: swe_tool
+  entrypoint: "swe:grep"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.list_dir
+  family: swe_tool
+  entrypoint: "swe:list_dir"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.mcp_call
+  family: swe_tool
+  entrypoint: "swe:mcp_call"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: plugins-mcp
+  current_policy: mcp_ssrf_classifier_plus_gateway
+  effect_class: external_write
+  requires_approval: gateway_mcp_ceiling
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_plugins
+  - tests.test_pr05_capability_gateway
+- surface_id: swe_tool.read_file
+  family: swe_tool
+  entrypoint: "swe:read_file"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.read_note
+  family: swe_tool
+  entrypoint: "swe:read_note"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.record_decision
+  family: swe_tool
+  entrypoint: "swe:record_decision"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_product_asks
+- surface_id: swe_tool.run_file
+  family: swe_tool
+  entrypoint: "swe:run_file"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+  - tests.test_pr03_containment
+- surface_id: swe_tool.run_python
+  family: swe_tool
+  entrypoint: "swe:run_python"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: sandbox_confined_execution
+  effect_class: untrusted_execution
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_code_sandbox
+  - tests.test_swe_harness
+- surface_id: swe_tool.run_script
+  family: swe_tool
+  entrypoint: "swe:run_script"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: ask_plan_architect_deny_writes
+  effect_class: untrusted_execution
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+  - tests.test_pr03_containment
+- surface_id: swe_tool.run_tests
+  family: swe_tool
+  entrypoint: "swe:run_tests"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: sandbox_confined_execution
+  effect_class: untrusted_execution
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.search
+  family: swe_tool
+  entrypoint: "swe:search"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.set_status
+  family: swe_tool
+  entrypoint: "swe:set_status"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.string
+  family: swe_tool
+  entrypoint: "swe:string"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.update_plan
+  family: swe_tool
+  entrypoint: "swe:update_plan"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.write_canvas
+  family: swe_tool
+  entrypoint: "swe:write_canvas"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: swe_tool.write_file
+  family: swe_tool
+  entrypoint: "swe:write_file"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_swe_harness
+  - tests.test_path_guards
+- surface_id: swe_tool.write_note
+  family: swe_tool
+  entrypoint: "swe:write_note"
+  source_path: backend/agents/swe_tools.py
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: coding-swe
+  current_policy: capability_gateway_run_mode_hitl
+  effect_class: local_write
+  requires_approval: run_mode_hitl
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_swe_harness
+- surface_id: tauri.api_token
+  family: tauri_ipc
+  entrypoint: "invoke:api_token"
+  source_path: src-tauri/src/lib.rs
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: tauri-shell
+  current_policy: sidecar_identity_handshake
+  effect_class: pure_read
+  requires_approval: os_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  residual: packaged Tauri installer E2E still open (F28)
+  test_ids:
+  - tests.test_sidecar_handshake
+  - tests.test_sidecar_handshake_e2e
+  - tests.test_launch_hardening
+- surface_id: tauri.backend_health_hint
+  family: tauri_ipc
+  entrypoint: "invoke:backend_health_hint"
+  source_path: src-tauri/src/lib.rs
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: tauri-shell
+  current_policy: sidecar_identity_handshake
+  effect_class: pure_read
+  requires_approval: os_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_sidecar_handshake
+- surface_id: tauri.pick_workspace_folder
+  family: tauri_ipc
+  entrypoint: "invoke:pick_workspace_folder"
+  source_path: src-tauri/src/lib.rs
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: tauri-shell
+  current_policy: loopback_token_auth
+  effect_class: pure_read
+  requires_approval: os_session
+  attestation: surface_attested
+  migration_outcome: inventoried_0.2.0
+  status: attested
+  test_ids:
+  - tests.test_folder_grants
+- surface_id: tauri.set_theme_icon
+  family: tauri_ipc
+  entrypoint: "invoke:set_theme_icon"
+  source_path: src-tauri/src/theme_icon.rs
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: tauri-shell
+  current_policy: loopback_token_auth
+  effect_class: local_write
+  requires_approval: os_session
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  residual: no dedicated theme-icon unit; low risk IPC
+  test_ids: []

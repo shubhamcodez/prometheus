@@ -1,0 +1,11 @@
+{
+    "wave":  48,
+    "clearly_much_greater":  false,
+    "finding":  "F13",
+    "free_ram_gb":  6.15,
+    "kind":  "x64_skip",
+    "previous_wave46_approx_gb":  5.2,
+    "timestamp":  "2026-11-20T12:09:36.1271870-08:00",
+    "detail":  "free RAM 6.15 GB is not clearly \u003e\u003e prior ~5 GB WoA OOM class — skip per Wave48 rule (one attempt max only if clearly larger)",
+    "attempted":  false
+}

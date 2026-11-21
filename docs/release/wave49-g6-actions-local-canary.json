@@ -1,0 +1,126 @@
+﻿{
+    "wave":  49,
+    "date":  "2026-11-20",
+    "kind":  "g6_actions_local_canary_pack_plus_s0_packaging_inventory",
+    "leap_committed":  false,
+    "leap_still_number_one":  true,
+    "leap_ready_awaits":  "yes, commit the leap",
+    "s0_s5":  "all Not Go",
+    "fake_go":  false,
+    "head_committed":  "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "package_version_at_head":  "0.1.6",
+    "package_version_on_tree":  "0.2.0",
+    "ci_yml_local":  true,
+    "ci_yml_break_canary_wired":  true,
+    "gates_local":  [
+                        {
+                            "name":  "unittest-g6-actions-local-canary",
+                            "exit_code":  0,
+                            "expect":  0,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\unittest-g6-actions-local-canary.txt"
+                        },
+                        {
+                            "name":  "canary-green",
+                            "exit_code":  0,
+                            "expect":  0,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\canary-green.txt"
+                        },
+                        {
+                            "name":  "canary-deliberate-red",
+                            "exit_code":  1,
+                            "expect":  1,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\canary-deliberate-red.txt"
+                        },
+                        {
+                            "name":  "gold-suite",
+                            "exit_code":  0,
+                            "expect":  0,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\gold-suite.txt"
+                        },
+                        {
+                            "name":  "frontend-lint",
+                            "exit_code":  0,
+                            "expect":  0,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\frontend-lint.txt"
+                        },
+                        {
+                            "name":  "cargo-check",
+                            "exit_code":  0,
+                            "expect":  0,
+                            "ok":  true,
+                            "log":  "D:\\JARVIS\\test-artifacts\\wave49-canary\\cargo-check.txt"
+                        }
+                    ],
+    "all_local_gates_ok":  true,
+    "packaging_inventory":  {
+                                "releases":  [
+                                                 {
+                                                     "name":  "Prometheus_0.1.6_arm64-setup-admin.exe",
+                                                     "bytes":  118315696,
+                                                     "mtime":  "2026-11-11T11:31:27.5362439-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.1.6_arm64-setup-admin.exe.sig",
+                                                     "bytes":  424,
+                                                     "mtime":  "2026-11-11T11:31:28.7772045-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.1.6_arm64-setup.exe",
+                                                     "bytes":  118313866,
+                                                     "mtime":  "2026-11-11T11:30:31.7581378-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.1.6_arm64-setup.exe.sig",
+                                                     "bytes":  424,
+                                                     "mtime":  "2026-11-11T11:30:33.0025088-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.2.0_arm64-setup-admin.exe",
+                                                     "bytes":  315519049,
+                                                     "mtime":  "2026-11-20T09:09:00.4340399-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.2.0_arm64-setup-admin.exe.sig",
+                                                     "bytes":  424,
+                                                     "mtime":  "2026-11-20T09:09:03.1120556-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.2.0_arm64-setup.exe",
+                                                     "bytes":  315694421,
+                                                     "mtime":  "2026-11-20T09:02:19.5084853-08:00"
+                                                 },
+                                                 {
+                                                     "name":  "Prometheus_0.2.0_arm64-setup.exe.sig",
+                                                     "bytes":  424,
+                                                     "mtime":  "2026-11-20T09:02:22.6223023-08:00"
+                                                 }
+                                             ],
+                                "has_x64_setup":  false,
+                                "has_0_1_6_arm64_setup":  true,
+                                "has_0_2_0_arm64_setup":  true,
+                                "note":  "Local NSIS artifacts inventoried; not clean-lab / signed G6 Go"
+                            },
+    "remote_actions":  {
+                           "probed":  true,
+                           "repo":  "shubhamcodez/prometheus",
+                           "workflows":  [
+                                             {
+                                                 "name":  "Desktop installers",
+                                                 "path":  ".github/workflows/desktop-release.yml",
+                                                 "state":  "active"
+                                             }
+                                         ],
+                           "success_count":  0,
+                           "note":  "auth ok; ci.yml on remote only after leap+push"
+                       },
+    "honesty":  [
+                    "Do not claim Actions green/red URLs from this pack",
+                    "Do not claim G6 / S0-S5 Go",
+                    "Leap not committed / not pushed"
+                ]
+}

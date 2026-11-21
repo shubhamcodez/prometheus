@@ -1,0 +1,62 @@
+{
+  "wave": 61,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_bookmarks_sqlite_dual_write",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo",
+    "wave57_delete_chat_sqlite_redo",
+    "wave58_rename_create_chat_sqlite_redo",
+    "wave59_memory_items_sqlite_redo",
+    "wave60_memory_items_jsonl_off_redo",
+    "bookmarks_json_off",
+    "agent_state_dual_write"
+  ],
+  "audit_choice": "S1 bookmarks SQLite dual-write foundations (opt-in; default off; JSON still written)",
+  "closed": [
+    "config.bookmarks_sqlite / PROMETHEUS_BOOKMARKS_SQLITE default off",
+    "MigrationStore legacy_bookmarks table + upsert/delete/list/sync APIs",
+    "memory/bookmarks.py store sync dual-write",
+    "inventory bookmarks dual-write honesty note",
+    "test_s1_bookmarks_sqlite 8 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s1_bookmarks_sqlite",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave60": {"module": "tests.test_s1_memory_items_jsonl_off", "ok": 8},
+      "wave59": {"module": "tests.test_s1_memory_items_sqlite", "ok": 8}
+    },
+    "combined_ok": 24
+  },
+  "s1": {
+    "bookmarks_sqlite_dual_write_foundations": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

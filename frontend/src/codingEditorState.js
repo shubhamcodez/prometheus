@@ -88,7 +88,15 @@ export function closeTab(tabs, activePath, pathToClose) {
 export function markSaved(tabs, path, body) {
   const target = normalizeRelPath(path)
   return (Array.isArray(tabs) ? tabs : []).map((t) =>
-    t.relPath === target ? { ...t, body, draft: body, dirty: false } : t,
+    t.relPath === target ? { ...t, body, draft: body, dirty: false, conflict: false } : t,
+  )
+}
+
+/** A conflict save is not a clean save. The draft stays, and the tab stays dirty. */
+export function markConflict(tabs, path) {
+  const target = normalizeRelPath(path)
+  return (Array.isArray(tabs) ? tabs : []).map((t) =>
+    t.relPath === target ? { ...t, conflict: true, dirty: true } : t,
   )
 }
 
@@ -240,6 +248,60 @@ export function refreshTabFromWorkspaceRead(tabs, relPath, remote) {
   return upsertTab(list, partial)
 }
 
+/**
+ * Choose tab text when a disk read and a cached preview may both exist.
+ * Disk-only stays a normal workspace tab. A differing cache stays the draft.
+ */
+export function tabFromDiskAndCache(relPath, diskText, cacheText) {
+  const path = normalizeRelPath(relPath)
+  if (!path) return null
+  const hasDisk = diskText != null
+  const hasCache = cacheText != null
+  if (!hasDisk && !hasCache) return null
+  if (hasDisk && hasCache) {
+    const disk = String(diskText)
+    const cache = String(cacheText)
+    if (disk !== cache) {
+      return {
+        relPath: path,
+        kind: 'text',
+        body: disk,
+        draft: cache,
+        dirty: true,
+        conflict: true,
+        source: 'cache',
+        save_kind: 'preview_only',
+        imageUrl: null,
+        loading: false,
+        error: null,
+      }
+    }
+    return {
+      relPath: path,
+      kind: 'text',
+      body: disk,
+      draft: disk,
+      dirty: false,
+      conflict: false,
+      source: 'workspace',
+      imageUrl: null,
+      loading: false,
+      error: null,
+    }
+  }
+  if (hasDisk) return tabPartialFromWorkspaceRead(path, { ok: true, content: String(diskText) })
+  return {
+    relPath: path,
+    kind: 'text',
+    body: String(cacheText),
+    source: 'cache',
+    save_kind: 'preview_only',
+    imageUrl: null,
+    loading: false,
+    error: null,
+  }
+}
+
 /** Turn an App `ChatFilePreview`-shaped object into a tab partial for `upsertTab`. */
 export function tabFromPreview(preview) {
   if (!preview) return null
@@ -256,5 +318,7 @@ export function tabFromPreview(preview) {
     imageUrl: preview.imageUrl ?? null,
   }
   if (preview.draft !== undefined) partial.draft = preview.draft
+  if (preview.conflict != null) partial.conflict = !!preview.conflict
+  if (preview.save_kind) partial.save_kind = preview.save_kind
   return partial
 }

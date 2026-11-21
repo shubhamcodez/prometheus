@@ -1,6 +1,8 @@
 """In-flight run registry: spend caps, cancel, steer, checkpoints, child specialists."""
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import re
 import threading
@@ -31,12 +33,27 @@ _CP_LIST_CACHE: tuple | None = None
 _CP_CACHE_LOCK = threading.Lock()
 _CP_WRITES: dict[str, int] = {}
 
+# F22: frozen per-run execution pin. Global /model or settings must not mutate it.
+EXECUTION_PIN_VERSION = 1
+
 
 def set_current_ids(*, run_id: Optional[str] = None, chat_id: Optional[str] = None) -> None:
     if run_id is not None:
         _CURRENT_RUN.set(run_id or None)
     if chat_id is not None:
         _CURRENT_CHAT.set(chat_id or None)
+
+
+def reset_for_tests() -> None:
+    """Drop in-memory runs and context ids so suites cannot bleed pins (S0/CI)."""
+    global _CP_LIST_CACHE
+    with _LOCK:
+        _RUNS.clear()
+        _RECENT_COSTS.clear()
+        _CP_WRITES.clear()
+    with _CP_CACHE_LOCK:
+        _CP_LIST_CACHE = None
+    set_current_ids(run_id="", chat_id="")
 
 
 def current_run_id() -> Optional[str]:
@@ -47,8 +64,257 @@ def current_chat_id() -> Optional[str]:
     return _CURRENT_CHAT.get()
 
 
+def bind_turn_run(*, run_id: Optional[str] = None, chat_id: Optional[str] = None) -> None:
+    """Align the context run with this turn before supervisor gates (F22).
+
+    A prior ``start_run`` must not leave its pin current when the turn carries a
+    different ``run_id`` — otherwise that pin's Ask/Plan mode leaks into Agent
+    gates and can re-enter or drop coding incorrectly. Unknown run ids clear the
+    current run so ``mode_label`` falls back to settings until admission freezes
+    a fresh pin.
+    """
+    rid = (run_id or "").strip() or None
+    kwargs: dict[str, Optional[str]] = {}
+    if chat_id is not None:
+        kwargs["chat_id"] = (chat_id or "").strip() or ""
+    if not rid:
+        kwargs["run_id"] = ""
+        set_current_ids(**kwargs)
+        return
+    if rid == current_run_id():
+        if kwargs:
+            set_current_ids(**kwargs)
+        return
+    with _LOCK:
+        known = rid in _RUNS
+    kwargs["run_id"] = rid if known else ""
+    set_current_ids(**kwargs)
+
+
 def estimate_tokens(text: str) -> int:
     return max(0, len(text or "") // 4)
+
+
+def _capture_billing_pin() -> dict[str, Any]:
+    """Freeze provider/model used for pricing for the life of this run (F18)."""
+    provider = ""
+    model_id = ""
+    try:
+        from agents.models.effort import capability
+        from config import get_llm_provider, get_local_model_id
+
+        provider = str(get_llm_provider() or "").strip().lower()
+        if provider == "local":
+            model_id = str(get_local_model_id() or "local")
+        else:
+            model_id = str((capability(provider) or {}).get("model") or "")
+    except Exception:
+        provider = provider or "openai"
+    return {
+        "provider": provider or "openai",
+        "model_id": model_id,
+        "pinned_at": time.time(),
+    }
+
+
+def _prompt_bundle_hash() -> str:
+    """Lightweight stamp of identity prompt files. Not a full TaskSpec hash."""
+    try:
+        from config import data_root
+
+        root = data_root() / "identity"
+        parts: list[str] = []
+        for name in ("SOUL.md", "USER.md", "MEMORY.md"):
+            path = root / name
+            try:
+                st = path.stat()
+                parts.append(f"{name}:{int(st.st_mtime_ns)}:{int(st.st_size)}")
+            except OSError:
+                parts.append(f"{name}:missing")
+        raw = "|".join(parts).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()[:16]
+    except Exception:
+        return ""
+
+
+def capture_execution_pin(
+    *,
+    unattended: Optional[bool] = None,
+    trigger: str = "",
+    run_mode: Optional[str] = None,
+    provider: Optional[str] = None,
+    model_id: Optional[str] = None,
+    autonomy: Optional[str] = None,
+) -> dict[str, Any]:
+    """Snapshot mode/provider/model/autonomy for one admitted run (F22).
+
+    Values are frozen at capture time. Later ``set_run_mode`` / ``/model`` /
+    settings writes must not change this dict for an in-flight run.
+    """
+    from config import (
+        get_autonomy_level,
+        get_llm_provider,
+        get_local_model_id,
+        get_routing_model,
+        get_run_mode,
+    )
+
+    if unattended is None:
+        try:
+            from agents.execution_policy import is_unattended
+
+            unattended = bool(is_unattended())
+        except Exception:
+            unattended = False
+    else:
+        unattended = bool(unattended)
+
+    prov = (provider or get_llm_provider() or "openai").strip().lower()
+    mid = (model_id or "").strip()
+    if not mid:
+        mid = get_routing_model(prov)
+        if prov == "local":
+            local = (get_local_model_id() or "").strip()
+            if local:
+                mid = local
+    mode = (run_mode or get_run_mode() or "ask").strip().lower()
+    auto = (autonomy or get_autonomy_level() or "gated").strip().lower()
+    trig = (trigger or "").strip().lower()
+    if not trig:
+        trig = "scheduled" if unattended else "interactive"
+
+    return {
+        "version": EXECUTION_PIN_VERSION,
+        "run_mode": mode,
+        "provider": prov,
+        "model_id": mid,
+        "autonomy": auto,
+        "prompt_bundle_hash": _prompt_bundle_hash(),
+        "unattended": unattended,
+        "trigger": trig,
+        "revoked": False,
+        "revoked_at": None,
+        "revoke_reason": "",
+        "captured_at": time.time(),
+    }
+
+
+def _freeze_pin(pin: Optional[dict[str, Any]]) -> dict[str, Any]:
+    if not isinstance(pin, dict):
+        return capture_execution_pin()
+    return copy.deepcopy(pin)
+
+
+def current_execution_pin() -> Optional[dict[str, Any]]:
+    """Frozen pin for the current context run, or None."""
+    rid = current_run_id()
+    if not rid:
+        return None
+    with _LOCK:
+        rec = _RUNS.get(rid)
+        pin = rec.get("pin") if rec else None
+        return copy.deepcopy(pin) if isinstance(pin, dict) else None
+
+
+def get_execution_pin(run_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    rid = (run_id or current_run_id() or "").strip()
+    if not rid:
+        return None
+    with _LOCK:
+        rec = _RUNS.get(rid)
+        pin = rec.get("pin") if rec else None
+        return copy.deepcopy(pin) if isinstance(pin, dict) else None
+
+
+def pin_is_active(pin: Optional[dict[str, Any]]) -> bool:
+    """True while the frozen pin still governs an in-flight run.
+
+    Revoked pins never govern. A latched cancel also ends the grant: the next
+    turn must not inherit that run's mode/provider via a stale current_run_id
+    (F22 + stopped-coding resume).
+    """
+    if not (isinstance(pin, dict) and pin and not pin.get("revoked")):
+        return False
+    rid = current_run_id()
+    if rid and is_cancelled(rid):
+        return False
+    return True
+
+
+def revoke_execution_pin(
+    run_id: Optional[str] = None,
+    *,
+    reason: str = "",
+) -> Optional[dict[str, Any]]:
+    """Mark the run pin revoked. Revocation always wins over the frozen grant."""
+    rid = (run_id or current_run_id() or "").strip()
+    if not rid:
+        return None
+    with _LOCK:
+        rec = _RUNS.get(rid)
+        if not rec:
+            return None
+        pin = rec.get("pin")
+        if not isinstance(pin, dict):
+            pin = capture_execution_pin()
+            rec["pin"] = pin
+        pin["revoked"] = True
+        pin["revoked_at"] = time.time()
+        pin["revoke_reason"] = (reason or "")[:400]
+        rec["updated_at"] = time.time()
+        return public_run(rec)
+
+
+def effective_run_mode() -> str:
+    """Pinned run_mode while the run is live; else global config."""
+    pin = current_execution_pin()
+    if pin_is_active(pin) and pin.get("run_mode"):
+        return str(pin["run_mode"]).strip().lower()
+    from config import get_run_mode
+
+    return get_run_mode()
+
+
+def effective_provider() -> str:
+    pin = current_execution_pin()
+    if pin_is_active(pin) and pin.get("provider"):
+        return str(pin["provider"]).strip().lower()
+    from config import get_llm_provider
+
+    return get_llm_provider()
+
+
+def effective_model_id() -> str:
+    pin = current_execution_pin()
+    if pin_is_active(pin) and pin.get("model_id"):
+        return str(pin["model_id"]).strip()
+    from config import get_llm_provider, get_local_model_id, get_routing_model
+
+    prov = get_llm_provider()
+    if prov == "local":
+        local = (get_local_model_id() or "").strip()
+        if local:
+            return local
+    return get_routing_model(prov)
+
+
+def effective_autonomy() -> str:
+    pin = current_execution_pin()
+    if pin_is_active(pin) and pin.get("autonomy"):
+        return str(pin["autonomy"]).strip().lower()
+    from config import get_autonomy_level
+
+    return get_autonomy_level()
+
+
+def pin_revocation_block() -> Optional[str]:
+    pin = current_execution_pin()
+    if isinstance(pin, dict) and pin.get("revoked"):
+        why = (pin.get("revoke_reason") or "").strip()
+        if why:
+            return f"This run's execution pin was revoked: {why}"
+        return "This run's execution pin was revoked."
+    return None
 
 
 def _checkpoints_dir(run_id: str) -> Path:
@@ -59,7 +325,15 @@ def _checkpoints_dir(run_id: str) -> Path:
     return d
 
 
-def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = None) -> dict[str, Any]:
+def start_run(
+    *,
+    chat_id: str = "",
+    task_id: str = "",
+    run_id: Optional[str] = None,
+    pin: Optional[dict[str, Any]] = None,
+    unattended: Optional[bool] = None,
+    trigger: str = "",
+) -> dict[str, Any]:
     rid = run_id or str(uuid.uuid4())
     with _LOCK:
         existing = _RUNS.get(rid)
@@ -69,9 +343,18 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
                 existing["task_id"] = task_id
             existing["updated_at"] = time.time()
             # Do not uncancel an in-flight Stop, and do not reset stop_reason.
+            # Do not refresh the execution pin — admission snapshot stays frozen.
             existing["status"] = start_run_status(existing.get("status")).value
+            # Billing pin stays frozen for the life of the run.
+            if not isinstance(existing.get("billing_pin"), dict):
+                existing["billing_pin"] = _capture_billing_pin()
             _prune_runs_locked()
             return public_run(existing)
+    frozen = (
+        _freeze_pin(pin)
+        if pin is not None
+        else capture_execution_pin(unattended=unattended, trigger=trigger)
+    )
     rec = {
         "run_id": rid,
         "chat_id": chat_id or "",
@@ -79,6 +362,9 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
         "status": RunStatus.RUNNING.value,
         "tokens_in": 0,
         "tokens_out": 0,
+        "reserved_tokens": 0,
+        "usage_source": "estimated",
+        "billing_pin": _capture_billing_pin(),
         "started_at": time.time(),
         "updated_at": time.time(),
         "cancel": threading.Event(),
@@ -86,11 +372,19 @@ def start_run(*, chat_id: str = "", task_id: str = "", run_id: Optional[str] = N
         "children": [],
         "checkpoints": [],
         "stop_reason": "",
+        "pin": frozen,
     }
     with _LOCK:
         _prune_runs_locked()
         _RUNS[rid] = rec
     set_current_ids(run_id=rid, chat_id=chat_id or None)
+    if task_id:
+        try:
+            from agents.tasks import update_task
+
+            update_task(task_id, pin=copy.deepcopy(frozen), run_id=rid)
+        except Exception:
+            pass
     return public_run(rec)
 
 
@@ -110,14 +404,28 @@ def _prune_runs_locked() -> None:
 
 def public_run(rec: dict[str, Any]) -> dict[str, Any]:
     from agents.lifecycles.spend import classify_spend_phase
+    from agents.models.pricing import price_usage
 
     limits = get_spend_limits()
     used = int(rec.get("tokens_in") or 0) + int(rec.get("tokens_out") or 0)
+    reserved = int(rec.get("reserved_tokens") or 0)
+    # Reservations count against the cap so a parallel call cannot overbook.
+    budget_used = used + reserved
     cap = int(limits["max_tokens_per_run"])
     warn = int(limits["warn_tokens"])
     children = []
     for c in rec.get("children") or []:
         children.append({k: v for k, v in c.items() if k != "_cancel"})
+    pin = rec.get("pin")
+    billing_pin = rec.get("billing_pin") if isinstance(rec.get("billing_pin"), dict) else {}
+    priced = price_usage(
+        int(rec.get("tokens_in") or 0),
+        int(rec.get("tokens_out") or 0),
+        provider=billing_pin.get("provider"),
+        model_id=billing_pin.get("model_id"),
+        source=str(rec.get("usage_source") or "estimated"),
+        cached_tokens=int(rec.get("cached_tokens") or 0),
+    )
     pub = {
         "run_id": rec.get("run_id"),
         "chat_id": rec.get("chat_id"),
@@ -127,10 +435,18 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         "tokens_in": rec.get("tokens_in") or 0,
         "tokens_out": rec.get("tokens_out") or 0,
         "tokens_used": used,
-        "usd": round((int(rec.get("tokens_in") or 0) * 0.5 + int(rec.get("tokens_out") or 0) * 1.5) / 1_000_000, 6),
+        "reserved_tokens": reserved,
+        "usd": priced["usd"],
+        "cost_basis": priced.get("cost_basis") or "estimated",
+        "usage_source": priced.get("usage_source") or "estimated",
+        "billing_pin": dict(billing_pin) if billing_pin else None,
+        "cost_rates": {
+            "usd_per_million_in": priced.get("usd_per_million_in"),
+            "usd_per_million_out": priced.get("usd_per_million_out"),
+        },
         "max_tokens": cap,
         "warn_tokens": warn,
-        "spend_phase": classify_spend_phase(used, cap, warn).value,
+        "spend_phase": classify_spend_phase(budget_used, cap, warn).value,
         "started_at": rec.get("started_at"),
         "updated_at": rec.get("updated_at"),
         "children": children,
@@ -140,6 +456,7 @@ def public_run(rec: dict[str, Any]) -> dict[str, Any]:
         ],
         "stop_reason": rec.get("stop_reason") or "",
         "cancelled": bool(rec.get("cancel") and rec["cancel"].is_set()),
+        "pin": copy.deepcopy(pin) if isinstance(pin, dict) else None,
     }
     if "verified" in rec:
         pub["verified"] = bool(rec.get("verified"))
@@ -166,6 +483,20 @@ def list_active(chat_id: Optional[str] = None) -> list[dict[str, Any]]:
 
 
 def add_tokens(run_id: Optional[str], tin: int = 0, tout: int = 0) -> Optional[dict[str, Any]]:
+    """Charge estimated tokens. Prefer ``record_usage`` when provider counts exist."""
+    return record_usage(run_id, tin, tout, source="estimated")
+
+
+def record_usage(
+    run_id: Optional[str],
+    tin: int = 0,
+    tout: int = 0,
+    *,
+    source: str = "estimated",
+    cached_tokens: int = 0,
+    consume_reservation: int = 0,
+) -> Optional[dict[str, Any]]:
+    """Add usage. ``source='provider'`` marks counts as actual provider fields."""
     if not run_id:
         return None
     with _LOCK:
@@ -174,6 +505,47 @@ def add_tokens(run_id: Optional[str], tin: int = 0, tout: int = 0) -> Optional[d
             return None
         rec["tokens_in"] = int(rec.get("tokens_in") or 0) + max(0, int(tin))
         rec["tokens_out"] = int(rec.get("tokens_out") or 0) + max(0, int(tout))
+        if cached_tokens:
+            rec["cached_tokens"] = int(rec.get("cached_tokens") or 0) + max(0, int(cached_tokens))
+        if consume_reservation:
+            held = int(rec.get("reserved_tokens") or 0)
+            rec["reserved_tokens"] = max(0, held - max(0, int(consume_reservation)))
+        # Once any provider usage lands, the run reports actual basis.
+        if source == "provider":
+            rec["usage_source"] = "provider"
+        elif not rec.get("usage_source"):
+            rec["usage_source"] = "estimated"
+        rec["updated_at"] = time.time()
+        return public_run(rec)
+
+
+def reserve_tokens(run_id: Optional[str], tokens: int) -> Optional[dict[str, Any]]:
+    """Hold tokens against the spend cap before a model call completes."""
+    if not run_id:
+        return None
+    amount = max(0, int(tokens or 0))
+    with _LOCK:
+        rec = _RUNS.get(run_id)
+        if not rec:
+            return None
+        rec["reserved_tokens"] = int(rec.get("reserved_tokens") or 0) + amount
+        rec["updated_at"] = time.time()
+        return public_run(rec)
+
+
+def release_reservation(run_id: Optional[str], tokens: int | None = None) -> Optional[dict[str, Any]]:
+    """Drop a reservation (cancel / unused). Does not invent charged progress."""
+    if not run_id:
+        return None
+    with _LOCK:
+        rec = _RUNS.get(run_id)
+        if not rec:
+            return None
+        held = int(rec.get("reserved_tokens") or 0)
+        if tokens is None:
+            rec["reserved_tokens"] = 0
+        else:
+            rec["reserved_tokens"] = max(0, held - max(0, int(tokens)))
         rec["updated_at"] = time.time()
         return public_run(rec)
 
@@ -219,11 +591,29 @@ def halt_if_over_budget(run_id: Optional[str]) -> Optional[dict[str, Any]]:
     return {**info, "capped": True}
 
 
-def charge_model_call(run_id: Optional[str], prompt: str, reply: str) -> Optional[str]:
-    """Count one model call. Return a halt reason when the allowance is used up."""
+def charge_model_call(
+    run_id: Optional[str],
+    prompt: str,
+    reply: str,
+    *,
+    provider_usage: Any = None,
+) -> Optional[str]:
+    """Count one model call. Prefer provider usage fields when present (F18)."""
     if not run_id:
         return None
-    add_tokens(run_id, estimate_tokens(prompt), estimate_tokens(reply))
+    from agents.models.pricing import extract_provider_usage
+
+    extracted = extract_provider_usage(provider_usage)
+    if extracted:
+        record_usage(
+            run_id,
+            extracted["tokens_in"],
+            extracted["tokens_out"],
+            source="provider",
+            cached_tokens=int(extracted.get("cached_tokens") or 0),
+        )
+    else:
+        add_tokens(run_id, estimate_tokens(prompt), estimate_tokens(reply))
     return stop_reason(run_id)
 
 
@@ -290,6 +680,8 @@ def cancel_run(run_id: str, reason: str = "user_stop") -> Optional[dict[str, Any
         ev = rec.get("cancel")
         if ev:
             ev.set()
+        # Drop unused reservation so cancel does not look like spent budget (F18).
+        rec["reserved_tokens"] = 0
         rec["status"] = cancel_run_status(rec.get("status")).value
         rec["stop_reason"] = reason
         rec["updated_at"] = time.time()
@@ -445,7 +837,11 @@ def _over_budget_locked(rec: dict) -> bool:
     from agents.lifecycles.spend import SpendPhase, classify_spend_phase
 
     limits = get_spend_limits()
-    used = int(rec.get("tokens_in") or 0) + int(rec.get("tokens_out") or 0)
+    used = (
+        int(rec.get("tokens_in") or 0)
+        + int(rec.get("tokens_out") or 0)
+        + int(rec.get("reserved_tokens") or 0)
+    )
     cap = int(limits["max_tokens_per_run"])
     warn = int(limits["warn_tokens"])
     return classify_spend_phase(used, cap, warn) == SpendPhase.CAPPED
@@ -601,17 +997,38 @@ def record_checkpoint(
 ) -> Optional[dict[str, Any]]:
     rid = run_id or current_run_id() or "orphan"
     cid = "cp_" + uuid.uuid4().hex[:10]
+    safe_summary = (summary or "")[:300]
+    safe_payload = payload if isinstance(payload, dict) else {}
+    try:
+        from observability.redact import redact_for_checkpoint
+
+        safe_summary, safe_payload = redact_for_checkpoint(kind, safe_summary, safe_payload)
+    except Exception:
+        # Fail closed on the summary line only; keep payload for undo if redact breaks.
+        safe_summary = (summary or "")[:300]
+        safe_payload = payload if isinstance(payload, dict) else {}
     rec = {
         "id": cid,
         "run_id": rid,
         "kind": kind,
-        "summary": (summary or "")[:300],
+        "summary": safe_summary[:300],
         "created_at": time.time(),
-        "payload": payload,
+        "payload": safe_payload,
     }
     path = _checkpoints_dir(rid) / f"{cid}.json"
     try:
-        path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+        from observability.secure_persist import (
+            KIND_CHECKPOINT,
+            checkpoints_encrypted,
+            wrap_record,
+        )
+
+        disk = wrap_record(
+            KIND_CHECKPOINT,
+            rec,
+            encrypt=checkpoints_encrypted(),
+        )
+        path.write_text(json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         return None
     _CP_WRITES[path.parent.name] = _CP_WRITES.get(path.parent.name, 0) + 1
@@ -672,11 +1089,52 @@ def _checkpoint_header(path: Path, size: int) -> dict[str, Any] | None:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 return None
+            try:
+                from observability.secure_persist import is_sealed_envelope
+
+                if is_sealed_envelope(data):
+                    return {
+                        "id": data.get("id"),
+                        "run_id": data.get("run_id"),
+                        "kind": data.get("record_kind") or data.get("kind"),
+                        "summary": data.get("summary"),
+                        "created_at": data.get("created_at"),
+                    }
+            except Exception:
+                pass
             return {key: data.get(key) for key in keys}
         with path.open("r", encoding="utf-8") as handle:
             text = handle.read(_CP_HEAD)
     except (OSError, json.JSONDecodeError):
         return None
+    try:
+        # Sealed envelopes keep public fields at the top; prefer them when present.
+        if '"prometheus_sealed"' in text[:200]:
+            out_sealed: dict[str, Any] = {}
+            for name in ("id", "run_id", "summary"):
+                match = re.search(rf'"{name}"\s*:\s*"((?:\\.|[^"\\])*)"', text)
+                if not match:
+                    return None
+                try:
+                    out_sealed[name] = json.loads(f'"{match.group(1)}"')
+                except json.JSONDecodeError:
+                    return None
+            kind_match = re.search(r'"record_kind"\s*:\s*"((?:\\.|[^"\\])*)"', text)
+            if not kind_match:
+                return None
+            try:
+                out_sealed["kind"] = json.loads(f'"{kind_match.group(1)}"')
+            except json.JSONDecodeError:
+                return None
+            created = re.search(
+                r'"created_at"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)', text
+            )
+            if not created:
+                return None
+            out_sealed["created_at"] = float(created.group(1))
+            return out_sealed
+    except Exception:
+        pass
     out: dict[str, Any] = {}
     for name in ("id", "run_id", "kind", "summary"):
         match = re.search(rf'"{name}"\s*:\s*"((?:\\.|[^"\\])*)"', text)
@@ -753,6 +1211,16 @@ def restore_checkpoint(checkpoint_id: str) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         return {"ok": False, "error": str(e)}
+    try:
+        from observability.secure_persist import is_sealed_envelope, unwrap_record
+
+        if is_sealed_envelope(data):
+            opened = unwrap_record(data)
+            if not isinstance(opened, dict):
+                return {"ok": False, "error": "sealed checkpoint unreadable"}
+            data = opened
+    except Exception as e:
+        return {"ok": False, "error": f"sealed checkpoint: {e}"}
     payload = data.get("payload") or {}
     kind = data.get("kind")
     if kind == "workspace_write":

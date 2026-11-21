@@ -1,0 +1,34 @@
+{
+  "wave": 42,
+  "finding": "F24",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "public_hostile_dns_synthetic": "done_tree",
+  "public_hostile_dns_real_internet": false,
+  "chromium_system_dns_hijack": false,
+  "elevation_required": false,
+  "wire_udp_nameserver": "127.0.0.1",
+  "proofs": {
+    "hostile_rfc1918_wire_deny": true,
+    "metadata_wire_deny": true,
+    "mixed_public_private_wire_deny": true,
+    "connect_hostile_pin_403": true,
+    "rebind_after_pin_dials_public": true,
+    "cgnat_loopback_wire_deny": true
+  },
+  "residual": "always-on elevated firewall / Landlock-Seatbelt",
+  "f13_x64_closed": false,
+  "f13_x64_reason": "host is ARM64; no honest x64 NSIS/Chromium ship evidence without leap/cross-build",
+  "leap_still_number_one": true,
+  "s0_s5": "all Not Go",
+  "gates": {
+    "F24": "Partial — Wave42 public hostile DNS deny synthetic Done (tree); always-on elevated / Landlock-Seatbelt residual",
+    "F13": "Partial — unchanged (true VM / Authenticode / x64)",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "tests": {
+    "test_f24_hostile_dns_deny": "8 OK"
+  }
+}

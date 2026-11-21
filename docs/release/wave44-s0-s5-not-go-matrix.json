@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "kind": "s0_s5_not_go_requirement_matrix",
+  "wave": "Wave44",
+  "as_of": "2026-11-20",
+  "head_committed": "e0ef7f3",
+  "product_baseline": "0.1.6",
+  "leap_committed": false,
+  "closed_product_residual": false,
+  "closable_in_repo_p0_found": false,
+  "prior_stop_line": "WAVE43-F13-F24-STOP-LINE.md",
+  "normative": [
+    "Master Spec §20.2",
+    "Master Spec §23"
+  ],
+  "gates": {
+    "S0": "not_go",
+    "S1": "not_go",
+    "S2": "not_go",
+    "S3": "not_go",
+    "S4": "not_go",
+    "S5": "not_go",
+    "G0": "partial_not_go",
+    "G1": "not_go",
+    "G2": "not_go",
+    "G3": "not_go",
+    "G4": "not_go",
+    "G5": "not_go",
+    "G6": "not_go"
+  },
+  "f13_status": "partial",
+  "f13_residual": "true clean-machine VM / Authenticode / x64 (host ARM64)",
+  "f24_status": "partial",
+  "f24_residual": "always-on elevated firewall / Landlock-Seatbelt",
+  "invented_done_forbidden": [
+    "landlock",
+    "seatbelt",
+    "always_on_elevated_firewall",
+    "S0_S5_gate_go"
+  ],
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "exact_next_user_action": "yes, commit the leap",
+  "unblock_sequence": [
+    "yes, commit the leap",
+    "Actions green + deliberate-red ci.yml canary on leap SHA",
+    "out-of-repo labs: clean-VM / Authenticode / x64 / elevated firewall / Landlock-Seatbelt / live Google-Playwright-desktop / attested S4 pilot / advertised OS + signed G6"
+  ],
+  "evidence_doc": "docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md"
+}

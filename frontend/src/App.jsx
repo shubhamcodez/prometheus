@@ -17,6 +17,7 @@ import {
   stepStatusLabel,
   toolMessageFailure,
 } from './progressStrip'
+import { toolCardOutcome } from './toolCardOutcome'
 import { resumeChatId, shouldAbortComposer } from './runTarget'
 import { attachRunListPoll } from './runListPoll'
 import { userBubbleText, userFileLabels } from './messageFiles'
@@ -29,7 +30,7 @@ import {
   deleteChat,
   sendMessageStream,
   sendMessageWithFiles,
-  chatbotResponse,
+  fetchMessagesAfterSeq,
   appendChatLog,
   getChatsStoragePath,
   setChatsStoragePath,
@@ -56,6 +57,7 @@ import {
   getWeather,
   getWeatherAt,
   getRuntimeSettings,
+  acknowledgeSettingsRepair,
   setAutonomyLevel,
   setDesktopArmed,
   setChatEncryption,
@@ -70,15 +72,19 @@ import {
   workspaceTreeStamp,
   readWorkspaceFile,
   writeWorkspaceFile,
-  requestCodingComplete,
   listPendingApprovals,
   resolveAgentApproval,
   pickWorkspaceFolderNative,
   isDesktopShell,
   searchChats,
   compactChat,
-  getChatHandoff,
-  getChatRecap,
+  postChatHelp,
+  postSurfaceTurn,
+  postChatHandoff,
+  postChatRecap,
+  postSearchMemory,
+  postSideTurn,
+  postUndoRestore,
   forkChat,
   mergeChat,
   getChatMeta,
@@ -94,6 +100,8 @@ import {
   createCanvas,
   getSlashCatalog,
   setRunMode,
+  setAssistanceMode,
+  enrollLearning,
   setSpendLimits,
   setQuietHours,
   setDreamingSettings,
@@ -190,10 +198,11 @@ import {
 import { CustomAgentEditor } from './CustomAgentEditor'
 import { Sidebar } from './Sidebar'
 import { PluginsPage } from './Plugins'
+import { PersonalInfoPage } from './PersonalInfo'
 import { UsagePage } from './UsagePage'
 import { TitleBar } from './TitleBar'
 import FolderGrants from './FolderGrants'
-import { ControlPlane, ModeMenu } from './ControlPlane'
+import { AssistanceModeMenu, ControlPlane, ModeMenu } from './ControlPlane'
 import {
   buildSnapshotFromDirectoryHandle,
   listTreePathsFromDirectoryHandle,
@@ -230,11 +239,13 @@ import {
   upsertTab,
   closeTab,
   markSaved,
+  markConflict,
   upsertTabContent,
   tabFromPreview,
   activeFilePayload,
   workspaceFileKind,
   tabPartialFromWorkspaceRead,
+  tabFromDiskAndCache,
   refreshTabFromWorkspaceRead,
 } from './codingEditorState'
 import {
@@ -254,6 +265,8 @@ import {
   ensureWorkspaceLinked,
   workspaceWriteErrorMessage,
   recordWorkspaceUndoIfChanged,
+  workspaceSaveKind,
+  saveResultKind,
 } from './codingDesktopWrite'
 import { stripPrometheusFileFencesForDisplay, hiddenDiffLabel } from './workspaceFileEdits'
 import { choiceLines } from './choiceLines'
@@ -277,6 +290,11 @@ import {
   composerPrimaryClass,
 } from './composerLifecycle'
 import { StreamPhase, acceptTerminalRuns, isTerminalStreamPhase, parseStreamPhase, setStreamPhase, streamPhaseAccepts } from './streamLifecycle'
+import {
+  maxKnownSeq,
+  reconcileAfterMidFrameDrop,
+  shouldReconcileOnStreamError,
+} from './sseReplayReconcile'
 import { localFallbackAllowed } from './workspaceReviewLifecycle'
 import { IntroducePhase, classifyIntroduce } from './introduceLifecycle'
 import { isOpenTaskStatus } from './taskLifecycle'
@@ -294,7 +312,6 @@ import {
   parseCodingMode,
   setCodingMode as transitionCodingMode,
 } from './codingModeLifecycle'
-import { CHAT_HELP_MANUAL_MARKDOWN } from './chatHelpManual'
 import DebugTerminal from './DebugTerminal'
 import { readDeviceCoordinates } from './deviceLocation'
 import LivePreview, { isPreviewLanguage } from './LivePreview'
@@ -311,7 +328,6 @@ import {
   formatIntroduceQuestion,
 } from './userProfileIntroduce'
 import {
-  pushWorkspaceEdit,
   pushWorkspaceCommitBatch,
   workspaceUndoStatus,
   peekWorkspaceUndo,
@@ -460,6 +476,7 @@ function parseToolMessage(content) {
       }]
     }
     const failure = toolMessageFailure(t)
+    const outcome = toolCardOutcome(t)
     return {
       name,
       input,
@@ -474,6 +491,7 @@ function parseToolMessage(content) {
       extra: file && typeof input === 'string' && input && input !== file ? input : '',
       failed: failure.failed,
       status: failure.status,
+      outcome,
     }
   } catch {
     return null
@@ -538,6 +556,7 @@ const ToolMessageCard = memo(function ToolMessageCard({ content }) {
           {info.target ? <span className="msg-tool-target">{info.target}</span> : null}
           {info.extra ? <span className="msg-tool-extra">{info.extra}</span> : null}
         </span>
+        {info.outcome ? <span className="msg-tool-status">{info.outcome}</span> : null}
         {info.status ? <span className="msg-tool-status">{info.status}</span> : null}
         <button
           type="button"
@@ -585,6 +604,9 @@ const ToolGroupCard = memo(function ToolGroupCard({ contents }) {
           </span>
           <span className="msg-tool-target">{summary}</span>
         </span>
+        {infos.find((info) => info.outcome)?.outcome ? (
+          <span className="msg-tool-status">{infos.find((info) => info.outcome).outcome}</span>
+        ) : null}
         {failedStatus ? <span className="msg-tool-status">{failedStatus}</span> : null}
         <button
           type="button"
@@ -639,6 +661,7 @@ const ReplyToolChips = memo(function ReplyToolChips({ tools, idBase }) {
                 </span>
               </>
             ) : null}
+            {info.outcome ? <span className="msg-reply-chip__status">{info.outcome}</span> : null}
             {info.status ? <span className="msg-reply-chip__status">{info.status}</span> : null}
             <ChatGlyph name="chevronDown" className="msg-reply-chip__chevron" />
           </button>
@@ -802,9 +825,6 @@ function ComposerPluginsMenu({ webOn, onToggleWeb, onOpenPlugins, onNotice }) {
                 disabled={!ready && !row.enabled}
                 onClick={() => togglePlugin(row)}
               >
-                <span className="chat-plugins__mark" aria-hidden="true">
-                  {(row.name || '?').trim().charAt(0).toUpperCase() || '?'}
-                </span>
                 <span className="chat-plugins__text">
                   <span className="chat-plugins__name">{row.name || 'Plugin'}</span>
                   <span className="chat-plugins__hint">{hint}</span>
@@ -1704,6 +1724,7 @@ function readInitialPanel() {
   if (path === '/activity' || path.endsWith('/activity')) return ShellPanel.ACTIVITY
   if (path === '/usage' || path.endsWith('/usage')) return ShellPanel.USAGE
   if (path === '/plugins' || path.endsWith('/plugins')) return ShellPanel.PLUGINS
+  if (path === '/personal' || path.endsWith('/personal')) return ShellPanel.PERSONAL
   return ShellPanel.CHATS
 }
 
@@ -2151,6 +2172,10 @@ function App() {
   const loopPollRef = useRef(null)
   const terminalRef = useRef(null)
   const [messages, setMessages] = useState([])
+  const messagesRef = useRef([])
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
   const [transcriptFrom, setTranscriptFrom] = useState(null)
   useEffect(() => {
     setTranscriptFrom(null)
@@ -2338,8 +2363,24 @@ function App() {
   const [introduceWizard, setIntroduceWizard] = useState(null)
   const introduceWizardRef = useRef(null)
   const [pendingApprovals, setPendingApprovals] = useState([])
-  const [autonomyLevel, setAutonomyLevelState] = useState('gated')
+  const [autonomyLevel, setAutonomyLevelState] = useState('confirm')
+  const [autonomyTable, setAutonomyTable] = useState([
+    {
+      id: 'confirm',
+      label: 'Ask before changing anything',
+      description:
+        'Looks up and reads freely. File edits, shell, mail, and screen control wait for you.',
+    },
+    {
+      id: 'assist',
+      label: 'Do low-risk changes on its own',
+      description:
+        'May apply ordinary writes without asking. High-impact actions still wait.',
+    },
+  ])
   const [runMode, setRunModeState] = useState('ask')
+  const [assistanceMode, setAssistanceModeState] = useState('do')
+  const [learningEnrolled, setLearningEnrolled] = useState(false)
   const [spendLimits, setSpendLimitsState] = useState({ max_tokens_per_run: 80000, warn_tokens: 40000 })
   const [quietHours, setQuietHoursState] = useState({
     enabled: false,
@@ -2348,7 +2389,8 @@ function App() {
     timezone: 'local',
   })
   const [dreaming, setDreamingState] = useState({
-    enabled: true,
+    enabled: false,
+    cloud_consent: false,
     hour_local: 3,
     lookback_hours: 36,
     max_chats: 12,
@@ -2357,6 +2399,7 @@ function App() {
     mode: '',
     running: false,
   })
+  const [settingsRepair, setSettingsRepair] = useState(null)
   const [dreamBusy, setDreamBusy] = useState(false)
   const [composerPredictionsOn, setComposerPredictionsOn] = useState(true)
   const [quietProgressOn, setQuietProgressOn] = useState(true)
@@ -2444,6 +2487,8 @@ function App() {
   const abortRef = useRef(null)
   const workspaceTreeStampRef = useRef('')
   const lastRunIdRef = useRef(null)
+  /** F09: last durable seq from stream `accepted` (reconnect cursor for mid-frame drop). */
+  const streamAfterSeqRef = useRef(0)
   const sendStartedAtRef = useRef(0)
   const activeRunsRef = useRef([])
   const workspaceFileRunCount = useRef(0)
@@ -2964,7 +3009,15 @@ function App() {
         setLocalModelId(rt.local_model_id || '')
       }
       if (rt?.autonomy) setAutonomyLevelState(rt.autonomy)
+      if (Array.isArray(rt?.autonomy_table) && rt.autonomy_table.length) {
+        setAutonomyTable(rt.autonomy_table)
+      }
       if (rt?.run_mode) setRunModeState(rt.run_mode)
+      if (rt?.assistance_mode) setAssistanceModeState(rt.assistance_mode)
+      else if (rt?.learning?.assistance_mode) setAssistanceModeState(rt.learning.assistance_mode)
+      if (rt?.learning && Object.prototype.hasOwnProperty.call(rt.learning, 'enrolled')) {
+        setLearningEnrolled(!!rt.learning.enrolled)
+      }
       if (rt?.spend) setSpendLimitsState(rt.spend)
       if (rt?.quiet_hours) setQuietHoursState(rt.quiet_hours)
       if (rt?.dreaming) setDreamingState((prev) => ({ ...prev, ...rt.dreaming }))
@@ -2983,6 +3036,7 @@ function App() {
       setShellEnabledState(!!rt?.shell_enabled)
       setDebugEnabledState(!!rt?.debug_enabled)
       setPackagedApp(!!rt?.packaged)
+      setSettingsRepair(rt?.settings_repair && rt.settings_repair.needed ? rt.settings_repair : null)
       setSetupKnown(true)
     }
     if (wsRes.status !== 'fulfilled') return
@@ -3640,23 +3694,33 @@ function App() {
       if (preferBackendWorkspaceWrite(workspaceDiskPath)) {
         if (workspaceDiskPath) {
           const linked = await ensureWorkspaceLinked(workspaceDiskPath)
-          if (!linked.ok) return linked
+          if (!linked.ok) return { ...linked, ok: false, save_kind: linked.save_kind || 'failed' }
         }
         try {
           const disk = await writeWorkspaceFile(relPath, str)
-          if (disk?.ok) {
+          if (saveResultKind('backend', disk) === 'durable_disk_write') {
             await noteSaved('disk')
-            return { ok: true }
+            return { ok: true, save_kind: 'durable_disk_write' }
+          }
+          if (workspaceSaveKind(disk) === 'conflict') {
+            setOpenTabs((tabs) => markConflict(tabs, relPath))
+            return {
+              ok: false,
+              save_kind: 'conflict',
+              error: disk?.error || 'The file on disk does not match this edit.',
+            }
           }
           if (!localFallbackAllowed(disk)) {
             return {
               ok: false,
+              save_kind: workspaceSaveKind(disk),
               error: disk?.error || 'That write is blocked.',
             }
           }
           if (preferBackendWorkspaceWrite(workspaceDiskPath) && isDesktopShell()) {
             return {
               ok: false,
+              save_kind: 'failed',
               error: workspaceWriteErrorMessage(disk, workspaceDiskPath),
             }
           }
@@ -3664,6 +3728,7 @@ function App() {
           if (isDesktopShell()) {
             return {
               ok: false,
+              save_kind: 'failed',
               error: workspaceWriteErrorMessage(error, workspaceDiskPath),
             }
           }
@@ -3671,13 +3736,22 @@ function App() {
       } else {
         try {
           const disk = await writeWorkspaceFile(relPath, str)
-          if (disk?.ok) {
+          if (saveResultKind('backend', disk) === 'durable_disk_write') {
             await noteSaved('disk')
-            return { ok: true }
+            return { ok: true, save_kind: 'durable_disk_write' }
+          }
+          if (workspaceSaveKind(disk) === 'conflict') {
+            setOpenTabs((tabs) => markConflict(tabs, relPath))
+            return {
+              ok: false,
+              save_kind: 'conflict',
+              error: disk?.error || 'The file on disk does not match this edit.',
+            }
           }
           if (!localFallbackAllowed(disk)) {
             return {
               ok: false,
+              save_kind: workspaceSaveKind(disk) === 'conflict' ? 'conflict' : 'failed',
               error: disk?.error || 'That write is blocked.',
             }
           }
@@ -3704,23 +3778,31 @@ function App() {
         if (!(await ensureDirectoryReadWritePermission(h))) {
           return {
             ok: false,
+            save_kind: 'failed',
             error: 'Allow read & write access for this folder when the browser prompts.',
           }
         }
         const r = await writeProjectFileText(h, relPath, str)
-        if (r.ok) {
+        const kind = saveResultKind('handle', r)
+        if (kind === 'browser_handle_write') {
           await noteSaved('handle')
+          return { ...r, ok: true, save_kind: 'browser_handle_write' }
         }
-        return r
+        return {
+          ...r,
+          ok: false,
+          save_kind: 'failed',
+          error: r?.error || 'Could not write the file with the browser folder handle.',
+        }
       }
       const label = workspaceLocalLabel.trim()
-      if (!label) return { ok: false, error: 'No project linked.' }
+      if (!label) return { ok: false, save_kind: 'failed', error: 'No project linked.' }
       const okCache = await putPreviewFileText(label, relPath, str)
       if (okCache) {
         await noteSaved('cache')
-        return { ok: true, cacheOnly: true }
+        return { ok: true, cacheOnly: true, save_kind: 'preview_only' }
       }
-      return { ok: false, error: 'Could not update cached copy.' }
+      return { ok: false, save_kind: 'failed', error: 'Could not update cached copy.' }
     },
     [workspaceLocalLabel, workspaceDiskPath, resolveWorkspaceFileBase],
   )
@@ -3947,28 +4029,27 @@ function App() {
           setFilePreview({ relPath, title, kind: 'image', imageUrl, body: '', loading: false, error: null, source })
           return
         }
-        let body = null
-        let source = null
+        let disk = null
+        let diskSource = null
         if (h) {
-          body = await readProjectFileText(h, relPath)
-          if (body != null) source = 'handle'
+          disk = await readProjectFileText(h, relPath)
+          if (disk != null) diskSource = 'handle'
         }
-        if (body == null) {
-          body = await getPreviewFileText(workspaceLocalLabel, relPath)
-          if (body != null) source = 'cache'
-        }
-        if (body == null) {
+        if (disk == null) {
           try {
             const remote = await readWorkspaceFile(relPath)
             if (remote?.ok && remote.content != null) {
-              body = remote.content
-              source = 'workspace'
+              disk = remote.content
+              diskSource = 'workspace'
             }
           } catch {
             /* ignore */
           }
         }
-        if (body == null) {
+        const cache = await getPreviewFileText(workspaceLocalLabel, relPath)
+        const chosen = tabFromDiskAndCache(relPath, disk, cache)
+        if (chosen && disk != null && cache == null && diskSource) chosen.source = diskSource
+        if (!chosen) {
           setFilePreview({
             relPath,
             title,
@@ -3982,7 +4063,7 @@ function App() {
           })
           return
         }
-        setFilePreview({ relPath, title, kind: 'text', imageUrl: null, body, loading: false, error: null, source })
+        setFilePreview({ title, ...chosen })
       } catch (e) {
         setFilePreview({
           relPath,
@@ -4023,10 +4104,12 @@ function App() {
       current === '/activity' ||
       current === '/usage' ||
       current === '/plugins' ||
+      current === '/personal' ||
       current.endsWith('/settings') ||
       current.endsWith('/activity') ||
       current.endsWith('/usage') ||
-      current.endsWith('/plugins')
+      current.endsWith('/plugins') ||
+      current.endsWith('/personal')
     if (!known) return
     const desired = shellPanelPath(panel)
     if (current === desired) return
@@ -4554,6 +4637,17 @@ function App() {
       if (!tab?.relPath || tab.dirty || tab.loading) continue
       try {
         const remote = await readWorkspaceFile(tab.relPath)
+        const disk = remote?.ok && remote.content != null ? remote.content : null
+        const cache = workspaceLocalLabel.trim()
+          ? await getPreviewFileText(workspaceLocalLabel, tab.relPath)
+          : null
+        if (disk != null && cache != null) {
+          const chosen = tabFromDiskAndCache(tab.relPath, disk, cache)
+          if (chosen) {
+            setOpenTabs((prev) => upsertTab(prev, chosen))
+            continue
+          }
+        }
         setOpenTabs((prev) => refreshTabFromWorkspaceRead(prev, tab.relPath, remote))
       } catch {
         /* A tab that the API cannot read stays as it was. */
@@ -4770,14 +4864,15 @@ function App() {
     introduceWizardRef.current = initial
     setIntroduceWizard(initial)
     appendMessage('/introduce', true)
-    try {
-      await appendChatLog('user', '/introduce')
-    } catch {
-      /* ignore */
-    }
     appendMessage(firstBody, false)
     try {
-      await appendChatLog('assistant', firstBody)
+      const cid = currentChatId || (await getCurrentChatId())
+      await postSurfaceTurn({
+        chatId: cid,
+        userContent: '/introduce',
+        assistantContent: firstBody,
+        surface: 'introduce',
+      })
     } catch {
       /* ignore */
     }
@@ -4788,11 +4883,6 @@ function App() {
     const w = introduceWizardRef.current
     if (!w) return
     appendMessage(answerRaw, true)
-    try {
-      await appendChatLog('user', answerRaw)
-    } catch {
-      /* ignore */
-    }
 
     const step = INTRODUCE_STEPS[w.stepIndex]
     const v = normalizeProfileAnswer(answerRaw)
@@ -4807,42 +4897,39 @@ function App() {
 
     const nextIdx = w.stepIndex + 1
     const total = INTRODUCE_STEP_COUNT
+    let assistantBody = ''
     if (nextIdx >= total) {
       try {
         await saveUserProfile(profile)
         homeLocationSaveRef.current += 1
         setHomeLocation(String(profile?.demographics?.location || '').trim())
         const jsonBlock = JSON.stringify(profile, null, 2)
-        const doneMsg = `**Profile saved.** I'll use these answers in later chats.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nSend \`/introduce\` again anytime to update them.`
-        appendMessage(doneMsg, false)
-        try {
-          await appendChatLog('assistant', doneMsg)
-        } catch {
-          /* ignore */
-        }
+        assistantBody = `**Profile saved.** I'll use these answers in later chats.\n\n\`\`\`json\n${jsonBlock}\n\`\`\`\n\nSend \`/introduce\` again anytime to update them.`
+        appendMessage(assistantBody, false)
       } catch (e) {
         const err = e?.message || 'Could not save profile.'
-        const failMsg = `**Profile not saved:** ${err}\n\nYour answers are in this chat. Try again when the API is running, or copy the JSON below.\n\n\`\`\`json\n${JSON.stringify(profile, null, 2)}\n\`\`\``
-        appendMessage(failMsg, false)
-        try {
-          await appendChatLog('assistant', failMsg)
-        } catch {
-          /* ignore */
-        }
+        assistantBody = `**Profile not saved:** ${err}\n\nYour answers are in this chat. Try again when the API is running, or copy the JSON below.\n\n\`\`\`json\n${JSON.stringify(profile, null, 2)}\n\`\`\``
+        appendMessage(assistantBody, false)
       }
       introduceWizardRef.current = null
       setIntroduceWizard(null)
     } else {
-      const q = formatIntroduceQuestion(nextIdx, total)
+      assistantBody = formatIntroduceQuestion(nextIdx, total)
       const next = { stepIndex: nextIdx, profile }
       introduceWizardRef.current = next
       setIntroduceWizard(next)
-      appendMessage(q, false)
-      try {
-        await appendChatLog('assistant', q)
-      } catch {
-        /* ignore */
-      }
+      appendMessage(assistantBody, false)
+    }
+    try {
+      const cid = currentChatId || (await getCurrentChatId())
+      await postSurfaceTurn({
+        chatId: cid,
+        userContent: answerRaw,
+        assistantContent: assistantBody,
+        surface: 'introduce',
+      })
+    } catch {
+      /* ignore */
     }
     refreshChatList()
   }
@@ -5027,15 +5114,20 @@ function App() {
       setAttachments([])
       appendMessage('/help', true)
       try {
-        await appendChatLog('user', '/help')
-      } catch {
-        /* ignore */
-      }
-      appendMessage(CHAT_HELP_MANUAL_MARKDOWN, false)
-      try {
-        await appendChatLog('assistant', CHAT_HELP_MANUAL_MARKDOWN)
-      } catch {
-        /* ignore */
+        const cid = currentChatId || (await getCurrentChatId())
+        const data = await postChatHelp(cid)
+        const body = data?.markdown || 'No help.'
+        appendMessage(body, false)
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', '/help')
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
+      } catch (e) {
+        appendMessage(e?.message || 'Help failed.', false)
       }
       refreshChatList()
       return
@@ -5049,16 +5141,18 @@ function App() {
       setInput('')
       appendMessage('/compact', true)
       try {
-        await appendChatLog('user', '/compact')
-      } catch {
-        /* ignore */
-      }
-      try {
         const cid = currentChatId || (await getCurrentChatId())
         const data = await compactChat(cid)
-        const body = data?.summary || 'No summary.'
+        const body = data?.summary || data?.markdown || 'No summary.'
         appendMessage(body, false)
-        await appendChatLog('assistant', body)
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', '/compact')
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (e) {
         appendMessage(e?.message || 'Compact failed.', false)
       }
@@ -5069,21 +5163,26 @@ function App() {
       setInput('')
       appendMessage('/handoff', true)
       try {
-        await appendChatLog('user', '/handoff')
-      } catch {
-        /* ignore */
-      }
-      try {
         const cid = currentChatId || (await getCurrentChatId())
-        const data = await getChatHandoff(cid)
+        const data = await postChatHandoff(cid)
         const body = data?.markdown || 'No handoff.'
         try {
           await navigator.clipboard.writeText(body)
         } catch {
           /* ignore */
         }
-        appendMessage(`${body}\n\n_Copied to clipboard when the browser allowed it._`, false)
-        await appendChatLog('assistant', body)
+        appendMessage(
+          data?.display_markdown || `${body}\n\n_Copied to clipboard when the browser allowed it._`,
+          false,
+        )
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', '/handoff')
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (e) {
         appendMessage(e?.message || 'Handoff failed.', false)
       }
@@ -5094,16 +5193,18 @@ function App() {
       setInput('')
       appendMessage('/recap', true)
       try {
-        await appendChatLog('user', '/recap')
-      } catch {
-        /* ignore */
-      }
-      try {
         const cid = currentChatId || (await getCurrentChatId())
-        const data = await getChatRecap(cid)
+        const data = await postChatRecap(cid)
         const body = data?.markdown || 'No recap.'
         appendMessage(body, false)
-        await appendChatLog('assistant', body)
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', '/recap')
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (e) {
         appendMessage(e?.message || 'Recap failed.', false)
       }
@@ -5112,29 +5213,28 @@ function App() {
     }
     if (/^\/(?:btw|side)\s+/i.test(raw) && filesToSend.length === 0) {
       const q = raw.replace(/^\/(?:btw|side)\s+/i, '').trim()
+      const cmdMatch = raw.match(/^\/(btw|side)\s+/i)
+      const cmd = (cmdMatch?.[1] || 'side').toLowerCase()
       setInput('')
       appendMessage(raw, true)
-      try {
-        await appendChatLog('user', raw)
-      } catch {
-        /* ignore */
-      }
       const ac = new AbortController()
       abortRef.current = ac
       sendingRef.current = true
       setSending(true)
       try {
-        const data = await chatbotResponse(
-          `Side question (do not start an agent plan; answer only):\n${q}`,
-          null,
-          null,
-          ac.signal,
-        )
+        const cid = currentChatId || (await getCurrentChatId())
+        const data = await postSideTurn(cid, q, cmd, '', ac.signal)
         if (data?.run_id) lastRunIdRef.current = data.run_id
-        const reply = typeof data === 'string' ? data : data?.reply
-        const body = `**Side note** (main task unchanged)\n\n${reply || '(no reply)'}`
+        const body = data?.markdown || `**Side note** (main task unchanged)\n\n${data?.reply || '(no reply)'}`
         appendMessage(body, false)
-        await appendChatLog('assistant', body)
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', raw)
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (e) {
         const aborted = e?.name === 'AbortError' || /aborted/i.test(e?.message || '')
         appendMessage(aborted ? 'Stopped.' : e?.message || 'Side question failed.', false)
@@ -5155,19 +5255,38 @@ function App() {
         setFileMention(null)
         appendMessage(raw, true)
         try {
-          await appendChatLog('user', raw)
-        } catch {
-          /* ignore */
-        }
-        const ok = await restoreCheckpointById(latestRestorableCheckpoint.id)
-        const body = ok
-          ? `Restored checkpoint \`${latestRestorableCheckpoint.id}\` (${latestRestorableCheckpoint.kind}).`
-          : 'Could not restore checkpoint.'
-        appendMessage(body, false)
-        try {
-          await appendChatLog('assistant', body)
-        } catch {
-          /* ignore */
+          const cid = currentChatId || (await getCurrentChatId())
+          const data = await postUndoRestore(cid, latestRestorableCheckpoint.id, raw)
+          const ok = !!data?.ok
+          if (ok) {
+            await refreshControlPlane()
+            const files = Array.isArray(data.restored)
+              ? data.restored.filter(Boolean).join(', ')
+              : data.restored || ''
+            setAppNotice(
+              files
+                ? `Restored checkpoint files: ${files}`
+                : `Restored checkpoint ${data.checkpoint_id || latestRestorableCheckpoint.id}.`,
+            )
+          } else {
+            setAppNotice(data?.error || data?.markdown || 'Could not restore checkpoint.')
+          }
+          const body =
+            data?.markdown ||
+            (ok
+              ? `Restored checkpoint \`${latestRestorableCheckpoint.id}\` (${latestRestorableCheckpoint.kind}).`
+              : 'Could not restore checkpoint.')
+          appendMessage(body, false)
+          if (!data?.server_committed) {
+            try {
+              await appendChatLog('user', raw)
+              await appendChatLog('assistant', body)
+            } catch {
+              /* ignore */
+            }
+          }
+        } catch (e) {
+          appendMessage(e?.message || 'Could not restore checkpoint.', false)
         }
         refreshChatList()
         return
@@ -5250,17 +5369,15 @@ function App() {
           return
         }
         appendMessage(raw, true)
-        try {
-          await appendChatLog('user', raw)
-        } catch {
-          /* ignore */
-        }
         const body = data?.markdown || data?.error || 'Done.'
         appendMessage(body, false)
-        try {
-          await appendChatLog('assistant', body)
-        } catch {
-          /* ignore */
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', raw)
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
         }
         if (data?.reload && cid) {
           await selectChat(cid)
@@ -5286,18 +5403,18 @@ function App() {
       setInput('')
       appendMessage(raw, true)
       try {
-        await appendChatLog('user', raw)
-      } catch {
-        /* ignore */
-      }
-      try {
-        const data = await searchChats(q)
-        const hits = data?.hits || []
-        const body = hits.length
-          ? ['# Memory search', '', ...hits.map((h) => `- **${h.title || h.id}** — ${h.snippet || ''}`)].join('\n')
-          : 'No matching chats.'
+        const cid = currentChatId || (await getCurrentChatId())
+        const data = await postSearchMemory(cid, q)
+        const body = data?.markdown || 'No matching chats.'
         appendMessage(body, false)
-        await appendChatLog('assistant', body)
+        if (!data?.server_committed) {
+          try {
+            await appendChatLog('user', raw)
+            await appendChatLog('assistant', body)
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (e) {
         appendMessage(e?.message || 'Search failed.', false)
       }
@@ -5401,6 +5518,7 @@ function App() {
     const ac = new AbortController()
     abortRef.current = ac
     lastRunIdRef.current = null
+    streamAfterSeqRef.current = 0
     streamPrometheusStripRef.current = ''
     screenshotPendingRef.current = {}
 
@@ -5501,6 +5619,14 @@ function App() {
                 stopActiveRun(id).catch(() => {})
               }
             },
+            onAccepted: (data) => {
+              if (data?.chat_id) {
+                chatId = data.chat_id
+                sendingChatIdRef.current = chatId
+              }
+              const seq = Number(data?.after_seq ?? data?.user_message?.seq ?? 0)
+              if (Number.isFinite(seq) && seq > 0) streamAfterSeqRef.current = seq
+            },
             webSearchQuery: extraWs.trim() || null,
             codingMode: projectContextActive,
             codingProjectSnapshot: projectContextActive ? cSnap || null : null,
@@ -5577,7 +5703,13 @@ function App() {
         ) {
           paintTerminalRuns({ terminal: true, runs: streamResult.tool_used.runs })
         }
-        await appendChatLog('assistant', reply || '', chatId)
+        if (!streamResult?.server_committed) {
+          try {
+            await appendChatLog('assistant', reply || '', chatId)
+          } catch {
+            /* ignore */
+          }
+        }
         if (viewMatchesSend()) {
           if (streamResult?.tool_used) appendToolMessage(streamResult.tool_used)
           if (streamResult?.file_edits?.length) {
@@ -5649,8 +5781,34 @@ function App() {
       }
       screenshotPendingRef.current = {}
       const aborted = err?.name === 'AbortError' || /aborted/i.test(err?.message || '')
+      let midFrameRecovered = false
+      // F09 mid-frame: stream closed before done — reconcile via after_seq instead of a duplicate error turn.
+      if (!superseded && chatId && shouldReconcileOnStreamError(err, { aborted })) {
+        try {
+          const afterSeq =
+            streamAfterSeqRef.current > 0
+              ? streamAfterSeqRef.current
+              : maxKnownSeq(messagesRef.current || [])
+          const recovered = await reconcileAfterMidFrameDrop({
+            chatId,
+            afterSeq,
+            localMessages: messagesRef.current || [],
+            fetchAfterSeq: fetchMessagesAfterSeq,
+          })
+          if (recovered?.recoveredAssistant) {
+            if (viewMatchesSend()) setMessages(recovered.messages)
+            if (!aborted && shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) {
+              playFinishSound()
+            }
+            refreshControlPlane()
+            midFrameRecovered = true
+          }
+        } catch {
+          /* fall through to error paint */
+        }
+      }
       // Superseded by another chat's send — don't paint "Stopped." into this transcript.
-      if (!superseded) {
+      if (!superseded && !midFrameRecovered) {
         if (!aborted && shouldPlayFinishSound(Date.now() - sendStartedAtRef.current)) playFinishSound()
         const msg = aborted
           ? 'Stopped.'
@@ -6902,6 +7060,7 @@ function App() {
             <textarea
               ref={chatInputRef}
               id="chat-input"
+              aria-label="Message"
               placeholder={
                 voiceLive
                   ? (VOICE_PHASE_LABEL[voicePhase] || 'Listening…')
@@ -6994,6 +7153,32 @@ function App() {
                     setRunModeState(m)
                   } catch (e) {
                     setComposerNotice(e?.message || 'Could not change that mode.')
+                  }
+                }}
+              />
+              <AssistanceModeMenu
+                assistanceMode={assistanceMode}
+                learningEnrolled={learningEnrolled}
+                onEnroll={async () => {
+                  try {
+                    await enrollLearning()
+                    setLearningEnrolled(true)
+                    setComposerNotice('Learning opted in for this workspace. Coach is available.')
+                    return true
+                  } catch (e) {
+                    setComposerNotice(e?.message || 'Could not opt in to learning.')
+                    return false
+                  }
+                }}
+                onAssistanceMode={async (m) => {
+                  try {
+                    const res = await setAssistanceMode(m)
+                    setAssistanceModeState(res?.assistance_mode || m)
+                    if (Object.prototype.hasOwnProperty.call(res || {}, 'enrolled')) {
+                      setLearningEnrolled(!!res.enrolled)
+                    }
+                  } catch (e) {
+                    setComposerNotice(e?.message || 'Could not change assistance mode.')
                   }
                 }}
               />
@@ -7309,6 +7494,7 @@ function App() {
         onOpenActivity={() => setPanel(ShellPanel.ACTIVITY)}
         onOpenUsage={() => setPanel(ShellPanel.USAGE)}
         onOpenPlugins={() => setPanel(ShellPanel.PLUGINS)}
+        onOpenPersonal={() => setPanel(ShellPanel.PERSONAL)}
         onOpenSettings={() => setPanel(ShellPanel.SETTINGS)}
         userName={nameFromFacts(facts)}
         userDetail="Chats stay on this PC"
@@ -7914,6 +8100,13 @@ function App() {
             </div>
           </div>
         ) : null}
+        {panel === ShellPanel.PERSONAL ? (
+          <div className="main-panel main-panel--personal">
+            <div className="main-panel-inner">
+              <PersonalInfoPage />
+            </div>
+          </div>
+        ) : null}
         {panel === ShellPanel.SETTINGS ? (
           <div className="main-panel main-panel--settings">
             <div className="main-panel-inner settings-panel">
@@ -7946,6 +8139,33 @@ function App() {
                       Choose how Prometheus looks, which model it uses, and what it may do on this computer.
                     </p>
                   </header>
+                  {settingsRepair?.needed ? (
+                    <div className="settings-repair-banner" role="alert">
+                      <div className="settings-repair-banner__text">
+                        <strong className="settings-repair-banner__title">Settings file was repaired</strong>
+                        <p className="settings-repair-banner__detail">
+                          {settingsRepair.recovered_from === 'last_good'
+                            ? 'The previous settings file was damaged. Prometheus restored the last good backup.'
+                            : 'The previous settings file was damaged. Prometheus loaded safe defaults.'}
+                          {settingsRepair.detail ? ` (${settingsRepair.detail})` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--sm"
+                        onClick={async () => {
+                          try {
+                            await acknowledgeSettingsRepair()
+                            setSettingsRepair(null)
+                          } catch (err) {
+                            setAppNotice(err?.message || 'Could not dismiss the settings repair notice.')
+                          }
+                        }}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  ) : null}
                   <div className="settings-page__runs">{runControlBlock}</div>
                   <section id="settings-appearance" className="settings-card ui-card" aria-labelledby="settings-appearance-title">
                     <div className="settings-card__head">
@@ -8841,7 +9061,7 @@ function App() {
                           </span>
                           <p className="settings-row__desc" id="settings-dream-desc">
                             After the chosen local hour, consolidate recent chats into these notes and saved facts.
-                            Turn this off and memory still stays on. Last pass:{' '}
+                            Off by default; memory still stays on either way. Last pass:{' '}
                             {dreaming.summary
                               ? dreaming.summary
                               : dreaming.last_run_at
@@ -8889,6 +9109,37 @@ function App() {
                                 setDreamingState((prev) => ({ ...prev, ...next }))
                               } catch (err) {
                                 setAppNotice(err?.message || 'Could not save dreaming setting.')
+                              }
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div className="settings-row">
+                        <div className="settings-row__text">
+                          <span className="settings-row__label" id="settings-dream-cloud-label">
+                            Dreaming cloud processing
+                          </span>
+                          <p className="settings-row__desc" id="settings-dream-cloud-desc">
+                            When on, a dream pass may send recent chat excerpts and facts to your configured cloud
+                            model. Off keeps dreaming local-only (heuristic). Requires nightly dreaming to be enabled.
+                          </p>
+                        </div>
+                        <div className="settings-row__control">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="settings-switch"
+                            aria-labelledby="settings-dream-cloud-label"
+                            aria-describedby="settings-dream-cloud-desc"
+                            checked={!!dreaming.cloud_consent}
+                            onChange={async (e) => {
+                              const cloud_consent = e.target.checked
+                              setDreamingState({ ...dreaming, cloud_consent })
+                              try {
+                                const next = await setDreamingSettings({ cloud_consent })
+                                setDreamingState((prev) => ({ ...prev, ...next }))
+                              } catch (err) {
+                                setAppNotice(err?.message || 'Could not save dreaming cloud consent.')
                               }
                             }}
                           />
@@ -9157,8 +9408,8 @@ function App() {
                             Autonomy
                           </label>
                           <p className="settings-row__desc">
-                            Used when the message box is set to Agent. Mail, delete, commands, and screen clicks still
-                            ask you first.
+                            {(autonomyTable.find((row) => row.id === autonomyLevel) || {}).description ||
+                              'Used when the message box is set to Agent. High-impact actions still ask you first.'}
                           </p>
                         </div>
                         <div className="settings-row__control settings-row__control--wide">
@@ -9169,19 +9420,28 @@ function App() {
                             onChange={async (e) => {
                               const v = e.target.value
                               try {
-                                await setAutonomyLevel(v)
-                                setAutonomyLevelState(v)
+                                const saved = await setAutonomyLevel(v)
+                                setAutonomyLevelState(saved?.autonomy || v)
+                                if (Array.isArray(saved?.autonomy_table) && saved.autonomy_table.length) {
+                                  setAutonomyTable(saved.autonomy_table)
+                                }
                               } catch (err) {
                                 setAppNotice(err?.message || 'Could not save autonomy.')
                               }
                             }}
                             aria-label="Autonomy level"
                           >
-                            <option value="recommend">Suggest only</option>
-                            <option value="draft">Prepare it, I will do it</option>
-                            <option value="low_risk_auto">Look things up on its own</option>
-                            <option value="gated">Ask before changing anything</option>
-                            <option value="limited_auto">Do more on its own</option>
+                            {(autonomyTable.length
+                              ? autonomyTable
+                              : [
+                                  { id: 'confirm', label: 'Ask before changing anything' },
+                                  { id: 'assist', label: 'Do low-risk changes on its own' },
+                                ]
+                            ).map((row) => (
+                              <option key={row.id} value={row.id}>
+                                {row.label || row.id}
+                              </option>
+                            ))}
                           </select>
                         </div>
                       </div>

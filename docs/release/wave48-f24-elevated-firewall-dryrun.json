@@ -1,0 +1,19 @@
+﻿{
+    "wave":  48,
+    "finding":  "F24",
+    "kind":  "elevated_firewall_arm",
+    "elevated":  false,
+    "exe":  "C:\\Users\\007sh\\AppData\\Local\\Programs\\Python\\Python314-arm64\\python.exe",
+    "dry_run":  true,
+    "disarm":  false,
+    "prove":  false,
+    "dev_admin":  false,
+    "armed":  false,
+    "proved":  false,
+    "dial":  null,
+    "uac_block":  "",
+    "detail":  "dry-run only; would arm PrometheusF24BrowserEgress-Lab-block / PrometheusF24BrowserEgress-Lab-loopback for C:\\Users\\007sh\\AppData\\Local\\Programs\\Python\\Python314-arm64\\python.exe (elevated=False)",
+    "live_arm":  false,
+    "arm_script":  "scripts/arm-f24-elevated-firewall.ps1",
+    "timestamp":  "2026-11-20T12:11:26.0159562-08:00"
+}

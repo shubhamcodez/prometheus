@@ -283,10 +283,10 @@ fn fixed_file_info() -> Vec<u8> {
     let mut body = Vec::with_capacity(52);
     push_u32(&mut body, 0xFEEF04BD);
     push_u32(&mut body, 0x0001_0000);
-    push_u32(&mut body, 0x0000_0001); // 0.1
-    push_u32(&mut body, 0x0006_0000); // 6.0
-    push_u32(&mut body, 0x0000_0001);
-    push_u32(&mut body, 0x0006_0000);
+    push_u32(&mut body, 0x0000_0002); // 0.2
+    push_u32(&mut body, 0x0000_0000); // 0.0
+    push_u32(&mut body, 0x0000_0002);
+    push_u32(&mut body, 0x0000_0000);
     push_u32(&mut body, 0x3F);
     push_u32(&mut body, 0);
     push_u32(&mut body, 0x0004_0004);
@@ -312,11 +312,11 @@ fn version_resource() -> Vec<u8> {
     let strings = [
         string_entry("CompanyName", "Prometheus"),
         string_entry("FileDescription", "Prometheus"),
-        string_entry("FileVersion", "0.1.6.0"),
+        string_entry("FileVersion", "0.2.0.0"),
         string_entry("InternalName", "Prometheus"),
         string_entry("OriginalFilename", "Prometheus.exe"),
         string_entry("ProductName", "Prometheus"),
-        string_entry("ProductVersion", "0.1.6.0"),
+        string_entry("ProductVersion", "0.2.0.0"),
     ];
     let table = container("040904B0", &strings);
     let info = container("StringFileInfo", &[table]);

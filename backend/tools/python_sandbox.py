@@ -77,6 +77,7 @@ def run_sandboxed_python(
         "PATH": os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
         "WINDIR": os.environ.get("WINDIR", ""),
+        "LOCALAPPDATA": os.environ.get("LOCALAPPDATA", ""),
         "TEMP": scratch,
         "TMP": scratch,
         "LANG": os.environ.get("LANG", "C"),
@@ -90,7 +91,13 @@ def run_sandboxed_python(
     if frozen:
         env["PROMETHEUS_SANDBOX_WORKER"] = "1"
     env = {k: v for k, v in env.items() if v}
-    argv = [sys.executable] if frozen else [sys.executable, str(WORKER)]
+    if frozen:
+        argv = [sys.executable]
+    else:
+        # The AppContainer can read the scratch copy. The linked project is not the script.
+        local_worker = Path(scratch) / "_prometheus_sandbox_worker.py"
+        shutil.copyfile(WORKER, local_worker)
+        argv = [sys.executable, str(local_worker)]
 
     from tools.code_exec import spawn_limited
 
@@ -105,6 +112,7 @@ def run_sandboxed_python(
             # Stops a fork bomb if the import block is bypassed. Memory stays
             # uncapped so numpy and matplotlib can allocate.
             active_process_limit=32,
+            require_job=True,
         )
         from tools.office_check import harvest_office_files
 
@@ -122,14 +130,15 @@ def run_sandboxed_python(
     raw_out = (spawned.get("stdout") or "").strip()
     if not raw_out:
         if spawned.get("error") and spawned.get("returncode") == -1:
-            return _with_office(
-                {
-                    "ok": False,
-                    "error": spawned.get("error"),
-                    "stderr": (spawned.get("stderr") or "")[:2000],
-                    "returncode": -1,
-                }
-            )
+            refused = {
+                "ok": False,
+                "error": spawned.get("error"),
+                "stderr": (spawned.get("stderr") or "")[:2000],
+                "returncode": -1,
+            }
+            if spawned.get("containment"):
+                refused["containment"] = spawned.get("containment")
+            return _with_office(refused)
         err = (spawned.get("stderr") or "").strip()
         return _with_office(
             {

@@ -85,9 +85,17 @@ class ModeLifecycleTests(unittest.TestCase):
         self.assertEqual(parse_run_mode("nope", default=RunMode.AGENT), RunMode.AGENT)
 
     def test_autonomy_gates(self):
+        from agents.lifecycles.mode import autonomy_authorization_table, parse_autonomy
+
+        self.assertTrue(autonomy_needs_approval("confirm", ActionRisk.WRITE))
         self.assertTrue(autonomy_needs_approval("gated", ActionRisk.WRITE))
+        self.assertFalse(autonomy_needs_approval("assist", ActionRisk.WRITE))
         self.assertFalse(autonomy_needs_approval("low_risk_auto", ActionRisk.WRITE))
-        self.assertTrue(autonomy_needs_approval("low_risk_auto", ActionRisk.HIGH_IMPACT))
+        self.assertTrue(autonomy_needs_approval("assist", ActionRisk.HIGH_IMPACT))
+        self.assertEqual(parse_autonomy("recommend").value, "confirm")
+        self.assertEqual(parse_autonomy("limited_auto").value, "assist")
+        table = autonomy_authorization_table()
+        self.assertEqual([row["id"] for row in table], ["confirm", "assist"])
 
 
 class SpecialistLifecycleTests(unittest.TestCase):

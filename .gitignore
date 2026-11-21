@@ -23,14 +23,15 @@ src-tauri/target/
 /user_data/
 
 # Leftovers from when these lived at the repo root.
+# Anchor to the repo root so backend/harness/ (Python package) stays tracked.
 /custom_agents/
 /identity/
 /memory/
 /hardware.json
-chats/
-harness/
-harness-library/
-harness-runs/
+/chats/
+/harness/
+/harness-library/
+/harness-runs/
 jarvis-chats-dir.txt
 ada-chats-dir.txt
 venv/
@@ -59,6 +60,9 @@ Thumbs.db
 
 # Local Hugging Face / llama.cpp weights (downloaded at runtime)
 /models/
+
+# F13: Playwright Chromium staged for NSIS (scripts/stage-packaged-chromium.ps1)
+/src-tauri/resources/browsers/
 
 # Env and secrets
 .env

@@ -3,24 +3,74 @@
 The user's mouse is not used. On Windows this launches the installed Edge.
 Elsewhere it uses Playwright's Chromium (`playwright install chromium`).
 
+Packaged installs resolve Chromium in this order (F13): ``PROMETHEUS_BROWSER_EXECUTABLE``,
+then ``<data>/browsers/chromium`` from ``playwright_pin.json``, then system Edge on
+Windows, then Playwright's own Chromium cache. ``PROMETHEUS_BROWSER_REQUIRE_PIN=1``
+skips Edge/cache and fails closed when the pin/env binary is missing. An env path
+that is set but not a file never falls through. Installers should place a binary
+at the pin path; until they do, Edge / a prior ``playwright install chromium`` is
+required (unless REQUIRE_PIN). The offline ``sandbox://`` practice site does not
+need Playwright. TLS certificate verification is on by default. HTTPS continues keep the hostname
+and dial through a loopback CONNECT pin proxy (checked public IP) so connect-time
+DNS TOCTOU closes without disabling certs. ``PROMETHEUS_BROWSER_IGNORE_HTTPS_ERRORS=1``
+rewrites HTTPS to the checked IP and disables cert checks (dangerous). Without a
+pin proxy/table, HTTPS aborts (fail closed). Contexts block service workers; routes
+abort private, unresolved, websocket, and other forbidden schemes (F24).
+
+Wave39–40 OS foundations (still Partial overall): after Chromium launches, a
+Windows Job Object may wrap new browser-like PIDs and their descendants
+(process jail). An optional Windows Firewall loopback-only rule is best-effort
+(often needs elevation). Wave40 adds a synthetic AppContainer browser-adjacency
+probe (``Prometheus.BrowserOsProbe``). Wave41 proves product Chromium-in-
+AppContainer is a hard stop (crashpad CreateNamedPipe ACCESS_DENIED; CDP dead),
+so Playwright launch stays outside AppContainer. Set ``PROMETHEUS_BROWSER_REQUIRE_OS_JOB=1`` /
+``PROMETHEUS_BROWSER_REQUIRE_OS_NETWORK=1`` to fail closed when the matching
+layer cannot arm. Not Landlock/Seatbelt. Wave42 closes public hostile DNS
+deny **synthetic** (loopback UDP); not real internet / system-DNS hijack.
+Product Chromium-in-AppContainer = hard-stop evidence (Wave41), not Go.
+
 Tests can call ``open_shared_browser()`` once so each ``PlaywrightSession``
 reuses that process and only pays for a fresh context/page.
 """
 from __future__ import annotations
 
+import mimetypes
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from .snapshot import Element, PageSnapshot, Region
 
 _DROP_MAX = 2_000_000
 _PAGE_TEXT_MAX = 200_000
 
+# Harness-only origin for local HTML fixtures. Production never arms these routes.
+# ``file:`` stays FORBIDDEN_SCHEME (F24 / NET-13); E2E loads fixtures here instead.
+BROWSER_FIXTURE_HOST = "prometheus-fixtures.test"
+BROWSER_FIXTURE_ORIGIN = f"https://{BROWSER_FIXTURE_HOST}"
+
 # Shared browser for suites that open many short sessions (Edge E2E tests).
 _SHARED_PW: Any = None
 _SHARED_BROWSER: Any = None
 _SHARED_HEADLESS: bool | None = None
+# id(browser) → BrowserOsSandbox (F24 process/network foundations).
+_BROWSER_OS_SANDBOX: dict[int, Any] = {}
+
+
+def browser_fixture_url(path: str | Path) -> str:
+    """HTTPS URL under the harness fixture origin for ``path``'s basename."""
+    name = Path(path).name
+    if not name or name in {".", ".."}:
+        raise ValueError("fixture path must include a file name")
+    return f"{BROWSER_FIXTURE_ORIGIN}/{name}"
+
+
+def is_browser_fixture_url(url: str) -> bool:
+    text = (url or "").strip().lower()
+    return text.startswith(BROWSER_FIXTURE_ORIGIN.lower() + "/") or text.rstrip(
+        "/"
+    ) == BROWSER_FIXTURE_ORIGIN.lower()
 
 _COLLECT = """
 (args) => {
@@ -499,6 +549,10 @@ def close_shared_browser() -> None:
     _SHARED_HEADLESS = None
     if browser is not None:
         try:
+            _release_browser_os_sandbox(browser)
+        except Exception:
+            pass
+        try:
             browser.close()
         except Exception:
             pass
@@ -530,11 +584,21 @@ class PlaywrightSession:
             self._pw = _SHARED_PW
             self._browser = _SHARED_BROWSER
         self._owns_browser = owns
+        from agents.browser_use.https_pin_proxy import HttpsPinProxy, HttpsPinTable
+        from tools.web_research import browser_ignore_https_errors
+
+        # TLS on by default. CONNECT pin proxy dials the checked public IP so
+        # HTTPS can keep the hostname (cert validation) without DNS TOCTOU.
+        # Block service workers so they cannot open a second request path (NET-11).
+        self._https_pins = HttpsPinTable()
+        self._https_pin_proxy = HttpsPinProxy(self._https_pins)
+        proxy_server = self._https_pin_proxy.start()
         self._context = self._browser.new_context(
             viewport={"width": 1280, "height": 800},
             accept_downloads=True,
-            # Routes rewrite https hosts to a checked public IP; SNI/Host keep the name.
-            ignore_https_errors=True,
+            ignore_https_errors=browser_ignore_https_errors(),
+            service_workers="block",
+            proxy={"server": proxy_server},
         )
         self._page = self._context.new_page()
         self._version = 1
@@ -544,6 +608,8 @@ class PlaywrightSession:
         self._dialogs: list[str] = []
         self._prompt_reply: str | None = None
         self._prompt_note = ""
+        self._fixture_root: Path | None = None
+        self._fixture_routes = False
         self._arm(self._page)
         self._context.on("page", self._arm)
         self._public_routes = False
@@ -813,10 +879,98 @@ class PlaywrightSession:
         suffix = ":visible" if visible else ""
         return frame.locator(f'[data-prometheus-ref="{int(ref)}"]{suffix}')
 
+    def fixture_navigation_url(self, url: str) -> str | None:
+        """Allow harness fixture-origin URLs only after ``open_fixture`` armed routes."""
+        if self._fixture_root is None:
+            return None
+        text = (url or "").strip()
+        if not is_browser_fixture_url(text):
+            return None
+        mapped = self._fixture_path_for_url(text)
+        if mapped is None or not mapped.is_file():
+            return None
+        return text
+
+    def open_fixture(self, path: str | Path) -> str:
+        """Load a local HTML fixture without ``file:`` (F24 forbids ``file:``).
+
+        Serves files from the fixture directory via a page-scoped HTTPS origin
+        (``BROWSER_FIXTURE_ORIGIN``). Production sessions never arm these routes;
+        ``file:`` stays aborted by the egress classifier.
+        """
+        target_path = Path(path).resolve()
+        if not target_path.is_file():
+            return "Refusing that URL"
+        self._arm_fixture_routes(target_path.parent)
+        target = browser_fixture_url(target_path)
+        self._arm_public_routes()
+        self._page.goto(target, wait_until="domcontentloaded", timeout=20000)
+        self._version += 1
+        return f"Opened {self._shown_url()}"
+
+    def _fixture_path_for_url(self, url: str) -> Path | None:
+        root = self._fixture_root
+        if root is None:
+            return None
+        parsed = urlparse(url or "")
+        name = Path(unquote(parsed.path or "")).name
+        if not name or name in {".", ".."}:
+            return None
+        candidate = (root / name).resolve()
+        try:
+            candidate.relative_to(root.resolve())
+        except ValueError:
+            return None
+        return candidate
+
+    def _arm_fixture_routes(self, root: Path) -> None:
+        """Fulfill harness fixture-origin requests from ``root`` (LIFO before abort)."""
+        self._fixture_root = Path(root).resolve()
+        if self._fixture_routes:
+            return
+
+        origin = BROWSER_FIXTURE_ORIGIN
+
+        def handler(route):
+            target = route.request.url or ""
+            if not is_browser_fixture_url(target):
+                try:
+                    route.fallback()
+                except Exception:
+                    route.abort()
+                return
+            mapped = self._fixture_path_for_url(target)
+            if mapped is None or not mapped.is_file():
+                route.abort()
+                return
+            mime, _encoding = mimetypes.guess_type(str(mapped))
+            try:
+                body = mapped.read_bytes()
+            except OSError:
+                route.abort()
+                return
+            route.fulfill(
+                status=200,
+                body=body,
+                content_type=mime or "application/octet-stream",
+            )
+
+        # Register after public abort routes so this handler wins (Playwright LIFO).
+        self._context.route(f"{origin}/**", handler)
+        self._fixture_routes = True
+
     def goto(self, url: str) -> str:
         from agents.browser_use.actions import navigation_url
 
-        target = navigation_url(url or "")
+        box = getattr(self, "sandbox", None)
+        raw = url or ""
+        fixture = self.fixture_navigation_url(raw)
+        if fixture:
+            target = fixture
+        elif box is not None:
+            target = box.commit_navigation(raw)
+        else:
+            target = navigation_url(raw)
         if not target:
             return "Refusing that URL"
         self._arm_public_routes()
@@ -824,9 +978,15 @@ class PlaywrightSession:
         self._version += 1
         final = self.page_url()
         if final.lower().startswith(("http://", "https://")):
-            from tools.web_research import host_resolves_public
+            if is_browser_fixture_url(final):
+                landed = ""
+            elif box is not None:
+                landed = box.reject_landed(final)
+            else:
+                from tools.web_research import host_resolves_public
 
-            if not host_resolves_public(final):
+                landed = "" if host_resolves_public(final) else "private"
+            if landed:
                 try:
                     self._page.goto("about:blank", wait_until="domcontentloaded", timeout=5000)
                 except Exception:
@@ -859,6 +1019,18 @@ class PlaywrightSession:
         target = Path(dest["path"])
         target.parent.mkdir(parents=True, exist_ok=True)
         download.save_as(str(target))
+        box = getattr(self, "sandbox", None)
+        if box is not None:
+            try:
+                size = target.stat().st_size
+            except OSError:
+                size = -1
+            if not box.commit_download(size):
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+                return "Refusing a download over the session limit"
         return f"Saved download to {target}"
 
     def click(self, ref: int, modifiers: list[str] | None = None) -> str:
@@ -1535,6 +1707,15 @@ class PlaywrightSession:
         return f"Double-clicked {ref}"
 
     def new_tab(self, url: str = "") -> str:
+        box = getattr(self, "sandbox", None)
+        if box is not None:
+            if not box.commit_tab(len(self._context.pages)):
+                return "Refusing another tab"
+            if url:
+                allowed = box.commit_navigation(url)
+                if not allowed:
+                    return "Refusing that URL"
+                url = allowed
         self._page = self._context.new_page()
         if url:
             self._page.goto(url, wait_until="domcontentloaded", timeout=20000)
@@ -1871,18 +2052,28 @@ class PlaywrightSession:
         return f"Clicked {int(x)},{int(y)}"
 
     def _arm_public_routes(self) -> None:
-        """Abort private targets. Pin http(s) to the address that was already checked."""
+        """Abort forbidden egress. Pin http(s) to the address that was already checked.
+
+        Covers navigations, redirects, iframes, XHR/fetch, and other subresources
+        via Playwright's ``**/*`` route. WebSockets and private/unresolved hosts abort.
+        """
         if self._public_routes:
             return
         from tools.web_research import pinned_browser_continue
 
         def handler(route):
             target = route.request.url or ""
-            low = target.lower()
-            if low.startswith("javascript:"):
+            resource = ""
+            try:
+                resource = str(getattr(route.request, "resource_type", "") or "").lower()
+            except Exception:
+                resource = ""
+            if resource == "websocket":
                 route.abort()
                 return
-            pinned = pinned_browser_continue(target)
+            # One DNS lookup inside pinned_browser_continue / _pinned_fetch.
+            # HTTPS registers the checked IP on self._https_pins for the CONNECT proxy.
+            pinned = pinned_browser_continue(target, pin_table=self._https_pins)
             if pinned is None:
                 route.abort()
                 return
@@ -1923,7 +2114,9 @@ class PlaywrightSession:
         from tools.web_research import pinned_browser_continue
 
         def handler(route):
-            pinned = pinned_browser_continue(route.request.url)
+            pinned = pinned_browser_continue(
+                route.request.url, pin_table=getattr(self, "_https_pins", None)
+            )
             if pinned is None:
                 route.abort()
                 return
@@ -1961,36 +2154,114 @@ class PlaywrightSession:
             self._context.close()
         except Exception:
             pass
+        proxy = getattr(self, "_https_pin_proxy", None)
+        if proxy is not None:
+            try:
+                proxy.stop()
+            except Exception:
+                pass
         if not self._owns_browser:
             return
+        try:
+            _release_browser_os_sandbox(self._browser)
+        except Exception:
+            pass
         try:
             self._browser.close()
         finally:
             self._pw.stop()
 
 
+def _with_chromium_sandbox(options: dict) -> dict:
+    """Keep Chromium's process sandbox on. A container flag that turns it off is refused."""
+    args = [str(item) for item in (options.get("args") or [])]
+    if any(item.strip() == "--no-sandbox" for item in args):
+        raise RuntimeError("Refusing to disable the Chromium sandbox")
+    merged = dict(options)
+    merged["chromium_sandbox"] = True
+    if args:
+        merged["args"] = args
+    return merged
+
+
+def _remember_browser_os_sandbox(browser: Any, state: Any) -> None:
+    if browser is None:
+        return
+    _BROWSER_OS_SANDBOX[id(browser)] = state
+
+
+def _release_browser_os_sandbox(browser: Any) -> None:
+    from agents.browser_use.os_process_sandbox import release_browser_os_sandbox
+
+    state = _BROWSER_OS_SANDBOX.pop(id(browser), None) if browser is not None else None
+    release_browser_os_sandbox(state)
+
+
+def browser_os_sandbox_state(browser: Any) -> Any | None:
+    """Test/helper access to the F24 OS sandbox armed for ``browser``."""
+    if browser is None:
+        return None
+    return _BROWSER_OS_SANDBOX.get(id(browser))
+
+
 def _launch(pw, headless: bool, *, prefer_chromium: bool = False):
-    """Prefer the browser already on the machine. Fall back to bundled Chromium.
+    """Prefer a pinned/bundled Chromium, then the system channel, then Playwright's.
 
     Suites that share one process can pass ``prefer_chromium=True`` so the first
-    launch skips the slower system Edge channel when Playwright's Chromium is installed.
+    non-pin launch skips the slower system Edge channel when Playwright's Chromium
+    is installed. Empty attempt lists (REQUIRE_PIN miss, bad env override) raise
+    immediately without calling Playwright. After a successful launch, Wave39/47
+    attaches OS process/network sandbox foundations (Job Object; firewall —
+    always-on when elevated or REQUIRE/ALWAYS_ON flags; fail-closed otherwise).
     """
-    errors: list[str] = []
-    attempts: list[dict] = []
-    if prefer_chromium:
-        attempts.append({"headless": headless})
-        if sys.platform == "win32":
-            attempts.append({"channel": "msedge", "headless": headless})
-    else:
-        if sys.platform == "win32":
-            attempts.append({"channel": "msedge", "headless": headless})
-        attempts.append({"headless": headless})
-    for kwargs in attempts:
-        try:
-            return pw.chromium.launch(**kwargs)
-        except Exception as exc:
-            errors.append(str(exc).splitlines()[0][:240])
-    raise RuntimeError(
-        "Could not open a browser. On Windows, Edge should be installed. "
-        "Otherwise run `playwright install chromium`. " + " | ".join(errors)
+    from agents.browser_use.os_process_sandbox import (
+        arm_browser_os_sandbox,
+        snapshot_browser_like_pids,
+        wait_for_new_browser_pids,
     )
+    from agents.browser_use.playwright_bundle import (
+        launch_attempt_options,
+        packaged_browser_missing_message,
+        require_packaged_browser_ready,
+    )
+
+    ready_err = require_packaged_browser_ready()
+    attempts = launch_attempt_options(headless=headless, prefer_chromium=prefer_chromium)
+    # Empty attempts = override-miss or REQUIRE_PIN without a binary. Prefer the
+    # ready helper message when present; do not invent a Chromium.
+    if not attempts:
+        raise RuntimeError(ready_err or packaged_browser_missing_message())
+
+    errors: list[str] = []
+    for kwargs in attempts:
+        before = snapshot_browser_like_pids()
+        browser = None
+        try:
+            browser = pw.chromium.launch(**_with_chromium_sandbox(kwargs))
+            exe = kwargs.get("executable_path")
+            if not exe:
+                try:
+                    exe = pw.chromium.executable_path
+                except Exception:
+                    exe = None
+            fresh = wait_for_new_browser_pids(before, timeout_sec=3.0)
+            state = arm_browser_os_sandbox(
+                executable=exe,
+                extra_pids=fresh,
+                before_pids=before,
+            )
+            _remember_browser_os_sandbox(browser, state)
+            return browser
+        except Exception as exc:
+            if browser is not None:
+                try:
+                    _release_browser_os_sandbox(browser)
+                except Exception:
+                    pass
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+            errors.append(str(exc).splitlines()[0][:240])
+    detail = " | ".join(errors)
+    raise RuntimeError(packaged_browser_missing_message() + ((" " + detail) if detail else ""))

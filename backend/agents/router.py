@@ -190,7 +190,14 @@ def apply_supervisor_gates(
         if ent:
             agents = [ent]
     mode_name = mode_label(mode)
-    if resume_agents is not None and mode_name not in ("ask", "plan"):
+    # A cancelled/stopped resume returns []. That empty leftover must clear the
+    # plan in every mode — including Ask/Plan when a concurrent F22 pin makes
+    # mode_label report ask (QA-49 coding must not re-enter after cancel).
+    # Non-empty leftovers still replace only outside Ask/Plan so those modes
+    # keep dropping write specialists from a fresh supervisor plan.
+    if resume_agents is not None and (
+        mode_name not in ("ask", "plan") or not resume_agents
+    ):
         agents = [item for item in resume_agents if isinstance(item, dict)]
     if tools is not None:
         agents = filter_supervisor_plan(agents, list(tools))
@@ -504,6 +511,13 @@ async def _supervisor_node(state: RouterState) -> RouterState:
         resume_agents = resume_agents_for(found)
         if resume_agents is not None:
             resume_task = found
+    # Drop a prior run's F22 pin before gates when this turn's run_id differs.
+    try:
+        from agents.run_control import bind_turn_run
+
+        bind_turn_run(run_id=state.get("run_id"), chat_id=state.get("chat_id"))
+    except Exception:
+        logging.getLogger("prometheus.router").debug("bind_turn_run failed", exc_info=True)
     decision = apply_supervisor_gates(
         decision,
         tools=list(tools) if tools is not None else None,
@@ -645,7 +659,13 @@ async def _chat_node(state: RouterState) -> RouterState:
         explicit=state.get("web_search_query") or "",
         decision=state.get("supervisor_decision"),
     ) or None
-    allowed = state.get("custom_agent_tools")
+    profile_tools = state.get("custom_agent_tools")
+    if profile_tools is not None:
+        from custom_agents.capabilities import admitted_chat_tools
+
+        allowed = admitted_chat_tools(profile_tools)
+    else:
+        allowed = None
 
     def _retrieve() -> tuple[str, int]:
         memory_context = ""
@@ -856,7 +876,10 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
 
     from .agent_state import mark_plan_step, record_action_signature, record_error, record_thread_turn
     from .control_loop import (
+        build_replan_agents,
         classify_failure,
+        clear_replan_stall_signals,
+        enforce_plan_budgets,
         find_result_conflicts,
         format_conflict_section,
         should_replan,
@@ -866,7 +889,8 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
 
     decision = dict(state.get("supervisor_decision") or {})
     plan = [item for item in (decision.get("agents") or []) if isinstance(item, dict)]
-    if not str(state.get("resume_task_id") or "").strip():
+    # Resume + admitted bounded replans keep the caller-built plan (no reshape).
+    if not str(state.get("resume_task_id") or "").strip() and not state.get("_bounded_replan"):
         plan = shape_delegation_plan(plan, str(state.get("message") or ""))
     decision["agents"] = plan
     if not plan:
@@ -907,6 +931,23 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
     last_route = "run_multi_agent"
     ast = state.get("agent_state") or {}
     run_id = state.get("run_id") or ast.get("run_id")
+    # F10: specialist/step budgets are hard gates, not prompt suggestions.
+    plan, budget_halt = enforce_plan_budgets(ast, plan)
+    decision["agents"] = plan
+    if budget_halt:
+        from agents.task_machine import apply_budget_halt, is_budget_halt_reason
+
+        if is_budget_halt_reason(budget_halt):
+            ast = apply_budget_halt(ast, reason=budget_halt)
+        return {
+            "reply": f"_Stopped ({budget_halt}). Task budget exhausted before any step ran._",
+            "route": "chat",
+            "agent_state": ast,
+            "run_id": run_id,
+            "failure_class": "termination",
+        }
+    if not plan:
+        return {"reply": "No agent plan to run.", "route": "chat"}
     waves = execution_waves(plan, provider=provider)
 
     for wave in waves:
@@ -916,6 +957,15 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
         halt = run_stop_reason(run_id) if run_id else None
         if halt:
             sections.append(f"_{halt}_")
+            break
+        # Mid-plan step / replan budget — do not silently continue past the cap.
+        stop_now, stop_why = should_stop(ast)
+        if stop_now and stop_why:
+            sections.append(f"_Stopped ({stop_why})._")
+            from agents.task_machine import apply_budget_halt, is_budget_halt_reason
+
+            if is_budget_halt_reason(stop_why):
+                ast = apply_budget_halt(ast, reason=stop_why)
             break
         steer = pop_steer(run_id)
         if steer:
@@ -1104,6 +1154,13 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
     verify = verify_success_criteria(ast, combined)
     stop, stop_reason = should_stop(ast)
     replan, replan_why = should_replan(ast)
+    # Soft non-progress: prefer bounded automatic replan over a hard stop when
+    # replan depth remains. Hard budget / replan-limit stops still win.
+    from agents.lifecycles.control import StopReason as _StopReason
+
+    if stop and stop_reason == _StopReason.NO_PROGRESS.value and replan:
+        stop = False
+        stop_reason = ""
     failure_class = None
     if not verify.get("ok") or stop:
         failure_class = classify_failure(
@@ -1111,17 +1168,76 @@ async def _run_agent_plan_body(state: RouterState) -> RouterState:
             verify,
             stop_reason or replan_why,
         )
-    if replan and not stop:
-        budget = dict(ast.get("budget") or {})
-        budget["replans"] = int(budget.get("replans") or 0) + 1
-        ast["budget"] = budget
-        from .agent_state import save_state
+    from agents.task_machine import (
+        BudgetExhausted,
+        admit_replan,
+        apply_budget_halt,
+        is_budget_halt_reason,
+    )
 
-        save_state(ast)
-        combined += (
-            f"\n\n_Control policy: stalled ({replan_why}). "
-            "No automatic replan was run — retry with a narrower goal if needed._"
+    if replan and not stop:
+        # Bounded replan *execution* — admit, build a narrowed plan, run it (F10/S1).
+        # Hard depth still refuses storms via admit_replan / BudgetExhausted.
+        replan_agents = build_replan_agents(
+            ast,
+            replan_why,
+            records=records,
+            prior_agents=plan,
         )
+        if not replan_agents:
+            combined += (
+                f"\n\n_Control policy: stalled ({replan_why}). "
+                "No automatic replan agents available within the current tool ceiling._"
+            )
+        else:
+            try:
+                ast = admit_replan(ast, reason=replan_why, agents=replan_agents)
+                ast = clear_replan_stall_signals(ast)
+                depth = int((ast.get("budget") or {}).get("replans") or 0)
+                cap = int((ast.get("budget") or {}).get("max_replans") or 0)
+                combined += (
+                    f"\n\n_Control policy: automatic replan executed "
+                    f"({replan_why}; depth {depth}/{cap})._"
+                )
+                replan_out = await _run_agent_plan_body(
+                    {
+                        **dict(state),
+                        "agent_state": ast,
+                        "supervisor_decision": {
+                            **decision,
+                            "run_agent": True,
+                            "agents": replan_agents,
+                        },
+                        "_bounded_replan": True,
+                    }
+                )
+                nested_reply = str((replan_out or {}).get("reply") or "").strip()
+                if nested_reply:
+                    combined = combined + "\n\n" + nested_reply
+                if isinstance((replan_out or {}).get("agent_state"), dict):
+                    ast = replan_out["agent_state"]
+                if replan_out.get("failure_class"):
+                    failure_class = replan_out.get("failure_class")
+                if replan_out.get("tool_used"):
+                    last_tool = replan_out.get("tool_used")
+                nested_conflicts = list(replan_out.get("delegation_conflicts") or [])
+                if nested_conflicts:
+                    conflicts = list(conflicts or []) + nested_conflicts
+                nested_route = str(replan_out.get("route") or "")
+                if nested_route:
+                    last_route = nested_route
+            except BudgetExhausted as exc:
+                stop = True
+                stop_reason = exc.stop_reason
+                failure_class = classify_failure(
+                    (ast.get("errors") or [None])[-1] if ast.get("errors") else None,
+                    verify,
+                    stop_reason,
+                )
+                ast = apply_budget_halt(ast, reason=stop_reason)
+                combined += f"\n\n_Control policy: {exc.reason}_"
+    elif stop and is_budget_halt_reason(stop_reason):
+        ast = apply_budget_halt(ast, reason=stop_reason)
 
     out: RouterState = {
         "reply": combined,
@@ -1157,8 +1273,17 @@ def _route_after_supervisor(state: RouterState) -> Literal["chat", "run_agent_pl
     return "chat"
 
 
-def create_router_graph():
-    """Build the graph: start → [chat | supervisor] → [chat | run_agent_plan | scheduled] → END."""
+def create_router_graph(*, checkpointer=None):
+    """Build the graph: start → [chat | supervisor] → [chat | run_agent_plan | scheduled] → END.
+
+    ``checkpointer`` is optional (S1 LangGraph foundations). This factory stays
+    uncheckpointed unless ``checkpointer=`` is passed — safe for direct /
+    legacy callers. Product surfaces should use
+    ``agents.graph_checkpoint.get_product_router_graph`` (flag-gated via
+    ``PROMETHEUS_GRAPH_CHECKPOINT``) plus ``ainvoke_with_config`` so
+    ``thread_id`` is always present; a checkpointer then resumes the same
+    thread without further wiring.
+    """
     from langgraph.graph import END, StateGraph
 
     builder = StateGraph(RouterState)
@@ -1182,4 +1307,6 @@ def create_router_graph():
     builder.add_edge("run_agent_plan", END)
     builder.add_edge("scheduled", END)
 
+    if checkpointer is not None:
+        return builder.compile(checkpointer=checkpointer)
     return builder.compile()

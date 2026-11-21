@@ -1,0 +1,62 @@
+{
+  "wave": 58,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_rename_create_chat_sqlite_meta",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo",
+    "wave57_delete_chat_sqlite_redo"
+  ],
+  "audit_choice": "S1 rename_chat / create_new_chat SQLite meta under chat JSONL-off (opt-in; default off)",
+  "closed": [
+    "MigrationStore.legacy_chat_meta + upsert/get/delete/count",
+    "list_chat_ids UNION meta + messages",
+    "create_new_chat skips file under chat_log_jsonl_off",
+    "rename_chat SQLite-only title under chat_log_jsonl_off",
+    "chat_exists/delete_chat honor meta-only empty chats",
+    "list/seed prefer meta title",
+    "inventory chats note rename_chat/create_new_chat SQLite meta honesty",
+    "test_s1_rename_create_chat_sqlite 8 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s1_rename_create_chat_sqlite",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave57": {"module": "tests.test_s1_delete_chat_sqlite", "ok": 8},
+      "wave56": {"module": "tests.test_s1_list_chats_sqlite", "ok": 7},
+      "wave54": {"module": "tests.test_s1_conversation_outbox_chat_jsonl_off", "ok": 10},
+      "wave55": {"module": "tests.test_s1_approvals_json_off", "ok": 8}
+    },
+    "combined_ok": 41
+  },
+  "s1": {
+    "rename_create_chat_sqlite_meta": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

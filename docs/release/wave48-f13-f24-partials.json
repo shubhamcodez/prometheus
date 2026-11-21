@@ -1,0 +1,80 @@
+{
+  "wave": 48,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "f13_f24_partials_close_what_can_still_be_closed",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "host": {
+    "arch": "ARM64",
+    "elevated": false,
+    "integrity_level": "Medium",
+    "administrators": "deny-only",
+    "free_ram_gb_approx": 6.15,
+    "hyperv_get_vm": false,
+    "windows_sandbox": false,
+    "docker": false,
+    "wsl2_healthy": false
+  },
+  "f13": {
+    "status": "partial",
+    "closed": [
+      "authenticode_test_signed_valid",
+      "local_code_signing_eku_cert_pfx_currentuser",
+      "clean_lab_isolation_hosts_probe",
+      "x64_skip_honest"
+    ],
+    "residual": "true clean-machine VM (Hyper-V/Sandbox/Docker/healthy WSL2 unavailable) / native x64 builder (Wave46 hard-stop kept)",
+    "authenticode": {
+      "test_signed": true,
+      "verified_valid": true,
+      "thumbprint": "CB7CD381A9E0BB24944652057D1B30A8AB7EA033",
+      "targets": [
+        "test-artifacts/wave48-authenticode/chrome-wave48-signed.exe",
+        "test-artifacts/wave48-authenticode/prometheus-backend-wave48-signed.exe"
+      ],
+      "production_ev_ov": "out-of-band"
+    },
+    "clean_lab_done": false,
+    "x64_retry": false,
+    "x64_reason": "free RAM ~6.1 GB not clearly >> ~5 GB WoA class"
+  },
+  "f24": {
+    "status": "partial",
+    "closed_tree": [
+      "arm_script_prove_dial_oracle",
+      "dev_admin_fail_closed_path",
+      "landlock_prove_tools_and_platform_guarantees_wiring",
+      "seatbelt_prove_script_explicit_non_darwin_residual"
+    ],
+    "residual": "live elevated arm+prove (UAC blocked; scheduled-task Highest Access Denied) / Landlock Linux (WSL VHDX missing) + Seatbelt macOS (not Darwin)",
+    "live_elevated_arm": false,
+    "uac_block": "Start-Process -Verb RunAs UAC not granted; Register-ScheduledTask RunLevel Highest Access Denied 0x80070005",
+    "landlock_linux_done": false,
+    "seatbelt_macos_done": false,
+    "windows_equivalents_mapped": true
+  },
+  "scripts": [
+    "scripts/new-test-codesign-cert.ps1",
+    "scripts/sign-authenticode.ps1",
+    "scripts/arm-f24-elevated-firewall.ps1"
+  ],
+  "tools": [
+    "tools/landlock_prove.c",
+    "tools/landlock_prove.sh",
+    "tools/seatbelt_prove.sh"
+  ],
+  "tests": {
+    "focused_batch": "33 tests / 1 skipped / 0 failures",
+    "suites": [
+      "test_f13_authenticode",
+      "test_f13_clean_machine_isolation",
+      "test_f24_elevated_firewall",
+      "test_f24_landlock_seatbelt_prove",
+      "test_f24_os_process_sandbox"
+    ]
+  }
+}

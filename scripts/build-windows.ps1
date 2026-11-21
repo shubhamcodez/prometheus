@@ -241,7 +241,15 @@ try {
   $sidecarStampPath = Join-Path $Root "backend\dist\sidecar.stamp"
   $sidecarStamp = Get-BuildStamp "sidecar" ""
   if ($Fast) {
-    Write-Host "==> PyInstaller sidecar (skipped, -Fast)"
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+      throw "-Fast needs backend\dist\prometheus-backend.exe. Run once without -Fast (or with -Rebuild)."
+    }
+    # Wave34: -Fast silently froze a Nov-11 sidecar (PE 0.1.3, no GET /ready) into
+    # a 0.2.0 NSIS. Refuse when backend inputs drifted from the saved stamp.
+    if (-not (Test-SavedStamp $sidecarStampPath $sidecarStamp)) {
+      throw "-Fast refuses a stale sidecar: backend inputs changed since the last PyInstaller freeze. Rerun without -Fast (or with -Rebuild)."
+    }
+    Write-Host "==> PyInstaller sidecar (skipped, -Fast; stamp matches)"
   } elseif ((Test-Path -LiteralPath $sidecar) -and (Test-SavedStamp $sidecarStampPath $sidecarStamp)) {
     Write-Host "==> PyInstaller sidecar (unchanged)"
   } else {
@@ -261,6 +269,24 @@ try {
     }
     Save-Stamp $sidecarStampPath $sidecarStamp
   }
+
+  # PE FileVersion must match the product version (Wave35: catch frozen 0.1.3 in a 0.2.0 ship).
+  $expectedVer = "0.2.0"
+  $tauriConf = Join-Path $Root "src-tauri\tauri.conf.json"
+  if (Test-Path -LiteralPath $tauriConf) {
+    $m = Select-String -LiteralPath $tauriConf -Pattern '"version"\s*:\s*"([^"]+)"' | Select-Object -First 1
+    if ($m) { $expectedVer = [string]$m.Matches[0].Groups[1].Value }
+  }
+  $peInfo = (Get-Item -LiteralPath $sidecar).VersionInfo
+  $peFile = ([string]$peInfo.FileVersion).Trim()
+  $peProd = ([string]$peInfo.ProductVersion).Trim()
+  $peOk = ($peFile -eq $expectedVer) -or ($peFile -eq "$expectedVer.0") -or
+          ($peProd -eq $expectedVer) -or ($peProd -eq "$expectedVer.0")
+  if (-not $peOk) {
+    throw "Sidecar PE version mismatch: FileVersion='$peFile' ProductVersion='$peProd' expected '$expectedVer' (or $expectedVer.0). Update prometheus-backend.version.txt and rebuild without -Fast."
+  }
+  Write-Host "Sidecar PE FileVersion=$peFile ProductVersion=$peProd (ok for $expectedVer)"
+
 $binDir = Join-Path $Root "src-tauri\binaries"
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 $named = Join-Path $binDir "prometheus-backend-$triple.exe"
@@ -278,6 +304,21 @@ if ((Get-Command sccache -ErrorAction SilentlyContinue) -and -not $env:RUSTC_WRA
   Write-Host "==> sccache on"
 }
 Write-Host "==> Rust compile jobs $($env:CARGO_BUILD_JOBS)"
+
+# F13: stage Playwright Chromium into src-tauri/resources/browsers/chromium so
+# NSIS ships <install>/browsers/chromium (pin path). Skip with PROMETHEUS_SKIP_CHROMIUM_BUNDLE=1.
+if (-not ($env:PROMETHEUS_SKIP_CHROMIUM_BUNDLE -and
+    "$env:PROMETHEUS_SKIP_CHROMIUM_BUNDLE".Trim().ToLower() -in @("1", "true", "yes", "on"))) {
+  Write-Host "==> Stage packaged Chromium (F13)"
+  powershell -ExecutionPolicy Bypass -File (Join-Path $Root "scripts\stage-packaged-chromium.ps1")
+  if ($LASTEXITCODE -ne 0) { throw "stage-packaged-chromium.ps1 failed with exit code $LASTEXITCODE" }
+  $chromiumExe = Join-Path $Root "src-tauri\resources\browsers\chromium\chrome.exe"
+  if (-not (Test-Path -LiteralPath $chromiumExe)) {
+    throw "Chromium staging did not produce $chromiumExe"
+  }
+} else {
+  Write-Host "==> Stage packaged Chromium (skipped, PROMETHEUS_SKIP_CHROMIUM_BUNDLE)"
+}
 
 Write-Host "==> Frontend + Tauri NSIS (current user)"
 Install-NpmLocked "" "package-lock.json"

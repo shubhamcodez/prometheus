@@ -1,0 +1,64 @@
+{
+  "wave": 73,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_learning_sqlite_dual_write",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave72_redo",
+    "s4_attested_pilot_claim_eligibility",
+    "s4_learning_jsonl_off",
+    "s1_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S4 learning-store SQLite dual-write foundations after Wave71–72 I-08 (JSONL-only learning residual)",
+  "closed": [
+    "config.learning_sqlite / PROMETHEUS_LEARNING_SQLITE default off",
+    "legacy_learning_records table + upsert/list/owner purge",
+    "learning/store.py append + delete_owner dual-write (JSONL still written)",
+    "inventory learning note",
+    "test_s4_learning_sqlite 8 OK"
+  ],
+  "deferred": [
+    "s4_learning_jsonl_off",
+    "s4_attested_pilot",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_learning_sqlite",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "s4_i08_lineage": {"module": "tests.test_s4_i08_lineage", "ok": 8},
+      "s4_i08_lineage_deepen": {"module": "tests.test_s4_i08_lineage_deepen", "ok": 8},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "s4_pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10}
+    },
+    "combined_ok": 47
+  },
+  "s4": {
+    "i08_cross_store_lineage_foundations": "done_tree_wave71",
+    "i08_lineage_deepen_chat_trace_screenshot_backup_shred": "done_tree_wave72",
+    "learning_sqlite_dual_write": "done_tree",
+    "attested_pilot": "open",
+    "gate": "Not Go"
+  },
+  "flags_default": "off",
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "JSONL remains sole default writer; JSONL-off and attested pilot not claimed"
+}

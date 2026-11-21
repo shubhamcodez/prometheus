@@ -1,0 +1,3 @@
+﻿harness_goal_exit=1
+elapsed_s=235.4
+recorded_utc=2026-11-19T15:01:50.6935954-08:00

@@ -6,7 +6,10 @@ import agents.execution_policy as ep
 import agents.computer_use.loop as loop_mod
 
 
-@pytest.mark.parametrize("level", ["gated", "low_risk_auto", "limited_auto", "recommend", "draft"])
+@pytest.mark.parametrize(
+    "level",
+    ["confirm", "assist", "gated", "low_risk_auto", "limited_auto", "recommend", "draft"],
+)
 def test_desktop_run_needs_approval_at_every_level(monkeypatch, level):
     monkeypatch.setattr(hitl, "require_desktop_armed", lambda: None)
     monkeypatch.setattr(hitl, "get_autonomy_level", lambda: level)

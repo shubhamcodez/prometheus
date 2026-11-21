@@ -1,0 +1,6 @@
+﻿canary_green_exit=0
+canary_red_exit=1
+canary_module=tests/test_ci_canary.py
+break_env=PROMETHEUS_CI_CANARY_BREAK=1
+f21_with_canary_green=10 passed
+recorded_utc=2026-11-19T15:02:05.0856392-08:00

@@ -1,0 +1,58 @@
+{
+  "wave": 70,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_prompts_md_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave69_redo",
+    "s4_i08_cross_store_lineage",
+    "s1_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S1 prompts/identity markdown-off cutover foundations (opt-in; default off; fail-closed without sqlite; SQLite-primary identity reload)",
+  "closed": [
+    "config.prompts_md_off / PROMETHEUS_PROMPTS_MD_OFF default off; fail-closed without prompts_sqlite",
+    "memory/identity.py skip identity/*.md when md_off armed",
+    "SQLite-primary read_identity + format_identity_for_prompt (ignores stale markdown)",
+    "inventory prompts md_off honesty note",
+    "test_s1_prompts_md_off 8 OK"
+  ],
+  "deferred": [
+    "s1_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s1_prompts_md_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave69": {"module": "tests.test_s1_prompts_sqlite", "ok": 8},
+      "wave68": {"module": "tests.test_s1_task_events_jsonl_off", "ok": 8}
+    },
+    "combined_ok": 24
+  },
+  "s1": {
+    "prompts_md_off_cutover_foundations": "done_tree",
+    "prompts_sqlite": "done_tree_wave69",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "existing identity/*.md not wiped when md_off armed; migration_004 import first-sha quarantine unchanged"
+}

@@ -1,0 +1,18 @@
+{
+  "wave": 48,
+  "finding": "F13",
+  "kind": "authenticode_pipeline",
+  "ok": true,
+  "dry_run": true,
+  "signtool": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\arm64\\signtool.exe",
+  "target": "D:\\JARVIS\\src-tauri\\target\\release\\bundle\\nsis\\Prometheus_0.2.0_arm64-setup.exe",
+  "certs": [
+    "CB7CD381A9E0BB24944652057D1B30A8AB7EA033"
+  ],
+  "thumbprint_env": true,
+  "pfx_env": false,
+  "signed": false,
+  "verified": false,
+  "residual": "",
+  "detail": "dry-run ok: signtool=signtool.exe target=Prometheus_0.2.0_arm64-setup.exe certs=1 thumb_env=True pfx_env=False"
+}

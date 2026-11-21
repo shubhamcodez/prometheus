@@ -48,6 +48,30 @@
   display: none;
 }
 
+.settings-repair-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong, rgba(0, 0, 0, 0.18));
+  border-radius: var(--radius-md, 8px);
+  background: var(--surface-muted, rgba(0, 0, 0, 0.04));
+}
+
+.settings-repair-banner__title {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.settings-repair-banner__detail {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+}
+
 .settings-page__runs > .control-plane,
 .settings-page__runs > .hitl-stack {
   padding-left: 0;

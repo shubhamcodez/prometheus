@@ -1,0 +1,47 @@
+{
+  "wave": 51,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "f16_nonwindows_encrypted_app_vault",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo"
+  ],
+  "audit_choice": "F16 non-Windows encrypted app vault (key outside data_root)",
+  "closed": [
+    "auth/secret_box.py ALG_VAULT vault-hmac-sha256",
+    "vault_dir / PROMETHEUS_VAULT_DIR outside data_root",
+    "refuse vault under data_root",
+    "seal order DPAPI → keychain → vault → software-kdf",
+    "test_secrets_privacy +3 Wave51 cases"
+  ],
+  "tests": {
+    "module": "tests.test_secrets_privacy",
+    "ok": 22,
+    "failed": 0,
+    "wave51_added": 3
+  },
+  "f16": {
+    "status": "done_tree",
+    "encrypted_traces_retention": "done_tree_wave50",
+    "non_windows_vault": "done_tree",
+    "non_windows_vault_residual": false
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

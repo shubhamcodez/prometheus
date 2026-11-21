@@ -1,0 +1,24 @@
+{
+  "source_commit": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+  "generated_at": "2026-11-19T22:00:22Z",
+  "surface_count": 295,
+  "surfaces_by_family": {
+    "chat_tool": 5,
+    "checker": 1,
+    "data_tool": 1,
+    "host_tool": 2,
+    "http": 191,
+    "integration_tool": 1,
+    "sandbox_tool": 1,
+    "skill": 10,
+    "slash": 51,
+    "swe_tool": 28,
+    "tauri_ipc": 4
+  },
+  "trigger_count": 17,
+  "http_routes": 191,
+  "slash_builtins": 51,
+  "swe_tools": 28,
+  "skills": 10,
+  "tauri_commands": 4
+}

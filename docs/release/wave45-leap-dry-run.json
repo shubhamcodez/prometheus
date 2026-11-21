@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "kind": "leap_commit_dry_run",
+  "wave": "Wave45",
+  "as_of": "2026-11-20",
+  "dry_run_ready": true,
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "exact_next_user_action": "yes, commit the leap",
+  "fake_go": false,
+  "head_committed": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+  "head_short": "e0ef7f3",
+  "product_baseline_committed": "0.1.6",
+  "product_version_tree": "0.2.0",
+  "version_leap": "0.1.6 → 0.2.0",
+  "tag_v0_2_0": "absent",
+  "describe": "v0.1.6-4-ge0ef7f3",
+  "staged_path_count": 484,
+  "staged_diff_shortstat": "484 paths in index after Wave45 dry-run docs (was 482 pre-WAVE45-*)",
+  "porcelain_short_count": 495,
+  "unstaged_modified_count": 1,
+  "untracked_file_count": 132,
+  "leave_out_logical_count": 8,
+  "leave_outs": [
+    {
+      "id": 1,
+      "path": "backend/benchmarks/harness_goal/last_result.json",
+      "reason": "local harness scratch",
+      "status": "unstaged_modified"
+    },
+    {
+      "id": 2,
+      "path": ".tools/",
+      "reason": "portable gh tooling",
+      "status": "untracked"
+    },
+    {
+      "id": 3,
+      "path": "releases/*.exe",
+      "reason": "large NSIS binaries",
+      "status": "gitignored"
+    },
+    {
+      "id": 4,
+      "path": "releases/Prometheus_0.2.0_arm64-setup*.sig",
+      "reason": "local updater signatures",
+      "status": "untracked"
+    },
+    {
+      "id": 5,
+      "path": "rl-envs/rl-env-use/",
+      "reason": "local RL scratch",
+      "status": "untracked"
+    },
+    {
+      "id": 6,
+      "path": "test-artifacts/",
+      "reason": "local NSIS/lab dumps; includes secrets/prometheus-api-token under wave35",
+      "status": "untracked"
+    },
+    {
+      "id": 7,
+      "path": "user_data/",
+      "reason": "runtime data root",
+      "status": "gitignored"
+    },
+    {
+      "id": 8,
+      "path": ".env / *.env",
+      "reason": "dev secrets",
+      "status": "gitignored_absent"
+    }
+  ],
+  "must_enter": "all currently staged paths (484), including ci.yml, version pins 0.2.0, Wave evidence, checklist/overlay, WAVE45 dry-run",
+  "secrets_scan_index": "pass",
+  "version_pins_aligned_tree": [
+    "package.json",
+    "frontend/package.json",
+    "backend/pyproject.toml",
+    "backend/prometheus-backend.version.txt",
+    "src-tauri/Cargo.toml",
+    "src-tauri/tauri.conf.json"
+  ],
+  "proposed_commit_message": "Leap product version 0.1.6 → 0.2.0 and land the V5 launch-prep tree (runtimes, gates, Wave evidence).\n\nPins the staged 0.2.0 working tree so CI and clean-checkout smoke can run against a real SHA instead of dirty-main landings.",
+  "first_actions_commands": [
+    "powershell -NoProfile -File docs/release/post_leap_actions.ps1 -DryRun",
+    "powershell -NoProfile -File docs/release/post_leap_actions.ps1 -Execute",
+    "powershell -NoProfile -File docs/release/post_leap_actions.ps1 -Execute -CanaryGuide"
+  ],
+  "post_leap_sequence": [
+    "commit after yes, commit the leap",
+    "push origin HEAD (or post_leap_actions.ps1 -Execute)",
+    "wait workflow CI green on leap SHA",
+    "deliberate-red ci.yml canary on disposable branch; revert; record green+red URLs"
+  ],
+  "gates": {
+    "S0": "not_go",
+    "S1": "not_go",
+    "S2": "not_go",
+    "S3": "not_go",
+    "S4": "not_go",
+    "S5": "not_go"
+  },
+  "wave44_matrix_still_authoritative": true,
+  "evidence_doc": "docs/release/WAVE45-LEAP-DRY-RUN.md",
+  "ready_pack": "docs/release/v0.2.0-leap-commit-READY.md",
+  "playbook": "docs/release/post-leap-actions-playbook.md"
+}

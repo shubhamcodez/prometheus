@@ -129,22 +129,38 @@ def revert_last_facts() -> dict[str, Any]:
             fh.truncate(start)
     except OSError:
         return {"ok": False, "error": "could not update the revision log"}
+    from memory.store import is_fact_tombstoned
+
     current_by_id = {str(item.get("id")): item for item in current}
-    wanted = {str(item.get("id")): item for item in snap if item.get("id")}
+    wanted = {
+        str(item.get("id")): item
+        for item in snap
+        if item.get("id")
+        and not is_fact_tombstoned(
+            chunk_id=str(item.get("id") or ""),
+            text=str(item.get("text") or ""),
+            key=str(item.get("key") or ""),
+        )
+    }
     for fid in list(current_by_id):
         if fid not in wanted:
             _store().delete(fid)
     store = _store()
+    restored = 0
     for fid, item in wanted.items():
         text = str(item.get("text") or "")
         key = str(item.get("key") or "")
         current_item = current_by_id.get(fid)
         if current_item is None:
-            store.add_fact(text, key=key, source="revert")
+            if store.add_fact(text, key=key, source="revert"):
+                restored += 1
         elif str(current_item.get("text") or "") != text:
             store.delete(fid)
-            store.add_fact(text, key=key, source="revert")
-    return {"ok": True, "restored": len(wanted), "diff": diff}
+            if store.add_fact(text, key=key, source="revert"):
+                restored += 1
+        else:
+            restored += 1
+    return {"ok": True, "restored": restored, "diff": diff}
 
 
 def add_fact(
@@ -181,7 +197,8 @@ def delete_fact(fact_id: str) -> bool:
     if not fid:
         return False
     before = _snapshot()
-    removed = _store().delete(fid)
+    # Tombstone so restarts, legacy re-import, and write-back cannot revive it.
+    removed = _store().delete(fid, tombstone=True)
     if removed:
         _remember_snapshot(before)
     return removed

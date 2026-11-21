@@ -1,0 +1,100 @@
+{
+  "validation": {
+    "ok": true,
+    "errors": [],
+    "report": {
+      "total": 322,
+      "unknown_owner": [
+        "dynamic.mcp_runtime_tools",
+        "dynamic.workspace_file_slash"
+      ],
+      "unknown_policy": [
+        "dynamic.mcp_runtime_tools",
+        "dynamic.workspace_file_slash"
+      ],
+      "mutating_missing_tests": [
+        "tauri.set_theme_icon"
+      ],
+      "launch_critical_gaps": [],
+      "by_attestation": {
+        "family_default": 260,
+        "surface_attested": 60,
+        "explicit_unknown": 2
+      },
+      "by_owner": {
+        "chat-admission": 38,
+        "coding-swe": 36,
+        "artifacts": 9,
+        "finance-data": 2,
+        "UNKNOWN_UNTIL_AUDITED": 2,
+        "runtime-security": 26,
+        "memory-privacy": 16,
+        "custom-agents": 10,
+        "http-api": 43,
+        "plugins-mcp": 9,
+        "remote-a2a": 5,
+        "auth-secrets": 5,
+        "automation-triggers": 6,
+        "observability": 15,
+        "settings-config": 30,
+        "personal-social": 3,
+        "voice-session": 10,
+        "google-workspace": 2,
+        "browser-runtime": 1,
+        "desktop-control": 1,
+        "slash-commands": 48,
+        "harness-improve": 1,
+        "tauri-shell": 4
+      },
+      "launch_critical_count": 26
+    },
+    "source_commit": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "surface_count": 322
+  },
+  "coverage": {
+    "total": 322,
+    "unknown_owner": [
+      "dynamic.mcp_runtime_tools",
+      "dynamic.workspace_file_slash"
+    ],
+    "unknown_policy": [
+      "dynamic.mcp_runtime_tools",
+      "dynamic.workspace_file_slash"
+    ],
+    "mutating_missing_tests": [
+      "tauri.set_theme_icon"
+    ],
+    "launch_critical_gaps": [],
+    "by_attestation": {
+      "family_default": 260,
+      "surface_attested": 60,
+      "explicit_unknown": 2
+    },
+    "by_owner": {
+      "chat-admission": 38,
+      "coding-swe": 36,
+      "artifacts": 9,
+      "finance-data": 2,
+      "UNKNOWN_UNTIL_AUDITED": 2,
+      "runtime-security": 26,
+      "memory-privacy": 16,
+      "custom-agents": 10,
+      "http-api": 43,
+      "plugins-mcp": 9,
+      "remote-a2a": 5,
+      "auth-secrets": 5,
+      "automation-triggers": 6,
+      "observability": 15,
+      "settings-config": 30,
+      "personal-social": 3,
+      "voice-session": 10,
+      "google-workspace": 2,
+      "browser-runtime": 1,
+      "desktop-control": 1,
+      "slash-commands": 48,
+      "harness-improve": 1,
+      "tauri-shell": 4
+    },
+    "launch_critical_count": 26
+  }
+}

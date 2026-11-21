@@ -1,4 +1,4 @@
-{"id":"book-sfo-jfk","kind":"browser_sandbox","goal":"Book a flight from SFO to JFK on 2026-11-02 for Ada Lovelace ada@example.com","success":"booked","max_steps":12,"notes":"Full booking on sandbox://; no network, no model."}
+{"id":"book-sfo-jfk","kind":"browser_sandbox","goal":"Book a flight from SFO to JFK on 2026-12-19 for Ada Lovelace ada@example.com","success":"booked","max_steps":12,"notes":"Full booking on sandbox://; no network, no model. Departure kept ahead of today."}
 {"id":"help-desk-hours","kind":"browser_sandbox","goal":"Find the help desk hours","success":"help","max_steps":6,"notes":"Directory to Help desk."}
 {"id":"open-docs","kind":"browser_sandbox","goal":"Open the Docs page on the practice site","success":"docs","max_steps":6,"notes":"Directory to Docs."}
 {"id":"desktop-click-target","kind":"desktop_click_target","goal":"Type OK-42 into the code field and click Confirm","success":"confirmed","max_steps":8,"notes":"In-memory panel by default. Pass --live for a Tk window; Armed GUI required for real pyautogui."}

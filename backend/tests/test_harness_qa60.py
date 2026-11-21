@@ -18,6 +18,7 @@ class ProjectInterpreterQA61(unittest.TestCase):
                 return {"ok": True, "returncode": 0, "stdout": "1\n", "stderr": ""}
 
             with patch("tools.diagnostics.project_python", lambda root: r"C:\proj\.venv\Scripts\python.exe"), \
+                 patch("agents.execution_policy.get_run_mode", return_value="agent"), \
                  patch("tools.code_exec.spawn_limited", fake_spawn):
                 workspace_run.run_tree_file(Path(d), "s.py", timeout_sec=5)
             self.assertTrue(seen["argv"][0].endswith(r".venv\Scripts\python.exe"))
@@ -29,10 +30,12 @@ class ProjectInterpreterQA61(unittest.TestCase):
 
 
 class ReadBlockQA60(unittest.TestCase):
-    def test_read_block_allows_one_file_reads(self):
+    def test_f11_does_not_hard_close_discovery(self):
+        """F11: forced-edit / reads-forbidden are nudges only, not hard refuses."""
         src = Path(__file__).resolve().parents[1].joinpath("agents", "swe_loop.py").read_text(encoding="utf-8")
-        self.assertIn("and not _one_file", src)
+        self.assertNotIn("Discovery is closed:", src)
         self.assertIn("and not search_blocked", src)
+        self.assertIn("forced-edit", src.lower())
 
 
 class LookupNounsQA63(unittest.TestCase):

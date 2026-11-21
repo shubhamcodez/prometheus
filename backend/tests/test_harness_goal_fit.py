@@ -266,7 +266,11 @@ class CodingFinishTests(unittest.TestCase):
         )
         self.assertEqual(cancelled.get("status"), "cancelled")
 
-        with patch("agents.tasks.update_task") as updated:
+        with (
+            patch("config.get_llm_provider", return_value="openai"),
+            patch("agents.models.effort.capability", return_value={"model": "gpt-5.4"}),
+            patch("agents.tasks.update_task") as updated,
+        ):
             capped = start_run(chat_id="fit-cap", task_id="fit-task")
             add_tokens(capped["run_id"], 1_000_000, 0)
             done = finish_run(
@@ -275,10 +279,11 @@ class CodingFinishTests(unittest.TestCase):
                 tool_used=self._swe(verified=True, verification="tests_passed"),
             )
         self.assertEqual(done.get("status"), "error")
-        self.assertEqual(done.get("usd"), 0.5)
+        # F18: gpt-5.4 list rate is $2.50/M in (not the legacy flat $0.50).
+        self.assertEqual(done.get("usd"), 2.5)
         self.assertEqual(recent_costs()[-1]["tokens_used"], 1_000_000)
         self.assertEqual(recent_costs()[-1]["run_id"], capped["run_id"])
-        self.assertEqual(updated.call_args.kwargs["cost_usd"], 0.5)
+        self.assertEqual(updated.call_args.kwargs["cost_usd"], 2.5)
 
         paused = start_run(chat_id="fit-pause")
         held = finish_run(

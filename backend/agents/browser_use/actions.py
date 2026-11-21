@@ -341,21 +341,32 @@ def _version_of(action: dict[str, Any], current: int) -> int:
         return -1
 
 
+def _harness_fixture_url(url: str) -> bool:
+    """True for the Wave27 E2E fixture origin (never ``file:``)."""
+    try:
+        from agents.browser_use.playwright_session import is_browser_fixture_url
+
+        return bool(is_browser_fixture_url(url))
+    except Exception:
+        return False
+
+
 def _click_url_allowed(href: str, page_url: str) -> bool:
     """A click may follow a public link. A private or script link is refused."""
     text = (href or "").strip()
     if not text or text.startswith("#"):
         return True
     low = text.lower()
-    if low.startswith(("javascript:", "data:")):
+    if low.startswith(("javascript:", "data:", "file:")):
         return False
     if low.startswith("//"):
         text = "https:" + text
         low = text.lower()
     page = (page_url or "").lower()
-    if low.startswith("file:"):
-        return page.startswith("file:")
     if low.startswith("http://") or low.startswith("https://"):
+        # Harness fixture origin: allow same-origin clicks only (open_fixture pages).
+        if _harness_fixture_url(text):
+            return _harness_fixture_url(page_url)
         from tools.web_research import host_resolves_public, public_web_url
 
         if public_web_url(text):
@@ -385,11 +396,11 @@ def popup_allowed(opener: str, target: str) -> bool:
     """A popup may open a public page, or another page on the same host."""
     text = (target or "").strip()
     low = text.lower()
-    if not text or low.startswith(("javascript:", "data:")):
+    if not text or low.startswith(("javascript:", "data:", "file:")):
         return False
-    if low.startswith("file:"):
-        return (opener or "").lower().startswith("file:")
     if low.startswith("http://") or low.startswith("https://"):
+        if _harness_fixture_url(text):
+            return _harness_fixture_url(opener)
         from urllib.parse import urlparse
 
         from tools.web_research import host_resolves_public, public_web_url
@@ -398,21 +409,6 @@ def popup_allowed(opener: str, target: str) -> bool:
             return host_resolves_public(text)
         opener_host = urlparse(opener).netloc
         return bool(opener_host) and opener_host == urlparse(text).netloc
-    return True
-
-
-def _same_folder_file(page_url: str, target: str) -> bool:
-    """A file page may open another file in the same folder. Other files are refused."""
-    page = (page_url or "").strip()
-    dest = (target or "").strip()
-    if not page.lower().startswith("file:") or not dest.lower().startswith("file:"):
-        return False
-    try:
-        page_path = Path(Path.from_uri(page)).resolve()
-        dest_path = Path(Path.from_uri(dest)).resolve()
-        dest_path.relative_to(page_path.parent)
-    except (OSError, ValueError):
-        return False
     return True
 
 
@@ -432,11 +428,35 @@ def _web_url(url: str) -> str | None:
     return text
 
 
+def _audit_block(session, message: str) -> str:
+    """Record a pay, buy, or delete refusal on the session that owns this page."""
+    box = getattr(session, "sandbox", None)
+    if box is not None and str(message).startswith("blocked high-impact"):
+        box.note("high_impact", message)
+    return message
+
+
+def _session_navigation(session, url: str) -> str | None:
+    """The address this session may open. A sandbox audits the refusal."""
+    box = getattr(session, "sandbox", None)
+    inspect = getattr(box, "inspect", None)
+    if inspect is not None:
+        return inspect(url)
+    # Harness fixture origin (F24): never file:; only when open_fixture armed the session.
+    allow_fixture = getattr(session, "fixture_navigation_url", None)
+    if callable(allow_fixture):
+        hit = allow_fixture(url)
+        if hit:
+            return hit
+    return _web_url(url)
+
+
 def navigation_url(url: str) -> str | None:
-    """A browser may open a local file or a public http(s) address."""
+    """Public http(s) only. ``file:`` and other forbidden schemes are refused (F24 / NET-13)."""
     text = (url or "").strip()
-    if text.lower().startswith("file:"):
-        return text
+    low = text.lower()
+    if low.startswith("file:"):
+        return None
     return _web_url(text)
 
 
@@ -491,7 +511,7 @@ def apply_actions(
             )
             break
         if act == "goto":
-            target = _web_url(str(action.get("url") or ""))
+            target = _session_navigation(session, str(action.get("url") or ""))
             if target is None:
                 results.append("Refusing that URL")
                 break
@@ -503,7 +523,7 @@ def apply_actions(
                 results.append(f"unknown ref {action.get('ref')}")
                 break
             if is_high_impact(el.name) and not allow_high_impact:
-                results.append(f"blocked high-impact control: {el.name}")
+                results.append(_audit_block(session, f"blocked high-impact control: {el.name}"))
                 break
             if el.disabled:
                 results.append(f"disabled control: {el.name}")
@@ -518,7 +538,7 @@ def apply_actions(
             from urllib.parse import urlparse
 
             if urlparse(href).username or urlparse(href).password:
-                clean = _web_url(href)
+                clean = _session_navigation(session, href)
                 if clean is None or not hasattr(session, "goto"):
                     results.append("Refusing that URL")
                     break
@@ -543,7 +563,7 @@ def apply_actions(
                 results.append(f"disabled control: {el.name}")
                 break
             if is_high_impact(el.name) and not allow_high_impact:
-                results.append(f"blocked high-impact control: {el.name}")
+                results.append(_audit_block(session, f"blocked high-impact control: {el.name}"))
                 break
             raw_text = str(action.get("text") or "")
             text = raw_text.strip()
@@ -553,7 +573,7 @@ def apply_actions(
             if not allow_high_impact and _text_submits(raw_text):
                 blocked_name = _high_impact_name(snap)
                 if blocked_name:
-                    results.append(f"blocked high-impact control: {blocked_name}")
+                    results.append(_audit_block(session, f"blocked high-impact control: {blocked_name}"))
                     break
             if action.get("keys") and hasattr(session, "type_keys"):
                 typed = str(session.type_keys(int(el.ref), text))
@@ -580,7 +600,7 @@ def apply_actions(
             if not allow_high_impact:
                 blocked_name = _high_impact_name(snap)
                 if blocked_name:
-                    results.append(f"blocked high-impact control: {blocked_name}")
+                    results.append(_audit_block(session, f"blocked high-impact control: {blocked_name}"))
                     break
             click_xy = getattr(session, "click_xy", None)
             if click_xy is None:
@@ -607,7 +627,7 @@ def apply_actions(
             if not allow_high_impact:
                 blocked_name = _high_impact_name(snap)
                 if blocked_name:
-                    results.append(f"blocked high-impact control: {blocked_name}")
+                    results.append(_audit_block(session, f"blocked high-impact control: {blocked_name}"))
                     break
             drag_xy = getattr(session, "drag_xy", None)
             if drag_xy is None:
@@ -622,7 +642,7 @@ def apply_actions(
                 break
             blocked = _pointer_block(snap, ref, allow_high_impact)
             if blocked:
-                results.append(blocked)
+                results.append(_audit_block(session, blocked))
                 break
             results.append(str(drag(ref)))
         elif act == "press":
@@ -630,7 +650,7 @@ def apply_actions(
             key = str(action.get("key") or "")
             held = _key_block(snap, ref, key, allow_high_impact)
             if held:
-                results.append(held)
+                results.append(_audit_block(session, held))
                 break
             if ref is not None and hasattr(session, "press_ref"):
                 blocked = _control_block(snap, ref)
@@ -651,7 +671,7 @@ def apply_actions(
             ref = _ref(action)
             held = _key_block(snap, ref, chord, allow_high_impact)
             if held:
-                results.append(held)
+                results.append(_audit_block(session, held))
                 break
             if ref is not None and hasattr(session, "press_ref"):
                 blocked = _control_block(snap, ref)
@@ -682,7 +702,7 @@ def apply_actions(
                 (chosen is not None and is_high_impact(chosen.name)) or is_high_impact(label)
             ):
                 shown = chosen.name if chosen is not None and is_high_impact(chosen.name) else label
-                results.append(f"blocked high-impact control: {shown}")
+                results.append(_audit_block(session, f"blocked high-impact control: {shown}"))
                 break
             results.append(str(session.select(ref, label)))
         elif act == "back":
@@ -698,15 +718,14 @@ def apply_actions(
                 break
             raw_url = str(action.get("url") or "").strip()
             if raw_url:
+                # F24 / NET-13: file: never opens, including same-folder tabs.
                 if raw_url.lower().startswith("file:"):
-                    if not _same_folder_file(snap.url, raw_url):
-                        results.append("Refusing that URL")
-                        break
-                else:
-                    raw_url = _web_url(raw_url) or ""
-                    if not raw_url:
-                        results.append("Refusing that URL")
-                        break
+                    results.append("Refusing that URL")
+                    break
+                raw_url = _session_navigation(session, raw_url) or ""
+                if not raw_url:
+                    results.append("Refusing that URL")
+                    break
             results.append(str(opener(raw_url)))
         elif act == "switch":
             switch = getattr(session, "switch_tab", None)
@@ -782,7 +801,7 @@ def apply_actions(
                 break
             blocked = _pointer_block(snap, ref, allow_high_impact)
             if blocked:
-                results.append(blocked)
+                results.append(_audit_block(session, blocked))
                 break
             results.append(str(hover(ref)))
             if results[-1].startswith("That click is covered"):
@@ -795,7 +814,7 @@ def apply_actions(
                 break
             blocked = _pointer_block(snap, ref, allow_high_impact)
             if blocked:
-                results.append(blocked)
+                results.append(_audit_block(session, blocked))
                 break
             results.append(str(method(ref)))
             if results[-1].startswith("That click is covered"):
@@ -838,7 +857,7 @@ def apply_actions(
                 results.append(f"disabled control: {el.name}")
                 break
             if is_high_impact(el.name) and not allow_high_impact:
-                results.append(f"blocked high-impact control: {el.name}")
+                results.append(_audit_block(session, f"blocked high-impact control: {el.name}"))
                 break
             if el.role != "file":
                 results.append(f"not a file field: {el.name}")
@@ -883,7 +902,7 @@ def apply_actions(
                 results.append(f"disabled control: {el.name}")
                 break
             if is_high_impact(el.name) and not allow_high_impact:
-                results.append(f"blocked high-impact control: {el.name}")
+                results.append(_audit_block(session, f"blocked high-impact control: {el.name}"))
                 break
             results.append(str(drop(ref, resolved if len(resolved) > 1 else resolved[0])))
         elif act == "save":

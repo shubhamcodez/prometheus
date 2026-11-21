@@ -25,6 +25,7 @@ class RouterState(TypedDict, total=False):
     coding_project_context: str  # bounded text from tools.project_repository
     active_file: Optional[dict]  # file open in the coding editor
     run_id: Optional[str]
+    thread_id: Optional[str]  # LangGraph durable thread (S1 ainvoke wiring)
     task_spec: dict
     agent_state: dict
     failure_class: Optional[str]
@@ -36,3 +37,5 @@ class RouterState(TypedDict, total=False):
     task_id: Optional[str]
     orchestrator_fire: bool  # scheduled run: do not parse another clock from the task
     delegation_conflicts: list  # writer steps that disagreed on the same files
+    admission_transport: Optional[str]
+    admission_trigger: Optional[str]

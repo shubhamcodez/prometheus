@@ -15,12 +15,20 @@ function prometheusTokenPath() {
   return next
 }
 
+function isStrongPrometheusToken(token) {
+  const t = String(token || '').trim()
+  if (t.length < 32 || t.length > 4096) return false
+  if (/\s/.test(t)) return false
+  return new Set(t).size >= 8
+}
+
 function ensurePrometheusToken() {
   const p = prometheusTokenPath()
   try {
     if (fs.existsSync(p)) {
       const t = fs.readFileSync(p, 'utf8').trim()
-      if (t) return t
+      // Reject empty/weak files the same way as auth/local_token.py — remint.
+      if (isStrongPrometheusToken(t)) return t
     }
     fs.mkdirSync(path.dirname(p), { recursive: true })
     const t = crypto.randomBytes(32).toString('hex')

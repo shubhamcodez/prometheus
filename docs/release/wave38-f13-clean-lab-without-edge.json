@@ -1,0 +1,30 @@
+{
+  "wave": 38,
+  "finding": "F13",
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "status": "partial",
+  "clean_lab_without_edge_synthetic": true,
+  "residual": "true clean-machine VM (Edge uninstalled) / Authenticode / windows-x64",
+  "leap_still_number_one": true,
+  "proofs": {
+    "path_env_isolation": true,
+    "playwright_browsers_path_jail": true,
+    "decoy_msedge_not_invoked": true,
+    "require_pin_install_relative_only": true,
+    "require_pin_fail_closed_without_pin": true,
+    "without_require_pin_edge_channel_still_listed": true,
+    "browser_edge_fallback_allowed_gate": true
+  },
+  "gates": {
+    "F13": "Partial — Wave38 clean-lab-without-Edge synthetic Done (tree); true VM / Authenticode residual",
+    "S3": "Not Go",
+    "leap": "#1 — do not commit"
+  },
+  "tests": {
+    "test_f13_clean_lab_without_edge": "8 OK",
+    "test_f13_installer_chromium_ship": "ok",
+    "test_f13_pin_path_chromium_smoke": "ok",
+    "combined_f13_related": "20 OK"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "wave": 34,
+  "date": "2026-11-19",
+  "host_arch": "ARM64",
+  "host_triple": "aarch64-pc-windows-msvc",
+  "version": "0.2.0",
+  "artifact": "releases/Prometheus_0.2.0_arm64-setup.exe",
+  "install_result": "ok",
+  "install_flags": "/S /NS /D=<isolated-prefix>",
+  "isolated_prefix": "test-artifacts/wave34-nsis/prefix/Prometheus",
+  "isolated_data_dir": "test-artifacts/wave34-nsis/data",
+  "registry_salvage": "required_when_live_current_user_install_exists",
+  "live_install_before_after": {
+    "product_version": "0.1.6",
+    "path": "%LOCALAPPDATA%\\Prometheus",
+    "preserved": true
+  },
+  "proofs": {
+    "first_silent_install_exit": 0,
+    "isolated_prometheus_pe": "0.2.0",
+    "health_status": 200,
+    "health_packaged": true,
+    "ready_unauth_status": 401,
+    "ready_auth_status": 404,
+    "second_boot_token_survived": true,
+    "nsis_reinstall_exit": 0,
+    "nsis_reinstall_pe": "0.2.0",
+    "post_reinstall_token_survived": true,
+    "silent_uninstall_exit": 0,
+    "registry_restored_display_version": "0.1.6"
+  },
+  "ready_gap": {
+    "summary": "Bundled prometheus-backend.exe answers token middleware but has no GET /ready route (auth → 404).",
+    "backend_file_version_resource": "0.1.3.0",
+    "backend_sha256_matches": "src-tauri/binaries/prometheus-backend-aarch64-pc-windows-msvc.exe",
+    "note": "Does not claim Authenticode, Actions, or clean-lab Go."
+  },
+  "residual": [
+    "Rebuild/ship current prometheus-backend freeze with GET /ready handshake",
+    "Clean-machine/lab install without registry salvage",
+    "Default-path upgrade of live prior user install",
+    "Authenticode / SmartScreen attestation",
+    "Desktop-release Actions green on leap SHA",
+    "windows-x64 installer E2E"
+  ],
+  "gates": {
+    "G0": "Partial / Not Go",
+    "G6": "Not Go",
+    "S5": "Not Go",
+    "F28_installer_E2E": "Not Go",
+    "leap": "#1 awaiting user yes"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "manifest_version": 1,
+  "note": "Optional pin for llama.cpp runtime. Empty tag means 'latest matching asset'; when tag and sha256 are set, ensure_binary prefers that release and verifies the archive digest before extract (F19).",
+  "tag": "",
+  "asset_name": "",
+  "sha256": "",
+  "size_bytes": 0
+}

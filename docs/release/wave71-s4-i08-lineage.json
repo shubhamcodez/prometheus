@@ -1,0 +1,63 @@
+{
+  "wave": 71,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_i08_cross_store_lineage",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave70_redo",
+    "s4_attested_pilot_claim_eligibility",
+    "s1_flag_product_on_soak",
+    "leap_commit",
+    "physical_backup_shred"
+  ],
+  "audit_choice": "S4 I-08 / PR-37 cross-store lineage foundations (register + verified deletion/export + restore tombstone reconcile); S1 dual-write/json-off chain largely exhausted after Wave70",
+  "closed": [
+    "runtime/lineage.py store lineage register",
+    "delete_owner_cross_store verified report complete/partial/deferred",
+    "owner tombstones under data/lineage/",
+    "export_owner_learning + GET /learning/export",
+    "reconcile_learning_restore blocks resurrect",
+    "GET /learning/lineage register snapshot",
+    "learning.progress.delete_learning_data default path uses cross-store",
+    "test_s4_i08_lineage 8 OK"
+  ],
+  "deferred": [
+    "s4_attested_pilot",
+    "full_chat_trace_screenshot_lineage_traversal",
+    "physical_backup_shred",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_i08_lineage",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "s4_pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10}
+    },
+    "combined_ok": 31
+  },
+  "s4": {
+    "i08_cross_store_lineage_foundations": "done_tree",
+    "attested_pilot": "open",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "backup copies reported deferred not destroyed; public claims remain denied"
+}

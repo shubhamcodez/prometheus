@@ -12,7 +12,13 @@ from .actions import execute_action
 from .chess_play import looks_like_live_game, maybe_live_game_action
 from .memory import WorkingMemory
 from .perception import capture_screen, shot_hash, vision_from_image, vision_from_shot, vision_to_shot, zoom_view
-from .verify import after_action_hash, expects_visual_change
+from .verify import (
+    PIXEL_CHANGE_ONLY,
+    after_action_verify,
+    expects_visual_change,
+    landmark_markers,
+    read_task_state,
+)
 from .vision import ask_desktop_action
 
 
@@ -273,6 +279,8 @@ def run_computer_use_loop(
                     break
 
         before = screen_hash
+        marks = landmark_markers(mem.landmarks)
+        before_state = read_task_state(markers=marks)
         mem.set_phase(DesktopPhase.ACT)
         result = execute_action(action)
         last_result = result
@@ -281,14 +289,22 @@ def run_computer_use_loop(
         mem.remember_action(act, result)
 
         mem.set_phase(DesktopPhase.VERIFY)
-        after_h, _after_shot, preview = after_action_hash(settle_sec=0.28)
-        if expects_visual_change(act) and before == after_h:
+        # F14: screenshot hash alone is never verified progress.
+        expect_change = expects_visual_change(act)
+        verdict, _after_h, _after_shot, preview, _after_state = after_action_verify(
+            settle_sec=0.28,
+            before_hash=before,
+            before_state=before_state,
+            expect_change=expect_change,
+            markers=marks,
+        )
+        if expect_change and verdict.is_miss:
             mem.stuck += 1
             mem.add_note("Last click/type did not change the screen; retry a different target.")
             if aimed and act in ("click", "double_click", "right_click"):
                 mem.zoom_at = aimed
             last_result = (result or "") + " (no visible change)"
-        else:
+        elif verdict.verified_progress:
             mem.stuck = 0
             mem.zoom_at = None
             if (
@@ -297,6 +313,19 @@ def run_computer_use_loop(
                 and not looks_like_live_game(goal)
             ):
                 plan_index = min(plan_index + 1, len(plan) - 1)
+        elif verdict.kind == PIXEL_CHANGE_ONLY:
+            # Pixels moved (clock, animation, cursor) but task state did not.
+            # Not a miss-click (keep zoom off) and not verified progress (do not advance plan).
+            mem.stuck = 0
+            mem.zoom_at = None
+            mem.add_note(
+                "Screen pixels changed without task-relevant state change; not counting as progress."
+            )
+            last_result = (result or "") + " (pixels changed; not verified progress)"
+        else:
+            # wait/note/stable: clear miss zoom but do not invent progress from pixels.
+            mem.stuck = 0
+            mem.zoom_at = None
 
         if on_step:
             on_step(

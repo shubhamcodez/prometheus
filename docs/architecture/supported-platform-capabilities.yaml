@@ -1,0 +1,171 @@
+# Master Spec §18.1 / ADR-17 / I-11 — supported OS/arch capability matrix.
+# Normative location: docs/architecture/supported-platform-capabilities.yaml (Appendix C.1).
+# Honesty: a surface may be advertised as "supported" only when evidence_status is tested.
+# Missing rows and untested rows are fail-closed (unavailable / not advertiseable).
+# Wave30: THIS checkout host is win32 ARM64 — attest windows-arm64 only. Not advertise Go.
+
+schema_version: "1"
+spec_refs:
+  - "Master Spec §18.1 OS capability matrix"
+  - "Master Spec I-11 Cross-platform honesty"
+  - "ADR-17 Cross-platform"
+  - "Master Spec §20.2 S5 Go (supported OS)"
+  - "TC-0380 Windows ARM64 vs x64 divergence"
+generated_for: "0.2.0-launch-foundations"
+note: >
+  This matrix is a fail-closed foundation for 0.2.0 launch prep.
+  It does NOT constitute S5 Go. Untested platforms must not be marketed as supported.
+  automated_partial means host/checkout probes + unit evidence only — never public advertise.
+  Wave30 host machine()=ARM64: only windows-arm64 receives host attestation.
+
+evidence_status_levels:
+  untested: "No independent proof on this tree"
+  partial: "Implementation present; automated host proof incomplete or residual-heavy"
+  automated_partial: "Host/checkout automated proof recorded; packaging/G6 drills open — not advertiseable"
+  tested: "Independent safety + packaging evidence — required together with advertised_supported for public support"
+
+platforms:
+  - id: windows-x64
+    os: windows
+    arch: x64
+    release_role: aspirational
+    advertised_supported: false
+    evidence_status: untested
+    residual: "No independent Windows x64 host attestation on this tree (Wave30 host is ARM64). Prior development_primary assumption withdrawn."
+
+  - id: windows-arm64
+    os: windows
+    arch: arm64
+    release_role: development_primary
+    advertised_supported: false
+    evidence_status: automated_partial
+    residual: "Packaged installer E2E / G6 upgrade/uninstall drills open; not advertised. Host checkout attestation only (Wave30 on win32 ARM64)."
+    host_attestation:
+      proof_module: "release_gates.platform_capabilities"
+      proof_tests:
+        - "tests.test_s5_platform_attestation"
+        - "tests.test_s5_os_a11y_claims"
+      host_machine: "ARM64"
+      host_note: "Qualcomm Windows ARM64 checkout used for Wave30 probes"
+
+  - id: macos-arm64
+    os: macos
+    arch: arm64
+    release_role: aspirational
+    advertised_supported: false
+    evidence_status: untested
+    residual: "No notarized macOS release smoke for 0.2.0."
+
+  - id: macos-x64
+    os: macos
+    arch: x64
+    release_role: aspirational
+    advertised_supported: false
+    evidence_status: untested
+    residual: "No independent macOS x64 packaging evidence for 0.2.0."
+
+  - id: linux-x64
+    os: linux
+    arch: x64
+    release_role: aspirational
+    advertised_supported: false
+    evidence_status: untested
+    residual: "No Linux installer/signing smoke for 0.2.0."
+
+surfaces:
+  - id: file_sandbox
+    principle: "No unconfined fallback called secure"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: automated_partial
+        notes: "Job Object / path checks on win32 ARM64 checkout; not Seatbelt/Landlock; not packaged installer proof."
+        proof_probes: ["job_object_api"]
+        proof_tests:
+          - "tests.test_s5_platform_attestation"
+          - "tests.test_harness_goal_security"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: process_pty
+    principle: "Scope and kill descendants"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: automated_partial
+        notes: "Job Object KILL_ON_JOB_CLOSE creatable on ARM64 host; descendant-kill suites exist; not ConPTY packaging Go."
+        proof_probes: ["job_object_api"]
+        proof_tests:
+          - "tests.test_s5_platform_attestation"
+          - "tests.test_harness_goal_cancel_child"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: desktop_control
+    principle: "Fail closed without supported permissions"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: partial
+        notes: "Armed gate + pyautogui unit paths exist; a11y-tree preference and Armed desktop E2E not S5-proven."
+        proof_tests:
+          - "tests.test_computer_use"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: browser_runtime
+    principle: "TLS, request policy and packaged binaries"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: automated_partial
+        notes: "Playwright pin/REQUIRE_PIN + local Chromium smoke (Wave26) on this host; installer Chromium ship residual."
+        proof_probes: ["playwright_pin_contract"]
+        proof_tests:
+          - "tests.test_browser_network_hardening"
+          - "tests.test_f13_pin_path_chromium_smoke"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: secrets_store
+    principle: "Never obfuscation-as-encryption"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: automated_partial
+        notes: "DPAPI seal/open roundtrip on win32 ARM64 host; cross-OS vault parity unproven."
+        proof_probes: ["dpapi_seal_open"]
+        proof_tests:
+          - "tests.test_s5_platform_attestation"
+          - "tests.test_launch_hardening"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: data_root
+    principle: "Backend and Tauri resolve identically"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "No x64 host proof on this tree (Wave30)." }
+      windows-arm64:
+        status: automated_partial
+        notes: "APPDATA packaged path + PROMETHEUS_DATA_DIR contract probed on ARM64; true Tauri install E2E residual."
+        proof_probes: ["data_root_contract"]
+        proof_tests:
+          - "tests.test_s5_platform_attestation"
+          - "tests.test_g0_clean_clone_upgrade"
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }
+
+  - id: updater
+    principle: "Anti-rollback and manifest integrity"
+    by_platform:
+      windows-x64: { status: unavailable, notes: "Signed updater drills not S5/G6 proven." }
+      windows-arm64: { status: unavailable, notes: "Signed updater drills not S5/G6 proven." }
+      macos-arm64: { status: unavailable }
+      macos-x64: { status: unavailable }
+      linux-x64: { status: unavailable }

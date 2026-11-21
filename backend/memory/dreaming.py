@@ -61,6 +61,7 @@ def status() -> dict[str, Any]:
     mode = parse_dream_mode(raw_mode).value if raw_mode else ""
     return {
         "enabled": bool(settings.get("enabled")),
+        "cloud_consent": bool(settings.get("cloud_consent")),
         "hour_local": int(settings.get("hour_local") or 3),
         "lookback_hours": int(settings.get("lookback_hours") or 36),
         "max_chats": int(settings.get("max_chats") or 12),
@@ -161,10 +162,22 @@ def revert_last_dream() -> dict[str, Any]:
     snap = item.get("facts") or []
     if not isinstance(snap, list):
         snap = []
+    from memory.store import is_fact_tombstoned
+
     current = list_facts(limit=200)
     store = get_memory_store()
     current_by_id = {str(row.get("id")): row for row in current}
-    wanted = {str(row.get("id")): row for row in snap if row.get("id")}
+    # Privacy deletions win over dream undo: never revive a tombstoned fact.
+    wanted = {
+        str(row.get("id")): row
+        for row in snap
+        if row.get("id")
+        and not is_fact_tombstoned(
+            chunk_id=str(row.get("id") or ""),
+            text=str(row.get("text") or ""),
+            key=str(row.get("key") or ""),
+        )
+    }
     for fid in list(current_by_id):
         if fid not in wanted:
             store.delete(fid)
@@ -267,6 +280,7 @@ def _run_dream_inner(settings: dict[str, Any], *, now: datetime) -> dict[str, An
         sessions=sessions,
         memory_md=memory_before,
         facts=facts_before,
+        cloud_consent=bool(settings.get("cloud_consent")),
     )
     applied = apply_dream(
         proposal,
@@ -363,14 +377,22 @@ def propose_dream(
     sessions: list[dict[str, Any]],
     memory_md: str,
     facts: list[dict[str, Any]],
+    cloud_consent: bool | None = None,
 ) -> dict[str, Any]:
-    """Ask the configured model, or fall back to a no-LLM heuristic."""
+    """Ask the configured model when cloud consent is on, else local heuristic only."""
     from agents.lifecycles.dream import classify_dream_mode
+    from config import get_dreaming_settings
 
-    llm = _propose_with_llm(sessions=sessions, memory_md=memory_md, facts=facts)
-    if llm is not None:
-        llm["mode"] = classify_dream_mode(llm=True).value
-        return llm
+    allow_cloud = (
+        bool(cloud_consent)
+        if cloud_consent is not None
+        else bool(get_dreaming_settings().get("cloud_consent"))
+    )
+    if allow_cloud:
+        llm = _propose_with_llm(sessions=sessions, memory_md=memory_md, facts=facts)
+        if llm is not None:
+            llm["mode"] = classify_dream_mode(llm=True).value
+            return llm
     return _propose_heuristic(sessions=sessions, memory_md=memory_md, facts=facts)
 
 
@@ -380,6 +402,7 @@ def _propose_with_llm(
     memory_md: str,
     facts: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
+    """Cloud model path. Callers must gate on cloud_consent before invoking."""
     try:
         from config import get_llm_api_key, get_llm_provider
         from agents.models import get_llm_client

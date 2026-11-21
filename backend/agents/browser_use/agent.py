@@ -55,6 +55,8 @@ def run_browser_agent(
     session=None,
     start_url: Optional[str] = None,
     planner=None,
+    *,
+    prefer_coding_preview: bool = True,
 ) -> str:
     from agents.execution_policy import assert_allowed
 
@@ -63,6 +65,43 @@ def run_browser_agent(
         if on_step:
             on_step(0, blocked, "permission", blocked, None, True, screenshot_base64=None)
         return blocked
+
+    # S3 product wire: coding→preview handoff verifies in-process (no Playwright Go).
+    if prefer_coding_preview and run_id:
+        try:
+            from cross_modal.product_wire import (
+                peek_preview_handoff,
+                run_preview_from_handoff,
+                take_preview_handoff,
+                wants_preview_browser_verify,
+            )
+
+            if wants_preview_browser_verify(goal) and peek_preview_handoff(run_id):
+                handoff = take_preview_handoff(run_id)
+                if handoff is not None:
+                    result = run_preview_from_handoff(handoff, agent_trace=(goal or "")[:500])
+                    msg = (
+                        f"Coding preview browser verified (task_id={result.task_id}, "
+                        f"revision={result.revision[:12]}, code={result.code})."
+                        if result.ok
+                        else (
+                            f"Coding preview browser verification failed "
+                            f"(task_id={result.task_id}, code={result.code}): {result.detail or result.code}"
+                        )
+                    )
+                    if on_step:
+                        on_step(
+                            0,
+                            msg,
+                            "done" if result.ok else "error",
+                            msg,
+                            result.as_dict(),
+                            result.ok,
+                            screenshot_base64=None,
+                        )
+                    return msg
+        except Exception:
+            pass
 
     if api_key is None and planner is None:
         from config import get_llm_api_key
@@ -79,6 +118,9 @@ def run_browser_agent(
             current = session or open_session(goal, start_url)
         except RuntimeError as exc:
             return str(exc)
+        from .session import BrowserSandbox
+
+        box = BrowserSandbox.attach(current, goal, owns=own_session)
         chosen = planner or model_planner(api_key or "", provider, run_id)
         try:
             return run_browser_loop(
@@ -90,10 +132,7 @@ def run_browser_agent(
                 run_id=run_id,
             )
         finally:
-            if own_session:
-                close = getattr(current, "close", None)
-                if close:
-                    close()
+            box.close()
 
     if needs_approval("write"):
         pending = enqueue_approval(

@@ -1,0 +1,64 @@
+{
+  "wave": 64,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s1_agent_state_json_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo",
+    "wave57_delete_chat_sqlite_redo",
+    "wave58_rename_create_chat_sqlite_redo",
+    "wave59_memory_items_sqlite_redo",
+    "wave60_memory_items_jsonl_off_redo",
+    "wave61_bookmarks_sqlite_redo",
+    "wave62_bookmarks_json_off_redo",
+    "wave63_agent_state_sqlite_redo"
+  ],
+  "audit_choice": "S1 agent-state JSON-off cutover foundations (opt-in; default off; fail-closed without sqlite; SQLite-primary reload)",
+  "closed": [
+    "config.agent_state_json_off / PROMETHEUS_AGENT_STATE_JSON_OFF default off; fail-closed without agent_state_sqlite",
+    "agents/agent_state.py skip chats/agent-state/*.json when json_off armed",
+    "SQLite-primary reload via get_agent_state (ignores stale JSON)",
+    "delete_state under json_off purges SQLite",
+    "inventory agent_state json_off honesty note",
+    "test_s1_agent_state_json_off 8 OK"
+  ],
+  "tests": {
+    "module": "tests.test_s1_agent_state_json_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave63": {"module": "tests.test_s1_agent_state_sqlite", "ok": 8},
+      "wave62": {"module": "tests.test_s1_bookmarks_json_off", "ok": 8}
+    },
+    "combined_ok": 24
+  },
+  "s1": {
+    "agent_state_json_off_cutover_foundations": "done_tree",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  }
+}

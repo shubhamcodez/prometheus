@@ -1,6 +1,7 @@
 """Download a prebuilt llama.cpp server for this OS/arch and run local GGUF models."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -22,10 +23,48 @@ from config import data_root
 LLAMA_PORT = 8099
 _MARKER_MAX = 64_000
 _GH_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=25"
+_PIN_PATH = Path(__file__).resolve().with_name("llama_cpp_pin.json")
 _PROC: subprocess.Popen | None = None
 # Asset name fragments the accelerator layer asked for (None = this machine's default).
 _VARIANT: list[str] | None = None
 _LAST_LAUNCH: dict[str, Any] = {}
+
+
+def load_binary_pin() -> dict[str, Any]:
+    """Versioned pin for llama.cpp archives (F19). Empty fields mean unpinned."""
+    try:
+        if not _PIN_PATH.is_file():
+            return {}
+        data = json.loads(_PIN_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            block = handle.read(1024 * 1024)
+            if not block:
+                break
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_binary_archive(path: Path, pin: dict[str, Any] | None = None) -> str:
+    """Return archive sha256; raise when a pin checksum/size fails."""
+    spec = pin if pin is not None else load_binary_pin()
+    got = _sha256_file(path)
+    expect = str(spec.get("sha256") or "").strip().lower()
+    size = int(spec.get("size_bytes") or 0)
+    if size and path.stat().st_size != size:
+        path.unlink(missing_ok=True)
+        raise RuntimeError("llama.cpp archive size did not match the pin.")
+    if expect and got != expect:
+        path.unlink(missing_ok=True)
+        raise RuntimeError("llama.cpp archive checksum did not match the pin.")
+    return got
 
 
 def use_assets(prefs: list[str] | None) -> None:
@@ -460,6 +499,9 @@ def ensure_binary(progress_cb=None) -> Path:
         existing = None
     if progress_cb:
         progress_cb("Fetching llama.cpp release metadata")
+    pin = load_binary_pin()
+    pinned_tag = str(pin.get("tag") or "").strip()
+    pinned_asset = str(pin.get("asset_name") or "").strip()
     with httpx.Client(timeout=90.0, follow_redirects=False) as client:
         r = client.get(
             _GH_API,
@@ -472,16 +514,26 @@ def ensure_binary(progress_cb=None) -> Path:
         asset = None
         tag = ""
         for rel in releases:
+            rel_tag = str(rel.get("tag_name") or "")
+            if pinned_tag and rel_tag != pinned_tag:
+                continue
             if not any(_is_archive(str(a.get("name") or "")) for a in (rel.get("assets") or [])):
                 continue
-            asset = _pick_asset(rel)
+            if pinned_asset:
+                for candidate in rel.get("assets") or []:
+                    if str(candidate.get("name") or "") == pinned_asset:
+                        asset = candidate
+                        break
+            else:
+                asset = _pick_asset(rel)
             if asset:
-                tag = str(rel.get("tag_name") or "latest")
+                tag = rel_tag or "latest"
                 break
         if not asset:
             raise RuntimeError(
                 "No llama.cpp build matches this OS/arch. "
                 f"Looked for: {', '.join(_asset_preferences()) or 'unknown'}."
+                + (f" Pin tag={pinned_tag!r} asset={pinned_asset!r}." if pinned_tag or pinned_asset else "")
             )
         url = github_asset_url(str(asset.get("browser_download_url") or ""))
         name = str(asset.get("name") or "")
@@ -490,6 +542,7 @@ def ensure_binary(progress_cb=None) -> Path:
             raise RuntimeError("Refusing that llama.cpp download.")
         _emit_progress(progress_cb, f"Downloading {name}", progress=0, received=0, total=0)
         _download_asset(client, url, dest_file, progress_cb, name)
+        archive_sha = verify_binary_archive(dest_file, pin)
     variant = re.sub(r"[^A-Za-z0-9._-]+", "-", name.split("-bin-", 1)[-1].rsplit(".zip", 1)[0].rsplit(".tar", 1)[0])[:60]
     extract = release_dir(f"{tag}-{variant}" if _VARIANT and variant else tag)
     if extract is None:
@@ -511,7 +564,13 @@ def ensure_binary(progress_cb=None) -> Path:
             exe.chmod(exe.stat().st_mode | 0o111)
         except OSError:
             pass
-    payload: dict[str, Any] = {"tag": tag, "exe": str(exe), "asset": name}
+    payload: dict[str, Any] = {
+        "tag": tag,
+        "exe": str(exe),
+        "asset": name,
+        "sha256": archive_sha,
+        "pin_tag": pinned_tag,
+    }
     prefs = _asset_preferences()
     wanted_cpu = bool(prefs and "cpu" in prefs[0].lower())
     if _asset_is_opencl(name) and wanted_cpu:

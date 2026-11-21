@@ -1,0 +1,10 @@
+{
+  "wave": 48,
+  "finding": "F24",
+  "kind": "seatbelt_macos_prove",
+  "ok": false,
+  "seatbelt_macos_done": false,
+  "detail": "not macOS (host=win32 ARM64) — residual mapped explicit; tools/seatbelt_prove.sh present; do not invent Done",
+  "prove_tool": "tools/seatbelt_prove.sh",
+  "timestamp": "2026-11-20T12:09:30-08:00"
+}

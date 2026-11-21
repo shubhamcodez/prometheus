@@ -1,0 +1,86 @@
+{
+  "wave": 74,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s4_learning_jsonl_off_cutover",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_actions_local_pack_redo",
+    "wave50_encrypted_traces_redo",
+    "wave51_nonwindows_vault_redo",
+    "wave52_task_store_json_off_redo",
+    "wave53_effect_ledger_jsonl_off_redo",
+    "wave54_conversation_outbox_chat_jsonl_off_redo",
+    "wave55_approvals_json_off_redo",
+    "wave56_list_chats_sqlite_redo",
+    "wave57_delete_chat_sqlite_redo",
+    "wave58_rename_create_chat_sqlite_redo",
+    "wave59_memory_items_sqlite_redo",
+    "wave60_memory_items_jsonl_off_redo",
+    "wave61_bookmarks_sqlite_redo",
+    "wave62_bookmarks_json_off_redo",
+    "wave63_agent_state_sqlite_redo",
+    "wave64_agent_state_json_off_redo",
+    "wave65_task_snapshots_sqlite_redo",
+    "wave66_task_snapshots_json_off_redo",
+    "wave67_task_events_sqlite_redo",
+    "wave68_task_events_jsonl_off_redo",
+    "wave69_prompts_sqlite_redo",
+    "wave70_prompts_md_off_redo",
+    "wave71_i08_lineage_redo",
+    "wave72_i08_lineage_deepen_redo",
+    "wave73_learning_sqlite_redo",
+    "s4_attested_pilot_fake_go"
+  ],
+  "audit_choice": "S4 learning JSONL-off cutover foundations (opt-in; default off; fail-closed without learning_sqlite; SQLite-primary list_*/delete_owner)",
+  "closed": [
+    "config.learning_jsonl_off / PROMETHEUS_LEARNING_JSONL_OFF default off; fail-closed without learning_sqlite",
+    "learning/store.py skip learning/*.jsonl when jsonl_off armed",
+    "SQLite-primary list_practice/list_assessments/list_progress (ignores stale JSONL)",
+    "delete_owner under jsonl_off purges SQLite + mirrors tombstone without JSONL rewrite",
+    "inventory learning jsonl_off honesty note",
+    "test_s4_learning_jsonl_off 8 OK"
+  ],
+  "deferred": [
+    "s4_attested_pilot",
+    "s4_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "tests": {
+    "module": "tests.test_s4_learning_jsonl_off",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "wave73": {"module": "tests.test_s4_learning_sqlite", "ok": 8},
+      "wave72": {"module": "tests.test_s4_i08_lineage_deepen", "ok": 8},
+      "learning_s4": {"module": "tests.test_learning_s4", "ok": 13},
+      "pilot_ui": {"module": "tests.test_s4_pilot_ui", "ok": 10}
+    },
+    "combined_ok": 47
+  },
+  "s4": {
+    "learning_jsonl_off_cutover_foundations": "done_tree",
+    "learning_sqlite": "done_tree_wave73",
+    "i08_lineage_deepen": "done_tree_wave72",
+    "attested_pilot": "open",
+    "flags_default": "off",
+    "gate": "Not Go"
+  },
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "Does not claim attested pilot Go or product-default-on"
+}

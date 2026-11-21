@@ -1,4 +1,8 @@
-"""Coding mode writes stay in the open folder unless the user names another place."""
+"""Coding mode writes stay in the open folder.
+
+Named paths are still parsed. While sandbox_enforced is on, naming a path does not
+authorize a write outside the linked folder.
+"""
 from __future__ import annotations
 
 import os
@@ -106,17 +110,30 @@ def coding_write_scope(
         reset_coding_scope(token)
 
 
+OUTSIDE_WRITE_DENIED = "Naming another path does not authorize a write outside this folder."
+
+
+def outside_write_clause(legacy: str) -> str:
+    """Denial while the sandbox freeze is on. Otherwise that site's previous sentence."""
+    from config import sandbox_enforced
+
+    if sandbox_enforced():
+        return OUTSIDE_WRITE_DENIED
+    return legacy
+
+
 def scope_prompt_line() -> str:
     """One line for the coding or shell prompt while a folder is open."""
     scope = _SCOPE.get()
     if not scope or not scope.get("active"):
         return _linked_repo_line()
     root = scope.get("root") or "the open folder"
+    outside = outside_write_clause("Write somewhere else only when the user names that location.")
     return (
         f"CODING FOLDER: {root}\n"
         "Keep every file change inside this folder. "
         "The shell working directory is this folder. "
-        "Write somewhere else only when the user names that location."
+        + outside
     )
 
 
@@ -153,8 +170,18 @@ def coding_shell_cwd() -> Optional[Path]:
     return None
 
 
+def _named_outside_authorized() -> bool:
+    """A named path authorizes an outside write only while the sandbox freeze is off."""
+    from config import sandbox_enforced
+
+    return not sandbox_enforced()
+
+
 def outside_write_reason(path: str) -> Optional[str]:
-    """Error when this write leaves the open folder and the user did not name it."""
+    """Error when this write leaves the open folder.
+
+    A named path is still an error while the sandbox freeze is on.
+    """
     scope = _SCOPE.get()
     if not scope or not scope.get("active"):
         return None
@@ -165,16 +192,23 @@ def outside_write_reason(path: str) -> Optional[str]:
     if _within(target, root):
         return None
     if _matches_named(target, _destinations(scope)):
-        return _blocked_outside(target)
+        blocked = _blocked_outside(target)
+        if blocked:
+            return blocked
+        if _named_outside_authorized():
+            return None
     name = root.name or str(root)
-    return (
-        f"Coding mode keeps changes inside the open folder ({name}). "
-        "Name another location to write there."
-    )
+    hint = outside_write_clause("Name another location to write there.")
+    return f"Coding mode keeps changes inside the open folder ({name}). " + hint
 
 
 def explicit_outside_allowed(path: str) -> bool:
-    """True when the user named this path and it is safe to write."""
+    """True when the user named this path and it is safe to write.
+
+    sandbox_enforced (default on) refuses that authorization. The path is still parsed.
+    """
+    if not _named_outside_authorized():
+        return False
     scope = _SCOPE.get()
     if not scope or not scope.get("active"):
         return False

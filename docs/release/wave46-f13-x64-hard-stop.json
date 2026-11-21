@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "kind": "f13_x64_hard_stop_plus_release_gate_suite",
+  "wave": "Wave46",
+  "as_of": "2026-11-20",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "exact_next_user_action": "yes, commit the leap",
+  "fake_go": false,
+  "head_committed": "e0ef7f3",
+  "product_baseline_committed": "0.1.6",
+  "product_version_tree": "0.2.0",
+  "host": {
+    "os_architecture": "Arm64",
+    "rust_host": "aarch64-pc-windows-msvc",
+    "rust_targets_installed": ["aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"],
+    "msvc_hostarm64_x64_cl": true,
+    "msvc_hostarm64_x64_link": true,
+    "python_x64_present": true,
+    "python_x64_path": "C:\\Users\\007sh\\AppData\\Local\\Programs\\Python\\Python312-amd64\\python\\python.exe",
+    "staged_chromium_pe": "AMD64",
+    "tiny_rustc_x64_ok": true,
+    "free_ram_gb_approx_during_pyinstaller": 5.5
+  },
+  "f13": {
+    "status": "partial",
+    "x64_closed": false,
+    "x64_nsis_produced": false,
+    "fresh_x64_sidecar_produced": false,
+    "stale_x64_sidecar": {
+      "path": "src-tauri/binaries/prometheus-backend-x86_64-pc-windows-msvc.exe",
+      "pe": "AMD64",
+      "file_version": "",
+      "mtime": "2026-10-21T16:28:26",
+      "ship_ok": false,
+      "reason": "stale empty FileVersion; Wave35 forbids shipping stale freeze"
+    },
+    "hard_stop": {
+      "pyinstaller_x64": "MemoryError under WoA x64 Python emulation during Analysis (retry with Agg hooksconfig also MemoryError)",
+      "cargo_tauri_x64": "icu_properties / rustc STATUS_STACK_BUFFER_OVERRUN (exit 0xc0000409) on x86_64-pc-windows-msvc release build",
+      "missing_is_not": "VS SDK / rustup target / Hostarm64\\x64 linker (those are present)",
+      "needs": "native windows-x64 builder lab (or proven WoA freeze with far more free RAM) + clean-VM + Authenticode"
+    },
+    "residual": "true clean-machine VM / Authenticode / native x64 builder lab"
+  },
+  "live_install": {
+    "path": "%LOCALAPPDATA%\\Prometheus",
+    "file_version": "0.1.6",
+    "overwritten": false
+  },
+  "release_gate_suite_local": {
+    "python_local": "3.14-arm64",
+    "python_ci_pin": "3.12",
+    "canary_green_exit": 0,
+    "canary_green_passed": 10,
+    "canary_red_exit": 1,
+    "canary_red_nonzero_proven": true,
+    "gold_exit": 0,
+    "gold_pass_rate": 1.0,
+    "gold_n": 5,
+    "frontend_lint_exit": 0,
+    "frontend_lint_errors": 0,
+    "rust_check_host_exit": 0,
+    "ci_shaped_gates_green": true,
+    "f13_f24_focused_batch_exit": 1,
+    "f13_f24_focused_note": "not counted as release-gate; live x64 chrome GPU death under WoA + overlay Wave38 substring; wire units passed"
+  },
+  "s0_s5": "all Not Go",
+  "f24_status": "partial",
+  "workbench_evidence_dir": "test-artifacts/wave46-x64/evidence"
+}

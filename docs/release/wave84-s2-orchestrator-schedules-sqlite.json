@@ -1,0 +1,63 @@
+{
+  "wave": 84,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "kind": "s2_orchestrator_schedules_sqlite_dual_write",
+  "leap_committed": false,
+  "leap_still_number_one": true,
+  "leap_ready_awaits": "yes, commit the leap",
+  "s0_s5": "all Not Go",
+  "fake_go": false,
+  "excluded": [
+    "f13_f24_lab_vm_elevated_landlock_macos_x64",
+    "wave49_through_wave83_redo",
+    "s4_attested_pilot_claim_eligibility",
+    "s2_flag_product_on_soak",
+    "leap_commit"
+  ],
+  "audit_choice": "S2 memory/orchestrator_schedules.json SQLite dual-write after Wave53 effect-ledger JSONL-off left always-on schedule store JSON-only",
+  "closed": [
+    "config.orchestrator_schedules_sqlite / PROMETHEUS_ORCHESTRATOR_SCHEDULES_SQLITE default off",
+    "legacy_orchestrator_schedules MigrationStore table + upsert/sync/list",
+    "orchestrator_schedule._save mirrors via sync_product_orchestrator_schedules; JSON still written",
+    "inventory orchestrator_schedules kind with Wave84 note",
+    "test_s2_orchestrator_schedules_sqlite 8 OK"
+  ],
+  "deferred": [
+    "orchestrator_schedules_json_off",
+    "schedule_offers_sqlite",
+    "s4_attested_pilot",
+    "leap_commit",
+    "flag_product_on_soak"
+  ],
+  "tests": {
+    "module": "tests.test_s2_orchestrator_schedules_sqlite",
+    "ok": 8,
+    "failed": 0,
+    "regression": {
+      "orchestrator_schedule": {"module": "tests.test_orchestrator_schedule", "ok": 31},
+      "s2_effect_ledger_jsonl_off": {"module": "tests.test_s2_effect_ledger_jsonl_off", "ok": 9}
+    },
+    "combined_ok": 48
+  },
+  "s2": {
+    "effect_ledger_sqlite": "done_tree_wave22",
+    "effect_ledger_jsonl_off": "done_tree_wave53",
+    "orchestrator_schedules_sqlite_dual_write": "done_tree",
+    "orchestrator_schedules_json_off": "deferred",
+    "gate": "Not Go"
+  },
+  "flags_default": "off",
+  "f13_f24": "unchanged_partial",
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "G0": "Partial / Not Go",
+    "G1_G6": "Not Go"
+  },
+  "note": "orchestrator_schedules.json still written when dual-write armed; JSON-off deferred; attested pilot not claimed"
+}

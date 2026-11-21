@@ -585,6 +585,13 @@ class ChatListCacheTests(unittest.TestCase):
                     + "\n",
                     encoding="utf-8",
                 )
+                # Windows mtime can stay in the same second as the first write;
+                # bump so the list cache cannot keep the old header.
+                import os
+                import time
+
+                now = time.time() + 2
+                os.utime(target, (now, now))
                 second = {row["id"]: row["title"] for row in cl.list_chats()}
             cl._CHATS_ROOT = None
             cl._LIST_CACHE = None

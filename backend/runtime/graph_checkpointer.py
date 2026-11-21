@@ -59,7 +59,11 @@ def open_checkpointer(
 ) -> "SqliteWalCheckpointer":
     """Open (or reuse) a SQLite WAL LangGraph checkpointer."""
     resolved = Path(path) if path else default_db_path()
-    key = str(resolved.resolve()) if resolved.exists() else str(resolved)
+    # Always resolve so 8.3 TEMP (RUNNER~1) and the long form share one cache key.
+    try:
+        key = str(resolved.resolve())
+    except OSError:
+        key = str(resolved)
     if not reuse:
         return SqliteWalCheckpointer(resolved)
     with _LOCK:

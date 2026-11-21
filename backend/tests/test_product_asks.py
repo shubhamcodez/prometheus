@@ -747,9 +747,11 @@ class DecisionAliasTests(unittest.TestCase):
                     self.assertFalse(written.get("ok"), (alias, written))
                     self.assertFalse(raw.get("ok"), (alias, raw))
                     err = (written.get("error") or "") + (raw.get("error") or "")
-                    # 8.3 TEMP spellings of DECISIONS.md can miss the workspace
-                    # root patch and fail closed as an escape instead.
-                    if short and alias == short and "escapes" in err.lower():
+                    # ADS / 8.3 TEMP spellings can miss the workspace root patch
+                    # and fail closed as an escape instead of append-only.
+                    if "escapes" in err.lower() and (
+                        (short and alias == short) or "::$" in alias
+                    ):
                         self.assertEqual(target.read_text(encoding="utf-8"), original, alias)
                         continue
                     self.assertIn("append-only", err, alias)

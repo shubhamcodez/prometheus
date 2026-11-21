@@ -3,43 +3,40 @@
   "title": "Windows CI reds",
   "date": "2026-11-21",
   "branch": "main",
-  "prior_runs": [
-    {
-      "sha": "d996a6b",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44870028529",
-      "conclusion": "failure"
+  "latest_sha": "b2b8357",
+  "latest_run": {
+    "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44932808439",
+    "conclusion": "failure",
+    "jobs": {
+      "s0": "success",
+      "frontend_lint": "success",
+      "rust_check": "success",
+      "backend_unit": "failure",
+      "offline_eval": "failure"
     },
-    {
-      "sha": "d6be88b",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44926745862",
-      "conclusion": "failure"
-    },
-    {
-      "sha": "e27bdf0",
-      "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44927514987",
-      "conclusion": "failure",
-      "notes": "rust/lint/S0 green; backend unit + offline-eval still red"
-    }
-  ],
-  "local": {
-    "harness_goal_security_and_coding_scope": "92 passed",
-    "harness_goal_runner_runs_1": "passed true"
+    "backend_note": "1218 passed, 20 failed (maxfail), 108 skipped",
+    "offline_note": "coding+coding_pair passed; security failures=4"
   },
-  "root_causes": [
-    "sandbox short/long TEMP + CreateFile interpreter reads",
-    "Playwright Sync under running asyncio loop",
-    "rg absolute paths in harness-goal",
-    "rust externalBin stub",
-    "CI Ask default vs Agent write tests",
-    "Ask fix path skipped harness_script_scope via iterate_script",
-    "AppContainer second copy made planted abs paths outside; reparse fail-open"
-  ],
+  "named_wave97_clusters": {
+    "sandbox_permissionerror": "fixed_in_tree",
+    "playwright_asyncio": "mitigated_f13_f24_ignored_partial",
+    "rg_abs_paths": "fixed_in_tree",
+    "rust_check": "actions_green"
+  },
   "gates": {
     "actions_green_deliberate_red": "Not Go",
+    "deliberate_red": "not_run_main_not_green",
     "F13_F24": "Partial",
     "S0_S5": "All Not Go",
     "tag_v0_2_0": false
   },
-  "deliberate_red": "not_run_until_main_green",
-  "latest_push_run": null
+  "commits": [
+    "d6be88b",
+    "572a564",
+    "e27bdf0",
+    "b75d509",
+    "1090f42",
+    "21c91c2",
+    "b2b8357"
+  ]
 }

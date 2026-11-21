@@ -477,7 +477,16 @@ def _workspace_snapshot(base: Path) -> dict[str, str]:
                 if path_denied(rel, ignore_rules):
                     continue
                 st = entry.stat(follow_symlinks=False)
-                current[rel] = f"{st.st_mtime_ns}:{st.st_size}"
+                # Size+mtime alone can miss same-length overwrites on coarse clocks.
+                # Fingerprint a short prefix so print(1)→print(2) still wakes.
+                token = f"{st.st_mtime_ns}:{st.st_size}"
+                if st.st_size <= 65_536:
+                    try:
+                        with open(entry.path, "rb") as handle:
+                            token = f"{token}:{hash(handle.read())}"
+                    except OSError:
+                        pass
+                current[rel] = token
             except OSError:
                 continue
     return current

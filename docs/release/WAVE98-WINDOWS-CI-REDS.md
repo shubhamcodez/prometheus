@@ -43,6 +43,8 @@
 
 ## Gate honesty
 
+| 75d509 / 1090f42 / 21c91c2 / 2b8357 | see Post-push | iterative; rust/lint/S0 green; backend+offline still red |
+
 | Gate | Verdict |
 | --- | --- |
 | Actions remote green + deliberate-red | **Not Go** until a green run + deliberate-red URL |

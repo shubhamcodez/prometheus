@@ -1,15 +1,16 @@
-"""Wave94 — S0 local readiness aggregator honesty + structural proofs.
+"""Wave94/97 — S0 local readiness aggregator honesty + structural proofs.
 
 Oracles:
 1. Aggregator module loads from docs/release/s0_local_readiness.py
 2. Quick aggregate (--skip-unittest path) keeps every S0–S5 gate Not Go
-3. any_gate_go / fake_go stay false; leap still #1
+3. any_gate_go / fake_go stay false; post-leap: leap_committed may be true
+   but leap is no longer #1 (Actions is)
 4. Remote Actions / labs / human_attest marked Not Go with blockers
 5. Preference-1 recheck reports no closable live YAML misses
 6. CLI --skip-unittest exits 0 when local structural proofs pass
 7. Gate section cannot be flipped to Go by local_ok alone
 
-Does **not** claim S0–S5 Go, leap, or Actions remote green.
+Does **not** claim S0–S5 Go or Actions remote green.
 """
 from __future__ import annotations
 
@@ -49,9 +50,13 @@ class S0LocalReadinessTests(unittest.TestCase):
         self.assertEqual(payload["overall_s0_s5"], "all Not Go")
         self.assertFalse(payload["any_gate_go"])
         self.assertFalse(payload["fake_go"])
-        self.assertTrue(payload["leap"]["leap_still_number_one"])
-        self.assertFalse(payload["leap"]["leap_committed"])
-        self.assertEqual(payload["leap"]["awaiting"], "yes, commit the leap")
+        leap = payload["leap"]
+        if leap.get("leap_committed"):
+            self.assertFalse(leap["leap_still_number_one"])
+            self.assertIsNone(leap.get("awaiting"))
+        else:
+            self.assertTrue(leap["leap_still_number_one"])
+            self.assertEqual(leap["awaiting"], "yes, commit the leap")
         for gid in ("S0", "S1", "S2", "S3", "S4", "S5"):
             self.assertEqual(payload["gates"][gid]["verdict"], "Not Go", gid)
             self.assertTrue(payload["gates"][gid]["blockers"], gid)
@@ -96,21 +101,29 @@ class S0LocalReadinessTests(unittest.TestCase):
             timeout=180,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        summary = json.loads(proc.stdout.strip())
+        # CLI prints one indented summary JSON object on stdout.
+        summary = json.loads((proc.stdout or "").strip())
         self.assertEqual(summary["overall_s0_s5"], "all Not Go")
         self.assertFalse(summary["any_gate_go"])
         self.assertFalse(summary["fake_go"])
-        self.assertTrue(summary["leap_still_number_one"])
+        # Post-leap: leap is no longer #1; pre-leap: it still is.
+        payload = self.mod.aggregate(skip_unittest=True)
+        self.assertEqual(
+            summary["leap_still_number_one"],
+            payload["leap"]["leap_still_number_one"],
+        )
 
     def test_criteria_inventory_forces_not_go(self):
-        """Wave96 — Spec criteria inventory never flips gate Go."""
+        """Wave96/97 — Spec criteria inventory never flips gate Go."""
         payload = self.mod.aggregate(skip_unittest=True)
         inv = payload.get("criteria_inventory") or {}
         self.assertEqual(inv.get("kind"), "s0_s5_criteria_inventory")
         self.assertFalse(inv.get("any_gate_go"))
         self.assertFalse(inv.get("fake_go"))
         forced = inv.get("forced_not_go") or {}
-        for key in ("leap", "actions_remote", "labs", "human_attest"):
+        leap_committed = bool(payload.get("leap", {}).get("leap_committed"))
+        self.assertEqual(bool(forced.get("leap")), not leap_committed)
+        for key in ("actions_remote", "labs", "human_attest"):
             self.assertTrue(forced.get(key), key)
         for gid in ("S0", "S1", "S2", "S3", "S4", "S5"):
             gate = (inv.get("gates") or {}).get(gid) or {}

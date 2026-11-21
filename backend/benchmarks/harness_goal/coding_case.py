@@ -192,8 +192,17 @@ def _run_loop(
     from agents.execution_policy import harness_write_scope
     from agents.swe_loop import run_swe_loop
 
+    # Wave97: product defaults hold failed overlays (F11) and gate live apply
+    # behind coding_engine_v2 prepare_commit. This offline oracle needs the
+    # classic apply path so scripted stalls still land on disk for assertion.
     with harness_write_scope(True), patch(
         "agents.execution_policy.get_run_mode", return_value="agent"
+    ), patch(
+        "config.coding_engine_v2_enabled",
+        return_value=False,
+    ), patch(
+        "agents.swe_loop.critic_soft_apply_allowed",
+        return_value=True,
     ), patch(
         "agents.subagents.run_explore", return_value={"files": [], "summary": ""}
     ), patch(

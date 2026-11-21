@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-11-20 (Wave96 release-gate + S0 re-verify + Spec criteria inventory; Wave95 CI wire; Wave94 aggregator; F13/F24 still Partial) · **HEAD committed:** `e0ef7f3` (product **0.1.6**) · tree pins **0.2.0** · leap **uncommitted** · **S0–S5 all Not Go** · leap still **#1**
+**As of:** 2026-11-20 (Wave97 leap committed `3a9c590` / **0.2.0** + push; Actions Not Go pending green+deliberate-red; Wave96 inventory retained; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · Actions remote now **#1**
 
 ### Tick legend
 

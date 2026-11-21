@@ -7,7 +7,7 @@ Closes the strongest **in-repo** Actions readiness slice without leap-push:
 - Wave95: ``s0-local-readiness`` job runs ``s0_local_readiness.py`` + honesty tests
 - local red/green canary module remains the F20 oracle
 - S0 packaging inventory: tree versions aligned at 0.2.0; local NSIS
-  artifacts inventoried; HEAD still pre-leap 0.1.6
+  artifacts inventoried; post-leap HEAD product baseline 0.2.0 (Wave97)
 
 Does **not** claim Actions green/red URLs, G6 Go, or S0–S5 Go.
 """
@@ -147,7 +147,7 @@ class G6ActionsLocalCanaryTests(unittest.TestCase):
         self.assertIn("0.2.0.0", pe)
         self.assertIn("filevers=(0, 2, 0, 0)", pe)
 
-    def test_s0_packaging_inventory_releases_and_pre_leap_head(self):
+    def test_s0_packaging_inventory_releases_and_post_leap_head(self):
         self.assertTrue(RELEASES.is_dir(), RELEASES)
         names = sorted(p.name for p in RELEASES.iterdir() if p.is_file())
         self.assertTrue(
@@ -166,12 +166,12 @@ class G6ActionsLocalCanaryTests(unittest.TestCase):
         head = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=str(ROOT), text=True
         ).strip()
-        self.assertEqual(head, PRE_LEAP_PIN)
+        self.assertNotEqual(head, PRE_LEAP_PIN)
         raw = subprocess.check_output(
             ["git", "show", "HEAD:package.json"], cwd=str(ROOT), text=True
         )
         committed = json.loads(raw).get("version")
-        self.assertEqual(committed, "0.1.6")
+        self.assertEqual(committed, "0.2.0")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "kind": "wave97_post_leap_actions",
+  "date": "2026-11-20",
+  "wave": 97,
+  "leap": {
+    "committed": true,
+    "sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+    "parent": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "paths": 711,
+    "product_baseline": "0.2.0",
+    "follow_up_sha": "8105729dcc1b26de581bcd9fbb315c27e5c0d2e1",
+    "follow_up_note": "gitignore rl-envs/rl-env-use only"
+  },
+  "leave_outs": [
+    "backend/benchmarks/harness_goal/last_result.json",
+    ".tools/",
+    "releases/*.exe",
+    "releases/Prometheus_0.2.0_arm64-setup*.sig",
+    "rl-envs/rl-env-use/",
+    "test-artifacts/",
+    "user_data/",
+    ".env/*.env"
+  ],
+  "push": {
+    "ok": true,
+    "remote": "origin",
+    "url_used": "https://github.com/shubhamcodez/JARVIS.git",
+    "actions_repo": "shubhamcodez/prometheus",
+    "range": "e0ef7f3..3a9c590"
+  },
+  "actions": {
+    "verdict": "Not Go",
+    "gh_cli_login": false,
+    "gcm_token_works": true,
+    "runs": [
+      {
+        "id": 44869138032,
+        "head_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+        "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44869138032",
+        "conclusion": "failure",
+        "note": "S0 pre-leap pin + harness-goal stalls; later cancelled/rerun noise"
+      },
+      {
+        "id": 44869327256,
+        "head_sha": "8105729dcc1b26de581bcd9fbb315c27e5c0d2e1",
+        "url": "https://github.com/shubhamcodez/prometheus/actions/runs/44869327256",
+        "conclusion": "cancelled",
+        "note": "superseded by competing leap-SHA rerun"
+      }
+    ],
+    "green_url": null,
+    "deliberate_red_url": null,
+    "success_count_honesty": 0
+  },
+  "local_canary": {
+    "green_ok": true,
+    "deliberate_red_failed_as_designed": true
+  },
+  "s0_local_readiness": {
+    "local_ok": true,
+    "overall_s0_s5": "all Not Go",
+    "leap_committed": true,
+    "leap_still_number_one": false,
+    "any_gate_go": false,
+    "evidence": "docs/release/wave97-s0-local-readiness.json"
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "F13": "Partial",
+    "F24": "Partial"
+  },
+  "fake_go": false,
+  "next": [
+    "push_wave97_ci_unblock",
+    "wait_actions_green",
+    "deliberate_red_canary_disposable_branch",
+    "labs_and_human_attest_remain_open"
+  ]
+}

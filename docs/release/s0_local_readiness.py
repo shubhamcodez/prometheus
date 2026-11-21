@@ -1,4 +1,4 @@
-"""Wave94/96/97/101 S0 local readiness evidence aggregator.
+"""Wave94/96/97/101/102 S0 local readiness evidence aggregator.
 
 Runs what CAN be proven on this machine (version pins, registry pin+verify,
 admission/gateway unit tests, release-gate subset, G6 local canary subset,
@@ -8,6 +8,9 @@ report under ``docs/release/``. Wave96 adds a Spec §20.2 criteria inventory
 Wave97 updates post-leap pin honesty (committed baseline 0.2.0) without
 flipping gate Go. Wave101 records Actions CI-unblock evidence (green +
 deliberate-red URLs) without flipping S0–S5 or product G6 Go.
+Wave102 records Spec verdict that shipping dual-write/json-off defaults stay
+**opt-in** for the 0.2.0 launch slice (not Spec-required for S1/S2 Go) and
+closes in-repo S5 claim/advertise prep without flipping advertise/attestation.
 
 Honesty contract (enforced in code):
     - Every vertical gate S0–S5 is always ``Not Go``.
@@ -17,13 +20,15 @@ Honesty contract (enforced in code):
       **not** S0 Go.
     - After Wave99/100, ``actions_ci_unblock`` may be ``Go`` (evidenced URLs);
       that is **not** S0–S5 Go and **not** product G6 Go (clean-lab/signed/ops).
+    - Wave102: Spec opt-in defaults ≠ shipping defaults-on; do **not** flip
+      product yaml cutover keys; inventory still never flips Go.
     - ``local_ok`` may be true when local proofs pass; that is **not** gate Go.
     - ``criteria_inventory`` is mapping only and never flips Go.
 
 Usage (repo root)::
 
     python docs/release/s0_local_readiness.py
-    python docs/release/s0_local_readiness.py --json docs/release/wave101-s0-local-readiness.json
+    python docs/release/s0_local_readiness.py --json docs/release/wave102-s0-local-readiness.json
     python docs/release/s0_local_readiness.py --skip-unittest   # structural proofs only
 """
 from __future__ import annotations
@@ -376,7 +381,7 @@ def proof_product_flag_soak_defaults_off() -> dict[str, Any]:
         errors.append(f"soak_report_not_ok:{soak.errors}")
     if soak.gates_go or soak.product_defaults_flipped or soak.operator_product_on:
         errors.append("soak_honesty_fields_must_stay_false")
-    # Honesty: shipping defaults stay off.
+    # Honesty: shipping defaults stay off (Spec opt-in for 0.2.0 launch slice).
     return {
         "ok": len(errors) == 0,
         "errors": errors,
@@ -387,7 +392,13 @@ def proof_product_flag_soak_defaults_off() -> dict[str, Any]:
         "soak_ok": bool(soak.ok),
         "soak_code": soak.code,
         "shipping_defaults_on": False,
-        "note": "defaults-off proven; shipping product-on decision still open",
+        "spec_verdict": "opt_in_only",
+        "shipping_defaults_required_for_s1_s2_go": False,
+        "optional_canary_shipping_defaults_on": True,
+        "note": (
+            "defaults-off proven; Spec §20/§18.3/§21(13)/§20.2 = opt-in for 0.2.0; "
+            "shipping defaults-on is optional canary, not Spec-required for S1/S2 Go"
+        ),
     }
 
 
@@ -405,13 +416,16 @@ def _gate_blockers(
             0 if leap_committed else 1,
             "actions_remote_green_and_deliberate_red_unproven",
         )
+    # Wave102: Spec does not require shipping dual-write/json-off defaults-on.
+    # Opt-in (Wave88/91) is the launch-slice path. Keep a non-empty blocker so
+    # the aggregator never auto-promotes vertical Go.
     s1 = [
-        "shipping_product_defaults_on_decision_open",
-        "store_cutover_flags_default_off",
+        "spec_opt_in_defaults_accepted",
+        "vertical_go_signoff_deferred_no_auto_promote",
     ]
     s2 = [
-        "shipping_product_defaults_on_decision_open",
         "live_google_always_on_residual",
+        "vertical_go_signoff_deferred_no_auto_promote",
     ]
     if not actions_ci_unblock:
         actions_open = (
@@ -499,7 +513,8 @@ def build_criteria_inventory(
         s2_go_blocker = (
             "tests.test_s2_external_zero_dupe; "
             "blocker=live_google_always_on_residual + "
-            "shipping_product_defaults_on_decision_open"
+            "vertical_go_signoff_deferred_no_auto_promote "
+            "(Spec simulated Go pass_tree; shipping defaults-on not Spec-required)"
         )
         s3_go_blocker = "blocker=f13_f24_partials_accepted + live_labs"
     else:
@@ -535,6 +550,11 @@ def build_criteria_inventory(
         "wave101_note": (
             "Actions CI unblock may be evidenced (green + deliberate-red URLs); "
             "that is not S0–S5 Go and not product G6 Go."
+        ),
+        "wave102_note": (
+            "Spec verdict: dual-write/json-off shipping defaults stay opt-in "
+            "(not required for S1/S2 Go). S5 claim/advertise prep Done (tree); "
+            "advertise/attestation still closed; inventory never flips Go."
         ),
         "forced_not_go": {
             "leap": not leap_committed,
@@ -589,10 +609,11 @@ def build_criteria_inventory(
                     },
                     {
                         "spec": "Go: crash/reconnect/conflict/denial correct",
-                        "local_status": "partial",
+                        "local_status": "pass_tree",
                         "evidence_or_blocker": (
-                            "automated oracles Done (tree); "
-                            "blocker=shipping_product_defaults_on_decision_open"
+                            "automated oracles Done (tree); Spec opt-in defaults "
+                            "accepted (Wave102); "
+                            "blocker=vertical_go_signoff_deferred_no_auto_promote"
                         ),
                     },
                 ],

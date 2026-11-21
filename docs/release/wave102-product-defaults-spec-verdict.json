@@ -1,0 +1,80 @@
+{
+  "wave": 102,
+  "title": "Product-defaults Spec verdict + S5 claim/advertise prep",
+  "date": "2026-11-21",
+  "audit_start_sha": "488bf78d1d89da0d7a8f796764898c9e798945a7",
+  "kind": "spec_verdict_and_s5_prep",
+  "spec_verdict": "opt_in_only",
+  "shipping_defaults_required_for_s1_s2_go": false,
+  "shipping_defaults_on": false,
+  "product_defaults_flipped": false,
+  "operator_opt_in_soak_accepted": true,
+  "optional_canary_shipping_defaults_on": true,
+  "s5_claim_advertise_prep": "Done (tree)",
+  "advertise_flipped": false,
+  "claims_attested_flipped": false,
+  "spec_refs": [
+    "Master Spec §20 (feature flags)",
+    "Master Spec §18.3 (migration flags)",
+    "Master Spec §21(13) (deployment flag + canary decision)",
+    "Master Spec §20.2 S1/S2 Go criteria",
+    "Wave88 product flag soak foundations",
+    "Wave91 operator product-on soak runner"
+  ],
+  "closed": [
+    "spec_verdict_opt_in_only_recorded",
+    "shipping_defaults_on_reclassified_optional_canary",
+    "s5_claim_advertise_prep_foundations",
+    "aggregator_checklist_overlay_honesty"
+  ],
+  "explicitly_not_done": [
+    "shipping_product_yaml_defaults_on",
+    "S0_S5_gate_go",
+    "advertise_supported_os",
+    "claim_evidence_attestation",
+    "clean_lab_installer_e2e",
+    "x64_lab",
+    "f24_elevated_landlock_seatbelt",
+    "s3_live_labs",
+    "s4_human_attested_pilot"
+  ],
+  "tests": {
+    "modules": [
+      "tests.test_product_defaults_spec_verdict",
+      "tests.test_s5_claim_advertise_prep",
+      "tests.test_s0_local_readiness",
+      "tests.test_s1_s2_product_flag_soak",
+      "tests.test_operator_product_on_soak"
+    ],
+    "ran": 40,
+    "ok": true
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go"
+  },
+  "any_gate_go": false,
+  "fake_go": false,
+  "goal_complete": false,
+  "remaining_blockers": [
+    "clean_lab_installer_e2e_plus_ev_ov",
+    "f13_native_x64_builder",
+    "f24_elevated_landlock_seatbelt",
+    "s3_live_labs",
+    "s4_human_attested_pilot",
+    "s5_advertise_x64_claim_labs",
+    "optional_canary_shipping_product_defaults_on"
+  ],
+  "next_residual": "out_of_band_labs_and_human_attest_only__shipping_defaults_on_optional_canary",
+  "evidence": [
+    "docs/release/WAVE102-PRODUCT-DEFAULTS-SPEC-VERDICT.md",
+    "docs/release/wave102-product-defaults-spec-verdict.json",
+    "docs/release/wave102-s0-local-readiness.json",
+    "docs/release/product-defaults-spec-verdict.md",
+    "docs/release/s5-claim-advertise-prep.md"
+  ]
+}

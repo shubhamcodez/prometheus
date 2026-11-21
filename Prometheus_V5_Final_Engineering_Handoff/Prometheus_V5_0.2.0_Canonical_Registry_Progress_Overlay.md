@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-11-21 (Wave101 S0–S5 honesty audit on `8f10fb0`; Wave99/100 Actions CI unblock **Go**; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
+**As of:** 2026-11-21 (Wave102 Spec opt-in product-defaults + S5 claim/advertise prep on `488bf78`; Wave99/100 Actions CI unblock **Go**; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
 
 ### Tick legend
 
@@ -87,14 +87,14 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [~] | G0 Baseline reproducibility | **Not Go** (Partial) — Wave49 inventory/canary deepen; Wave99/100 Actions CI unblock Go; clean-lab residual |
 | [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99/100 Actions CI unblock **Go**; CI trustworthy **pass**; Wave101 `local_ok` ≠ Go; clean-lab / F13·F24 Partial open |
 | [ ] | G1 Authorization | **Not Go** |
-| [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap+Actions CI evidenced |
-| [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; live Google open; leap+Actions CI evidenced |
+| [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak + Wave91 operator soak + Wave102 Spec **opt_in_only** (shipping defaults-on not Spec-required); flags default **off**; leap+Actions CI evidenced |
+| [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88/91 soak + Wave102 Spec opt-in; flags default **off**; live Google open; leap+Actions CI evidenced |
 | [ ] | S3 Cross-modal verified | **Not Go** |
 | [ ] | S4 Learning coding MVP | **Not Go** — Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped/offsite-when-marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot open |
-| [ ] | S5 Broaden responsibly | **Not Go** |
+| [ ] | S5 Broaden responsibly | **Not Go** — Wave102 claim/advertise prep Done (tree); advertise/attestation still closed; x64/clean-lab open |
 | [ ] | G2–G6 | **Not Go** — Actions CI unblock Go ≠ product G6 |
 
-**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on; S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job. Wave91 operator soak runner Done tree ≠ shipping product-on.)
+**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on **yaml flip** (Wave102: optional canary only — Spec opt-in accepted); S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job; Wave102 Spec opt-in verdict + S5 claim/advertise prep.)
 
 **Wave43:** Honest stop-line — see [`docs/release/WAVE43-F13-F24-STOP-LINE.md`](../docs/release/WAVE43-F13-F24-STOP-LINE.md).  
 **Wave44:** No closable in-repo P0; §20.2/§23 Not Go matrix — see [`docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md`](../docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md).  

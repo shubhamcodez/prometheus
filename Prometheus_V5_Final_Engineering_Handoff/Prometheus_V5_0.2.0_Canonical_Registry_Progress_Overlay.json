@@ -141,11 +141,11 @@
     {"id": "G0", "tick": "[~]", "status": "partial_not_go", "note": "Wave99/100 Actions CI unblock Go; clean-lab residual; gate Not Go"},
     {"id": "S0", "tick": "[ ]", "status": "not_go", "note": "Wave101: leap committed; Actions CI unblock Go; CI trustworthy pass; local_ok ≠ S0 Go; residual clean-lab + F13/F24 Partial; no fake Go"},
     {"id": "G1", "tick": "[ ]", "status": "not_go"},
-    {"id": "S1", "tick": "[ ]", "status": "not_go", "note": "Wave52–70 JSON(L)/md-off + dual-write chain through prompts/identity + Wave82/83 memory-strength SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; store cutover launch-slice Done (tree); gate Not Go (shipping product-on; leap+Actions CI evidenced)"},
-    {"id": "S2", "tick": "[ ]", "status": "not_go", "note": "Wave53 effect-ledger JSONL-off + Wave84/85 orchestrator-schedules SQLite dual-write + JSON-off + Wave86/87 schedule-offers SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; inventoried dual-write→JSON-off launch-slice chain exhausted; store cutover launch-slice Done (tree); gate Not Go (live Google + shipping product-on; leap+Actions CI evidenced)"},
+    {"id": "S1", "tick": "[ ]", "status": "not_go", "note": "Wave52–70 + Wave82/83 dual-write/off + Wave88 soak + Wave91 operator soak + Wave102 Spec opt_in_only (shipping defaults-on not Spec-required); flags default off; vertical Go not auto-promoted; leap+Actions CI evidenced"},
+    {"id": "S2", "tick": "[ ]", "status": "not_go", "note": "Wave53 + Wave84–87 dual-write/off + Wave88/91 soak + Wave102 Spec opt-in; flags default off; live Google residual; vertical Go not auto-promoted; leap+Actions CI evidenced"},
     {"id": "S3", "tick": "[ ]", "status": "not_go"},
     {"id": "S4", "tick": "[ ]", "status": "not_go", "note": "Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped wipe/offsite shred when marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot / claim-eligibility open; dry pack ready != Go; live product mining / NSIS soak not claimed; remote-tape proof not claimed; gate Not Go"},
-    {"id": "S5", "tick": "[ ]", "status": "not_go"},
+    {"id": "S5", "tick": "[ ]", "status": "not_go", "note": "Wave102 claim/advertise prep Done (tree); advertise/attestation closed; x64/clean-lab/signed G6/SRAT open"},
     {"id": "G2-G6", "tick": "[ ]", "status": "not_go", "note": "Actions CI unblock Go ≠ product G6 Go"}
   ],
   "explicitly_not_done": [
@@ -155,10 +155,16 @@
     "landlock_linux_seatbelt_macos",
     "clean_machine_vm",
     "x64_lab",
-    "shipping_product_defaults_on",
+    "shipping_product_defaults_on_yaml_flip_optional_canary",
     "product_g6_go",
     "S0_S5_gate_go"
   ],
+  "wave102_spec_verdict": {
+    "spec_verdict": "opt_in_only",
+    "shipping_defaults_required_for_s1_s2_go": false,
+    "shipping_defaults_on": false,
+    "s5_claim_advertise_prep": "Done (tree)"
+  },
   "explicitly_evidenced_wave101": [
     "leap_commit",
     "github_actions_ci_unblock_green_and_deliberate_red"
@@ -1290,5 +1296,21 @@
     "fake_go": false,
     "goal_complete": false,
     "next_residual": "clean_lab__shipping_product_defaults_on__s3_live_labs__s4_human_attest__s5_advertise_x64_claims__f13_f24_partial"
+  },
+  "wave102": {
+    "kind": "product_defaults_spec_verdict_and_s5_claim_advertise_prep",
+    "closed": "Spec opt_in_only for dual-write/json-off shipping defaults; no yaml flip; S5 claim/advertise prep Done (tree); aggregator honesty (WAVE102-PRODUCT-DEFAULTS-SPEC-VERDICT.md)",
+    "audit_start_sha": "488bf78d1d89da0d7a8f796764898c9e798945a7",
+    "spec_verdict": "opt_in_only",
+    "shipping_defaults_required_for_s1_s2_go": false,
+    "shipping_defaults_on": false,
+    "s5_claim_advertise_prep": "Done (tree)",
+    "tests_ok": 40,
+    "f13_status": "partial",
+    "f24_status": "partial",
+    "s0_s5": "all Not Go",
+    "fake_go": false,
+    "goal_complete": false,
+    "next_residual": "clean_lab__f13_x64__f24_elevated__s3_live_labs__s4_human_attest__s5_advertise_x64_claim_labs__optional_shipping_defaults_on_canary"
   }
 }

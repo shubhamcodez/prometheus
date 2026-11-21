@@ -1,16 +1,17 @@
-"""Wave94/97 — S0 local readiness aggregator honesty + structural proofs.
+"""Wave94/97/101 — S0 local readiness aggregator honesty + structural proofs.
 
 Oracles:
 1. Aggregator module loads from docs/release/s0_local_readiness.py
 2. Quick aggregate (--skip-unittest path) keeps every S0–S5 gate Not Go
 3. any_gate_go / fake_go stay false; post-leap: leap_committed may be true
-   but leap is no longer #1 (Actions is)
-4. Remote Actions / labs / human_attest marked Not Go with blockers
+   but leap is no longer #1
+4. Wave101: Actions CI unblock may be Go (evidenced URLs); product G6 stays
+   Not Go; labs / human_attest stay Not Go
 5. Preference-1 recheck reports no closable live YAML misses
 6. CLI --skip-unittest exits 0 when local structural proofs pass
 7. Gate section cannot be flipped to Go by local_ok alone
 
-Does **not** claim S0–S5 Go or Actions remote green.
+Does **not** claim S0–S5 Go. CI unblock Go ≠ product G6 Go.
 """
 from __future__ import annotations
 
@@ -62,10 +63,21 @@ class S0LocalReadinessTests(unittest.TestCase):
             self.assertTrue(payload["gates"][gid]["blockers"], gid)
             self.assertTrue(payload["gates"][gid]["local_proofs_do_not_flip_go"], gid)
 
-    def test_remote_labs_human_not_go(self):
+    def test_remote_labs_human_honesty(self):
         payload = self.mod.aggregate(skip_unittest=True)
-        self.assertEqual(payload["remote_actions"]["verdict"], "Not Go")
-        self.assertTrue(payload["remote_actions"]["blockers"])
+        remote = payload["remote_actions"]
+        if getattr(self.mod, "ACTIONS_CI_UNBLOCK_EVIDENCED", False):
+            self.assertEqual(remote["verdict"], "CI unblock Go")
+            self.assertEqual(remote["ci_unblock"], "Go")
+            self.assertEqual(remote["product_g6_actions"], "Not Go")
+            self.assertFalse(remote["blockers"])
+            self.assertTrue(remote["product_g6_blockers"])
+            self.assertGreaterEqual(remote["success_count_honesty"], 1)
+            self.assertIn("wave100_green", remote.get("evidence") or {})
+            self.assertIn("deliberate_red", remote.get("evidence") or {})
+        else:
+            self.assertEqual(remote["verdict"], "Not Go")
+            self.assertTrue(remote["blockers"])
         self.assertEqual(payload["labs"]["verdict"], "Not Go")
         self.assertTrue(payload["labs"]["blockers"])
         self.assertEqual(payload["human_attest"]["verdict"], "Not Go")
@@ -114,7 +126,7 @@ class S0LocalReadinessTests(unittest.TestCase):
         )
 
     def test_criteria_inventory_forces_not_go(self):
-        """Wave96/97 — Spec criteria inventory never flips gate Go."""
+        """Wave96/97/101 — Spec criteria inventory never flips gate Go."""
         payload = self.mod.aggregate(skip_unittest=True)
         inv = payload.get("criteria_inventory") or {}
         self.assertEqual(inv.get("kind"), "s0_s5_criteria_inventory")
@@ -122,13 +134,23 @@ class S0LocalReadinessTests(unittest.TestCase):
         self.assertFalse(inv.get("fake_go"))
         forced = inv.get("forced_not_go") or {}
         leap_committed = bool(payload.get("leap", {}).get("leap_committed"))
+        actions_ci = bool(getattr(self.mod, "ACTIONS_CI_UNBLOCK_EVIDENCED", False))
         self.assertEqual(bool(forced.get("leap")), not leap_committed)
-        for key in ("actions_remote", "labs", "human_attest"):
+        self.assertEqual(bool(forced.get("actions_remote")), not actions_ci)
+        for key in ("labs", "human_attest"):
             self.assertTrue(forced.get(key), key)
         for gid in ("S0", "S1", "S2", "S3", "S4", "S5"):
             gate = (inv.get("gates") or {}).get(gid) or {}
             self.assertEqual(gate.get("verdict"), "Not Go", gid)
             self.assertTrue(gate.get("criteria"), gid)
+        if actions_ci:
+            s0_crit = (inv.get("gates") or {}).get("S0", {}).get("criteria") or []
+            ci_row = next(
+                (c for c in s0_crit if c.get("spec") == "CI red/green trustworthy"),
+                None,
+            )
+            self.assertIsNotNone(ci_row)
+            self.assertEqual(ci_row["local_status"], "pass")
 
 
 if __name__ == "__main__":

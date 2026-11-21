@@ -3,6 +3,8 @@
 **Overall launch posture: Not Go for every vertical slice S0–S5.**  
 Do **not** declare Go. Do **not** treat **Done (tree)** as gate closure.
 
+**Wave101 (2026-11-21):** Actions CI unblock is **Go** (Wave99/100 green + deliberate-red URLs); leap committed; S0–S5 still **all Not Go**. Exact remaining-Go matrix: [`WAVE101-S0-S5-HONESTY-AUDIT.md`](WAVE101-S0-S5-HONESTY-AUDIT.md).
+
 | Field | Value |
 | --- | --- |
 | **Audit date** | 2026-11-20 (**Wave50** — F16 encrypted traces/checkpoints + retention Done (tree); F13/F24 still Partial; leap still **#1**; **no** commit) |

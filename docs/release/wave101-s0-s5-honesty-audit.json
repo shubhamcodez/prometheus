@@ -1,0 +1,172 @@
+{
+  "wave": 101,
+  "title": "Post-Actions S0–S5 honesty audit",
+  "date": "2026-11-21",
+  "branch": "main",
+  "audit_start_sha": "8f10fb07fe2fb509b910cdfaa33a1458a19aca6e",
+  "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+  "kind": "honesty_audit_no_fake_go",
+  "actions_ci_unblock": "Go",
+  "actions_evidence": {
+    "main_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44945175171",
+    "main_reconfirm": "https://github.com/shubhamcodez/prometheus/actions/runs/44950552240",
+    "wave100_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384",
+    "deliberate_red": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407"
+  },
+  "success_count_honesty": 3,
+  "product_g6_actions": "Not Go",
+  "s0_local_readiness": {
+    "json": "docs/release/wave101-s0-local-readiness.json",
+    "pinned_head": "8f10fb07fe2fb509b910cdfaa33a1458a19aca6e",
+    "local_ok": true,
+    "overall_s0_s5": "all Not Go",
+    "any_gate_go": false,
+    "fake_go": false,
+    "remote_actions_verdict": "CI unblock Go",
+    "forced_not_go": {
+      "leap": false,
+      "actions_remote": false,
+      "labs": true,
+      "human_attest": true
+    }
+  },
+  "honesty_tests": {
+    "module": "tests.test_s0_local_readiness",
+    "passed": 8,
+    "failed": 0
+  },
+  "flipped": [
+    "F20_actions_remote_unproven_to_ci_unblock_go",
+    "G0_actions_residual_to_clean_lab_only",
+    "G6_actions_ci_unblock_go_product_g6_still_not_go",
+    "blockers_summary_wave96_leap_actions_to_labs_product_on_attest",
+    "aggregator_remote_actions_ci_unblock_go",
+    "criteria_ci_red_green_trustworthy_pass",
+    "forced_not_go_actions_remote_false",
+    "overlay_explicitly_not_done_removed_leap_and_actions_green"
+  ],
+  "not_flipped": [
+    "S0_S5_gate_go",
+    "F13_F24_partial",
+    "product_g6_go",
+    "tag_v0_2_0",
+    "shipping_product_defaults_on",
+    "human_attest",
+    "clean_lab"
+  ],
+  "gates": {
+    "S0": {
+      "verdict": "Not Go",
+      "met": [
+        "leap_committed",
+        "harness_tracked",
+        "baseline_0_2_0_recorded",
+        "ci_red_green_trustworthy_pass",
+        "local_ok"
+      ],
+      "blocked": [
+        "clean_lab_installer_e2e_open",
+        "f13_f24_partials_accepted"
+      ]
+    },
+    "S1": {
+      "verdict": "Not Go",
+      "met": [
+        "shared_admission_policy_task_store_pass_tree",
+        "dual_write_off_soak_foundations",
+        "leap_and_actions_ci_evidenced"
+      ],
+      "blocked": [
+        "shipping_product_defaults_on_decision_open",
+        "store_cutover_flags_default_off"
+      ]
+    },
+    "S2": {
+      "verdict": "Not Go",
+      "met": [
+        "always_on_foundations_pass_tree",
+        "zero_dupe_simulated_pass",
+        "leap_and_actions_ci_evidenced"
+      ],
+      "blocked": [
+        "shipping_product_defaults_on_decision_open",
+        "live_google_always_on_residual"
+      ]
+    },
+    "S3": {
+      "verdict": "Not Go",
+      "met": ["cross_modal_foundations_done_tree"],
+      "blocked": [
+        "cross_modal_live_playwright_desktop_vm_open",
+        "f13_f24_partials_accepted"
+      ]
+    },
+    "S4": {
+      "verdict": "Not Go",
+      "met": ["learning_pilot_prep_done_tree"],
+      "blocked": [
+        "human_attested_pilot_open",
+        "results_attested_false"
+      ]
+    },
+    "S5": {
+      "verdict": "Not Go",
+      "met": ["a11y_fixture_and_arm64_attestation_done_tree"],
+      "blocked": [
+        "os_matrix_advertise_closed",
+        "a11y_claim_eligibility_unattested",
+        "x64_and_non_windows_labs_open"
+      ]
+    }
+  },
+  "remaining_go_matrix": [
+    {
+      "rank": 1,
+      "blocker": "true_clean_lab_vm_installer_e2e_plus_production_ev_ov",
+      "blocks": ["S0", "G0", "G1", "G6"]
+    },
+    {
+      "rank": 2,
+      "blocker": "f13_native_x64_builder_clean_machine",
+      "blocks": ["S0", "S3", "S5"]
+    },
+    {
+      "rank": 3,
+      "blocker": "f24_live_elevated_landlock_seatbelt",
+      "blocks": ["S0", "S3"]
+    },
+    {
+      "rank": 4,
+      "blocker": "shipping_product_defaults_on",
+      "blocks": ["S1", "S2"]
+    },
+    {
+      "rank": 5,
+      "blocker": "s3_live_playwright_desktop_vm_live_google",
+      "blocks": ["S3", "G3", "G4"]
+    },
+    {
+      "rank": 6,
+      "blocker": "s4_human_attested_pilot_claim_eligibility",
+      "blocks": ["S4", "G5"]
+    },
+    {
+      "rank": 7,
+      "blocker": "s5_advertise_os_x64_claim_eligibility",
+      "blocks": ["S5", "G6"]
+    }
+  ],
+  "ci_flake_honesty": {
+    "personal_social_ignore": "closed_wave100",
+    "f13_f24_s5_live_ignores": "kept_partial_accepted",
+    "stale_actions_unproven_wording": "closed_wave101"
+  },
+  "goal_complete": false,
+  "fake_go": false,
+  "evidence": [
+    "docs/release/WAVE101-S0-S5-HONESTY-AUDIT.md",
+    "docs/release/wave101-s0-s5-honesty-audit.json",
+    "docs/release/wave101-s0-local-readiness.json"
+  ],
+  "next_residual": "Spec labs (clean-lab / product-on / live labs / human attest / S5 advertise) toward S0–S5 without fake Go; F13/F24 Partial OK"
+}

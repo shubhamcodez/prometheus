@@ -2,12 +2,15 @@
   "schema_version": 1,
   "kind": "launch_slice_progress_overlay",
   "as_of": "2026-11-21",
-  "wave": "Wave100",
-  "head_committed": "9bd5cfe",
+  "wave": "Wave101",
+  "head_committed": "8f10fb0",
   "product_baseline": "0.2.0",
   "leap_committed": true,
   "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
   "leap_follow_up_sha": "8105729dcc1b26de581bcd9fbb315c27e5c0d2e1",
+  "wave101_kind": "post_actions_s0_s5_honesty_audit",
+  "wave101_audit_start_sha": "8f10fb07fe2fb509b910cdfaa33a1458a19aca6e",
+  "actions_ci_unblock": "Go",
   "wave100_restore_sha": "9bd5cfe496eadcbf5fa682670b3d75e8b95f03b8",
   "wave100_kind": "personal_social_create_post_restore_beside_f07_grants",
   "staged_path_count": 0,
@@ -116,7 +119,7 @@
     {"id": "F17", "tick": "[x]", "status": "done_tree"},
     {"id": "F18", "tick": "[x]", "status": "done_tree"},
     {"id": "F19", "tick": "[x]", "status": "done_tree"},
-    {"id": "F20", "tick": "[x]", "status": "done_tree", "note": "local CI foundations + Wave49 break_canary + Wave95 s0-local-readiness job; Actions remote unproven (success_count=0)"},
+    {"id": "F20", "tick": "[x]", "status": "done_tree", "note": "local CI foundations + Wave49 break_canary + Wave95 s0-local-readiness job; Wave99/100 Actions CI unblock Go (green+deliberate-red; success_count_honesty>=3)"},
     {"id": "F21", "tick": "[x]", "status": "done_tree"},
     {"id": "F22", "tick": "[x]", "status": "done_tree"},
     {"id": "F23", "tick": "[x]", "status": "done_tree"},
@@ -135,27 +138,30 @@
   "gates": [
     {"id": "version_strings_0_2_0", "tick": "[x]", "status": "done_tree"},
     {"id": "docs_release_evidence", "tick": "[x]", "status": "done_tree"},
-    {"id": "G0", "tick": "[~]", "status": "partial_not_go"},
-    {"id": "S0", "tick": "[ ]", "status": "not_go", "note": "Wave99 Actions green+deliberate-red evidenced; Wave100 local_ok on 9bd5cfe; CI unblock ≠ S0 Go; no fake Go"},
+    {"id": "G0", "tick": "[~]", "status": "partial_not_go", "note": "Wave99/100 Actions CI unblock Go; clean-lab residual; gate Not Go"},
+    {"id": "S0", "tick": "[ ]", "status": "not_go", "note": "Wave101: leap committed; Actions CI unblock Go; CI trustworthy pass; local_ok ≠ S0 Go; residual clean-lab + F13/F24 Partial; no fake Go"},
     {"id": "G1", "tick": "[ ]", "status": "not_go"},
-    {"id": "S1", "tick": "[ ]", "status": "not_go", "note": "Wave52–70 JSON(L)/md-off + dual-write chain through prompts/identity + Wave82/83 memory-strength SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; store cutover launch-slice Done (tree); gate Not Go (leap/Actions + shipping product-on)"},
-    {"id": "S2", "tick": "[ ]", "status": "not_go", "note": "Wave53 effect-ledger JSONL-off + Wave84/85 orchestrator-schedules SQLite dual-write + JSON-off + Wave86/87 schedule-offers SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; inventoried dual-write→JSON-off launch-slice chain exhausted; store cutover launch-slice Done (tree); gate Not Go (leap/Actions + live Google + shipping product-on)"},
+    {"id": "S1", "tick": "[ ]", "status": "not_go", "note": "Wave52–70 JSON(L)/md-off + dual-write chain through prompts/identity + Wave82/83 memory-strength SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; store cutover launch-slice Done (tree); gate Not Go (shipping product-on; leap+Actions CI evidenced)"},
+    {"id": "S2", "tick": "[ ]", "status": "not_go", "note": "Wave53 effect-ledger JSONL-off + Wave84/85 orchestrator-schedules SQLite dual-write + JSON-off + Wave86/87 schedule-offers SQLite dual-write + JSON-off + Wave88 product flag soak foundations + Wave91 operator product-on soak runner Done (tree); flags default off; shipping product-on decision open; inventoried dual-write→JSON-off launch-slice chain exhausted; store cutover launch-slice Done (tree); gate Not Go (live Google + shipping product-on; leap+Actions CI evidenced)"},
     {"id": "S3", "tick": "[ ]", "status": "not_go"},
     {"id": "S4", "tick": "[ ]", "status": "not_go", "note": "Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped wipe/offsite shred when marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot / claim-eligibility open; dry pack ready != Go; live product mining / NSIS soak not claimed; remote-tape proof not claimed; gate Not Go"},
     {"id": "S5", "tick": "[ ]", "status": "not_go"},
-    {"id": "G2-G6", "tick": "[ ]", "status": "not_go"}
+    {"id": "G2-G6", "tick": "[ ]", "status": "not_go", "note": "Actions CI unblock Go ≠ product G6 Go"}
   ],
   "explicitly_not_done": [
-    "leap_commit",
-    "github_actions_ci_yml_green",
-    "authenticode",
+    "production_ev_ov_authenticode",
     "clean_lab_installer_e2e",
     "live_elevated_firewall_arm_prove",
     "landlock_linux_seatbelt_macos",
-    "code_signing_cert_or_pfx",
     "clean_machine_vm",
     "x64_lab",
+    "shipping_product_defaults_on",
+    "product_g6_go",
     "S0_S5_gate_go"
+  ],
+  "explicitly_evidenced_wave101": [
+    "leap_commit",
+    "github_actions_ci_unblock_green_and_deliberate_red"
   ],
   "wave37": {
     "closed": "F24 live NET-* matrix with loopback dial oracle (test_f24_live_net_matrix 6 OK)",
@@ -1261,5 +1267,28 @@
     "s0_s5": "all Not Go",
     "fake_go": false,
     "next_residual": "leap_number_one__actions_remote_green_red_including_s0_local_readiness_job__shipping_product_defaults_on__human_attested_s4_pilot__f13_f24_clean_lab"
+  },
+  "wave101": {
+    "kind": "post_actions_s0_s5_honesty_audit",
+    "closed": "Flipped checklist/overlay/aggregator Actions CI-unblock honesty to evidenced Go; Spec criteria inventory CI trustworthy=pass; remaining-Go matrix; no S0–S5 Go (WAVE101-S0-S5-HONESTY-AUDIT.md)",
+    "audit_start_sha": "8f10fb07fe2fb509b910cdfaa33a1458a19aca6e",
+    "actions_ci_unblock": "Go",
+    "actions_evidence": {
+      "main_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44945175171",
+      "main_reconfirm": "https://github.com/shubhamcodez/prometheus/actions/runs/44950552240",
+      "wave100_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384",
+      "deliberate_red": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407"
+    },
+    "success_count_honesty": 3,
+    "product_g6_actions": "Not Go",
+    "local_ok": true,
+    "any_gate_go": false,
+    "tests_ok": 8,
+    "f13_status": "partial",
+    "f24_status": "partial",
+    "s0_s5": "all Not Go",
+    "fake_go": false,
+    "goal_complete": false,
+    "next_residual": "clean_lab__shipping_product_defaults_on__s3_live_labs__s4_human_attest__s5_advertise_x64_claims__f13_f24_partial"
   }
 }

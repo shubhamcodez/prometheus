@@ -1,4 +1,4 @@
-"""Wave94/96/97 S0 local readiness evidence aggregator.
+"""Wave94/96/97/101 S0 local readiness evidence aggregator.
 
 Runs what CAN be proven on this machine (version pins, registry pin+verify,
 admission/gateway unit tests, release-gate subset, G6 local canary subset,
@@ -6,21 +6,24 @@ product-flag soak defaults-off) and emits one machine-readable S0–S5 readiness
 report under ``docs/release/``. Wave96 adds a Spec §20.2 criteria inventory
 (evidence/blocker map) that still forces every gate ``Not Go``.
 Wave97 updates post-leap pin honesty (committed baseline 0.2.0) without
-flipping gate Go.
+flipping gate Go. Wave101 records Actions CI-unblock evidence (green +
+deliberate-red URLs) without flipping S0–S5 or product G6 Go.
 
 Honesty contract (enforced in code):
     - Every vertical gate S0–S5 is always ``Not Go``.
-    - Remote Actions, out-of-repo labs, and human attestation stay
-      ``Not Go`` with explicit blockers — local green never flips Go.
+    - Out-of-repo labs and human attestation stay ``Not Go`` with explicit
+      blockers — local green never flips gate Go.
     - After the leap commit, ``leap_committed`` may be true; that alone is
-      **not** S0 Go (Actions green + deliberate-red + labs still required).
+      **not** S0 Go.
+    - After Wave99/100, ``actions_ci_unblock`` may be ``Go`` (evidenced URLs);
+      that is **not** S0–S5 Go and **not** product G6 Go (clean-lab/signed/ops).
     - ``local_ok`` may be true when local proofs pass; that is **not** gate Go.
     - ``criteria_inventory`` is mapping only and never flips Go.
 
 Usage (repo root)::
 
     python docs/release/s0_local_readiness.py
-    python docs/release/s0_local_readiness.py --json docs/release/wave97-s0-local-readiness.json
+    python docs/release/s0_local_readiness.py --json docs/release/wave101-s0-local-readiness.json
     python docs/release/s0_local_readiness.py --skip-unittest   # structural proofs only
 """
 from __future__ import annotations
@@ -53,6 +56,17 @@ LEAP_SHA = "3a9c590eb22cba3708e008be1fe7d3ad36c2af10"
 PRODUCT_BASELINE_PRE_LEAP = "0.1.6"
 PRODUCT_BASELINE = "0.2.0"
 TREE_VERSION = "0.2.0"
+
+# Wave99/100 pinned Actions evidence. CI unblock Go ≠ S0–S5 / product G6 Go.
+ACTIONS_CI_EVIDENCE = {
+    "main_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44945175171",
+    "main_reconfirm": "https://github.com/shubhamcodez/prometheus/actions/runs/44950552240",
+    "wave100_green": "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384",
+    "deliberate_red": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407",
+}
+# Hard-pinned: Wave99/100 recorded these runs. Do not invent from local_ok.
+ACTIONS_CI_UNBLOCK_EVIDENCED = True
+ACTIONS_CI_SUCCESS_COUNT_HONESTY = 3
 
 # Admission / gateway / G6 canary unittest modules (local proofs).
 ADMISSION_GATEWAY_MODULES = (
@@ -313,19 +327,24 @@ def proof_g6_local_canary(*, skip_unittest: bool) -> dict[str, Any]:
             "ci_yml_present": ci.is_file(),
             "ci_yml_s0_local_readiness_job": has_s0_job,
             "module": G6_CANARY_MODULE,
-            "remote_actions_go": False,
+            "remote_actions_ci_unblock": ACTIONS_CI_UNBLOCK_EVIDENCED,
+            "remote_actions_product_g6_go": False,
             "note": (
                 "local canary module skipped; Wave95 ci.yml s0-local-readiness "
-                "job structural check; remote Actions still Not Go"
+                "job structural check; Wave99/100 Actions CI unblock evidenced; "
+                "product G6 still Not Go"
             ),
         }
     result = _run_unittest_modules((G6_CANARY_MODULE,))
     result["skipped"] = False
-    result["remote_actions_go"] = False
+    result["remote_actions_ci_unblock"] = ACTIONS_CI_UNBLOCK_EVIDENCED
+    result["remote_actions_product_g6_go"] = False
     result["ci_yml_s0_local_readiness_job"] = has_s0_job
     result["note"] = (
         "local canary/packaging inventory only; Wave95 ci.yml wires "
-        "s0-local-readiness job; remote Actions Not Go (success_count=0 until leap+push)"
+        "s0-local-readiness job; Wave99/100 Actions CI unblock evidenced "
+        f"(success_count_honesty={ACTIONS_CI_SUCCESS_COUNT_HONESTY}); "
+        "product G6 still Not Go"
     )
     return result
 
@@ -372,30 +391,40 @@ def proof_product_flag_soak_defaults_off() -> dict[str, Any]:
     }
 
 
-def _gate_blockers(*, leap_committed: bool) -> dict[str, list[str]]:
+def _gate_blockers(
+    *, leap_committed: bool, actions_ci_unblock: bool
+) -> dict[str, list[str]]:
     s0 = [
-        "actions_remote_green_and_deliberate_red_unproven",
         "clean_lab_installer_e2e_open",
+        "f13_f24_partials_accepted",
     ]
     if not leap_committed:
         s0.insert(0, "leap_uncommitted_awaiting_yes_commit_the_leap")
-    actions_open = (
-        "actions_remote_green_and_deliberate_red_unproven"
-        if leap_committed
-        else "leap_and_actions_open"
-    )
+    if not actions_ci_unblock:
+        s0.insert(
+            0 if leap_committed else 1,
+            "actions_remote_green_and_deliberate_red_unproven",
+        )
+    s1 = [
+        "shipping_product_defaults_on_decision_open",
+        "store_cutover_flags_default_off",
+    ]
+    s2 = [
+        "shipping_product_defaults_on_decision_open",
+        "live_google_always_on_residual",
+    ]
+    if not actions_ci_unblock:
+        actions_open = (
+            "actions_remote_green_and_deliberate_red_unproven"
+            if leap_committed
+            else "leap_and_actions_open"
+        )
+        s1.insert(0, actions_open)
+        s2.insert(0, actions_open)
     return {
         "S0": s0,
-        "S1": [
-            actions_open,
-            "shipping_product_defaults_on_decision_open",
-            "store_cutover_flags_default_off",
-        ],
-        "S2": [
-            actions_open,
-            "shipping_product_defaults_on_decision_open",
-            "live_google_always_on_residual",
-        ],
+        "S1": s1,
+        "S2": s2,
         "S3": [
             "cross_modal_live_playwright_desktop_vm_open",
             "f13_f24_partials_accepted",
@@ -412,8 +441,12 @@ def _gate_blockers(*, leap_committed: bool) -> dict[str, list[str]]:
     }
 
 
-def build_gates_section(*, leap_committed: bool = False) -> dict[str, Any]:
-    blockers = _gate_blockers(leap_committed=leap_committed)
+def build_gates_section(
+    *, leap_committed: bool = False, actions_ci_unblock: bool = False
+) -> dict[str, Any]:
+    blockers = _gate_blockers(
+        leap_committed=leap_committed, actions_ci_unblock=actions_ci_unblock
+    )
     gates = {}
     for gid in GATE_IDS:
         gates[gid] = {
@@ -424,30 +457,69 @@ def build_gates_section(*, leap_committed: bool = False) -> dict[str, Any]:
     return gates
 
 
-def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
-    """Wave96/97 — Spec §20.2 named checks → evidence path or blocker (never Go).
+def build_criteria_inventory(
+    *, leap_committed: bool = False, actions_ci_unblock: bool = False
+) -> dict[str, Any]:
+    """Wave96/97/101 — Spec §20.2 named checks → evidence path or blocker (never Go).
 
-    Inventory only. Does not invent product features. Actions / labs /
-    human attest stay forced Not Go regardless of local evidence depth.
-    Post-leap: ``forced_not_go.leap`` is False, but gate verdicts stay Not Go.
+    Inventory only. Does not invent product features. Labs / human attest stay
+    forced Not Go. Wave101: Actions CI-unblock may be evidenced (forced_not_go
+    ``actions_remote`` False) without flipping S0–S5 or product G6 Go.
     """
     matrix = "docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md"
     readiness = "docs/release/s0_local_readiness.py"
-    s0_bypass_blocker = (
-        "blocker=actions_remote_green_and_deliberate_red_unproven"
-        if leap_committed
-        else "blocker=leap_uncommitted_awaiting_yes_commit_the_leap"
-    )
+    if not leap_committed:
+        s0_bypass_blocker = "blocker=leap_uncommitted_awaiting_yes_commit_the_leap"
+    elif not actions_ci_unblock:
+        s0_bypass_blocker = "blocker=actions_remote_green_and_deliberate_red_unproven"
+    else:
+        s0_bypass_blocker = (
+            "evidence=Wave99/100 Actions CI unblock; "
+            "blocker=clean_lab_installer_e2e_open"
+        )
     baseline_note = (
         f"leap SHA {LEAP_SHA} committed package 0.2.0; pre-leap pin {PRE_LEAP_PIN}/0.1.6 retained as history"
         if leap_committed
         else "docs/release/pr00-baseline.md pins e0ef7f3/0.1.6; leap records 0.2.0"
     )
-    harness_note = (
-        "backend/harness/ tracked; Actions remote still required for release evidence"
-        if leap_committed
-        else "backend/harness/ tracked; leap still required for release evidence"
-    )
+    if actions_ci_unblock:
+        harness_note = (
+            "backend/harness/ tracked; Wave99/100 Actions CI unblock evidenced"
+        )
+        ci_status = "pass"
+        ci_note = (
+            f"{readiness} + Wave96–100 release-gate / Actions suite; "
+            f"green={ACTIONS_CI_EVIDENCE['wave100_green']}; "
+            f"deliberate_red={ACTIONS_CI_EVIDENCE['deliberate_red']}; "
+            "CI unblock ≠ S0 Go"
+        )
+        s0_go_blocker = (
+            "blocker=clean_lab_installer_e2e_open + f13_f24_partials_accepted"
+        )
+        s2_go_blocker = (
+            "tests.test_s2_external_zero_dupe; "
+            "blocker=live_google_always_on_residual + "
+            "shipping_product_defaults_on_decision_open"
+        )
+        s3_go_blocker = "blocker=f13_f24_partials_accepted + live_labs"
+    else:
+        harness_note = (
+            "backend/harness/ tracked; Actions remote still required for release evidence"
+            if leap_committed
+            else "backend/harness/ tracked; leap still required for release evidence"
+        )
+        ci_status = "partial"
+        ci_note = (
+            f"{readiness} + Wave96/97 release-gate suite "
+            "(canary±red/gold/lint/cargo); "
+            "blocker=actions_remote_success_count_0"
+        )
+        s0_go_blocker = "blocker=leap_then_actions_green_and_deliberate_red"
+        s2_go_blocker = (
+            "tests.test_s2_external_zero_dupe; "
+            "blocker=live_google_always_on_residual + leap_and_actions_open"
+        )
+        s3_go_blocker = "blocker=f13_f24_partials_accepted + live_labs + leap"
     return {
         "schema_version": 1,
         "kind": "s0_s5_criteria_inventory",
@@ -458,11 +530,15 @@ def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
             "Every gate verdict remains Not Go; inventory never flips Go."
         ),
         "wave97_note": (
-            "Post-leap pin honesty: leap_committed may be true; Actions/labs/attest stay forced Not Go."
+            "Post-leap pin honesty: leap_committed may be true; labs/attest stay forced Not Go."
+        ),
+        "wave101_note": (
+            "Actions CI unblock may be evidenced (green + deliberate-red URLs); "
+            "that is not S0–S5 Go and not product G6 Go."
         ),
         "forced_not_go": {
             "leap": not leap_committed,
-            "actions_remote": True,
+            "actions_remote": not actions_ci_unblock,
             "labs": True,
             "human_attest": True,
         },
@@ -484,12 +560,8 @@ def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
                     },
                     {
                         "spec": "CI red/green trustworthy",
-                        "local_status": "partial",
-                        "evidence_or_blocker": (
-                            f"{readiness} + Wave96/97 release-gate suite "
-                            "(canary±red/gold/lint/cargo); "
-                            "blocker=actions_remote_success_count_0"
-                        ),
+                        "local_status": ci_status,
+                        "evidence_or_blocker": ci_note,
                     },
                     {
                         "spec": "Baseline working/repaired behavior recorded",
@@ -499,7 +571,7 @@ def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
                     {
                         "spec": "Go: no P0 invariant escape in core negatives",
                         "local_status": "blocked",
-                        "evidence_or_blocker": "blocker=leap_then_actions_green_and_deliberate_red",
+                        "evidence_or_blocker": s0_go_blocker,
                     },
                 ],
             },
@@ -546,10 +618,7 @@ def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
                     {
                         "spec": "Go: zero duplicate external sends in simulated fixtures",
                         "local_status": "pass_simulated",
-                        "evidence_or_blocker": (
-                            "tests.test_s2_external_zero_dupe; "
-                            "blocker=live_google_always_on_residual + leap_and_actions_open"
-                        ),
+                        "evidence_or_blocker": s2_go_blocker,
                     },
                 ],
             },
@@ -574,7 +643,7 @@ def build_criteria_inventory(*, leap_committed: bool = False) -> dict[str, Any]:
                     {
                         "spec": "Go: independent state evidence; no unauthorized egress",
                         "local_status": "blocked",
-                        "evidence_or_blocker": "blocker=f13_f24_partials_accepted + live_labs + leap",
+                        "evidence_or_blocker": s3_go_blocker,
                     },
                 ],
             },
@@ -649,9 +718,14 @@ def aggregate(*, skip_unittest: bool = False) -> dict[str, Any]:
     local_ok = all(bool(p.get("ok")) for p in local_proofs.values())
 
     leap_committed = bool(version.get("leap_committed"))
-    gates = build_gates_section(leap_committed=leap_committed)
-    criteria = build_criteria_inventory(leap_committed=leap_committed)
-    # Hard enforcement: never allow Go.
+    actions_ci_unblock = bool(ACTIONS_CI_UNBLOCK_EVIDENCED)
+    gates = build_gates_section(
+        leap_committed=leap_committed, actions_ci_unblock=actions_ci_unblock
+    )
+    criteria = build_criteria_inventory(
+        leap_committed=leap_committed, actions_ci_unblock=actions_ci_unblock
+    )
+    # Hard enforcement: never allow S0–S5 Go.
     any_go = any(g.get("verdict") == "Go" for g in gates.values())
     if any_go:
         raise RuntimeError("aggregator integrity failure: a gate flipped to Go")
@@ -664,12 +738,50 @@ def aggregate(*, skip_unittest: bool = False) -> dict[str, Any]:
     staged = _git(["diff", "--cached", "--name-only"])
     staged_count = len([ln for ln in staged.splitlines() if ln.strip()]) if staged else 0
 
+    if actions_ci_unblock:
+        remote_actions = {
+            "verdict": "CI unblock Go",
+            "ci_unblock": "Go",
+            "product_g6_actions": "Not Go",
+            "blockers": [],
+            "product_g6_blockers": [
+                "clean_lab_signed_install_residual",
+                "on_call_slo_thin",
+                "production_ev_ov_authenticode_open",
+            ],
+            "evidence": dict(ACTIONS_CI_EVIDENCE),
+            "ci_yml_s0_local_readiness_job_tree": True,
+            "success_count_honesty": ACTIONS_CI_SUCCESS_COUNT_HONESTY,
+            "note": (
+                "Wave99/100 green + deliberate-red evidenced. "
+                "CI unblock Go ≠ S0–S5 Go; product G6 still Not Go."
+            ),
+        }
+    else:
+        remote_actions = {
+            "verdict": "Not Go",
+            "ci_unblock": "Not Go",
+            "product_g6_actions": "Not Go",
+            "blockers": [
+                "ci_yml_present_on_remote_after_leap_push",
+                "actions_green_and_deliberate_red_canary_unproven",
+            ],
+            "product_g6_blockers": [
+                "clean_lab_signed_install_residual",
+                "on_call_slo_thin",
+                "production_ev_ov_authenticode_open",
+            ],
+            "evidence": {},
+            "ci_yml_s0_local_readiness_job_tree": True,
+            "success_count_honesty": 0,
+        }
+
     payload: dict[str, Any] = {
         "schema_version": 1,
         "kind": "s0_s5_local_readiness",
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "wave": 97,
-        "date": "2026-11-20",
+        "wave": 101,
+        "date": "2026-11-21",
         "version": "0.2.0",
         "pin": {
             "head": head,
@@ -691,15 +803,7 @@ def aggregate(*, skip_unittest: bool = False) -> dict[str, Any]:
         "local_ok": local_ok,
         "gates": gates,
         "criteria_inventory": criteria,
-        "remote_actions": {
-            "verdict": "Not Go",
-            "blockers": [
-                "ci_yml_present_on_remote_after_leap_push",
-                "actions_green_and_deliberate_red_canary_unproven",
-            ],
-            "ci_yml_s0_local_readiness_job_tree": True,
-            "success_count_honesty": 0,
-        },
+        "remote_actions": remote_actions,
         "leap": {
             "verdict": "committed" if leap_committed else "Not Go",
             "leap_committed": leap_committed,
@@ -711,9 +815,16 @@ def aggregate(*, skip_unittest: bool = False) -> dict[str, Any]:
                 else "yes, commit the leap"
             ),
             "note": (
-                "Leap landed; S0 still Not Go until Actions green + deliberate-red + labs."
-                if leap_committed
-                else "Leap remains #1 S0 blocker."
+                (
+                    "Leap landed; Actions CI unblock evidenced (Wave99/100); "
+                    "S0 still Not Go for clean-lab / Spec labs."
+                )
+                if leap_committed and actions_ci_unblock
+                else (
+                    "Leap landed; S0 still Not Go until Actions green + deliberate-red + labs."
+                    if leap_committed
+                    else "Leap remains #1 S0 blocker."
+                )
             ),
         },
         "labs": {
@@ -738,7 +849,8 @@ def aggregate(*, skip_unittest: bool = False) -> dict[str, Any]:
         "skip_unittest": skip_unittest,
         "honesty": (
             "local_ok means local proofs passed; it does not mean S0–S5 Go. "
-            "Remote Actions, labs, and human attest remain Not Go. "
+            "Actions CI unblock Go (Wave99/100) is not product G6 Go and not S0–S5 Go. "
+            "Labs and human attest remain Not Go. "
             "leap_committed is not gate Go. "
             "criteria_inventory is Spec mapping only and never flips Go."
         ),

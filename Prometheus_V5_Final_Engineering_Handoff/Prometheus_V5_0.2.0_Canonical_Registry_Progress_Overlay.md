@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-11-21 (Wave100 personal `create_post` restore on `9bd5cfe`; Wave99 Actions green + deliberate-red evidenced; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
+**As of:** 2026-11-21 (Wave101 S0–S5 honesty audit on `8f10fb0`; Wave99/100 Actions CI unblock **Go**; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
 
 ### Tick legend
 
@@ -28,9 +28,9 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | Findings open | **0** / 30 | — |
 | P0 packages Done (tree) | **2** / 2 | `[x]` PR-04, PR-05 |
 | Version / docs Done (tree) | **2** | `[x]` version strings; S0–S5 evidence docs |
-| G0 | **Partial / Not Go** | `[~]` local/synthetic NSIS + `/ready` Done (tree); Wave49 packaging inventory + local Actions canary; clean-lab / Actions still open |
+| G0 | **Partial / Not Go** | `[~]` local/synthetic NSIS + `/ready` Done (tree); Wave49 packaging inventory + local Actions canary; Wave99/100 Actions CI unblock Go; clean-lab still open |
 | S0–S5 gates | **0 Go / 6 Not Go** | `[ ]` all Not Go (do not tick) |
-| G2–G6 | **Not Go** | `[ ]` |
+| G2–G6 | **Not Go** | `[ ]` Actions CI unblock Go ≠ product G6 Go |
 
 Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json).
 
@@ -59,7 +59,7 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [x] | F17 | Done (tree) | Dreaming cloud consent default off |
 | [x] | F18 | Done (tree) | Effort vs spend honesty |
 | [x] | F19 | Done (tree) | Local GGUF / signed manifest |
-| [x] | F20 | Done (tree) | Local CI + Wave49 `break_canary` + Wave95 `s0-local-readiness` job; Wave96 release-gate re-green; **Actions unproven** |
+| [x] | F20 | Done (tree) | Local CI + Wave49 `break_canary` + Wave95 `s0-local-readiness` job; Wave96 release-gate re-green; Wave99/100 Actions CI unblock **Go** (green + deliberate-red) |
 | [x] | F21 | Done (tree) | Fail-closed graders (local) |
 | [x] | F22 | Done (tree) | Per-task mode/model pin |
 | [x] | F23 | Done (tree) | Custom-agent / peer grants honesty |
@@ -84,17 +84,17 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | --- | --- | --- |
 | [x] | Version strings `0.2.0` in tree | Done (tree) — **not** leap-committed / tagged |
 | [x] | Docs / S0–S5 evidence files | Done (tree) — does **not** claim vertical Go |
-| [~] | G0 Baseline reproducibility | **Not Go** (Partial) — Wave49 inventory/canary deepen; clean-lab / Actions residual |
-| [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99 Actions green + deliberate-red evidenced (CI unblock ≠ S0 Go); Wave100 `local_ok` on `9bd5cfe` ≠ Go; clean-lab / Spec labs open |
+| [~] | G0 Baseline reproducibility | **Not Go** (Partial) — Wave49 inventory/canary deepen; Wave99/100 Actions CI unblock Go; clean-lab residual |
+| [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99/100 Actions CI unblock **Go**; CI trustworthy **pass**; Wave101 `local_ok` ≠ Go; clean-lab / F13·F24 Partial open |
 | [ ] | G1 Authorization | **Not Go** |
-| [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions open |
-| [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions + live Google open |
+| [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap+Actions CI evidenced |
+| [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; live Google open; leap+Actions CI evidenced |
 | [ ] | S3 Cross-modal verified | **Not Go** |
 | [ ] | S4 Learning coding MVP | **Not Go** — Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped/offsite-when-marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot open |
 | [ ] | S5 Broaden responsibly | **Not Go** |
-| [ ] | G2–G6 | **Not Go** |
+| [ ] | G2–G6 | **Not Go** — Actions CI unblock Go ≠ product G6 |
 
-**Explicitly not ticked as done:** leap commit; GitHub Actions green/`ci.yml` remote canary; production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on; S0–S5 Go. (Wave48 local **test-signed** Authenticode is Done; not production. Wave49 local Actions pack + `break_canary` wiring is Done; Wave95 `s0-local-readiness` job Done tree+staged — remote canary still open / success_count=0. Wave91 operator soak runner Done tree ≠ shipping product-on.)
+**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on; S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job. Wave91 operator soak runner Done tree ≠ shipping product-on.)
 
 **Wave43:** Honest stop-line — see [`docs/release/WAVE43-F13-F24-STOP-LINE.md`](../docs/release/WAVE43-F13-F24-STOP-LINE.md).  
 **Wave44:** No closable in-repo P0; §20.2/§23 Not Go matrix — see [`docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md`](../docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md).  
@@ -151,7 +151,8 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 **Wave95:** Wire S0 local readiness into CI (`s0-local-readiness` job + Wave49 canary lock; remote success_count honesty 0) — see [`docs/release/WAVE95-S0-CI-WIRE.md`](../docs/release/WAVE95-S0-CI-WIRE.md).  
 **Wave96:** Release-gate + full S0 re-verify + Spec §20.2 criteria inventory (forced Not Go) — see [`docs/release/WAVE96-RELEASE-GATE-REVERIFY.md`](../docs/release/WAVE96-RELEASE-GATE-REVERIFY.md).  
 **Wave99:** Windows CI reds → Actions green + deliberate-red — see [`docs/release/WAVE99-WINDOWS-CI-REDS.md`](../docs/release/WAVE99-WINDOWS-CI-REDS.md).  
-**Wave100:** Personal social `create_post` restore + S0 re-pin Not Go — see [`docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md`](../docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md).
+**Wave100:** Personal social `create_post` restore + S0 re-pin Not Go — see [`docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md`](../docs/release/WAVE100-PERSONAL-SOCIAL-RESTORE.md).  
+**Wave101:** Post-Actions S0–S5 honesty audit + remaining-Go matrix — see [`docs/release/WAVE101-S0-S5-HONESTY-AUDIT.md`](../docs/release/WAVE101-S0-S5-HONESTY-AUDIT.md).
 
 ---
 

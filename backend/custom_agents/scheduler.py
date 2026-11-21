@@ -408,8 +408,10 @@ async def tick() -> None:
     except Exception:
         pass
     try:
-        from personal.publish import run_due_publishes
+        from personal.publish import run_due, run_due_publishes
 
+        # User-authored Personal posts.json rows, then F07 grant occurrences.
+        await asyncio.to_thread(run_due)
         await asyncio.to_thread(run_due_publishes)
     except Exception:
         pass

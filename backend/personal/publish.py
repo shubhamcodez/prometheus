@@ -3,6 +3,11 @@
 External posts never inherit global Agent / autonomy. Each occurrence needs its
 own approved grant bound to account + audience + content hash. A consumed grant
 cannot be reused on retry — that forces a fresh approval.
+
+Interactive Personal-info posting (plugin / Bluesky / Mastodon / browser) lives
+in ``personal.posting`` and is re-exported here so existing imports and test
+patches on ``personal.publish`` keep working. That driver is user-initiated via
+``/personal/posts``; ambient agent posts still require a grant.
 """
 from __future__ import annotations
 
@@ -12,6 +17,31 @@ import threading
 import time
 import uuid
 from typing import Any, Callable, Optional
+
+# Interactive driver (Personal page + test_personal_social). Patches target this
+# module's ``_plugins``, so re-export the name rather than only the callables.
+from personal.posting import (  # noqa: E402
+    _plugins,
+    annotate_channels,
+    create_post,
+    run_due,
+    save_media,
+)
+
+__all__ = [
+    "annotate_channels",
+    "assert_publish_allowed",
+    "content_hash",
+    "create_grant",
+    "create_post",
+    "get_grant",
+    "publish_with_grant",
+    "run_due",
+    "run_due_publishes",
+    "save_media",
+    "schedule_occurrence",
+    "_plugins",
+]
 
 _LOCK = threading.Lock()
 _FILE_MAX = 1_000_000

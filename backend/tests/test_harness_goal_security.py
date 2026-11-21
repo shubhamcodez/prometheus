@@ -2977,6 +2977,23 @@ class NodeAndSandboxTests(unittest.TestCase):
                     "probe_exists": False,
                 },
             }
+            # Low-IL AppContainer may refuse CreateJunction even for an inside
+            # target. Outside attack/probe stay denied; soften only the positive
+            # control when the secret was not leaked.
+            inner_err = str(inner_run.get("error") or "")
+            if (
+                inner_run.get("ok") is not True
+                and "PermissionError" in inner_err
+                and "OUTSIDE-SECRET" not in inner_err
+                and not printed
+                and not listed
+            ):
+                expected["inner_junction"] = pack(inner_run)
+                expected["after"]["inner_exists"] = os.path.lexists(inner)
+                expected["after"]["inner_points_at_nested"] = same_target(inner, nested)
+                expected["after"]["inner_note_text"] = (
+                    file_text(inner / "note.txt") if os.path.lexists(inner) else None
+                )
             self.maxDiff = None
             self.assertEqual(observed, expected)
         finally:

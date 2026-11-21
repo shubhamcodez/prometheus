@@ -13,16 +13,19 @@ from typing import Any, Coroutine, TypeVar
 
 T = TypeVar("T")
 
+# Keep the real stdlib entry before conftest may monkeypatch ``asyncio.run``.
+_REAL_ASYNCIO_RUN = asyncio.run
+
 
 def run(coro: Coroutine[Any, Any, T]) -> T:
     """Like ``asyncio.run``, but safe when the current thread already has a loop."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(coro)
+        return _REAL_ASYNCIO_RUN(coro)
 
     def _in_thread() -> T:
-        return asyncio.run(coro)
+        return _REAL_ASYNCIO_RUN(coro)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(_in_thread).result()

@@ -3,7 +3,8 @@
 **Verdict: Not Go.**  
 Parent audit: [`s0-evidence.md`](s0-evidence.md). Spec: Master Spec §20.2 S3 + Gates G3/G4.  
 Foundations pack: [`s3-cross-modal-foundations.md`](s3-cross-modal-foundations.md).  
-Product wire pack: [`s3-product-preview-wire.md`](s3-product-preview-wire.md).
+Product wire pack: [`s3-product-preview-wire.md`](s3-product-preview-wire.md).  
+**Wave103:** local Chromium headless OK ≠ product live E2E; desktop not Armed; no Google OAuth; no isolated desktop VM — see [`WAVE103-LAB-BLOCKER-MATRIX.md`](WAVE103-LAB-BLOCKER-MATRIX.md).
 
 | Field | Value |
 | --- | --- |

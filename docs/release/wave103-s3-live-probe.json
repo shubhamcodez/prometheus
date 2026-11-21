@@ -1,0 +1,27 @@
+{
+    "playwright_import":  true,
+    "playwright_error":  null,
+    "chromium_launchable":  true,
+    "chromium_error":  null,
+    "google_oauth_token_present":  false,
+    "google_credentials_present":  false,
+    "desktop_armed":  false,
+    "live_product_e2e_test_module":  null,
+    "hard_stop":  true,
+    "detail":  "local_chromium_headless_ok_but_not_product_live_e2e; desktop_not_armed_or_unknown; no_live_google_oauth_token_in_data_secrets; no_isolated_desktop_vm; no_product_live_playwright_e2e_module",
+    "live_test_modules":  [
+                              "test_f24_live_net_matrix.py"
+                          ],
+    "s3_foundation_modules":  [
+                                  "test_s3_cross_modal.py",
+                                  "test_s3_product_preview_wire.py"
+                              ],
+    "hard_stop_reasons":  [
+                              "local_chromium_headless_ok_but_not_product_live_e2e",
+                              "desktop_not_armed_or_unknown",
+                              "no_live_google_oauth_token_in_data_secrets",
+                              "no_isolated_desktop_vm",
+                              "no_product_live_playwright_e2e_module"
+                          ],
+    "s3_live_go":  false
+}

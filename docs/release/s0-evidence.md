@@ -5,6 +5,8 @@ Do **not** declare Go. Do **not** treat **Done (tree)** as gate closure.
 
 **Wave101 (2026-11-21):** Actions CI unblock is **Go** (Wave99/100 green + deliberate-red URLs); leap committed; S0–S5 still **all Not Go**. Exact remaining-Go matrix: [`WAVE101-S0-S5-HONESTY-AUDIT.md`](WAVE101-S0-S5-HONESTY-AUDIT.md).
 
+**Wave103 (2026-11-21):** Lab probes re-run on this ARM64 host — clean-lab / F13 full x64 / F24 elevate·Landlock·Seatbelt / S3 live all **hard-stopped** with evidence. S0–S5 still **all Not Go**. Matrix: [`WAVE103-LAB-BLOCKER-MATRIX.md`](WAVE103-LAB-BLOCKER-MATRIX.md).
+
 | Field | Value |
 | --- | --- |
 | **Audit date** | 2026-11-20 (**Wave50** — F16 encrypted traces/checkpoints + retention Done (tree); F13/F24 still Partial; leap still **#1**; **no** commit) |

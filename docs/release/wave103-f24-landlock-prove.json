@@ -1,0 +1,15 @@
+{
+    "platform":  "Windows_NT",
+    "is_windows":  true,
+    "is_darwin":  false,
+    "landlock_c":  true,
+    "landlock_sh":  true,
+    "seatbelt_sh":  true,
+    "marker":  false,
+    "wsl_attempted":  true,
+    "wsl_out":  "Failed to attach disk \u0027C:\\Users\\007sh\\AppData\\Local\\Packages\\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc\\LocalState\\ext4.vhdx\u0027 to WSL2: The system cannot find the file specified. \r\nError code: Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND",
+    "wsl_exit":  -1,
+    "proved":  false,
+    "landlock_linux_done":  false,
+    "detail":  "WSL landlock hard-stop: Failed to attach disk \u0027C:\\Users\\007sh\\AppData\\Local\\Packages\\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc\\LocalState\\ext4.vhdx\u0027 to WSL2: The system cannot find the file specified. \r\nError code: Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND"
+}

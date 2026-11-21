@@ -1,0 +1,165 @@
+{
+  "wave": 103,
+  "title": "Lab-blocker matrix — S0/S3/F13/F24 probes",
+  "date": "2026-11-21",
+  "audit_start_sha": "e9db10cc42a86678a41d7a38b87648adf6a88369",
+  "kind": "lab_blocker_matrix",
+  "host": {
+    "arch": "ARM64",
+    "rustc_host": "aarch64-pc-windows-msvc",
+    "integrity": "Medium",
+    "available_ram_gb": 8.036,
+    "computer": "DESKTOP-HEKMMK5"
+  },
+  "capabilities": {
+    "hyperv_get_vm": false,
+    "hyperv_vmms": "absent",
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl2_listed": true,
+    "wsl2_healthy": false,
+    "wsl2_error": "Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND (ext4.vhdx missing)",
+    "x64_rust_target": true,
+    "x64_setup_present": false,
+    "staged_chromium_amd64": true,
+    "desktop_armed": false,
+    "google_oauth_token_present": false
+  },
+  "probes": {
+    "clean_lab_installer_e2e": {
+      "attempted": true,
+      "ran": false,
+      "outcome": "hard_stop",
+      "detail": "No Hyper-V Get-VM / WindowsSandbox.exe / Docker / healthy WSL2"
+    },
+    "f13_x64_ship": {
+      "attempted": true,
+      "tiny_x64_rustc_ok": true,
+      "full_x64_build_attempted": false,
+      "outcome": "partial_kept",
+      "detail": "Wave46 hard-stop kept; ~8.0 GB available not clearly >> ~5.5 GB WoA OOM class; no x64-setup.exe"
+    },
+    "f24_elevated_firewall": {
+      "devadmin_exit": 3,
+      "dryrun_exit": 3,
+      "scheduled_task_highest": "Access is denied",
+      "uac_runas": "canceled_by_user",
+      "live_arm": false,
+      "proved": false,
+      "outcome": "hard_stop"
+    },
+    "f24_landlock": {
+      "attempted": true,
+      "proved": false,
+      "outcome": "hard_stop",
+      "detail": "WSL2 VHDX missing"
+    },
+    "f24_seatbelt": {
+      "attempted": true,
+      "proved": false,
+      "outcome": "hard_stop",
+      "detail": "host is Windows (not Darwin)"
+    },
+    "s3_live": {
+      "playwright_import": true,
+      "local_chromium_headless_ok": true,
+      "product_live_e2e": false,
+      "isolated_desktop_vm": false,
+      "live_google": false,
+      "s3_live_go": false,
+      "outcome": "hard_stop"
+    },
+    "s4_human_attest": {
+      "attempted": false,
+      "outcome": "not_faked"
+    },
+    "s5_advertise": {
+      "flipped": false,
+      "outcome": "prep_only_wave102"
+    }
+  },
+  "unittests": {
+    "modules": [
+      "tests.test_f24_chromium_appcontainer_hard_stop",
+      "tests.test_f24_appcontainer_browser_adjacency",
+      "tests.test_f24_elevated_firewall",
+      "tests.test_f24_landlock_seatbelt_prove",
+      "tests.test_f13_clean_machine_isolation"
+    ],
+    "ran": 23,
+    "ok": true,
+    "skipped": 1
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "F13": "Partial",
+    "F24": "Partial"
+  },
+  "any_gate_go": false,
+  "fake_go": false,
+  "goal_complete": false,
+  "shipping_defaults_on": false,
+  "closed": [
+    "lab_capability_matrix_evidenced",
+    "clean_lab_hard_stop_evidenced",
+    "f13_x64_partial_reconfirmed",
+    "f24_elevate_landlock_seatbelt_hard_stops_evidenced",
+    "s3_live_hard_stop_evidenced"
+  ],
+  "explicitly_not_done": [
+    "clean_lab_installer_e2e",
+    "f13_native_x64_builder",
+    "f24_live_elevated_arm_prove",
+    "landlock_linux_done",
+    "seatbelt_macos_done",
+    "s3_live_playwright_desktop_google",
+    "s4_human_attested_pilot",
+    "s5_advertise_os",
+    "S0_S5_gate_go",
+    "shipping_product_yaml_defaults_on"
+  ],
+  "remaining_blockers": [
+    "clean_lab_vm_sandbox_wsl_docker_installer_e2e_plus_ev_ov",
+    "f13_native_x64_builder",
+    "f24_elevated_landlock_seatbelt_hosts",
+    "s3_live_labs",
+    "s4_human_attested_pilot",
+    "s5_advertise_x64_claim_labs",
+    "optional_canary_shipping_product_defaults_on"
+  ],
+  "exact_failed_commands": [
+    "Get-Command Get-VM → unavailable",
+    "Get-Service vmms → absent",
+    "Get-Command WindowsSandbox.exe → absent",
+    "Get-Command docker → absent",
+    "wsl -e true → MountVhd/HCS/ERROR_FILE_NOT_FOUND",
+    "powershell -File scripts/arm-f24-elevated-firewall.ps1 -DevAdmin -Prove → exit 3",
+    "powershell -File scripts/arm-f24-elevated-firewall.ps1 -DryRun -NoElevate → exit 3 (not elevated)",
+    "Register-ScheduledTask -RunLevel Highest → Access is denied",
+    "Start-Process -Verb RunAs → canceled by the user",
+    "wsl … tools/landlock_prove.sh → VHDX missing",
+    "tools/seatbelt_prove.sh → not Darwin",
+    "build-windows.ps1 -Arch x64 → not re-attempted (Wave46 hard-stop; RAM not clearly >> OOM class)"
+  ],
+  "evidence": [
+    "docs/release/WAVE103-LAB-BLOCKER-MATRIX.md",
+    "docs/release/wave103-lab-blocker-matrix.json",
+    "docs/release/wave103-lab-capabilities.json",
+    "docs/release/wave103-ram.json",
+    "docs/release/wave103-f13-x64-ship-probe.json",
+    "docs/release/wave103-f24-elevated-firewall-devadmin.json",
+    "docs/release/wave103-f24-elevated-firewall-dryrun.json",
+    "docs/release/wave103-f24-uac-runas.json",
+    "docs/release/wave103-f24-scheduled-highest.json",
+    "docs/release/wave103-f24-landlock-prove.json",
+    "docs/release/wave103-f24-seatbelt-prove.json",
+    "docs/release/wave103-f24-unittest-result.json",
+    "docs/release/wave103-s3-live-probe.json"
+  ],
+  "next_residual": "out_of_band_lab_hosts_only__clean_lab_x64_elevated_landlock_seatbelt_s3_live_s4_attest_s5_advertise"
+}

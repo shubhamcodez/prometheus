@@ -1,0 +1,14 @@
+﻿{
+    "wave":  103,
+    "finding":  "F24",
+    "kind":  "elevated_firewall_arm",
+    "elevated":  false,
+    "integrity":  "Medium",
+    "live_arm":  false,
+    "proved":  false,
+    "uac_block":  "DevAdmin path requires an already-elevated token; agent is Medium IL (Administrators deny-only). UAC RunAs not attempted.",
+    "detail":  "dev-admin refused: not elevated",
+    "arm_script":  "scripts/arm-f24-elevated-firewall.ps1",
+    "timestamp":  "2026-11-21T14:05:49.0154834-08:00",
+    "wave103_note":  "Wave103 re-probe; script default EvidenceName payload wave field corrected"
+}

@@ -1,0 +1,51 @@
+{
+    "timestamp":  "2026-11-21T14:05:13.0053357-08:00",
+    "host":  "DESKTOP-HEKMMK5",
+    "os":  "Microsoft Windows NT 10.0.26100.0",
+    "processor_architecture":  "ARM64",
+    "processor_identifier":  "ARMv8 (64-bit) Family 8 Model 1 Revision 201, Qualcomm Technologies Inc",
+    "dotnet_os_arch":  "Arm64",
+    "total_ram_gb":  31.57,
+    "free_ram_gb":  0.01,
+    "integrity":  "Medium",
+    "whoami_user":  "desktop-hekmmk5\\007sh",
+    "hyperv":  {
+                   "available":  false,
+                   "get_vm_cmd":  false,
+                   "feature":  "error: The requested operation requires elevation.\r\n",
+                   "vmms":  "absent",
+                   "detail":  "Get-VM unavailable (Hyper-V module/feature)"
+               },
+    "windows_sandbox":  {
+                            "available":  false,
+                            "exe":  false,
+                            "feature":  "error: The requested operation requires elevation.\r\n",
+                            "detail":  "exe=False; feature=error: The requested operation requires elevation.\r\n"
+                        },
+    "docker":  {
+                   "available":  false,
+                   "docker_cmd":  false,
+                   "detail":  "docker not on PATH"
+               },
+    "wsl":  {
+                "available":  false,
+                "listed":  true,
+                "detail":  "Failed to attach disk \u0027C:\\Users\\007sh\\AppData\\Local\\Packages\\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc\\LocalState\\ext4.vhdx\u0027 to WSL2: The system cannot find the file specified. \r\nError code: Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND",
+                "distros":  [
+
+                            ],
+                "status_out":  "Default Distribution: Ubuntu\r\nDefault Version: 2",
+                "list_out":  "NAME      STATE           VERSION\r\n* Ubuntu    Stopped         2",
+                "uname_out":  "Failed to attach disk \u0027C:\\Users\\007sh\\AppData\\Local\\Packages\\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc\\LocalState\\ext4.vhdx\u0027 to WSL2: The system cannot find the file specified. \r\nError code: Wsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND"
+            },
+    "rust":  {
+                 "rustc":  "rustc 1.98.1 (48a229cea 2026-09-01)\r\nbinary: rustc\r\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\r\ncommit-date: 2026-09-01\r\nhost: aarch64-pc-windows-msvc\r\nrelease: 1.98.1\r\nLLVM version: 22.1.8",
+                 "targets":  "aarch64-pc-windows-msvc\r\nx86_64-pc-windows-msvc"
+             },
+    "staged_chromium":  {
+                            "pe_arch":  "AMD64",
+                            "path":  "D:\\JARVIS\\src-tauri\\resources\\browsers\\chromium\\chrome.exe",
+                            "pe_machine":  "0x8664",
+                            "exists":  true
+                        }
+}

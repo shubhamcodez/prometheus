@@ -26,8 +26,18 @@
 #define __NR_landlock_restrict_self 446
 #endif
 
+/* ABI v1 bit layout (must match uapi linux/landlock.h). Wave106: prior
+ * READ_FILE=(1<<0) was actually EXECUTE, so deny_after stayed 0. */
+#ifndef LANDLOCK_ACCESS_FS_EXECUTE
+#define LANDLOCK_ACCESS_FS_EXECUTE (1ULL << 0)
+#endif
+#ifndef LANDLOCK_ACCESS_FS_WRITE_FILE
+#define LANDLOCK_ACCESS_FS_WRITE_FILE (1ULL << 1)
+#endif
 #ifndef LANDLOCK_ACCESS_FS_READ_FILE
-#define LANDLOCK_ACCESS_FS_READ_FILE (1ULL << 0)
+#define LANDLOCK_ACCESS_FS_READ_FILE (1ULL << 2)
+#endif
+#ifndef LANDLOCK_ACCESS_FS_READ_DIR
 #define LANDLOCK_ACCESS_FS_READ_DIR (1ULL << 3)
 #endif
 #ifndef LANDLOCK_RULE_PATH_BENEATH

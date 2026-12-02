@@ -42,7 +42,10 @@ class F24OsProcessSandboxUnitTests(unittest.TestCase):
             self.assertEqual(g["process_jail"], "job_object_kill_on_close_plus_descendant_assign")
             self.assertTrue(g["network_jail_requires_elevation"])
             self.assertTrue(g["always_on_elevated_firewall"])
-            self.assertFalse(g["landlock_linux_done"])
+            from agents.browser_use.os_process_sandbox import _landlock_linux_proved
+
+            # Wave106: WSL Landlock prove may set landlock_linux_done via evidence.
+            self.assertEqual(bool(g["landlock_linux_done"]), bool(_landlock_linux_proved()))
             self.assertFalse(g["seatbelt_macos_done"])
             self.assertFalse(g["appcontainer_for_chromium"])
             self.assertEqual(g["appcontainer_browser_adjacency"], "synthetic_probe")

@@ -20,6 +20,10 @@ class F24LandlockSeatbeltProveTests(unittest.TestCase):
         text = LANDLOCK_C.read_text(encoding="utf-8")
         self.assertIn("landlock_create_ruleset", text)
         self.assertIn("landlock_linux_done", text)
+        # Wave106 regression: READ_FILE must be (1ULL << 2), not << 0 (EXECUTE).
+        self.assertIn("LANDLOCK_ACCESS_FS_READ_FILE (1ULL << 2)", text)
+        self.assertIn("LANDLOCK_ACCESS_FS_EXECUTE (1ULL << 0)", text)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_READ_FILE (1ULL << 0)", text)
 
     def test_platform_guarantees_detect_without_inventing_done(self) -> None:
         from agents.browser_use.os_process_sandbox import platform_guarantees
@@ -27,11 +31,11 @@ class F24LandlockSeatbeltProveTests(unittest.TestCase):
         g = platform_guarantees()
         self.assertIn("landlock_prove_tools", g)
         self.assertIn("tools/landlock_prove.c", g["landlock_prove_tools"])
-        # On this Windows host without a successful Linux prove marker, stay false.
+        # Windows: landlock_linux_done tracks prove marker/evidence (Wave106 may be true).
         if sys.platform == "win32":
-            marker = ROOT / "tools" / "landlock-prove-ok.marker"
-            if not marker.is_file():
-                self.assertFalse(g["landlock_linux_done"])
+            from agents.browser_use.os_process_sandbox import _landlock_linux_proved
+
+            self.assertEqual(bool(g["landlock_linux_done"]), bool(_landlock_linux_proved()))
             self.assertFalse(g["seatbelt_macos_done"])
             self.assertIn("seatbelt_prove_tools", g)
 

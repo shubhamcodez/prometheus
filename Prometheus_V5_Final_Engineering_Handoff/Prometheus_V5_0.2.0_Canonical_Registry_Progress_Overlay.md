@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-12-01 (Wave105 lab re-verify on `509b6c5`; arm64 installer attestation closed; graphcast WSL healthy but Landlock not proved; Wave104 NSIS evidenced; Wave102 Spec opt-in stands; Wave99/100 Actions CI unblock **Go** historically; tip Actions unverified this wave; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
+**As of:** 2026-12-01 (Wave106 Landlock enforcement **proved** on graphcast WSL2; F24 still Partial — elevate + Seatbelt open; Wave105 attestation stands; tip Actions unverified; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
 
 ### Tick legend
 
@@ -63,7 +63,7 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [x] | F21 | Done (tree) | Fail-closed graders (local) |
 | [x] | F22 | Done (tree) | Per-task mode/model pin |
 | [x] | F23 | Done (tree) | Custom-agent / peer grants honesty |
-| [~] | F24 | Partial | Wave48 foundations Done (tree). **Wave105:** DevAdmin exit 3; DryRun non-elevated; `graphcast` WSL healthy + Landlock compile/run but **not proved**; Seatbelt not Darwin. Residual = live elevated arm+prove / Landlock enforcement + Seatbelt macOS |
+| [~] | F24 | Partial | Wave48 foundations Done (tree). **Wave106 Landlock Done (lab)** on graphcast (`deny_after=-13`, `proved:true`; READ_FILE bitmask fix). Residual = live elevated arm+prove / Seatbelt macOS |
 | [x] | F25 | Done (tree) | Settings YAML schema repair |
 | [x] | F26 | Done (tree) | Unified trigger registry / MISFIRE |
 | [x] | F27 | Done (tree) | Artifact roundtrip foundations |
@@ -94,8 +94,9 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [ ] | S5 Broaden responsibly | **Not Go** — Wave102 claim/advertise prep + Wave104 arm64 NSIS + Wave105 SHA256/`.sig` attestation Done (prep); advertise still closed; x64/clean-lab open |
 | [ ] | G2–G6 | **Not Go** — Actions CI unblock Go ≠ product G6 |
 
-**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock enforcement / Seatbelt macOS; shipping product-defaults-on **yaml flip** (Wave102: optional canary only — Spec opt-in accepted); S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job; Wave102 Spec opt-in verdict + S5 claim/advertise prep; Wave103 lab-blocker matrix; **Wave104 arm64 NSIS**; **Wave105 attestation + lab re-verify**.)
+**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Seatbelt macOS; shipping product-defaults-on **yaml flip** (Wave102: optional canary only — Spec opt-in accepted); S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job; Wave102 Spec opt-in verdict + S5 claim/advertise prep; Wave103 lab-blocker matrix; **Wave104 arm64 NSIS**; **Wave105 attestation + lab re-verify**; **Wave106 Landlock enforcement on graphcast**.)
 
+**Wave106:** Landlock enforcement proved on graphcast — see [`docs/release/WAVE106-F24-LANDLOCK-PROVE.md`](../docs/release/WAVE106-F24-LANDLOCK-PROVE.md).  
 **Wave105:** Lab re-verify + arm64 installer attestation — see [`docs/release/WAVE105-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE105-LAB-BLOCKER-MATRIX.md).  
 **Wave104:** Arm64 0.2.0 NSIS release build — see [`docs/release/WAVE104-RELEASE-BUILD.md`](../docs/release/WAVE104-RELEASE-BUILD.md).  
 **Wave103:** Lab-blocker matrix — all clean-lab / F13 x64 full build / F24 elevate·Landlock·Seatbelt / S3 live probes **hard-stopped** — see [`docs/release/WAVE103-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE103-LAB-BLOCKER-MATRIX.md).  

@@ -33,10 +33,13 @@ class F24ElevatedFirewallUnitTests(unittest.TestCase):
     def test_platform_guarantees_map_landlock_seatbelt_windows_only(self) -> None:
         from agents.browser_use.os_process_sandbox import platform_guarantees
 
+        from agents.browser_use.os_process_sandbox import _landlock_linux_proved
+
         g = platform_guarantees()
         self.assertIn("landlock_linux_done", g)
         self.assertIn("seatbelt_macos_done", g)
-        self.assertFalse(g["landlock_linux_done"])
+        # Wave106: Landlock may be proved via WSL evidence/marker; do not hard-false.
+        self.assertEqual(bool(g["landlock_linux_done"]), bool(_landlock_linux_proved()))
         self.assertFalse(g["seatbelt_macos_done"])
         if _win32():
             self.assertTrue(g["supported"])

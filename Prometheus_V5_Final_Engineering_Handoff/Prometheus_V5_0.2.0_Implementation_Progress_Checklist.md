@@ -4,11 +4,12 @@
 > Looking at `Prometheus_V5_Canonical_Test_Registry.json`? That file is **Spec requirements only** — it has **no** pass/tick/status fields and will never show items “checked off.”  
 > Companion overlay (same ticks, short form): [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.md`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.md) (+ [`.json`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json)).
 
-**As of:** 2026-12-01 (**Wave105** — lab re-verify; arm64 installer attestation closed; graphcast WSL healthy but Landlock not proved; S0–S5 still **Not Go**)  
+**As of:** 2026-12-01 (**Wave106** — Landlock enforcement proved on graphcast WSL2; F24 still Partial; S0–S5 still **Not Go**)  
 **Scope:** Launch-prep progress against findings F01–F30 and P0 packages PR-04 / PR-05, measured against Master Spec §20.2 / §23 gates.
-**HEAD:** `509b6c5` (Wave104 tip / Wave105 start); product baseline **0.2.0**.  
+**HEAD:** post-Wave105 `2d7792e` + Wave106 Landlock prove; product baseline **0.2.0**.  
 **Leap:** **Yes** — committed and pushed.  
 **Authoritative proof:** [`docs/release/s0-evidence.md`](../docs/release/s0-evidence.md) (+ [`s1`](../docs/release/s1-evidence.md)–[`s5`](../docs/release/s5-evidence.md)).  
+**Wave106:** [`docs/release/WAVE106-F24-LANDLOCK-PROVE.md`](../docs/release/WAVE106-F24-LANDLOCK-PROVE.md) · [`wave106-f24-landlock-prove.json`](../docs/release/wave106-f24-landlock-prove.json).  
 **Wave105:** [`docs/release/WAVE105-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE105-LAB-BLOCKER-MATRIX.md) · [`wave105-lab-blocker-matrix.json`](../docs/release/wave105-lab-blocker-matrix.json) · [`wave105-arm64-installer-attestation.json`](../docs/release/wave105-arm64-installer-attestation.json).  
 **Wave104:** [`docs/release/WAVE104-RELEASE-BUILD.md`](../docs/release/WAVE104-RELEASE-BUILD.md) · [`wave104-release-build.json`](../docs/release/wave104-release-build.json).  
 **Wave103:** [`docs/release/WAVE103-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE103-LAB-BLOCKER-MATRIX.md) · [`wave103-lab-blocker-matrix.json`](../docs/release/wave103-lab-blocker-matrix.json).  
@@ -93,7 +94,7 @@
 
 **S0–S5 launch Go/No-Go:** **all Not Go.** Leap + Actions CI unblock are **evidenced**; Spec says dual-write/json-off defaults stay **opt-in** for this slice (Wave102) — do **not** declare vertical Go without Spec labs / human attest (PR-05 product-on is **Done (tree)** only).
 
-**Blockers (summary — Wave105):** leap **committed** `3a9c590` / **0.2.0**; Actions CI unblock **Go** historically (Wave99/100); **tip Actions on `509b6c5` unverified** this wave (`gh` unauthenticated). Spec verdict **opt_in_only** (Wave102). Wave104 arm64 NSIS in `releases/`; Wave105 **attested** SHA256+`.sig` (S5 prep only). Wave105 labs: clean-lab / elevate / Seatbelt / S3 live still **hard-stop**; `graphcast` WSL2 healthy but Landlock **not proved**; free RAM ~1–2 GB. **#1** = clean-lab VM/Sandbox/Docker (+ EV/OV); **#2** = native x64 builder; **#3** = elevated + Landlock enforcement + Seatbelt macOS; **#4** = re-auth Actions tip; **#5** = S3 live; **#6** = S4 human attest; **#7** = S5 advertise/x64/claim; **#8** = optional shipping-defaults-on canary. F13/F24 **Partial**; **S0–S5 all Not Go**. Exact: `WAVE105-LAB-BLOCKER-MATRIX.md`.
+**Blockers (summary — Wave106):** leap **committed** `3a9c590` / **0.2.0**; Actions CI unblock **Go** historically (Wave99/100); tip Actions still **unverified** (`gh` missing/unauthenticated). Spec verdict **opt_in_only** (Wave102). Wave104/105 arm64 NSIS + attestation (S5 prep only). **Wave106:** Landlock **enforcement proved** on `graphcast` (`deny_after=-13`, `proved:true`) after fixing `landlock_prove.c` READ_FILE bitmask. Residual F24 = **live elevated firewall** + **macOS Seatbelt**. Clean-lab / x64 / S3 live / S4 attest / S5 advertise still open. **#1** = clean-lab VM/Sandbox/Docker (+ EV/OV); **#2** = native x64 builder; **#3** = elevated firewall + Seatbelt macOS; **#4** = re-auth Actions tip; **#5** = S3 live; **#6** = S4 human attest; **#7** = S5 advertise/x64/claim; **#8** = optional shipping-defaults-on canary. F13/F24 **Partial**; **S0–S5 all Not Go**. Exact: `WAVE106-F24-LANDLOCK-PROVE.md`.
 
 ---
 
@@ -142,7 +143,7 @@
 | [x] | F21 | Fail-closed graders / nonzero fail | 1–2 | Done (tree) | Local grader negatives **9 OK** (+ canary); gold **5/5**; Wave99/100 Actions green evidenced |
 | [x] | F22 | Per-task mode/model pin | 3 | Done (tree) | Immutable pin at `start_run`; broader wake isolation may remain |
 | [x] | F23 | Custom-agent tools / honest peer grants | 4 | Done (tree) | Focused suite historically **10 OK**; `test_always_on_agents` **39 OK** (Wave10a honesty) — S2 gate still Not Go (leap/live Google) |
-| [~] | F24 | MCP / public+loopback SSRF | 3 | Partial | Wave27–48 foundations + elevated path. **Wave105:** DevAdmin exit 3; DryRun non-elevated; `graphcast` WSL2 healthy + `landlock_prove.sh` CRLF fixed/runs/compiles but **proved:false** (`deny_after=0`); Seatbelt not Darwin. Residual: **live elevated arm+prove** / **Landlock enforcement + Seatbelt macOS**. **S0/S3 Not Go** |
+| [~] | F24 | MCP / public+loopback SSRF | 3 | Partial | Wave27–48 foundations + elevated path. **Wave106 Landlock:** **Done (lab)** on `graphcast` — fixed READ_FILE bitmask; `deny_after=-13` (`EACCES`); `proved:true`; marker + `wave48-f24-landlock-prove.json` updated. **Still Partial overall:** DevAdmin elevate hard-stop (Wave105); Seatbelt not Darwin. Residual: **live elevated arm+prove** / **Seatbelt macOS**. **S0/S3 Not Go** |
 | [x] | F25 | Settings YAML schema repair | 1–2 | Done (tree) | Corrupt → defaults / last-good |
 | [x] | F26 | Unified trigger registry / MISFIRE | 4 | Done (tree) | `test_f26_triggers` **11 OK**; `test_orchestrator_schedule` **31/31**; not leap-committed |
 | [x] | F27 | Artifact roundtrip / security E2E | 4 | Done (tree) | ArtifactService + security rejects; focused suite historically **8 OK** — supports S5 foundations only |
@@ -259,8 +260,12 @@ Tick legend: `[x]` Done (tree) · `[~]` Partial · `[ ]` open / Not Go. Same mar
 | Wave100 | Personal social `create_post` restore | `posting.py` + re-export; `test_personal_social` **18 OK** with F07 grants; CI ignore removed; S0 aggregator `local_ok` / forced Not Go on `9bd5cfe`; F13/F24 **still Partial**; `WAVE100-PERSONAL-SOCIAL-RESTORE.md` |
 | Wave101 | Post-Actions S0–S5 honesty audit | Flipped F20/G0/G6 Actions pieces + aggregator CI-unblock to evidenced Go; Spec criteria inventory honesty; remaining-Go matrix; **no** S0–S5 Go; F13/F24 **still Partial**; `WAVE101-S0-S5-HONESTY-AUDIT.md` |
 | Wave102 | Product-defaults Spec verdict + S5 claim/advertise prep | Spec **opt_in_only** — shipping dual-write/json-off defaults-on **not** required for S1/S2 Go; **no** yaml flip; S5 claim/advertise prep **8 OK**; aggregator honesty; F13/F24 **still Partial**; `WAVE102-PRODUCT-DEFAULTS-SPEC-VERDICT.md`; **S0–S5 Not Go** |
+| Wave103 | Lab-blocker matrix | Clean-lab / x64 / elevate / Landlock / Seatbelt / S3 live hard-stop; F13/F24 **Partial**; `WAVE103-LAB-BLOCKER-MATRIX.md`; **S0–S5 Not Go** |
+| Wave104 | Arm64 0.2.0 NSIS release build | Installers in `releases/`; S5 prep only; F13/F24 **Partial**; `WAVE104-RELEASE-BUILD.md`; **S0–S5 Not Go** |
+| Wave105 | Lab re-verify + arm64 attestation | SHA256+`.sig` closed; graphcast healthy; Landlock **not** proved (`deny_after=0`); `WAVE105-LAB-BLOCKER-MATRIX.md`; **S0–S5 Not Go** |
+| Wave106 | F24 Landlock enforcement on graphcast | Fixed `READ_FILE` bitmask; `deny_after=-13` / `proved:true`; Landlock lab **Done**; F24 **still Partial** (elevate + Seatbelt); `WAVE106-F24-LANDLOCK-PROVE.md`; **S0–S5 Not Go** |
 
-**Audit wrap-up (2026-11-21, Wave102):** Spec keeps product cutover flags **opt-in** for 0.2.0; shipping defaults-on is optional canary only. S5 claim/advertise prep Done (tree). Remaining work is out-of-band labs/attest (+ optional canary). Product **S0–S5 all Not Go**. F13/F24 labs still Partial. Do not UpdateGoal complete.
+**Audit wrap-up (2026-12-01, Wave106):** Landlock enforcement proved on graphcast. F24 overall still Partial. Product **S0–S5 all Not Go**. Do not UpdateGoal complete.
 
 ---
 
@@ -331,6 +336,8 @@ Tick legend: `[x]` Done (tree) · `[~]` Partial · `[ ]` open / Not Go. Same mar
 - Wave90 completion audit / Go-blocker matrix + leap dry-run refresh: [`docs/release/WAVE90-COMPLETION-AUDIT.md`](../docs/release/WAVE90-COMPLETION-AUDIT.md) · [`wave90-completion-audit.json`](../docs/release/wave90-completion-audit.json)
 - Wave91 Actions gap honesty + operator product-on soak runner: [`docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md`](../docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md) · [`wave91-operator-product-on-soak.json`](../docs/release/wave91-operator-product-on-soak.json) · runner [`operator_product_on_soak.ps1`](../docs/release/operator_product_on_soak.ps1)
 - Wave102 product-defaults Spec verdict + S5 claim/advertise prep: [`docs/release/WAVE102-PRODUCT-DEFAULTS-SPEC-VERDICT.md`](../docs/release/WAVE102-PRODUCT-DEFAULTS-SPEC-VERDICT.md) · [`wave102-product-defaults-spec-verdict.json`](../docs/release/wave102-product-defaults-spec-verdict.json) · [`wave102-s0-local-readiness.json`](../docs/release/wave102-s0-local-readiness.json) · packs [`product-defaults-spec-verdict.md`](../docs/release/product-defaults-spec-verdict.md) · [`s5-claim-advertise-prep.md`](../docs/release/s5-claim-advertise-prep.md)
+- Wave106 F24 Landlock prove: [`docs/release/WAVE106-F24-LANDLOCK-PROVE.md`](../docs/release/WAVE106-F24-LANDLOCK-PROVE.md) · [`wave106-f24-landlock-prove.json`](../docs/release/wave106-f24-landlock-prove.json) · canonical slot [`wave48-f24-landlock-prove.json`](../docs/release/wave48-f24-landlock-prove.json)
+- Wave105 lab matrix: [`docs/release/WAVE105-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE105-LAB-BLOCKER-MATRIX.md)
 - Wave92 admission/gateway + docs/versioning gap matrix: [`docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md`](../docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md) · [`wave92-admission-gateway-docs-gap.json`](../docs/release/wave92-admission-gateway-docs-gap.json)
 - Wave37 F24 live NET-* matrix: [`docs/release/WAVE37-F24-LIVE-NET-MATRIX.md`](../docs/release/WAVE37-F24-LIVE-NET-MATRIX.md)
 - Wave29 S5 a11y E2E: [`docs/release/WAVE29-S5-A11Y-E2E.md`](../docs/release/WAVE29-S5-A11Y-E2E.md)

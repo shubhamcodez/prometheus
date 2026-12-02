@@ -2,8 +2,8 @@
   "schema_version": 1,
   "kind": "launch_slice_progress_overlay",
   "as_of": "2026-12-01",
-  "wave": "Wave105",
-  "head_committed": "509b6c5",
+  "wave": "Wave106",
+  "head_committed": "2d7792e",
   "product_baseline": "0.2.0",
   "leap_committed": true,
   "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
@@ -123,7 +123,7 @@
     {"id": "F21", "tick": "[x]", "status": "done_tree"},
     {"id": "F22", "tick": "[x]", "status": "done_tree"},
     {"id": "F23", "tick": "[x]", "status": "done_tree"},
-    {"id": "F24", "tick": "[~]", "status": "partial", "residual": "Wave105: DevAdmin exit 3; DryRun non-elevated; graphcast WSL healthy + landlock_prove.sh CRLF fixed/runs/compiles but proved:false; Seatbelt not Darwin"},
+    {"id": "F24", "tick": "[~]", "status": "partial", "landlock_linux_lab": "done", "residual": "Wave106: Landlock proved on graphcast (deny_after=-13); residual = live elevated firewall arm+prove + Seatbelt macOS"},
     {"id": "F25", "tick": "[x]", "status": "done_tree"},
     {"id": "F26", "tick": "[x]", "status": "done_tree"},
     {"id": "F27", "tick": "[x]", "status": "done_tree"},
@@ -1355,5 +1355,21 @@
     "goal_complete": false,
     "shipping_defaults_on": false,
     "next_residual": "clean_lab__x64__elevated__landlock_enforcement__seatbelt__actions_tip_auth__s3_live__s4_attest__s5_advertise"
+  },
+  "wave106": {
+    "kind": "f24_landlock_enforcement_prove_graphcast",
+    "closed": "Fixed landlock_prove.c READ_FILE bitmask (was EXECUTE); proved on graphcast WSL2 deny_after=-13 / proved:true; marker + wave48 evidence updated (WAVE106-F24-LANDLOCK-PROVE.md)",
+    "audit_start_sha": "2d7792ef50c0d66f4a8e1c063505ac299269405a",
+    "landlock_proved": true,
+    "landlock_deny_after": -13,
+    "distro": "graphcast",
+    "f24_status": "partial",
+    "f24_landlock_subsection": "done_lab",
+    "f24_residual": ["elevated_firewall_live_arm", "seatbelt_macos"],
+    "s0_s5": "all Not Go",
+    "fake_go": false,
+    "goal_complete": false,
+    "actions_tip": "unverified_gh_missing",
+    "next_residual": "clean_lab__x64__elevated_firewall__seatbelt__actions_tip_auth__s3_live__s4_attest__s5_advertise"
   }
 }

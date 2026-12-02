@@ -1,0 +1,6 @@
+uname=Linux DESKTOP-HEKMMK5 5.15.167.4-microsoft-standard-WSL2 #1 SMP Tue Nov 5 00:19:58 UTC 2024 aarch64 aarch64 aarch64 GNU/Linux
+abi_probe:
+dmesg_landlock:
+[    0.000249] landlock: Up and running.
+CONFIG_SECURITY_LANDLOCK=y
+script_exit=0 passwd_exit=0 tmpdeny_exit=0

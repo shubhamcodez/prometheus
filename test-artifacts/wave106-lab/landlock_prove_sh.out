@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "landlock_linux_done": true,
+  "abi": "v1",
+  "allow_dir": "/tmp/prometheus-landlock-allow-489",
+  "deny_path": "/etc/passwd",
+  "allow_before": 0,
+  "deny_before": 0,
+  "allow_after": 0,
+  "deny_after": -13,
+  "proved": true,
+  "wave": 48,
+  "finding": "F24",
+  "kind": "landlock_linux_prove",
+  "exit": 0,
+  "binary": "/mnt/d/JARVIS/tools/landlock_prove"
+}
+

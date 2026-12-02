@@ -1,0 +1,60 @@
+{
+  "wave": 106,
+  "date": "2026-12-01",
+  "finding": "F24",
+  "kind": "landlock_linux_enforcement_prove_graphcast",
+  "head_start": "2d7792ef50c0d66f4a8e1c063505ac299269405a",
+  "distro": "graphcast",
+  "uname": "Linux DESKTOP-HEKMMK5 5.15.167.4-microsoft-standard-WSL2 #1 SMP Tue Nov 5 00:19:58 UTC 2024 aarch64",
+  "ok": true,
+  "proved": true,
+  "landlock_linux_done": true,
+  "abi": "v1",
+  "abi_version_syscall": 1,
+  "deny_after": -13,
+  "deny_after_meaning": "EACCES",
+  "allow_after": 0,
+  "deny_path": "/etc/passwd",
+  "root_cause_wave105_false_negative": {
+    "bug": "tools/landlock_prove.c fallback defined LANDLOCK_ACCESS_FS_READ_FILE as (1ULL << 0)",
+    "actual_bit_0": "LANDLOCK_ACCESS_FS_EXECUTE",
+    "correct_read_file": "(1ULL << 2)",
+    "effect": "handled_access_fs lacked READ_FILE so open(O_RDONLY) was never restricted; deny_after stayed 0 despite restrict_self succeeding"
+  },
+  "fix": "Correct ABI v1 bit layout in landlock_prove.c; re-ran tools/landlock_prove.sh on graphcast",
+  "kernel": {
+    "CONFIG_SECURITY_LANDLOCK": "y",
+    "dmesg": "landlock: Up and running.",
+    "securityfs": "unavailable (cannot mkdir /sys/kernel/security: EPERM) — does not block syscall enforcement on this kernel"
+  },
+  "prove_json": {
+    "ok": true,
+    "landlock_linux_done": true,
+    "abi": "v1",
+    "deny_path": "/etc/passwd",
+    "allow_before": 0,
+    "deny_before": 0,
+    "allow_after": 0,
+    "deny_after": -13,
+    "proved": true,
+    "exit": 0
+  },
+  "also_proved_tmp_deny": {
+    "deny_path": "/tmp/prometheus-ll-deny.txt",
+    "deny_after": -13,
+    "proved": true,
+    "exit": 0
+  },
+  "canonical_tool_evidence": "docs/release/wave48-f24-landlock-prove.json",
+  "marker": "tools/landlock-prove-ok.marker",
+  "f24_overall": "Partial",
+  "f24_landlock_subsection": "Done (lab on graphcast WSL2)",
+  "f24_residual": [
+    "live elevated Windows firewall arm+prove",
+    "macOS Seatbelt"
+  ],
+  "s0_s5": "all Not Go",
+  "goal_complete": false,
+  "fake_go": false,
+  "note": "Landlock enforcement proved on graphcast. Do not claim F24 Done or S0–S5 Go; elevate + Seatbelt remain open."
+}

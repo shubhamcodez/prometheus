@@ -1,0 +1,11 @@
+{
+    "wave":  105,
+    "devadmin_exit":  3,
+    "kind":  "f24_elevated_firewall",
+    "integrity":  "Medium",
+    "date":  "2026-12-01",
+    "dryrun_exit":  3,
+    "detail":  "DevAdmin refused not elevated; DryRun non-elevated",
+    "proved":  false,
+    "outcome":  "hard_stop"
+}

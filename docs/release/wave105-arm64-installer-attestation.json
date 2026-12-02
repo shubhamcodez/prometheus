@@ -1,0 +1,52 @@
+{
+    "wave":  105,
+    "kind":  "arm64_release_artifact_attestation",
+    "date":  "2026-12-01",
+    "head":  "509b6c54e9795550f8723e2e28905dc815e7c5b9",
+    "source_wave104_json":  "docs/release/wave104-release-build.json",
+    "note":  "Updater minisign .sig present; Authenticode/SmartScreen NOT attested; does not claim S5 Go or clean-lab Go",
+    "artifacts":  [
+                      {
+                          "name":  "Prometheus_0.2.0_arm64-setup.exe",
+                          "exists":  true,
+                          "sig_exists":  true,
+                          "bytes":  315748683,
+                          "sha256":  "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC",
+                          "matches_wave104":  true,
+                          "expected_sha256":  "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC",
+                          "sig_bytes":  424
+                      },
+                      {
+                          "name":  "Prometheus_0.2.0_arm64-setup-48d1e05-20261121.exe",
+                          "exists":  true,
+                          "sig_exists":  true,
+                          "bytes":  315748683,
+                          "sha256":  "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC",
+                          "matches_wave104":  true,
+                          "expected_sha256":  "A0248F95DC3EFB35418390611531DF397F3C975231040CED50916F5FCAB412EC",
+                          "sig_bytes":  424
+                      },
+                      {
+                          "name":  "Prometheus_0.2.0_arm64-setup-admin.exe",
+                          "exists":  true,
+                          "sig_exists":  true,
+                          "bytes":  315812132,
+                          "sha256":  "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B",
+                          "matches_wave104":  true,
+                          "expected_sha256":  "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B",
+                          "sig_bytes":  424
+                      },
+                      {
+                          "name":  "Prometheus_0.2.0_arm64-setup-admin-48d1e05-20261121.exe",
+                          "exists":  true,
+                          "sig_exists":  true,
+                          "bytes":  315812132,
+                          "sha256":  "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B",
+                          "matches_wave104":  true,
+                          "expected_sha256":  "94709CBADB8594962FC2995E5F82648A00A6CB0619613817EB1D3CB59F8DAD1B",
+                          "sig_bytes":  424
+                      }
+                  ],
+    "all_hashes_match_wave104":  true,
+    "all_sigs_present":  true
+}

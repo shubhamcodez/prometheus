@@ -1,0 +1,130 @@
+{
+  "wave": 105,
+  "title": "Lab re-verify + S0-S5 matrix",
+  "date": "2026-12-01",
+  "head": "509b6c54e9795550f8723e2e28905dc815e7c5b9",
+  "head_short": "509b6c5",
+  "kind": "lab_blocker_matrix_plus_attestation",
+  "host": {
+    "arch": "ARM64",
+    "rustc_host": "aarch64-pc-windows-msvc",
+    "integrity": "Medium",
+    "available_ram_gb_range": [1.3, 2.2],
+    "total_ram_gb": 31.57,
+    "computer": "DESKTOP-HEKMMK5"
+  },
+  "since_wave103_104": {
+    "wave103": "lab hard-stops on ARM64 host",
+    "wave104": "arm64 0.2.0 NSIS in releases/ from 48d1e05; evidence 509b6c5",
+    "wave105_closed": [
+      "arm64_installer_sha256_and_sig_attestation",
+      "landlock_prove_sh_crlf_fix",
+      "checklist_overlay_wave104_105_drift"
+    ],
+    "wave105_new_findings": [
+      "graphcast_wsl2_healthy",
+      "landlock_compiles_but_not_proved",
+      "actions_tip_unverified_gh_unauthenticated",
+      "free_ram_much_lower_than_wave103"
+    ]
+  },
+  "capabilities": {
+    "hyperv_get_vm": false,
+    "hyperv_vmms": "absent",
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl2_ubuntu_vhdx": false,
+    "wsl2_graphcast_healthy": true,
+    "x64_setup_present": false,
+    "desktop_armed": false,
+    "google_oauth_token_present": false
+  },
+  "probes": {
+    "actions_tip": {
+      "attempted": true,
+      "outcome": "unverified",
+      "detail": "Bundled .tools/gh present; gh auth missing; private repo API 404; ConnectScm timeout. Wave99/100 CI-unblock URLs retained historically."
+    },
+    "clean_lab_installer_e2e": {
+      "attempted": true,
+      "ran": false,
+      "outcome": "hard_stop",
+      "detail": "No Hyper-V/Sandbox/Docker; Ubuntu VHDX missing; RAM too low for responsible NSIS re-smoke"
+    },
+    "arm64_release_attestation": {
+      "attempted": true,
+      "outcome": "closed_prep",
+      "all_hashes_match_wave104": true,
+      "all_sigs_present": true,
+      "claims_s5_go": false,
+      "evidence": "wave105-arm64-installer-attestation.json"
+    },
+    "f13_x64_ship": {
+      "attempted": true,
+      "full_x64_build_attempted": false,
+      "outcome": "partial_kept",
+      "detail": "Free RAM ~1-2 GB; Wave46 OOM hard-stop kept; no x64-setup.exe"
+    },
+    "f24_elevated_firewall": {
+      "devadmin_exit": 3,
+      "dryrun_exit": 3,
+      "proved": false,
+      "outcome": "hard_stop",
+      "evidence": "wave105-f24-elevated-firewall.json"
+    },
+    "f24_landlock": {
+      "attempted": true,
+      "distro": "graphcast",
+      "script_crlf_fixed": true,
+      "compile_ok": true,
+      "proved": false,
+      "outcome": "not_proved",
+      "detail": "deny_after=0 after restrict_self; enforcement not proved on this WSL kernel",
+      "evidence": "wave105-f24-landlock-graphcast.json"
+    },
+    "f24_seatbelt": {
+      "attempted": false,
+      "proved": false,
+      "outcome": "hard_stop",
+      "detail": "host not Darwin"
+    },
+    "s3_live": {
+      "attempted": true,
+      "desktop_armed": false,
+      "google_oauth": false,
+      "isolated_vm": false,
+      "outcome": "hard_stop",
+      "evidence": "wave105-s3-live-probe.json"
+    },
+    "s4_human_attest": {
+      "attempted": false,
+      "outcome": "not_go"
+    },
+    "s5_advertise": {
+      "flipped": false,
+      "attestation_prep": "done_wave105",
+      "outcome": "not_go"
+    }
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "F13": "Partial",
+    "F24": "Partial",
+    "goal_complete": false,
+    "fake_go": false
+  },
+  "evidence_files": [
+    "WAVE105-LAB-BLOCKER-MATRIX.md",
+    "wave105-lab-blocker-matrix.json",
+    "wave105-lab-capabilities.json",
+    "wave105-arm64-installer-attestation.json",
+    "wave105-f24-elevated-firewall.json",
+    "wave105-f24-landlock-graphcast.json",
+    "wave105-s3-live-probe.json"
+  ]
+}

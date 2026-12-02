@@ -1,0 +1,15 @@
+{
+    "wave":  105,
+    "google_oauth_token_present":  false,
+    "kind":  "s3_live_probe",
+    "isolated_desktop_vm":  false,
+    "desktop_armed":  false,
+    "secrets_seen":  [
+                         "prometheus-api-token"
+                     ],
+    "date":  "2026-12-01",
+    "x64_setup_present":  false,
+    "outcome":  "hard_stop",
+    "desktop_armed_source":  "user_data/prometheus-config.yaml + APPDATA prometheus-config.yaml desktop_armed: false",
+    "note":  "Local poetry sandbox failed yaml import; armed read from config files. No product live Playwright E2E claimed."
+}

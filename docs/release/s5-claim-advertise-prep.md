@@ -24,4 +24,6 @@ Close remaining **in-repo** S5 advertise/claim-eligibility **prep** that does no
 2. Claim evidence attestation flips  
 3. x64 lab / clean-lab / signed G6 / SRAT / Armed / packaged a11y  
 
+**Wave105:** local arm64 `0.2.0` installer SHA256 + updater `.sig` attestation recorded (`wave105-arm64-installer-attestation.json`) — still **not** Authenticode/SmartScreen and **not** S5 Go.
+
 Do **not** declare S5 Go from this prep alone.

@@ -1,0 +1,26 @@
+{
+    "proved":  false,
+    "head":  "509b6c54e9795550f8723e2e28905dc815e7c5b9",
+    "script_crlf_fixed":  true,
+    "finding":  "F24",
+    "wave":  105,
+    "uname":  "Linux DESKTOP-HEKMMK5 5.15.167.4-microsoft-standard-WSL2 #1 SMP Tue Nov 5 00:19:58 UTC 2024 aarch64",
+    "ubuntu_default_vhdx":  "still missing",
+    "compile_ok":  true,
+    "distro":  "graphcast",
+    "kind":  "landlock_linux_prove_graphcast",
+    "landlock_linux_done":  false,
+    "prove_json":  {
+                       "allow_before":  0,
+                       "deny_before":  0,
+                       "exit":  7,
+                       "ok":  false,
+                       "proved":  false,
+                       "allow_after":  0,
+                       "deny_after":  0,
+                       "detail":  "restrict_self appears to succeed but /etc/passwd remains readable (deny_after=0); WSL2 kernel Landlock enforcement not proved"
+                   },
+    "note":  "Healthy graphcast WSL2 unblocks compile/run path; enforcement still Not Go. Do not claim F24 Landlock Done.",
+    "date":  "2026-12-01",
+    "script_runs":  true
+}

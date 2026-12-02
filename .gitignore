@@ -80,3 +80,8 @@ prometheus-artifacts/
 /rl-envs/rl-env-use/
 /rl-envs/work/
 /rl-envs/**/__pycache__/
+
+# Landlock prove binaries (built on Linux/WSL)
+tools/landlock_prove
+tools/landlock_prove_wave105
+

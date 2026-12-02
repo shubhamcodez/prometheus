@@ -1,2 +1,6 @@
 *.sh text eol=lf
 *.yml text eol=lf
+
+# Landlock prove script must stay LF for WSL bash
+tools/landlock_prove.sh text eol=lf
+

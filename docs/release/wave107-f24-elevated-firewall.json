@@ -1,0 +1,15 @@
+{
+  "wave": 107,
+  "date": "2026-12-01",
+  "kind": "f24_elevated_firewall",
+  "integrity": "Medium",
+  "is_admin": false,
+  "script": "D:\\JARVIS\\scripts\\arm-f24-elevated-firewall.ps1",
+  "dryrun_flags": "-DryRun -NoElevate",
+  "dryrun_exit": 3,
+  "dryrun_detail": "dry-run only; would arm firewall rules (elevated=False)",
+  "devadmin_attempted": false,
+  "devadmin_note": "Skipped interactive UAC DevAdmin — cannot succeed non-interactively on Medium IL",
+  "proved": false,
+  "outcome": "hard_stop"
+}

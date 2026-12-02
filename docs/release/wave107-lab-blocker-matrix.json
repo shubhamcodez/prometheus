@@ -1,0 +1,124 @@
+{
+  "wave": 107,
+  "title": "Tip Actions + honesty matrix",
+  "date": "2026-12-01",
+  "head": "3b1f47a709f19298b254fa638900b54d42c4e9e6",
+  "head_short": "3b1f47a",
+  "kind": "tip_actions_reconfirm_plus_honesty_matrix",
+  "origin": "https://github.com/shubhamcodez/JARVIS.git",
+  "historical_ci_repo": "shubhamcodez/prometheus",
+  "host": {
+    "arch": "ARM64",
+    "integrity": "Medium",
+    "is_admin": false,
+    "available_ram_gb": 5.02,
+    "total_ram_gb": 31.57,
+    "computer": "DESKTOP-HEKMMK5"
+  },
+  "closed_this_wave": [],
+  "closed_note": "Honesty matrix only — no product/lab closable without clean-lab/x64/Seatbelt/human attest or interactive elevate/auth",
+  "since_wave106": {
+    "landlock_lab": "Done (kept) — deny_after=-13 proved:true on graphcast",
+    "f24_overall": "Partial",
+    "wave107_new": [
+      "actions_tip_unverified_after_honest_auth_attempt",
+      "elevate_dryrun_exit_3_medium_il",
+      "s3_live_hard_stop_reconfirmed",
+      "checklist_overlay_wave107_link"
+    ]
+  },
+  "capabilities": {
+    "hyperv_get_vm": false,
+    "hyperv_vmms": "absent",
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl2_ubuntu_vhdx": false,
+    "wsl2_graphcast_healthy": true,
+    "x64_setup_present": false,
+    "desktop_armed": false,
+    "google_oauth_token_present": false
+  },
+  "probes": {
+    "actions_tip": {
+      "attempted": true,
+      "head": "3b1f47a",
+      "outcome": "unverified",
+      "connect_scm": "timed_out",
+      "bundled_gh": "D:\\JARVIS\\.tools\\gh\\bin\\gh.exe",
+      "gh_auth": "not_logged_in",
+      "env_token": false,
+      "unauthenticated_api": {
+        "shubhamcodez/JARVIS": 404,
+        "shubhamcodez/prometheus": 404
+      },
+      "tip_green_url": null,
+      "tip_failure_url": null,
+      "historical_ci_unblock_urls_retained": [
+        "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384",
+        "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407"
+      ],
+      "detail": "ConnectScm timeout; gh not logged in; no GH_TOKEN; private API 404. Do not invent tip CI status.",
+      "evidence": "wave107-actions-tip.json"
+    },
+    "clean_lab_installer_e2e": {
+      "attempted": true,
+      "ran": false,
+      "outcome": "hard_stop",
+      "detail": "No Hyper-V/Sandbox/Docker; Ubuntu VHDX missing"
+    },
+    "f13_x64_ship": {
+      "attempted": true,
+      "full_x64_build_attempted": false,
+      "outcome": "partial_kept",
+      "detail": "No *x64-setup.exe; ~5 GB free RAM — not a responsible full x64 NSIS re-attempt"
+    },
+    "f24_elevated_firewall": {
+      "integrity": "Medium",
+      "is_admin": false,
+      "dryrun_exit": 3,
+      "proved": false,
+      "outcome": "hard_stop",
+      "evidence": "wave107-f24-elevated-firewall.json"
+    },
+    "f24_landlock": {
+      "status": "done_lab_kept_from_wave106",
+      "proved": true,
+      "deny_after": -13,
+      "distro": "graphcast",
+      "evidence": "wave106-f24-landlock-prove.json"
+    },
+    "f24_seatbelt": {
+      "outcome": "hard_stop",
+      "detail": "Host not Darwin"
+    },
+    "s3_live": {
+      "desktop_armed": false,
+      "google_oauth_token_present": false,
+      "isolated_desktop_vm": false,
+      "outcome": "hard_stop",
+      "evidence": "wave107-s3-live-probe.json"
+    },
+    "s4_human_attest": {
+      "attempted": false,
+      "outcome": "not_go"
+    },
+    "s5_advertise": {
+      "flipped": false,
+      "outcome": "not_go"
+    }
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "F13": "Partial",
+    "F24": "Partial",
+    "goal_complete": false
+  },
+  "fake_go": false,
+  "update_goal_complete": false,
+  "next_residual": "clean_lab__x64__elevated_firewall__seatbelt__actions_tip_auth__s3_live__s4_attest__s5_advertise"
+}

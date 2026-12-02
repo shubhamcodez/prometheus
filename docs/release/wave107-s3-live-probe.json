@@ -1,0 +1,13 @@
+{
+  "wave": 107,
+  "date": "2026-12-01",
+  "kind": "s3_live_probe",
+  "desktop_armed": false,
+  "desktop_armed_source": "user_data/prometheus-config.yaml + APPDATA prometheus-config.yaml desktop_armed: false",
+  "google_oauth_token_present": false,
+  "secrets_seen": ["prometheus-api-token"],
+  "isolated_desktop_vm": false,
+  "x64_setup_present": false,
+  "outcome": "hard_stop",
+  "note": "Product live path not runnable; no Armed desktop / Google OAuth / isolated VM. Not claimed as S3 Go."
+}

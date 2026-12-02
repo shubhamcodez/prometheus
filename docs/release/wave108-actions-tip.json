@@ -1,0 +1,52 @@
+{
+  "wave": 108,
+  "date": "2026-12-01",
+  "kind": "actions_tip_public_api_check_no_gh_auth",
+  "head": "d702ea3c76ee6daf004da1ab3018ccaacd2d68ff",
+  "head_short": "d702ea3",
+  "origin": "https://github.com/shubhamcodez/JARVIS.git",
+  "historical_ci_repo": "shubhamcodez/prometheus",
+  "method": "unauthenticated WebFetch + curl.exe GitHub REST + Actions HTML pages (no gh auth; no ConnectScm)",
+  "attempted": true,
+  "outcome": "unverified_private_or_invisible",
+  "auth_hard_stop": true,
+  "env": {
+    "GH_TOKEN": false,
+    "GITHUB_TOKEN": false
+  },
+  "gh": {
+    "bundled_path": "D:\\JARVIS\\.tools\\gh\\bin\\gh.exe",
+    "present": true,
+    "auth_status": "not_logged_into_any_GitHub_hosts",
+    "exit_code": 1
+  },
+  "unauthenticated_http": {
+    "api_repos_shubhamcodez_prometheus": 404,
+    "api_repos_shubhamcodez_JARVIS": 404,
+    "api_repos_shubhamcodez_prometheus_actions_runs": 404,
+    "api_repos_shubhamcodez_JARVIS_actions_runs": 404,
+    "api_repos_shubhamcodez_prometheus_commits_main": 404,
+    "html_github_com_shubhamcodez_prometheus_actions": 404,
+    "html_github_com_shubhamcodez_JARVIS_actions": 404,
+    "api_historical_green_run_44952487384": 404,
+    "api_historical_red_run_44946111407": 404,
+    "html_historical_green_run_44952487384": 404
+  },
+  "webfetch": {
+    "api_prometheus_actions_runs": 404,
+    "html_prometheus_actions": 404,
+    "html_JARVIS_actions": 404
+  },
+  "tip_green_url": null,
+  "tip_failure_url": null,
+  "latest_run_conclusion_after_wave99": null,
+  "commits_after_wave99_checked": false,
+  "invented_status": false,
+  "historical_ci_unblock_retained": {
+    "note": "Wave99/100 CI-unblock Go remains in-repo evidence only; Wave108 cannot reconfirm tip or historical run URLs via public unauthenticated API (all 404). Not tip reconfirm for d702ea3.",
+    "green_example_retained": "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384",
+    "deliberate_red_example_retained": "https://github.com/shubhamcodez/prometheus/actions/runs/44946111407",
+    "public_reconfirm_wave108": false
+  },
+  "stopped_after_public_check": true
+}

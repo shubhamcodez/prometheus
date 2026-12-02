@@ -9,7 +9,7 @@ Do **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.
 | **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |
 | `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |
 
-**As of:** 2026-12-01 (Wave107 tip Actions **unverified** after honest auth attempt; honesty matrix only; Wave106 Landlock lab Done kept; F24 still Partial — elevate + Seatbelt open; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
+**As of:** 2026-12-01 (Wave108 public tip Actions all **404** / auth hard-stop; lab refresh no new path; Wave106 Landlock lab Done kept; F24 still Partial — elevate + Seatbelt open; F13/F24 still Partial) · **Leap:** **Yes** · **S0–S5 all Not Go** · CI unblock ≠ product S0 Go
 
 ### Tick legend
 
@@ -85,17 +85,18 @@ Machine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay
 | [x] | Version strings `0.2.0` in tree | Done (tree) — **not** leap-committed / tagged |
 | [x] | Docs / S0–S5 evidence files | Done (tree) — does **not** claim vertical Go |
 | [~] | G0 Baseline reproducibility | **Not Go** (Partial) — Wave49 inventory/canary deepen; Wave99/100 Actions CI unblock Go; clean-lab residual |
-| [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99/100 Actions CI unblock **Go**; **Wave107** clean-lab E2E hard-stop + tip Actions unverified after honest auth attempt; F13·F24 Partial open |
+| [ ] | S0 Safe baseline | **Not Go** — leap committed; Wave99/100 Actions CI unblock **Go** (in-repo); **Wave108** clean-lab E2E hard-stop + public tip Actions all 404 / auth hard-stop; F13·F24 Partial open |
 | [ ] | G1 Authorization | **Not Go** |
 | [ ] | S1 Shared task runtime | **Not Go** — Wave52–70 + Wave82/83 dual-write/off + Wave88 soak + Wave91 operator soak + Wave102 Spec **opt_in_only** (shipping defaults-on not Spec-required); flags default **off**; leap+Actions CI evidenced |
 | [ ] | S2 Reliable always-on | **Not Go** — Wave53 + Wave84–87 dual-write/off + Wave88/91 soak + Wave102 Spec opt-in; flags default **off**; live Google open; leap+Actions CI evidenced |
-| [ ] | S3 Cross-modal verified | **Not Go** — Wave107: desktop not Armed; no Google OAuth; no isolated desktop VM |
+| [ ] | S3 Cross-modal verified | **Not Go** — Wave108: desktop not Armed; no Google OAuth; no isolated desktop VM |
 | [ ] | S4 Learning coding MVP | **Not Go** — Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped/offsite-when-marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot open |
 | [ ] | S5 Broaden responsibly | **Not Go** — Wave102 claim/advertise prep + Wave104 arm64 NSIS + Wave105 SHA256/`.sig` attestation Done (prep); advertise still closed; x64/clean-lab open |
 | [ ] | G2–G6 | **Not Go** — Actions CI unblock Go ≠ product G6 |
 
-**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Seatbelt macOS; shipping product-defaults-on **yaml flip** (Wave102: optional canary only — Spec opt-in accepted); S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job; Wave102 Spec opt-in verdict + S5 claim/advertise prep; Wave103 lab-blocker matrix; **Wave104 arm64 NSIS**; **Wave105 attestation + lab re-verify**; **Wave106 Landlock enforcement on graphcast**; **Wave107 honesty matrix** — tip Actions still unverified.)
+**Explicitly not ticked as done:** production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Seatbelt macOS; shipping product-defaults-on **yaml flip** (Wave102: optional canary only — Spec opt-in accepted); S0–S5 Go; product G6 Go. (**Done / evidenced:** leap commit; Wave99/100 Actions green + deliberate-red CI unblock; Wave48 local **test-signed** Authenticode; Wave49 local Actions pack + `break_canary`; Wave95 `s0-local-readiness` job; Wave102 Spec opt-in verdict + S5 claim/advertise prep; Wave103 lab-blocker matrix; **Wave104 arm64 NSIS**; **Wave105 attestation + lab re-verify**; **Wave106 Landlock enforcement on graphcast**; **Wave107 honesty matrix**; **Wave108 public tip Actions check** — still unverified / auth hard-stop.)
 
+**Wave108:** Public tip Actions check + lab refresh — see [`docs/release/WAVE108-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE108-LAB-BLOCKER-MATRIX.md).
 **Wave107:** Tip Actions + honesty matrix — see [`docs/release/WAVE107-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE107-LAB-BLOCKER-MATRIX.md).
 **Wave106:** Landlock enforcement proved on graphcast — see [`docs/release/WAVE106-F24-LANDLOCK-PROVE.md`](../docs/release/WAVE106-F24-LANDLOCK-PROVE.md).
 **Wave105:** Lab re-verify + arm64 installer attestation — see [`docs/release/WAVE105-LAB-BLOCKER-MATRIX.md`](../docs/release/WAVE105-LAB-BLOCKER-MATRIX.md).

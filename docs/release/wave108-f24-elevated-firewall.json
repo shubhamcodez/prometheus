@@ -1,0 +1,15 @@
+{
+  "wave": 108,
+  "date": "2026-12-01",
+  "kind": "f24_elevated_firewall",
+  "integrity": "Medium",
+  "is_admin": false,
+  "script": "D:\\JARVIS\\scripts\\arm-f24-elevated-firewall.ps1",
+  "dryrun_flags": "-DryRun -NoElevate",
+  "dryrun_exit": 3,
+  "dryrun_detail": "dry-run only; would arm PrometheusF24BrowserEgress-Lab-block / PrometheusF24BrowserEgress-Lab-loopback (elevated=False)",
+  "devadmin_attempted": false,
+  "devadmin_note": "Skipped interactive UAC DevAdmin — cannot invent UAC success on Medium IL",
+  "proved": false,
+  "outcome": "hard_stop"
+}

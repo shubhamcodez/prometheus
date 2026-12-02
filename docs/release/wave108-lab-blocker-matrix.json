@@ -1,0 +1,126 @@
+{
+  "wave": 108,
+  "title": "Public tip Actions check + refreshed lab blocker matrix",
+  "date": "2026-12-01",
+  "head": "d702ea3c76ee6daf004da1ab3018ccaacd2d68ff",
+  "head_short": "d702ea3",
+  "kind": "public_actions_tip_check_plus_lab_blocker_refresh",
+  "origin": "https://github.com/shubhamcodez/JARVIS.git",
+  "historical_ci_repo": "shubhamcodez/prometheus",
+  "host": {
+    "arch": "ARM64",
+    "integrity": "Medium",
+    "is_admin": false,
+    "available_ram_gb": 2.11,
+    "total_ram_gb": 31.57,
+    "computer": "DESKTOP-HEKMMK5"
+  },
+  "closed_this_wave": [],
+  "closed_note": "Nothing product/lab closable — tip CI private via public API; no new Hyper-V/Sandbox/Docker/Ubuntu VHDX; elevate/Seatbelt/x64/S3 unchanged hard-stops",
+  "since_wave107": {
+    "landlock_lab": "Done (kept) — Wave106 deny_after=-13 proved:true on graphcast",
+    "f24_overall": "Partial",
+    "wave108_new": [
+      "public_unauth_api_html_tip_actions_all_404",
+      "historical_run_urls_also_404_unauth",
+      "lab_capabilities_refreshed_no_new_path",
+      "elevate_dryrun_exit_3_reconfirmed",
+      "checklist_overlay_wave108_link"
+    ]
+  },
+  "capabilities": {
+    "hyperv_get_vm": false,
+    "hyperv_vmms": "absent",
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl2_ubuntu_vhdx": false,
+    "wsl2_graphcast_healthy": true,
+    "x64_setup_present": false,
+    "desktop_armed": false,
+    "google_oauth_token_present": false
+  },
+  "probes": {
+    "actions_tip": {
+      "attempted": true,
+      "method": "WebFetch_and_curl_public_api_html_no_gh_auth",
+      "head": "d702ea3",
+      "outcome": "unverified_auth_hard_stop",
+      "bundled_gh": "D:\\JARVIS\\.tools\\gh\\bin\\gh.exe",
+      "gh_auth": "not_logged_in",
+      "env_token": false,
+      "unauthenticated_api": {
+        "shubhamcodez/JARVIS": 404,
+        "shubhamcodez/prometheus": 404,
+        "prometheus/actions/runs": 404,
+        "JARVIS/actions": 404,
+        "historical_44952487384": 404,
+        "historical_44946111407": 404
+      },
+      "tip_green_url": null,
+      "tip_failure_url": null,
+      "latest_run_conclusion_after_wave99": null,
+      "detail": "Public unauthenticated REST + Actions HTML all 404 for prometheus and JARVIS. Auth still required. Do not invent tip CI status.",
+      "evidence": "wave108-actions-tip.json"
+    },
+    "clean_lab_installer_e2e": {
+      "attempted": true,
+      "ran": false,
+      "outcome": "hard_stop",
+      "detail": "No Hyper-V/Sandbox/Docker; Ubuntu VHDX missing — no new lab path vs Wave107"
+    },
+    "f13_x64_ship": {
+      "attempted": true,
+      "full_x64_build_attempted": false,
+      "outcome": "partial_kept",
+      "detail": "No *x64* under releases/; ~2.1 GB free RAM — not a responsible full x64 NSIS re-attempt"
+    },
+    "f24_elevated_firewall": {
+      "integrity": "Medium",
+      "is_admin": false,
+      "dryrun_exit": 3,
+      "proved": false,
+      "outcome": "hard_stop",
+      "evidence": "wave108-f24-elevated-firewall.json"
+    },
+    "f24_landlock": {
+      "status": "done_lab_kept_from_wave106",
+      "proved": true,
+      "deny_after": -13,
+      "distro": "graphcast",
+      "evidence": "wave106-f24-landlock-prove.json"
+    },
+    "f24_seatbelt": {
+      "outcome": "hard_stop",
+      "detail": "Host not Darwin"
+    },
+    "s3_live": {
+      "desktop_armed": false,
+      "google_oauth_token_present": false,
+      "isolated_desktop_vm": false,
+      "outcome": "hard_stop",
+      "evidence": "wave108-s3-live-probe.json"
+    },
+    "s4_human_attest": {
+      "attempted": false,
+      "outcome": "not_go"
+    },
+    "s5_advertise": {
+      "flipped": false,
+      "outcome": "not_go"
+    }
+  },
+  "gates": {
+    "S0": "Not Go",
+    "S1": "Not Go",
+    "S2": "Not Go",
+    "S3": "Not Go",
+    "S4": "Not Go",
+    "S5": "Not Go",
+    "F13": "Partial",
+    "F24": "Partial",
+    "goal_complete": false
+  },
+  "fake_go": false,
+  "update_goal_complete": false,
+  "next_residual": "clean_lab__x64__elevated_firewall__seatbelt__actions_tip_auth__s3_live__s4_attest__s5_advertise"
+}

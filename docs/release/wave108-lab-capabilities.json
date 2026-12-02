@@ -1,0 +1,42 @@
+{
+  "wave": 108,
+  "date": "2026-12-01",
+  "head": "d702ea3c76ee6daf004da1ab3018ccaacd2d68ff",
+  "head_short": "d702ea3",
+  "host": {
+    "arch": "ARM64",
+    "os": "Windows",
+    "computer": "DESKTOP-HEKMMK5",
+    "total_ram_gb": 31.57,
+    "available_ram_gb": 2.11,
+    "integrity": "Medium",
+    "is_admin": false
+  },
+  "probes": {
+    "hyperv_get_vm": false,
+    "hyperv_get_vm_error": "Get-VM cmdlet not recognized",
+    "hyperv_vmms": "absent",
+    "windows_sandbox_exe": false,
+    "docker": false,
+    "wsl_list": "Ubuntu Stopped 2; graphcast Stopped 2",
+    "wsl2_ubuntu_vhdx": false,
+    "wsl2_graphcast_healthy": true,
+    "wsl2_graphcast_exit": 0,
+    "x64_setup_present": false,
+    "x64_releases_glob": [],
+    "desktop_armed": false,
+    "desktop_armed_sources": [
+      "C:\\Users\\007sh\\AppData\\Roaming\\Prometheus\\prometheus-config.yaml: desktop_armed: false",
+      "D:\\JARVIS\\user_data\\prometheus-config.yaml: desktop_armed: false"
+    ],
+    "google_oauth_token_present": false,
+    "secrets_files": ["prometheus-api-token"],
+    "is_darwin": false,
+    "elevate_script": "D:\\JARVIS\\scripts\\arm-f24-elevated-firewall.ps1",
+    "elevate_dryrun_exit": 3,
+    "elevate_dryrun_detail": "dry-run only; would arm firewall rules (elevated=False)"
+  },
+  "clean_lab_available": false,
+  "elevate_available": false,
+  "new_lab_path": null
+}

@@ -10,7 +10,7 @@
 #
 # Output:
 #   releases\Prometheus_<version>_<arch>-setup.exe
-#   releases\Prometheus_<version>_<arch>-setup-admin.exe
+# The wizard asks whether to install for this account or for every account.
 param(
   [ValidateSet("native", "x64", "arm64")]
   [string]$Arch = "native",

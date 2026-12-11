@@ -18,13 +18,12 @@ This guide is for **version 0.2.0**. The installer includes the assistant runtim
 
 | Computer | File |
 | --- | --- |
-| Windows Intel, current user | `Prometheus_0.2.0_x64-setup.exe` |
-| Windows Intel, every account | `Prometheus_0.2.0_x64-setup-admin.exe` |
-| Windows ARM | The same two names with `arm64` in place of `x64` |
+| Windows Intel | `Prometheus_0.2.0_x64-setup.exe` |
+| Windows ARM | `Prometheus_0.2.0_arm64-setup.exe` |
 | Linux | The `.deb` or `.AppImage` for amd64 or arm64 |
 | macOS | The `.dmg` for Apple silicon or Intel |
 
-Run one installer. The user installer is for the current Windows account and runs without administrator rights. The admin installer asks for administrator approval and installs for every account on the PC. In-app updates use the user installer. An admin install is updated by running the next admin installer.
+Run that one setup file. It asks whether to install for the current account or for everyone who uses the PC. Choosing everyone asks Windows for administrator approval. No other file is required.
 
 Windows SmartScreen may say the publisher is unknown because this build is unsigned. Choose **More info**, then **Run anyway**. If Windows asks to install the **WebView2** runtime, allow it. Prometheus uses it to draw the window.
 

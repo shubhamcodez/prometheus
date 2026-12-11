@@ -839,14 +839,14 @@ Some commands behave differently from what their names suggest:
 2. Runs `poetry install --with dev`, then PyInstaller (skipped when the inputs are unchanged).
 3. Copies the sidecar to `binaries/prometheus-backend-<triple>.exe`.
 4. Loads the updater's minisign key from `~\.tauri\prometheus.key`.
-5. Runs `npm run tauri:build -- --ci`, then builds the admin bundle.
-6. Publishes `-setup.exe`, `-setup-admin.exe`, and their `.sig` files to `releases/`.
+5. Runs `npm run tauri:build -- --ci`.
+6. Publishes one `-setup.exe` to `releases/`. The wizard offers this account or every account. The updater signature stays in the bundle directory and is not copied next to the installer.
 
 `scripts/build-desktop.sh` builds the `.deb`, `.AppImage`, or `.dmg`.
 
-**Installers** (from README): `Prometheus_0.1.6_x64-setup.exe` (current user), `…-setup-admin.exe` (every account), the `arm64` equivalents, `.deb` and `.AppImage` for Linux, and `.dmg` for macOS.
+**Installers** (from README): `Prometheus_0.2.0_x64-setup.exe` and the `arm64` equivalent. Each wizard offers this account or every account. `.deb` and `.AppImage` for Linux, and `.dmg` for macOS.
 - The builds are unsigned, so Windows SmartScreen warns about an unknown publisher.
-- In-app updates use the per-user installer.
+- In-app updates run the same setup. The install-mode page is skipped and the existing install location is kept.
 
 **CI** (`.github/workflows/desktop-release.yml`)
 

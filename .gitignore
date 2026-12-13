@@ -86,3 +86,7 @@ prometheus-artifacts/
 tools/landlock_prove
 tools/landlock_prove_wave105
 
+
+# Local tool binaries (Playwright/gh downloads) and NSIS test artifacts - too large for GitHub
+.tools/
+test-artifacts/wave34-nsis/
